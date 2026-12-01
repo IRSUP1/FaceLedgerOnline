@@ -11,7 +11,7 @@ const { personalise } = require('./personalise');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fl-st-'));
 const OUT = path.join(__dirname, 'out'); fs.mkdirSync(OUT, { recursive: true });
 const APP = path.join(TMP, 'FaceLedger.htm');
-personalise(path.join(__dirname, '..', 'dist', 'FaceLedger-template.htm'), APP, { trialDays: 7, name: 'Rafiq Tech' });
+personalise(null, APP, { trialDays: 7, name: 'Rafiq Tech' });
 const until = async (page, fn, arg, ms, what) => { const end = Date.now() + ms; while (Date.now() < end) { if (await page.evaluate(fn, arg).catch(() => false)) return; await new Promise((r) => setTimeout(r, 400)); } throw new Error('timed out: ' + what); };
 const ok = (m) => console.log('  ✓ ' + m);
 const JPEG = '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=';

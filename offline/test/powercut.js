@@ -24,7 +24,7 @@ const { personalise } = require('./personalise');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fl-pc-'));
 const APP = path.join(TMP, 'FaceLedger.htm');
-personalise(path.join(__dirname, '..', 'dist', 'FaceLedger-template.htm'), APP, { trialDays: 14 });
+personalise(null, APP, { trialDays: 14 });
 const PROFILE = path.join(TMP, 'profile');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ok = (m) => console.log('  ✓ ' + m);
@@ -123,7 +123,7 @@ async function main() {
 
   step('C. newest save damaged on purpose -> previous good save is used');
   const corrupt = async (mode) => page.evaluate(async (mode) => {
-    const db = await new Promise((ok) => { const r = indexedDB.open('faceledger-offline'); r.onsuccess = () => ok(r.result); });
+    const db = await new Promise((ok) => { const r = indexedDB.open('faceledger-online'); r.onsuccess = () => ok(r.result); });
     const get = (k) => new Promise((ok) => { const r = db.transaction('files').objectStore('files').get(k); r.onsuccess = () => ok(r.result); });
     const A = await get('A'), B = await get('B');
     const newest = A.seq > B.seq ? 'A' : 'B';

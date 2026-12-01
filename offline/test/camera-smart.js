@@ -16,7 +16,7 @@ const VA = path.resolve(process.argv[2]);
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fl-cs-'));
 const OUT = path.join(__dirname, 'out'); fs.mkdirSync(OUT, { recursive: true });
 const APP = path.join(TMP, 'FaceLedger.htm');
-personalise(path.join(__dirname, '..', 'dist', 'FaceLedger-template.htm'), APP, { trialDays: 7, name: 'Rafiq Tech' });
+personalise(null, APP, { trialDays: 7, name: 'Rafiq Tech' });
 const ok = (m) => console.log('  ✓ ' + m);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

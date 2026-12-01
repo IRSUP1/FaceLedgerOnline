@@ -8,7 +8,7 @@ const { personalise } = require('./personalise');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fl-enc-'));
 const OUT = path.join(__dirname, 'out'); fs.mkdirSync(OUT, { recursive: true });
 const APP = path.join(TMP, 'FaceLedger.htm');
-personalise(path.join(__dirname, '..', 'dist', 'FaceLedger-template.htm'), APP, { trialDays: 7, name: 'Rafiq Tech' });
+personalise(null, APP, { trialDays: 7, name: 'Rafiq Tech' });
 const ok = (m) => console.log('  ✓ ' + m);
 
 async function login(p) {
@@ -86,7 +86,7 @@ const dueOf = async (p) => p.evaluate(async () => (await window.fl.call('svc.lis
 
   // confirm the stored slots are actually encrypted (no sqlite header, has an envelope)
   const encState = await p.evaluate(() => new Promise((res, rej) => {
-    const r = indexedDB.open('faceledger-offline');
+    const r = indexedDB.open('faceledger-online');
     r.onerror = () => rej(new Error('idb open failed'));
     r.onsuccess = () => {
       const db = r.result;

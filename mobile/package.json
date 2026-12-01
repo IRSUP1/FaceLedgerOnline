@@ -1,8 +1,8 @@
 {
-  "name": "faceledger-mobile",
+  "name": "faceledger-online-mobile",
   "version": "1.0.0",
   "private": true,
-  "description": "FaceLedger packaged as an offline Android app (Capacitor wrapper around the web edition)",
+  "description": "FaceLedger Online packaged as an Android app (Capacitor wrapper around the single-page app)",
   "scripts": {
     "build:web": "node ./scripts/prep-www.js",
     "sync": "npm run prep && cap sync android",

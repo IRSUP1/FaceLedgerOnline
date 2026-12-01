@@ -12,7 +12,7 @@ const { personalise } = require('./personalise');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fl-pos-'));
 const OUT = path.join(__dirname, 'out'); fs.mkdirSync(OUT, { recursive: true });
 const APP = path.join(TMP, 'FaceLedger.htm');
-personalise(path.join(__dirname, '..', 'dist', 'FaceLedger-template.htm'), APP, { trialDays: 7, name: 'Rafiq Tech' });
+personalise(null, APP, { trialDays: 7, name: 'Rafiq Tech' });
 const SHOTS_ONLY = process.argv.includes('--shots-only');
 const UA = 'Mozilla/5.0 (Linux; Android 13; SM-A145F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
 const SIZES = { p: { width: 360, height: 740 }, l: { width: 740, height: 360 } }; // a small phone

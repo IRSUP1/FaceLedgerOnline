@@ -3,14 +3,25 @@ apply plugin: 'com.android.application'
 def flBuild = Integer.parseInt(System.getenv("FL_BUILD") ?: "1")
 def flVersion = new groovy.json.JsonSlurper().parse(rootProject.file("../../offline/package.json")).version
 
-// The private release key is used only when BOTH the password and the keystore file are present.
-def flReleaseKey = System.getenv('FL_RELEASE_STOREPASS') && file(System.getenv('FL_RELEASE_KEYSTORE') ?: 'faceledger-release.keystore').exists()
+// Every build is signed with ONE private keystore that the owner keeps (never committed):
+//   FL_RELEASE_KEYSTORE   path to the keystore file
+//   FL_RELEASE_STOREPASS  its password        FL_RELEASE_KEYALIAS / FL_RELEASE_KEYPASS  the key in it
+// Android only installs an update over an app signed with the same key, so there is no fallback key:
+// a release build without the keystore stops with an error instead of producing an APK that could
+// never be updated. FL_BUILD (the build number) must be given and must go up with every build.
+def flKeystorePath = System.getenv('FL_RELEASE_KEYSTORE') ?: ''
+def flReleaseKey = System.getenv('FL_RELEASE_STOREPASS') && flKeystorePath && file(flKeystorePath).exists()
+def flWantsRelease = gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }
+if (flWantsRelease && !flReleaseKey) throw new GradleException('FaceLedger Online: set FL_RELEASE_KEYSTORE and FL_RELEASE_STOREPASS (your one signing keystore) to build a release APK.')
+if (flWantsRelease && !System.getenv('FL_BUILD')) throw new GradleException('FaceLedger Online: set FL_BUILD to the build number (higher than the last build).')
 
 android {
     namespace "com.faceledger.app"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.faceledger.app"
+        // FaceLedger Online is its own app: it installs beside the offline FaceLedger (com.faceledger.app)
+        // and keeps its own data. The Java package (namespace) is shared source and stays as it is.
+        applicationId "com.faceledger.online"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // Android's version = the build number (FL_BUILD, set by the build workflow), so a newer
@@ -28,33 +39,23 @@ android {
         }
     }
     // A fixed signing key kept in the repo, so every build (CI or local) has the same signature.
-    // Android only installs an update over an app signed with the same key — without this, each
-    // CI run would use a fresh random debug key and shops would have to uninstall (losing data).
     signingConfigs {
-        debug {
-            storeFile file('faceledger-debug.keystore')
-            storePassword 'android'
-            keyAlias 'androiddebugkey'
-            keyPassword 'android'
-        }
-        // Private release key, supplied by CI from GitHub secrets (never committed). The shipped
-        // (release) APK is signed with this; debug builds and the emulator tests keep the debug key.
         release {
             if (flReleaseKey) {
-                storeFile file(System.getenv('FL_RELEASE_KEYSTORE') ?: 'faceledger-release.keystore')
+                storeFile file(flKeystorePath)
                 storePassword System.getenv('FL_RELEASE_STOREPASS')
-                keyAlias System.getenv('FL_RELEASE_KEYALIAS') ?: 'faceledger'
+                keyAlias System.getenv('FL_RELEASE_KEYALIAS') ?: 'faceledger-online'
                 keyPassword System.getenv('FL_RELEASE_KEYPASS') ?: System.getenv('FL_RELEASE_STOREPASS')
             }
         }
     }
     buildTypes {
         debug {
-            signingConfig signingConfigs.debug
+            // developer / emulator builds only (Android's own per-machine debug key); never handed to shops
+            applicationIdSuffix ".debug"
         }
         release {
-            // the private release key when CI provides it, otherwise the debug key so local builds still work
-            signingConfig flReleaseKey ? signingConfigs.release : signingConfigs.debug
+            signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

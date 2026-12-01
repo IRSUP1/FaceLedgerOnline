@@ -8,7 +8,7 @@ const { personalise } = require('./personalise');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fl-bill-'));
 const OUT = path.join(__dirname, 'out'); fs.mkdirSync(OUT, { recursive: true });
 const APP = path.join(TMP, 'FaceLedger.htm');
-personalise(path.join(__dirname, '..', 'dist', 'FaceLedger-template.htm'), APP, { trialDays: 7, name: 'Rafiq Tech' });
+personalise(null, APP, { trialDays: 7, name: 'Rafiq Tech' });
 const ok = (m) => console.log('  ✓ ' + m);
 const dueText = async (p, scope) => (await p.textContent(`${scope} .due-box strong`)).replace(/[^\d.]/g, '');
 

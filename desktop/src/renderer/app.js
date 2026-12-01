@@ -30,6 +30,10 @@
   const OFFLINE = window.fl.platform === 'offline';
   const WEB = window.fl.platform === 'web' || OFFLINE;
   const ONLINE_WEB = window.fl.platform === 'web'; // only the web app reads CCTV through a paired bridge
+  // FaceLedger Online: the same on-device app, but the shop logs in with an email and password and the
+  // licence (with its plan) comes from the server. Shop data stays on the device.
+  const isOnline = () => !!(S.app && S.app.online);
+  const KEYED = () => OFFLINE && !isOnline(); // the edition licensed with seller keys
   // Phone layout (the Android app, or any phone browser): bottom tabs in portrait, a side rail in landscape.
   const PHONE = !!((window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())
     || (/Android|iPhone|iPod/i.test(navigator.userAgent) && Math.min(screen.width, screen.height) < 600));
@@ -147,7 +151,71 @@
     $$('[data-lang]', root).forEach((b) => (b.onclick = async () => { await fl.call('local.set', { lang: b.dataset.lang }); S.app.local.lang = b.dataset.lang; I18N.setLang(b.dataset.lang); S.screen = ''; route(); }));
   }
 
+  // FaceLedger Online: log in with the shop account's email and password
+  function renderOnlineLogin() {
+    const acc = S.app.account || {};
+    $('#root').innerHTML = `<div class="center"><div class="card">
+      <div class="brand-big">Face<span>Ledger</span> <small style="font-size:.45em;font-weight:600;opacity:.7">Online</small></div>
+      <h1>${t('ol_title')}</h1><p class="muted">${t('ol_intro')}</p>
+      ${acc.signedOut === 'revoked' ? `<p class="err" id="olNotice">${t('ol_removed')}</p>` : ''}
+      <form id="actForm" novalidate>
+        <label>${t('ol_email')}<input name="email" type="email" required autocomplete="username" autocapitalize="off" spellcheck="false" inputmode="email" value="${esc(acc.email || '')}"></label>
+        <label>${t('ol_password')}<div style="display:flex;gap:8px;align-items:stretch"><input name="password" type="password" required autocomplete="current-password" autocapitalize="off" spellcheck="false" style="flex:1;min-width:0"><button type="button" id="olShow" aria-pressed="false">${t('ol_show')}</button></div></label>
+        <label>${t('act_pc')}<input name="pc" value="${esc(PHONE ? t('ol_device_phone') : t('ol_device_pc'))}" autocomplete="off" maxlength="80"></label>
+        <div class="err" id="actErr"></div>
+        <button class="primary big">${t('ol_btn')}</button>
+        <p class="muted" style="margin:12px 0 0">${t('ol_forgot')}</p>
+      </form>${langSwitch()}</div></div>`;
+    wireLang($('#root'));
+    const f = $('#actForm');
+    $('#olShow').onclick = () => {
+      const show = f.password.type === 'password';
+      f.password.type = show ? 'text' : 'password';
+      $('#olShow').textContent = t(show ? 'ol_hide' : 'ol_show');
+      $('#olShow').setAttribute('aria-pressed', String(show));
+    };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = f.querySelector('button.primary');
+      $('#actErr').textContent = '';
+      if (!f.email.value.trim() || !f.password.value) { $('#actErr').textContent = t('ol_need_both'); return; }
+      btn.disabled = true; btn.textContent = t('ol_working');
+      try {
+        await fl.call('activation.activate', { email: f.email.value.trim(), password: f.password.value, deviceName: f.pc.value });
+        f.password.value = '';
+        await refreshState();
+      } catch (err) {
+        // the server's own message for each case (wrong password, locked, suspended, device limit…)
+        $('#actErr').textContent = err.message || t('ol_failed');
+        btn.disabled = false; btn.textContent = t('ol_btn');
+      }
+    };
+  }
+  // Settings > About > Change password (the shop account's password, kept on the server)
+  function changePasswordDialog() {
+    const acc = S.app.account || {};
+    const pw = (name, label, ac) => `<label>${label}<input name="${name}" type="password" required autocomplete="${ac}" autocapitalize="off" spellcheck="false"></label>`;
+    openDialog({
+      html: `<h2>${t('cp_title')}</h2><p class="muted">${t('cp_intro')}</p>
+        <label>${t('ol_email')}<input name="email" type="email" required autocomplete="username" autocapitalize="off" spellcheck="false" value="${esc(acc.email || '')}"></label>
+        ${pw('cur', t('cp_current'), 'current-password')}${pw('next', t('cp_new'), 'new-password')}${pw('next2', t('cp_again'), 'new-password')}
+        <label class="check"><input type="checkbox" id="cpShow"> ${t('cp_show')}</label>${foot(t('cp_btn'))}`,
+      onOpen(f) { $('#cpShow', f).onchange = (e) => { for (const n of ['cur', 'next', 'next2']) f[n].type = e.target.checked ? 'text' : 'password'; }; },
+      async onSubmit(f) {
+        const er = (m) => { throw new Error(m); };
+        $('.err', f).textContent = ''; // an earlier message must not stay while the server is asked
+        if (!f.email.value.trim() || !f.cur.value) er(t('ol_need_both'));
+        if (f.next.value.trim().length < 8) er(t('cp_short'));
+        if (f.next.value !== f.next2.value) er(t('cp_mismatch'));
+        if (f.next.value === f.cur.value) er(t('cp_same'));
+        await call('account.changePassword', { email: f.email.value.trim(), password: f.cur.value, newPassword: f.next.value }, { quiet: true });
+        toast(t('cp_done'));
+      },
+    });
+  }
+
   function renderActivation() {
+    if (isOnline()) return renderOnlineLogin();
     $('#root').innerHTML = `<div class="center"><div class="card">
       <div class="brand-big">Face<span>Ledger</span></div>
       <h1>${t('act_title')}</h1><p class="muted">${t('act_intro')}</p>
@@ -223,7 +291,7 @@
       <div class="brand-big">Face<span>Ledger</span></div>
       <h1>${t('setup_title')}</h1><p class="muted">${t('setup_intro')}</p>
       <form id="setupForm">
-        ${OFFLINE ? `<label>${t('shop_name_setup')}<input name="shop" autocomplete="off"></label>` : ''}
+        ${OFFLINE ? `<label>${t('shop_name_setup')}<input name="shop" autocomplete="off" value="${esc((isOnline() && S.app.shop && S.app.shop.name) || '')}"></label>` : ''}
         <label>${t('your_name')}<input name="name" required autocomplete="off"></label>
         <div class="grid2"><label>${t('pin')}<input name="pin" type="password" inputmode="numeric" required pattern="\\d{4,8}"></label>
         <label>${t('pin_confirm')}<input name="pin2" type="password" inputmode="numeric" required></label></div>
@@ -357,8 +425,10 @@
     if (OFFLINE) fl.call('backup.status').then((b) => { S.backup = b; renderBanners(); }).catch(() => {});
     if (NATIVE) fl.call('device.status').then((st) => { S.bgStatus = st; renderBanners(); }).catch(() => {});
     if (NATIVE && !window.__native && !S.updateTimer) {
-      setTimeout(() => maybeCheckUpdate(false), 4000);                                // every time the app is opened
-      S.updateTimer = setInterval(() => maybeCheckUpdate(false, true), 3600000);      // and every hour while it runs
+      setTimeout(() => maybeCheckUpdate(false), 4000);                                // once when the app is opened
+      S.updateTimer = setInterval(() => maybeCheckUpdate(false, true), UPDATE_EVERY); // then at most every 6 hours
+      // Android pauses timers while the app is put away: on coming back, look only if 6 hours have passed
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) maybeCheckUpdate(false, true); });
     }
     if (OFFLINE && !window.__native) setTimeout(() => maybeSendStats(), 8000);
     if (vision && S.camKey !== camKey()) applyCameras();
@@ -400,6 +470,17 @@
     const s = S.app.sync || { state: 'idle' };
     const el = $('#syncPill');
     if (!el) return;
+    if (isOnline()) {
+      // subscription days left (from the licence the server signed); the check-in state is in Settings > About
+      const L = S.app.licence || {};
+      const expiredNow = L.state === 'readonly' || (L.state === 'grace' && L.reason === 'expired');
+      el.className = 'pill ' + (L.state === 'active' && L.daysLeft > 5 ? 'ok' : L.state === 'active' || L.state === 'grace' ? 'syncing' : 'error');
+      const full = expiredNow ? t(L.reason === 'suspended' ? 'sub_pill_suspended' : 'sub_pill_expired')
+        : L.reason === 'offline_soon' ? t('sub_pill_connect') : t('sub_pill', { n: L.daysLeft });
+      el.querySelector('span').textContent = PHONE && !expiredNow && L.reason !== 'offline_soon' ? t('key_pill_short', { n: L.daysLeft }) : full;
+      el.title = full;
+      return;
+    }
     if (OFFLINE) {
       const L = S.app.licence || {};
       el.className = 'pill ' + (L.state === 'active' && L.daysLeft > 5 ? 'ok' : L.state === 'active' || L.state === 'grace' ? 'syncing' : 'error');
@@ -603,14 +684,15 @@
     if (!el) return;
     const out = [];
     const L = S.app.licence || {};
-    const renewBtn = OFFLINE ? ` <button data-renew>${t('renew_key')}</button>` : '';
-    if (OFFLINE && L.reason === 'clock') out.push(['bad', t('lic_clock')]);
-    else if (OFFLINE && L.state === 'readonly') out.push(['bad', t('lic_readonly_off') + renewBtn]);
-    else if (OFFLINE && L.state === 'grace') out.push(['warn', t('lic_grace_off', { n: L.daysLeft }) + renewBtn]);
-    else if (OFFLINE && L.state === 'active' && L.daysLeft <= 5) out.push(['warn', t('lic_expiring', { n: L.daysLeft, seller: esc(sellerName()) }) + renewBtn]);
+    const renewBtn = KEYED() ? ` <button data-renew>${t('renew_key')}</button>` : '';
+    if (KEYED() && L.reason === 'clock') out.push(['bad', t('lic_clock')]);
+    else if (KEYED() && L.state === 'readonly') out.push(['bad', t('lic_readonly_off') + renewBtn]);
+    else if (KEYED() && L.state === 'grace') out.push(['warn', t('lic_grace_off', { n: L.daysLeft }) + renewBtn]);
+    else if (KEYED() && L.state === 'active' && L.daysLeft <= 5) out.push(['warn', t('lic_expiring', { n: L.daysLeft, seller: esc(sellerName()) }) + renewBtn]);
     else if (L.reason === 'revoked') out.push(['bad', t('lic_revoked')]);
-    else if (L.state === 'readonly') out.push(['bad', L.reason === 'suspended' ? t('lic_suspended') : L.reason === 'offline_too_long' ? t('lic_offline_soon') : t('lic_readonly')]);
+    else if (L.state === 'readonly') out.push(['bad', L.reason === 'suspended' ? t('lic_suspended') : L.reason === 'offline_too_long' ? t(isOnline() ? 'lic_offline_now' : 'lic_offline_soon') : L.reason === 'invalid' && isOnline() ? t('lic_invalid') : t('lic_readonly')]);
     else if (L.state === 'grace') out.push(['warn', L.reason === 'offline_soon' ? t('lic_offline_soon') : t('lic_grace', { n: L.daysLeft })]);
+    else if (isOnline() && L.state === 'active' && L.daysLeft <= 5) out.push(['warn', t('lic_expiring_online', { n: L.daysLeft })]);
     const skew = S.app.sync && S.app.sync.clockSkew;
     if (skew && Math.abs(skew) > 5 * 60000) out.push(['warn', t('clock_wrong', { n: Math.round(Math.abs(skew) / 60000) })]);
     if (OFFLINE && S.backup && can('backup.manage')) {
@@ -2253,42 +2335,40 @@
     } catch (e) {}
   }
 
-  // ---------- in-app update (Android): check GitHub, download and install the newer APK ----------
-  const UPDATE_REPO = 'IRSUP1/faceledger';
+  // ---------- in-app update (Android): ask the FaceLedger server, download and install the newer APK ----------
+  // The app never talks to GitHub. The server answers { build, name, notes, url, size } to a logged-in
+  // device; "url" is a link to the APK on that server. build 0 = nothing newer.
+  const UPDATE_EVERY = 6 * 3600000;
   const myBuild = () => { const m = /b(\d+)/i.exec(String(window.FL_VERSION || '')); return m ? parseInt(m[1], 10) : 0; };
   const fmtSize = (b) => (b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB');
+  const lastUpdateCheck = () => { try { return +(localStorage.getItem('fl.updateCheck') || 0); } catch (e) { return 0; } };
   async function latestRelease() {
-    // The newest published shop build. Read from the list (not ".../releases/latest"): other releases live
-    // beside the shop app, and whichever of them is flagged "latest" must never hide or replace an update.
-    const r = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=15`, { headers: { Accept: 'application/vnd.github+json' } });
-    if (!r.ok) throw new Error('gh_' + r.status);
-    const j = await r.json();
-    let best = null;
-    for (const x of (Array.isArray(j) ? j : [j])) {
-      if (!x || x.draft || x.prerelease) continue;
-      const m = /^build-0*(\d+)$/i.exec(x.tag_name || '');
-      const apk = (x.assets || []).find((a) => /^FaceLedger-b\d+.*\.apk$/i.test(a.name || '') && !/keygen/i.test(a.name || '')); // never the seller's Key Generator
-      if (!m || !apk) continue;
-      const build = parseInt(m[1], 10);
-      if (!best || build > best.build) best = { build, name: x.name || x.tag_name || '', notes: x.body || '', url: apk.browser_download_url, size: apk.size || 0 };
-    }
-    return best || { build: 0, name: '', notes: '', url: '', size: 0 };
+    const r = (await fl.call('update.check')) || {};
+    const build = Number(r.build) || 0, url = String(r.url || '');
+    if (!build || !/^https:\/\//.test(url)) return { build: 0, name: '', notes: '', url: '', size: 0 };
+    return { build, name: String(r.name || ''), notes: String(r.notes || ''), url, size: Number(r.size) || 0 };
   }
   /**
-   * Looks for a newer version: quietly at every start and every hour, or when the owner asks.
-   * A newer one is offered in a box once (per version, per run of the app); after "Later" it stays as
-   * a line at the top with an Update button, so nobody is asked again every hour.
+   * Looks for a newer version: once when the app is opened and at most every 6 hours after that, or when
+   * the owner asks. A newer one is offered in a box once (per version, per run of the app); after "Later"
+   * it stays as a line at the top with an Update button, so nobody is asked again and again.
    */
-  async function maybeCheckUpdate(manual, hourly) {
+  let updateChecking = false;
+  async function maybeCheckUpdate(manual, timed) {
     if (!NATIVE) { if (manual) toast(t('update_only_android')); return; }
+    if (!S.app || !S.app.activated) return; // the server only answers a logged-in device
     const now = Date.now();
-    // (a start within 5 minutes of the last check is not worth another request)
-    if (!manual && !hourly && now - (+(localStorage.getItem('fl.updateCheck') || 0)) < 5 * 60000) return;
+    // a timed look is skipped unless 6 hours have passed; reopening within 5 minutes is not worth a request
+    if (!manual && now - lastUpdateCheck() < (timed ? UPDATE_EVERY : 5 * 60000)) return;
+    if (updateChecking) return;
+    updateChecking = true;
     let info, rel;
+    try { localStorage.setItem('fl.updateCheck', String(now)); } catch (e) { /* storage off */ }
     try { info = await fl.call('update.info'); rel = await latestRelease(); }
     catch (e) { if (manual) toast(t('update_check_failed')); return; }
-    localStorage.setItem('fl.updateCheck', String(now));
+    finally { updateChecking = false; }
     const cur = (info && info.build) || myBuild();
+    // install only a build that is HIGHER than the one installed
     if (!rel.url || !rel.build || rel.build <= cur) { S.newUpdate = null; renderBanners(); if (manual) toast(t('update_none', { v: window.FL_VERSION || '' })); return; }
     S.newUpdate = { rel, info, cur };
     renderBanners();
@@ -2891,6 +2971,37 @@
 
   function setAbout(body) {
     const a = S.app, L = a.licence || {}, s = a.sync || {};
+    if (isOnline()) {
+      const owner = !!(a.me && a.me.role === 'owner');
+      const date = (ms) => fmtDate(ms, { day: 'numeric', month: 'long', year: 'numeric' });
+      const checked = s.state === 'syncing' ? t('sync_syncing') : s.lastOk ? t('checkin_ok', { ago: ago(s.lastOk) }) : t('checkin_never');
+      body.innerHTML = `<h2>${t('set_about')}</h2><div class="kv">
+        <div>${t('about_shop')}</div><div><b>${esc((a.shop || {}).name || '')}</b>${(a.shop || {}).code ? ' · ' + esc(a.shop.code) : ''}</div>
+        <div>${t('about_account')}</div><div>${esc((a.account || {}).email || '—')}</div>
+        <div>${t('about_plan')}</div><div><b>${t('plan_' + (L.tierName || 'basic'))}</b></div>
+        <div>${t('about_valid')}</div><div><b>${L.validUntil ? date(L.validUntil) : '—'}</b> ${L.daysLeft != null && L.state === 'active' ? '(' + t('lic_days', { n: L.daysLeft }) + ')' : ''}</div>
+        <div>${t('about_checkin')}</div><div id="abChecked">${esc(checked)}${s.error && s.state !== 'ok' && s.state !== 'syncing' ? `<br><small class="err">${esc(s.state === 'offline' ? t('checkin_offline') : s.error)}</small>` : ''}</div>
+        <div>${t('about_version', { v: '' })}</div><div>${esc(a.version)}</div></div>
+        <br><div class="actions"><button class="primary" id="syncNow">${t('sync_now')}</button>${owner ? `<button id="abPass">${t('cp_title')}</button>` : ''}${NATIVE ? `<button id="abUpd">${t('check_updates')}</button>` : ''}</div>
+        <p class="muted"><small>${t('online_data_note')}</small></p>
+        <div class="grid2"><label>${t('lang')}<select id="langSel"><option value="bn">বাংলা</option><option value="en">English</option></select></label>
+        <label>${t('theme')}<select id="themeSel"><option value="light">${t('theme_light')}</option><option value="dark">${t('theme_dark')}</option><option value="auto">${t('theme_auto')}</option></select></label></div>`;
+      $('#syncNow').onclick = async (e) => {
+        e.target.disabled = true;
+        const st = await fl.call('sync.now').catch(() => null);
+        S.app = await fl.call('app.state');
+        if (S.screen !== 'main' || !S.app.activated) { route(); return; } // the device was removed: back to the login screen
+        toast(st && st.state === 'ok' ? t('checkin_done') : t('checkin_offline'), st && st.state === 'ok' ? undefined : 'bad');
+        renderSyncPill(); renderBanners(); renderSettings();
+      };
+      if ($('#abPass')) $('#abPass').onclick = changePasswordDialog;
+      if ($('#abUpd')) $('#abUpd').onclick = () => maybeCheckUpdate(true);
+      $('#langSel').value = a.local.lang;
+      $('#langSel').onchange = async (e) => { await fl.call('local.set', { lang: e.target.value }); };
+      $('#themeSel').value = a.local.theme || 'light';
+      $('#themeSel').onchange = async (e) => { S.app.local = await fl.call('local.set', { theme: e.target.value }); applyTheme(); };
+      return;
+    }
     if (OFFLINE) {
       const L = a.licence || {};
       body.innerHTML = `<h2>${t('set_about')}</h2>${keyBox('ab')}<br><div class="kv">

@@ -14,7 +14,7 @@ const { personalise } = require('./personalise');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fl-dues-'));
 const OUT = path.join(__dirname, 'out'); fs.mkdirSync(OUT, { recursive: true });
 const APP = path.join(TMP, 'FaceLedger.htm');
-personalise(path.join(__dirname, '..', 'dist', 'FaceLedger-template.htm'), APP, { trialDays: 7, name: 'Rafiq Tech' });
+personalise(null, APP, { trialDays: 7, name: 'Rafiq Tech' });
 const ok = (m) => console.log('  ✓ ' + m);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -356,27 +356,24 @@ const FAKE = () => {
     const recTxt = await page.textContent('#sbody');
     if (/YuNet|SFace|phone engine|classic engine/i.test(recTxt)) throw new Error('Recognition settings leak the engine: ' + recTxt);
     ok('no internal details shown in the app: no face-engine name, no engine selector, no github/drive links, no seller release notes');
-    // 12. in-app update: check GitHub, download with a progress bar, hand to the installer
+    // 12. in-app update: ask the FaceLedger server, download with a progress bar, hand to the installer
     const APK = 'https://objects.example/app.apk';
-    // the list also holds the seller's Key Generator release (newest, and wrongly flagged latest), a draft and
-    // an older build: the app must pick the newest published SHOP build and never the Key Generator
-    const relJson = (build) => JSON.stringify([
-      { tag_name: 'keygen', name: 'Keys', assets: [{ name: 'FaceLedger-KeyGenerator-b999.apk', browser_download_url: 'https://objects.example/keygen.apk', size: 5 }] },
-      { tag_name: 'build-' + (build + 5), draft: true, assets: [{ name: 'FaceLedger-b0' + (build + 5) + '-v1.2.0.apk', browser_download_url: 'https://objects.example/draft.apk', size: 5 }] },
-      { tag_name: 'build-' + (build - 1), name: 'old', assets: [{ name: 'FaceLedger-b0' + (build - 1) + '-v1.2.0.apk', browser_download_url: 'https://objects.example/old.apk', size: 5 }] },
-      { tag_name: 'build-' + build, name: 'b0' + build, body: 'What is new in this build.', assets: [{ name: 'FaceLedger-b0' + build + '-v1.2.0.apk', browser_download_url: APK, size: 40000000 }] },
-    ]);
-    const fakeGithub = (build) => page.evaluate((body) => {
+    // the server's answer to POST /api/v1/update: { build, name, notes, url, size }
+    const fakeServer = (build) => page.evaluate((body) => {
       if (!window.__origFetch) window.__origFetch = window.fetch;
-      window.fetch = (u, o) => (String(u).includes('api.github.com') ? Promise.resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } })) : window.__origFetch(u, o));
-    }, relJson(build));
-    // the app's own CSP must let the update check reach GitHub and the stats endpoint (a stubbed fetch
-    // hides this, so assert the policy directly — this is what broke "Check for updates" on a real phone)
+      window.__updateAsked = [];
+      window.fetch = (u, o) => {
+        if (String(u).includes('api.github.com')) throw new Error('the app must never contact GitHub');
+        if (String(u).endsWith('/api/v1/update')) { window.__updateAsked.push({ method: o.method, auth: o.headers.authorization }); return Promise.resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } })); }
+        return window.__origFetch(u, o);
+      };
+    }, JSON.stringify({ build, name: 'b0' + build, notes: 'What is new in this build.', url: APK, size: 40000000 }));
+    // the page may only talk to the licence server: no GitHub, no stats endpoint
     const csp = await page.evaluate(() => { const m = document.querySelector('meta[http-equiv="Content-Security-Policy"]'); return m ? m.getAttribute('content') : ''; });
     const conn = (/connect-src([^;]*)/.exec(csp) || [, ''])[1];
-    if (!/api\.github\.com/.test(conn)) throw new Error('CSP connect-src must allow https://api.github.com (update check): ' + conn);
-    if (!/script\.google\.com/.test(conn)) throw new Error('CSP connect-src must allow https://script.google.com (stats): ' + conn);
-    await fakeGithub(65);
+    if (/github|google/.test(conn)) throw new Error('CSP connect-src must not allow GitHub or Google: ' + conn);
+    if (!/http:\/\/127\.0\.0\.1:\d+\s*$/.test(conn)) throw new Error('CSP connect-src must end with the licence server: ' + conn);
+    await fakeServer(65);
     await page.evaluate(() => { window.__update = { canInstall: true, build: 60 }; localStorage.removeItem('fl.updateCheck'); });
     await page.click('#nav [data-tab=settings]');
     await page.click('[data-st=about]').catch(() => {});
@@ -395,6 +392,8 @@ const FAKE = () => {
     if (await page.evaluate(() => document.getElementById('upFill').style.width) !== '100%') throw new Error('progress bar did not fill');
     const inst = (await calls('installUpdate')).pop();
     if (!inst || inst.url !== APK) throw new Error('installUpdate not called with the APK url: ' + JSON.stringify(inst));
+    const asked = await page.evaluate(() => window.__updateAsked);
+    if (asked.length !== 1 || asked[0].method !== 'POST' || !/^Bearer .+/.test(asked[0].auth)) throw new Error('update check must be one POST with the device token: ' + JSON.stringify(asked));
     await page.keyboard.press('Escape'); await sleep(300);
     // "already latest" when the installed build is not older
     await page.evaluate(() => { window.__update.build = 65; localStorage.removeItem('fl.updateCheck'); document.querySelectorAll('.toast').forEach((x) => x.remove()); });
@@ -412,45 +411,23 @@ const FAKE = () => {
     await page.click('#upGo');
     await page.waitForFunction(() => window.__native.calls.filter((c) => c.method === 'installUpdate').length >= 2, null, { timeout: 4000 });
     await page.keyboard.press('Escape'); await sleep(200);
-    ok('in-app update: checks GitHub, generic "update available" (no build numbers or seller notes), downloads with a progress bar, hands the APK to Android; asks to allow installs first when needed; says "latest" when up to date');
+    ok('in-app update: asks the FaceLedger server (never GitHub), generic "update available" (no build numbers or seller notes), downloads with a progress bar, hands the APK to Android; asks to allow installs first when needed; says "latest" when up to date');
 
-    // 13. anonymous, de-identified usage stats: counts only, never customer names/phones; opt-out works
+    // 13. FaceLedger Online sends no usage stats: there is no endpoint in the build, nothing is offered or sent
     await page.evaluate(() => {
       window.__stats = [];
-      window.FL_STATS = { url: 'https://script.google.com/macros/s/TEST/exec', token: 'tok' };
-      if (!window.__sfetch) { window.__sfetch = window.fetch; window.fetch = (u, o) => { if (String(u).includes('script.google.com')) { try { window.__stats.push(JSON.parse(o.body)); } catch (e) {} return Promise.resolve(new Response('', { status: 200 })); } return window.__sfetch(u, o); }; }
-      localStorage.removeItem('fl.statsSent'); localStorage.removeItem('fl.statsNoticed'); localStorage.setItem('fl.errlog', '[]');
-      window.__fl.S.app.local.statsOff = false;
+      if (!window.__sfetch) { window.__sfetch = window.fetch; window.fetch = (u, o) => { if (!String(u).startsWith('http://127.0.0.1:') && !/^(data|blob):/.test(String(u))) window.__stats.push(String(u)); return window.__sfetch(u, o); }; }
+      localStorage.removeItem('fl.statsSent'); localStorage.removeItem('fl.statsNoticed');
     });
-    // first call: shows the one-time notice, sends nothing
-    await page.evaluate(() => window.__fl.maybeSendStats());
-    await page.waitForSelector('#dlg[open]');
-    if (!/improve FaceLedger/i.test(await page.textContent('#dlg'))) throw new Error('stats notice not shown');
-    if (await page.evaluate(() => window.__stats.length)) throw new Error('stats sent before the notice was acknowledged');
-    await page.click('#dlg .dlg-foot .primary'); await sleep(200);
-    // second call: sends the de-identified payload
-    await page.evaluate(() => window.__fl.maybeSendStats());
-    await page.waitForFunction(() => window.__stats.length === 1, null, { timeout: 4000 });
-    const body = await page.evaluate(() => window.__stats[0]);
-    const raw = JSON.stringify(body);
-    // Karim / Rahim were created earlier with phones 01711223344 / 01811223344
-    for (const leak of ['Karim', 'Rahim', '01711223344', '01811223344', 'Miniket Rice']) if (raw.includes(leak)) throw new Error('stats payload leaked PII: ' + leak);
-    if (!(body.token === 'tok' && typeof body.customers === 'number' && body.sales30 && typeof body.dueTotal === 'number' && body.aging && Array.isArray(body.categories))) throw new Error('stats payload shape: ' + raw.slice(0, 300));
-    if (body.installId == null) throw new Error('stats missing installId');
-    // sending again within the day does nothing
+    if (await page.evaluate(() => window.FL_STATS != null)) throw new Error('the build must not carry a stats endpoint');
     await page.evaluate(() => window.__fl.maybeSendStats());
     await sleep(300);
-    if (await page.evaluate(() => window.__stats.length) !== 1) throw new Error('stats sent twice in one day');
-    // opt-out stops it
-    await page.evaluate(() => { localStorage.removeItem('fl.statsSent'); window.__fl.S.app.local.statsOff = true; });
-    await page.evaluate(() => window.__fl.maybeSendStats());
-    await sleep(300);
-    if (await page.evaluate(() => window.__stats.length) !== 1) throw new Error('opt-out did not stop stats');
-    // the Privacy screen shows the toggle, reflecting opt-out
+    if (await page.$('#dlg[open]')) throw new Error('no stats notice should be shown');
+    if (await page.evaluate(() => window.__stats.length)) throw new Error('something was sent: ' + JSON.stringify(await page.evaluate(() => window.__stats)));
     await page.click('#nav [data-tab=settings]'); await page.click('[data-st=privacy]');
-    await page.waitForSelector('#statsOn');
-    if (await page.evaluate(() => document.getElementById('statsOn').checked)) throw new Error('toggle should be off after opt-out');
-    ok(`anonymous stats: one-time notice first; then a de-identified payload (${Object.keys(body).length} fields, counts only, no names/phones); once a day; opt-out and the Privacy toggle both stop it`);
+    await page.waitForSelector('#hideAmt');
+    if (await page.$('#statsOn')) throw new Error('the Privacy screen should not offer a stats switch');
+    ok('no usage stats: no endpoint in the build, no notice, nothing sent, no switch on the Privacy screen');
 
     // 14. pictures in Reports (top items, who owe, slow payers, by staff) and a staff photo from the gallery
     await page.keyboard.press('Escape').catch(() => {});
@@ -517,20 +494,24 @@ const FAKE = () => {
     await page.waitForSelector('#v-reports .hero2', { timeout: 10000 });
     ok('sales and credit first: two large tiles in Reports, "Customers who owe" on top with one-tap Receive payment, and today\'s line on the counter opens Reports');
 
-    // 15. update check: at every start and hourly; "Later" leaves a line with an Update button instead of asking again
-    await fakeGithub(99);
+    // 15. update check: when the app opens and at most every 6 hours; "Later" leaves a line with an Update button instead of asking again
+    await fakeServer(99);
     await page.evaluate(() => { window.__update = { canInstall: true, build: 60 }; localStorage.removeItem('fl.updateCheck'); window.__fl.S.updateAsked = null; });
     await page.evaluate(() => window.__fl.maybeCheckUpdate(false));
     await page.waitForSelector('#dlg[open] #upGo');
     await page.click('#dlg [data-close]'); await sleep(300);
     await page.waitForSelector('#updNow');
-    await page.evaluate(() => window.__fl.maybeCheckUpdate(false, true)); // the hourly check
+    await page.evaluate(() => window.__fl.maybeCheckUpdate(false, true)); // a timed check, less than 6 hours later
     await sleep(500);
-    if (await page.$('#dlg[open]')) throw new Error('the hourly check must not ask again after "Later"');
+    if ((await page.evaluate(() => window.__updateAsked.length)) !== 1) throw new Error('the server must not be asked again within 6 hours');
+    await page.evaluate(() => { localStorage.setItem('fl.updateCheck', String(Date.now() - 6 * 3600000 - 1000)); return window.__fl.maybeCheckUpdate(false, true); }); // 6 hours later
+    await sleep(500);
+    if ((await page.evaluate(() => window.__updateAsked.length)) !== 2) throw new Error('after 6 hours the server should be asked again');
+    if (await page.$('#dlg[open]')) throw new Error('the timed check must not ask again after "Later"');
     await page.click('#updNow');
     await page.waitForSelector('#dlg[open] #upGo');
     await page.click('#dlg [data-close]'); await sleep(200);
-    ok('update check: runs at start and hourly; after "Later" a line with an Update button stays, without asking again');
+    ok('update check: when the app opens and at most every 6 hours; after "Later" a line with an Update button stays, without asking again');
 
     if (errs.length) throw new Error('page errors: ' + errs.join(' | '));
     console.log('DUES WATCH TEST PASSED');

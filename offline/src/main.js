@@ -1,32 +1,32 @@
 /*
- * window.fl for the single-file offline app.
+ * window.fl for FaceLedger Online (the single-file app with an online login).
  *
  * Runs the same backend as the desktop and web apps, but:
  *  - the database is SQLite (sql.js) kept in memory and saved to the browser's
  *    IndexedDB after every change, alternating between two slots so a crash or
  *    power cut in the middle of a save can never destroy the last good copy
- *  - licences are seller-signed keys checked offline (no server at all)
+ *  - the shop logs in with an email and password; the licence server (online.config.json) answers
+ *    with a signed licence, checked with the public key built into this app. The server handles
+ *    login, licences and app updates ONLY: customers, photos, face data and sales never leave the device
  *  - only one tab may have the app open (Web Locks), so two tabs can't overwrite each other
  */
 import initSqlJs from 'sql.js/dist/sql-wasm.js';
-import nacl from 'tweetnacl';
 import { LocalDB } from '../../desktop/src/main/db.js';
 import { createBackend } from '../../desktop/src/main/backend.js';
-import { createOfflineLicence } from '../../desktop/src/main/offline-licence.js';
-import { createGuard, protect } from './guard.js';
+import ONLINE from '../online.config.json';
 import VaultCrypto from '../../shared/vault-crypto.js';
 import { createBackground, nativeDevice as nativeApp } from './background.js';
 import { createCameraManager } from './cameras.js';
 import { createBiometric } from './biometric.js';
 
-const SELLER = window.FL_SELLER || null; // filled in by the seller's Key Generator
+const CHECK_IN_MS = 10 * 60e3; // licence check-in: when the app opens, then every 10 minutes while it is open
 const VERSION = window.FL_VERSION || 'offline';
 const listeners = new Map();
 const emit = (event, ...args) => { for (const cb of listeners.get(event) || []) { try { cb(...args); } catch (e) { console.error(e); } } };
 const log = { info: (...a) => console.log(...a), warn: (...a) => console.warn(...a), error: (...a) => console.error(...a) };
 
 // ---------- IndexedDB slots ----------
-const IDB = 'faceledger-offline';
+const IDB = 'faceledger-online'; // its own store: never the offline app's data
 function idb() {
   return new Promise((ok, no) => {
     const r = indexedDB.open(IDB, 1);
@@ -112,11 +112,12 @@ window.addEventListener('pagehide', () => { if (dirty) save(); });
 window.addEventListener('beforeunload', (e) => { if (dirty || saving) { save(); e.preventDefault(); e.returnValue = ''; } });
 
 // ---------- start ----------
-let backend = null, licence = null, SQL = null;
+let backend = null, SQL = null, lastCheckIn = 0;
+listeners.set('sync-status', new Set([(s) => { if (s && s.state !== 'syncing') lastCheckIn = Date.now(); }]));
 const ready = (async () => {
   if (navigator.locks) {
     const got = await new Promise((resolve) => {
-      navigator.locks.request('faceledger-offline-app', { ifAvailable: true }, (lock) => { resolve(!!lock); return lock ? new Promise(() => {}) : undefined; });
+      navigator.locks.request('faceledger-online-app', { ifAvailable: true }, (lock) => { resolve(!!lock); return lock ? new Promise(() => {}) : undefined; });
     });
     if (!got) throw Object.assign(new Error('FaceLedger is already open in another tab or window. Close it there, then reload this page.'), { code: 'other_tab' });
   }
@@ -145,21 +146,15 @@ const ready = (async () => {
   if (!localDb) { driver = new SqlJsDriver(SQL, null, markDirty); localDb = new LocalDB(driver); }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
-  licence = createOfflineLicence({
-    db: localDb, nacl,
-    publicKey: SELLER && SELLER.publicKey ? SELLER.publicKey : null,
-    trialDays: SELLER ? +SELLER.trialDays || 0 : 0,
-    randomBytes: (n) => crypto.getRandomValues(new Uint8Array(n)),
-    clockStore: { get: () => localStorage.getItem('fl.c'), set: (v) => localStorage.setItem('fl.c', String(v)) },
-  });
+  // Online mode: the licence comes from the server after an email + password login and is verified
+  // with the baked-in key. `licenceOnly` keeps every row on this device (nothing is ever uploaded).
   backend = createBackend({
-    db: localDb, config: {}, appVersion: VERSION, platform: 'offline', emit, log,
-    newId: () => crypto.randomUUID(), offline: true, licenceProvider: licence,
-    seller: SELLER ? { name: SELLER.name || '', phone: SELLER.phone || '' } : null,
+    db: localDb, config: { serverUrl: ONLINE.serverUrl, licencePublicKey: ONLINE.licencePublicKey },
+    appVersion: VERSION, platform: 'offline', emit, log,
+    newId: () => crypto.randomUUID(), offline: false, licenceOnly: true,
   });
   Object.assign(backend.handlers, platformHandlers());
   createBiometric({ backend }).install(); // fingerprint unlock (phone app)
-  protect(backend, createGuard({ db: localDb, seller: SELLER }));
   // Wi-Fi/IP cameras: start/stop readers whenever the camera list changes
   bg = createBackground({ backend, emit });
   cams = createCameraManager({ emit, getCameras: () => backend.localSettings().cameras, keepInBackground: () => bg.watching() });
@@ -168,6 +163,12 @@ const ready = (async () => {
   await bg.start();
   cams.sync();
   await save();
+  // licence check-in: once now (the app was opened), then every 10 minutes while it is open
+  backend.sync.start(CHECK_IN_MS);
+  // Android pauses timers while the app is put away: coming back after more than 10 minutes checks in at once
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && Date.now() - lastCheckIn > CHECK_IN_MS) backend.sync.syncNow();
+  });
   setInterval(() => backend.pushState(), 10 * 60e3); // licence countdown, backup reminder
   setTimeout(() => autoBackup.run({ reason: 'start' }), 5000);
   setInterval(() => autoBackup.run({ reason: 'timer' }), 60 * 60e3); // hourly
@@ -177,8 +178,8 @@ const ready = (async () => {
 // Writes ONE file, FaceLedger-backup.db, replaced about every hour (and when the app is put away) whenever
 // something changed. The dated FaceLedger-auto-YYYY-MM-DD.db files older builds wrote are removed after a good write.
 const autoBackup = {
-  FILE: 'FaceLedger-backup.db',
-  OLD: /^FaceLedger-auto-\d{4}-\d{2}-\d{2}\.db$/,
+  FILE: 'FaceLedgerOnline-backup.db', // its own name: the offline app may keep FaceLedger-backup.db in the same folder
+  OLD: /^FaceLedgerOnline-auto-\d{4}-\d{2}-\d{2}\.db$/,
   async meta() { return (await idbGet(store, 'autoBackupMeta').catch(() => null)) || {}; },
   async setMeta(patch) { const m = { ...(await this.meta()), ...patch }; await idbPut(store, 'autoBackupMeta', m); return m; },
   async dir() { return idbGet(store, 'backupDir').catch(() => null); },
@@ -237,7 +238,7 @@ const autoBackup = {
         // Android: written natively beside the old file, checked, then swapped in; old dated files removed
         let bin = '';
         for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-        await nativeApp().nativePromise('FLDevice', 'backupWrite', { uri: dir.uri, name, base64: btoa(bin), keep: 0 });
+        await nativeApp().nativePromise('FLDevice', 'backupWrite', { uri: dir.uri, name, base64: btoa(bin), keep: 0, pattern: this.OLD.source }); // never the offline app's files
         await this.setMeta({ last: Date.now(), file: name, size: bytes.length, error: '' });
         emit('auto-backup', await this.status());
         return this.status();
@@ -435,7 +436,7 @@ function platformHandlers() {
       localDb.kvSet('backup.lastExport', Date.now());
       await flushAll();
       const shop = (backend.svc.getSettings().shop.name || 'shop').replace(/[^\wঀ-৿-]+/g, '-').slice(0, 40);
-      const name = `FaceLedger-backup-${shop}-${new Date().toISOString().slice(0, 10)}.db`;
+      const name = `FaceLedgerOnline-backup-${shop}-${new Date().toISOString().slice(0, 10)}.db`;
       download(new Blob([driver.export()], { type: 'application/octet-stream' }), name);
       backend.pushState();
       return name;
@@ -451,11 +452,13 @@ function platformHandlers() {
         test = new LocalDB(new SqlJsDriver(SQL, bytes, () => {}));
         if (test.get("SELECT COUNT(*) n FROM sqlite_master WHERE name IN ('customers','entries','kv')").n !== 3) throw new Error('x');
       } catch (e) { throw err('This file is not a FaceLedger backup.'); }
-      // the licence belongs to THIS device, not to the backup file
-      // — everything else comes back from the file, including this-device settings (cameras with their
-      // address/user/password, theme, printer, recognition). Only a backup with no settings keeps this device's.
-      const keep = ['offline.installId', 'offline.keys', 'offline.firstRun', 'clock.maxSeen'].map((k) => [k, localDb.kvGet(k)]);
-      for (const [k, v] of keep) if (v != null) test.kvSet(k, v);
+      // the login and licence belong to THIS device, not to the backup file (which may come from another
+      // device, or from the offline app) — everything else comes back from the file, including this-device
+      // settings (cameras with their address/user/password, theme, printer, recognition). Only a backup with
+      // no settings keeps this device's.
+      const DEVICE_KEYS = ['device.localId', 'device.id', 'device.token', 'licence', 'shop', 'account.email', 'account.signedOut', 'sync.cursor', 'sync.lastOk'];
+      for (const k of [...DEVICE_KEYS, 'licence.publicKey', 'device.revoked', 'offline.installId', 'offline.keys', 'offline.firstRun', 'clock.maxSeen']) test.kvDel(k);
+      for (const k of DEVICE_KEYS) { const v = localDb.kvGet(k); if (v != null) test.kvSet(k, v); }
       if (test.kvGet('local.settings') == null && localDb.kvGet('local.settings') != null) test.kvSet('local.settings', localDb.kvGet('local.settings'));
       test.kvDel('backup.lastExport');
       const merged = test.db.export();

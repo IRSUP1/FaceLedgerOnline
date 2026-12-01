@@ -14,7 +14,7 @@ const VIDEO = path.resolve(process.argv[2]);
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fl-wifi-'));
 const OUT = path.join(__dirname, 'out'); fs.mkdirSync(OUT, { recursive: true });
 const APP = path.join(TMP, 'FaceLedger.htm');
-personalise(path.join(__dirname, '..', 'dist', 'FaceLedger-template.htm'), APP, { trialDays: 7, name: 'Rafiq Tech' });
+personalise(null, APP, { trialDays: 7, name: 'Rafiq Tech' });
 const until = async (page, fn, arg, ms, what) => { const end = Date.now() + ms; while (Date.now() < end) { if (await page.evaluate(fn, arg).catch(() => false)) return; await new Promise((r) => setTimeout(r, 400)); } throw new Error('timed out: ' + what); };
 const ok = (m) => console.log('  ✓ ' + m);
 // the same bundled ffmpeg the desktop app and camera bridge ship with

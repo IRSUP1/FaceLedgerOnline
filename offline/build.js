@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /*
- * Builds the offline edition:
- *   dist/FaceLedger-template.htm      ONE file: screens + rules + database engine + face models.
- *                                      Not usable by shops until the seller personalises it in the Key Generator.
- *   dist/FaceLedger-KeyGenerator.htm  The seller's private tool: creates seller keys, personalises
- *                                      the shop app, issues 30-day keys, keeps a register of shops.
+ * Builds FaceLedger Online:
+ *   dist/FaceLedgerOnline.htm   ONE file: screens + rules + database engine + face models.
+ *                               The shop logs in with an email and password; the licence server and
+ *                               its public key (online.config.json) are built into the scrambled engine.
  *
  *   node build.js
+ *
+ * Tests only: FL_ONLINE_TEST_CONFIG=<file.json> builds dist/FaceLedgerOnline-test.htm against a
+ * stand-in server and key instead. That file is never packaged into the app.
  */
 'use strict';
 const fs = require('fs');
@@ -18,10 +20,15 @@ const DESK = path.join(ROOT, 'desktop', 'src');
 const OUT = path.join(__dirname, 'dist');
 const NM = path.join(__dirname, 'node_modules');
 const pkg = require('./package.json');
+const CONFIG_FILE = path.join(__dirname, 'online.config.json');
+const TEST_CONFIG = process.env.FL_ONLINE_TEST_CONFIG ? path.resolve(process.env.FL_ONLINE_TEST_CONFIG) : '';
+const config = JSON.parse(fs.readFileSync(TEST_CONFIG || CONFIG_FILE, 'utf8'));
+const serverOrigin = new URL(config.serverUrl).origin;
+if (!TEST_CONFIG && !/^https:\/\//.test(config.serverUrl)) throw new Error('online.config.json: serverUrl must be https');
+if (Buffer.from(String(config.licencePublicKey || ''), 'base64').length !== 32) throw new Error('licencePublicKey must be a base64 32-byte Ed25519 public key');
+const OUT_NAME = TEST_CONFIG ? 'FaceLedgerOnline-test.htm' : 'FaceLedgerOnline.htm';
 const read = (p) => fs.readFileSync(p, 'utf8');
 const JavaScriptObfuscator = require('javascript-obfuscator');
-// The hidden copy of the seller key is written into this string by the Key Generator, so it must stay findable.
-const SLOT = /const SLOT = '([^']+)'/.exec(fs.readFileSync(path.join(__dirname, 'src', 'guard.js'), 'utf8'))[1];
 
 /** Scramble the engine (rules, licence and the hidden check) so it is hard to read or patch. */
 function scramble(code) {
@@ -31,7 +38,7 @@ function scramble(code) {
     stringArray: true, stringArrayEncoding: ['base64'], stringArrayThreshold: 1, stringArrayRotate: true, stringArrayShuffle: true,
     identifierNamesGenerator: 'hexadecimal', renameGlobals: false,
     controlFlowFlattening: false, deadCodeInjection: false, debugProtection: false, // keep it fast and CSP-safe (no eval)
-    reservedStrings: ['^' + SLOT + '$'], target: 'browser', seed: 0,
+    target: 'browser', seed: 0,
   }).getObfuscatedCode();
 }
 async function minify(code) { return (await esbuild.transform(code, { minify: true, target: 'chrome100', legalComments: 'none' })).code; }
@@ -55,6 +62,8 @@ async function bundle(entry, globalName) {
   const r = await esbuild.build({
     entryPoints: [entry], bundle: true, write: false, format: 'iife', globalName, platform: 'browser',
     target: ['chrome100', 'edge100'], minify: true, legalComments: 'none', logLevel: 'warning', nodePaths: [NM],
+    // tests build against a stand-in server: swap the config module, never the real file
+    plugins: TEST_CONFIG ? [{ name: 'test-config', setup(b) { b.onLoad({ filter: /online\.config\.json$/ }, () => ({ contents: JSON.stringify(config), loader: 'json' })); } }] : [],
     alias: { fs: shim('empty.js'), 'node:fs': shim('empty.js'), path: shim('empty.js'), 'node:path': shim('empty.js'), 'node:sqlite': shim('empty.js'), 'node:crypto': shim('crypto.js'), crypto: shim('crypto.js') },
     inject: [shim('buffer-global.js')],
   });
@@ -71,7 +80,6 @@ async function main() {
     models[name] = { manifest: JSON.parse(read(path.join(fa, 'model', `${name}_model-weights_manifest.json`))), bin: b64(path.join(fa, 'model', `${name}_model.bin`)) };
   }
   const engine = scramble(await bundle(path.join(__dirname, 'src', 'main.js')));
-  if (engine.split(SLOT).length !== 2) throw new Error('hidden key slot lost during scrambling');
   // Fonts travel inside the file (the app is offline): Inter for Latin text, Noto Sans Bengali for Bangla.
   // Inter is listed first in font-family; Bangla letters (and the ৳ sign) fall through to Noto.
   const FONTS = path.join(__dirname, 'fonts');
@@ -81,7 +89,8 @@ async function main() {
     face('Noto Sans Bengali', `noto-sans-bengali-bengali-${w}-normal.woff2`, w, 'U+0951-0952,U+0964-0965,U+0980-09FE,U+1CD0,U+1CD2,U+1CD5-1CD6,U+1CD8,U+1CE1,U+1CEA,U+1CED,U+1CF2,U+1CF5-1CF7,U+200C-200D,U+20B9,U+25CC,U+A8F1'),
   ].join('\n')).join('\n');
   const css = fontCss + '\n' + read(path.join(DESK, 'renderer', 'styles.css'));
-  const csp = "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src 'self' data:; media-src blob: mediastream:; connect-src 'self' data: blob: http://127.0.0.1:47321 https://api.github.com https://script.google.com https://script.googleusercontent.com; frame-src 'self' data: blob: about:; worker-src blob:; base-uri 'none'";
+  // the only internet address the page may talk to is the licence server (login, licence check-in, update check)
+  const csp = `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src 'self' data:; media-src blob: mediastream:; connect-src 'self' data: blob: http://127.0.0.1:47321 ${serverOrigin}; frame-src 'self' data: blob: about:; worker-src blob:; base-uri 'none'`;
   const app = [
     '<!DOCTYPE html>',
     '<html lang="bn">',
@@ -89,7 +98,7 @@ async function main() {
     '<meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="${csp}">`,
     '<meta name="viewport" content="width=device-width,initial-scale=1">',
-    '<title>FaceLedger</title>',
+    '<title>FaceLedger Online</title>',
     `<style>\n${css}\n</style>`,
     '</head>',
     '<body>',
@@ -97,8 +106,7 @@ async function main() {
     '<div id="toasts"></div>',
     '<dialog id="dlg"><form id="dlgForm" method="dialog"></form></dialog>',
     '<datalist id="productList"></datalist>',
-    // the seller's Key Generator replaces the next line with the seller's public key, name and phone
-    `<script>window.FL_VERSION = ${JSON.stringify(pkg.version)};\nwindow.FL_SELLER = null; /*__FL_SELLER__*/\nwindow.FL_STATS = null; /*__FL_STATS__*/</script>`,
+    `<script>window.FL_VERSION = ${JSON.stringify(pkg.version)};</script>`,
     script(`window.FL_SQL_WASM = "${b64(path.join(NM, 'sql.js', 'dist', 'sql-wasm.wasm'))}";`),
     script(`window.FL_EMBEDDED_MODELS = ${JSON.stringify(models)};`),
     // CPU face engine for the Android app: unlike the GPU engine it keeps working with the app in the
@@ -114,16 +122,7 @@ async function main() {
     '</body>',
     '</html>',
   ].join('\n');
-  if (!app.includes('window.FL_SELLER = null; /*__FL_SELLER__*/')) throw new Error('placeholder missing');
-  fs.writeFileSync(path.join(OUT, 'FaceLedger-template.htm'), app);
-
-  // ---------- seller's key generator ----------
-  let kg = read(path.join(__dirname, 'keygen', 'keygen.html'));
-  const libs = [read(path.join(NM, 'tweetnacl', 'nacl-fast.min.js')), read(path.join(DESK, 'shared', 'offline-key.js')), read(path.join(DESK, 'shared', 'phone.js')), read(path.join(__dirname, 'keygen', 'keygen.js'))];
-  kg = kg.replace('<!--SCRIPTS-->', () => libs.map(script).join('\n')).replace('__VERSION__', pkg.version);
-  fs.writeFileSync(path.join(OUT, 'FaceLedger-KeyGenerator.htm'), kg);
-
-  const mb = (f) => (fs.statSync(path.join(OUT, f)).size / 1048576).toFixed(1) + ' MB';
-  console.log(`built dist/FaceLedger-template.htm (${mb('FaceLedger-template.htm')}) and dist/FaceLedger-KeyGenerator.htm (${mb('FaceLedger-KeyGenerator.htm')})`);
+  fs.writeFileSync(path.join(OUT, OUT_NAME), app);
+  console.log(`built dist/${OUT_NAME} (${(fs.statSync(path.join(OUT, OUT_NAME)).size / 1048576).toFixed(1)} MB) for ${serverOrigin}${TEST_CONFIG ? '  [TEST BUILD: not for shops]' : ''}`);
 }
 main().catch((e) => { console.error(e); process.exit(1); });

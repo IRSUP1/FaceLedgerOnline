@@ -8,6 +8,7 @@ const { Session } = require('./auth');
 const { Service } = require('./service');
 const { SyncClient } = require('./sync');
 const licence = require('../shared/licence');
+const OfflineKey = require('../shared/offline-key');
 
 // a camera stream's picture size and rate, as measured on the phone
 const resInfo = (r) => (r && Number.isInteger(r.w) && Number.isInteger(r.h) && r.w > 0 && r.w <= 8192 && r.h > 0 && r.h <= 8192
@@ -29,7 +30,7 @@ const DEFAULT_LOCAL = {
   background: { watch: true, notify: 'due', newFaces: true }, // notify: 'all' | 'due' | 'off'
 };
 
-const QUIET_CODES = ['bad_pin', 'invalid', 'locked', 'consent', 'licence', 'forbidden', 'opt_out', 'not_logged_in', 'offline', 'bad_credentials', 'device_limit'];
+const QUIET_CODES = ['bad_pin', 'invalid', 'locked', 'consent', 'licence', 'forbidden', 'opt_out', 'not_logged_in', 'offline', 'bad_credentials', 'device_limit', 'suspended', 'device_revoked', 'bad_signature', 'server_error'];
 
 /**
  * @param {object} o
@@ -40,9 +41,16 @@ const QUIET_CODES = ['bad_pin', 'invalid', 'locked', 'consent', 'licence', 'forb
  * @param {(event:string, ...args)=>void} o.emit   send an event to the UI
  * @param {object} o.log
  * @param {object} [o.fetchImpl]
+ * @param {boolean} [o.licenceOnly]  FaceLedger Online: the server does login, licence and updates only;
+ *                                   shop data stays on the device and is never uploaded
  */
-function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl, newId, offline = false, licenceProvider = null, seller = null }) {
+function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl, newId, offline = false, licenceProvider = null, seller = null, licenceOnly = false }) {
   const sess = new Session();
+  if (licenceOnly) {
+    if (offline || licenceProvider) throw new Error('licenceOnly cannot be combined with the offline key licence');
+    if (!config || !config.serverUrl || !config.licencePublicKey) throw new Error('licenceOnly needs serverUrl and licencePublicKey in the app config');
+    db.disableSync(); // no row is ever marked for upload
+  }
   if (!db.kvGet('device.localId')) db.kvSet('device.localId', newId());
   const deviceId = () => db.kvGet('device.id') || db.kvGet('device.localId');
   let syncClient = null, purgeTimer = null;
@@ -50,7 +58,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
   const svc = new Service(db, {
     session: sess, deviceId, log,
     licenceState: () => licenceStatus().state,
-    onChange: (tables) => { emit('data-changed', tables); if (syncClient) syncClient.poke(); },
+    onChange: (tables) => { emit('data-changed', tables); if (syncClient && !licenceOnly) syncClient.poke(); },
   });
 
   function licenceStatus() {
@@ -58,9 +66,30 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     if (db.kvGet('device.revoked')) return { state: 'readonly', reason: 'revoked' };
     const lic = db.kvGet('licence');
     if (!lic) return { state: 'none' };
-    const key = config.licencePublicKey || db.kvGet('licence.publicKey');
-    if (!licence.verify(lic, key)) return { state: 'readonly', reason: 'invalid' };
-    return { ...licence.status(lic), shopName: lic.payload.shopName, plan: lic.payload.plan };
+    // FaceLedger Online: only the key built into the app counts, never one a server sent
+    const key = licenceOnly ? config.licencePublicKey : (config.licencePublicKey || db.kvGet('licence.publicKey'));
+    if (!licence.verify(lic, key)) return { state: 'readonly', reason: 'invalid', ...(licenceOnly ? planOf(null) : {}) };
+    if (licenceOnly && lic.payload.deviceId !== db.kvGet('device.id')) return { state: 'readonly', reason: 'invalid', ...planOf(null) };
+    return { ...licence.status(lic, licenceOnly ? trustedNow() : Date.now()), shopName: lic.payload.shopName, plan: lic.payload.plan, ...(licenceOnly ? planOf(lic.payload) : {}) };
+  }
+  // FaceLedger Online: setting the device's date back must not stretch a licence. The latest time this
+  // device has seen is remembered (at most one write an hour) and used when the clock shows an earlier
+  // one. Every successful check-in replaces it with the server's time, so a clock that was once wrongly
+  // set ahead is forgiven as soon as the device is online.
+  function trustedNow() {
+    const now = Date.now(), seen = db.kvGet('clock.maxSeen', 0) || 0;
+    if (now > seen + 3600e3) { db.kvSet('clock.maxSeen', now); return now; }
+    return Math.max(now, seen);
+  }
+  // What the plan unlocks. The screens hide what `features` does not list, so it must always be sent:
+  // without it everything would be unlocked. A licence that names no features gets its plan's standard
+  // set, and an unknown plan gets the basic one.
+  function planOf(p) {
+    const name = p && Object.prototype.hasOwnProperty.call(OfflineKey.FEATURES, p.plan) ? p.plan : 'basic';
+    const f = p && p.features && typeof p.features === 'object' && !Array.isArray(p.features) ? p.features : OfflineKey.FEATURES[name];
+    const features = {};
+    for (const k of Object.keys(f)) if (f[k] === true) features[k] = true;
+    return { plan: name, tierName: name, features };
   }
 
   function localSettings() {
@@ -87,6 +116,8 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
       version: appVersion, platform,
       activated: offline || !!db.kvGet('device.token'),
       offline, seller,
+      online: licenceOnly, // FaceLedger Online: email login + licence from the server, data on this device only
+      account: licenceOnly ? { email: db.kvGet('account.email', ''), signedOut: db.kvGet('account.signedOut', '') } : null,
       deviceId: deviceId(),
       shop: db.kvGet('shop'),
       licence: licenceStatus(),
@@ -106,12 +137,16 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     onStatus: (s) => emit('sync-status', s),
     onChanged: (tables) => { emit('data-changed', tables); if (tables.includes('staff')) pushState(); },
     onLicence: () => pushState(),
+    onSignedOut: () => { sess.lock(); pushState(); },
+    licenceOnly,
   });
 
   const handlers = {
     'app.state': () => appState(),
     'activation.activate': async (a) => {
-      const shop = await syncClient.activate({ shopCode: String(a.shopCode || '').trim(), activationKey: String(a.activationKey || ''), deviceName: String(a.deviceName || 'Shop device').slice(0, 80) });
+      const shop = await syncClient.activate({
+        email: String(a.email || '').trim().slice(0, 200), password: String(a.password || ''),
+        shopCode: String(a.shopCode || '').trim(), activationKey: String(a.activationKey || ''), deviceName: String(a.deviceName || 'Shop device').slice(0, 80) });
       db.kvDel('device.revoked');
       await syncClient.syncNow(); // pull existing staff/customers if this shop already has data
       pushState();
@@ -182,6 +217,24 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     },
     'bridge.token': () => { sess.require('customer.view'); return { token: db.kvGet('device.token'), serverUrl: config.serverUrl }; },
   };
+  if (licenceOnly) {
+    // this server has no camera bridges, and the device token is never handed to the screens
+    for (const k of ['bridge.pairCode', 'bridge.remove', 'bridge.list', 'bridge.token', 'sync.errors']) delete handlers[k];
+    handlers['bridge.list'] = () => [];
+    // the shop account's password (the owner's job); neither password is kept on the device
+    handlers['account.changePassword'] = async (a) => {
+      if (!(sess.staff && !sess.locked && sess.staff.role === 'owner')) throw Object.assign(new Error('Only the owner can change the account password'), { code: 'forbidden' });
+      const email = String(a.email || db.kvGet('account.email', '') || '').trim().slice(0, 200);
+      const password = String(a.password || ''), newPassword = String(a.newPassword || '');
+      if (!email || !password) throw Object.assign(new Error('Enter your email and current password.'), { code: 'invalid' });
+      if (newPassword.trim().length < 8) throw Object.assign(new Error('The new password needs at least 8 characters.'), { code: 'invalid' });
+      const r = await syncClient.changePassword({ email, password, newPassword });
+      svc.audit('account.password', '', {});
+      return r;
+    };
+    // app update: the server answers { build, name, notes, url, size }
+    handlers['update.check'] = () => syncClient.checkUpdate();
+  }
   if (licenceProvider) {
     handlers['licence.apply'] = ({ key }) => { const st = licenceProvider.apply(key); svc.audit('licence.apply', '', { until: st.validUntil }); pushState(); return st; };
     handlers['licence.info'] = () => licenceProvider.info();

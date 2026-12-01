@@ -22,10 +22,20 @@ function sign(payload, privateKeyPem) {
   return { payload, sig };
 }
 
+// The public key may be a PEM (desktop/server) or the raw 32-byte Ed25519 key in base64 (FaceLedger Online).
+function keyPem(key) {
+  const k = String(key || '').trim();
+  if (/^[A-Za-z0-9+/]{43}=$/.test(k)) {
+    const der = Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(k, 'base64')]);
+    return '-----BEGIN PUBLIC KEY-----\n' + der.toString('base64') + '\n-----END PUBLIC KEY-----\n';
+  }
+  return k;
+}
+
 function verify(licence, publicKeyPem) {
   try {
     if (!licence || !licence.payload || !licence.sig) return false;
-    return crypto.verify(null, Buffer.from(canonical(licence.payload)), crypto.createPublicKey(publicKeyPem), Buffer.from(licence.sig, 'base64'));
+    return crypto.verify(null, Buffer.from(canonical(licence.payload)), crypto.createPublicKey(keyPem(publicKeyPem)), Buffer.from(licence.sig, 'base64'));
   } catch (e) {
     return false;
   }

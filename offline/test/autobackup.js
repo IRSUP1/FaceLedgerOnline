@@ -23,7 +23,7 @@ const HOME = path.join(TMP, 'home');
 const FOLDER = path.join(HOME, 'Documents'); // the dialog opens in Home; first row is Documents
 fs.mkdirSync(FOLDER, { recursive: true });
 const APP = path.join(TMP, 'FaceLedger.htm');
-personalise(path.join(__dirname, '..', 'dist', 'FaceLedger-template.htm'), APP, { trialDays: 7 });
+personalise(null, APP, { trialDays: 7 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sh = (c) => { try { return execSync(c, { env: process.env }).toString().trim(); } catch (e) { return ''; } };
 const grab = (n) => sh(`/usr/local/bin/ffmpeg -loglevel error -y -f x11grab -video_size 1280x900 -i ${process.env.DISPLAY} -frames:v 1 ${path.join(OUT, n)}.png`);
@@ -72,7 +72,7 @@ async function main() {
   grab('a2-permission');
   click(792, 191); await sleep(2500);          // Allow
   grab('a3-allowed');
-  const files = fs.readdirSync(FOLDER).filter((f) => /^FaceLedger-backup\.db$/.test(f));
+  const files = fs.readdirSync(FOLDER).filter((f) => /^FaceLedgerOnline-backup\.db$/.test(f));
   if (files.length !== 1) throw new Error('backup files: ' + fs.readdirSync(FOLDER).join(','));
   const db = new DatabaseSync(path.join(FOLDER, files[0]), { readOnly: true });
   const c = db.prepare("SELECT name FROM customers WHERE deleted = 0").all().map((r) => r.name);

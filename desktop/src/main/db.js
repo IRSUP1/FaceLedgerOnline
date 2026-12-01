@@ -60,6 +60,16 @@ class LocalDB {
     }
     this.stmts = new Map();
     this.inTx = false;
+    this.noSync = false;
+  }
+
+  /**
+   * FaceLedger Online: shop data never leaves the device, so no row is ever marked for upload
+   * ("dirty"), nothing waits as "pending", and rows marked by an older build or a restored backup are cleared.
+   */
+  disableSync() {
+    this.noSync = true;
+    for (const t of Object.keys(TABLES)) this.db.exec(`UPDATE ${t} SET dirty = 0 WHERE dirty = 1`);
   }
 
   prep(sql) {
@@ -112,7 +122,7 @@ class LocalDB {
     const now = Date.now();
     const existing = this.get(`SELECT updated_at FROM ${table} WHERE id = ?`, row.id);
     const full = { deleted: 0, created_at: now, ...row, updated_at: Math.max(now, existing ? existing.updated_at + 1 : 0) };
-    this.writeRow(table, full, true);
+    this.writeRow(table, full, !this.noSync);
     return full;
   }
 
@@ -127,6 +137,7 @@ class LocalDB {
 
   dirtyRows(limit = 500) {
     const out = [];
+    if (this.noSync) return out;
     for (const t of Object.keys(TABLES)) {
       if (out.length >= limit) break;
       for (const r of this.all(`SELECT * FROM ${t} WHERE dirty = 1 LIMIT ?`, limit - out.length)) out.push({ t, r: this.decode(t, r) });
@@ -135,6 +146,7 @@ class LocalDB {
   }
   dirtyCount() {
     let n = 0;
+    if (this.noSync) return 0;
     for (const t of Object.keys(TABLES)) n += this.get(`SELECT COUNT(*) n FROM ${t} WHERE dirty = 1`).n;
     return n;
   }

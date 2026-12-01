@@ -205,6 +205,8 @@ public class FLDevicePlugin extends Plugin {
                 PackageInstaller installer = getContext().getPackageManager().getPackageInstaller();
                 PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
                 if (total > 0) params.setSize(total);
+                // only ever an update of THIS app: an APK of another app (e.g. the offline FaceLedger) is refused by Android
+                params.setAppPackageName(getContext().getPackageName());
                 int sessionId = installer.createSession(params);
                 session = installer.openSession(sessionId);
                 byte[] buf = new byte[65536];
