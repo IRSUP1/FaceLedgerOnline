@@ -18,8 +18,17 @@ name: Build FaceLedger Online (Android)
 #
 # Build number: the run number of this workflow (1, 2, 3 …), so it goes up with every build. To
 # start above a number already used, set the repository variable FL_BUILD_OFFSET (it is added).
+#
+# Updates: the licence server offers a build to logged-in devices only when its release here is
+# PUBLISHED (not a draft) and the file is named FaceLedger-b<build>…apk. So a build stays invisible to
+# shops until you publish its draft release (or run this workflow with "publish" ticked).
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Offer this build to shops as an update (publish the release). Leave off to keep it hidden.'
+        type: boolean
+        default: false
 
 concurrency:
   group: android-online
@@ -83,7 +92,8 @@ jobs:
           cd mobile/android
           chmod +x gradlew
           ./gradlew :app:assembleRelease --no-daemon
-          NAME="FaceLedgerOnline-$(printf 'b%03d' "$FL_BUILD")-v$(node -p "require('../../offline/package.json').version")-$(TZ=Asia/Dhaka date +%Y-%m-%d).apk"
+          # the server only recognises update files named FaceLedger-b<build>…apk
+          NAME="FaceLedger-$(printf 'b%03d' "$FL_BUILD")-Online-v$(node -p "require('../../offline/package.json').version")-$(TZ=Asia/Dhaka date +%Y-%m-%d).apk"
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/$NAME"
           echo "APK_NAME=$NAME" >> "$GITHUB_ENV"
 
@@ -106,11 +116,12 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-      # a hidden draft (never made public here): a second place to download the APK from
-      - name: Keep the APK in a draft release
+      # a hidden draft unless "publish" was ticked: the server offers only published releases to shops
+      - name: Keep the APK in a release (draft unless publish was chosen)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "build-$FL_BUILD" "$APK_NAME" --draft --target "${{ github.sha }}" \
-            --title "FaceLedger Online build $FL_BUILD (not published)" --notes "Draft only. Not published."
+          if [ "${{ inputs.publish }}" = "true" ]; then DRAFT=""; else DRAFT="--draft"; fi
+          gh release create "build-$FL_BUILD" "$APK_NAME" $DRAFT --target "${{ github.sha }}" \
+            --title "FaceLedger Online $(node -p "require('./offline/package.json').version") (build $FL_BUILD)" --notes "FaceLedger Online build $FL_BUILD."

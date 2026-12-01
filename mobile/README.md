@@ -47,7 +47,7 @@ Without the keystore the build stops. There is no fallback key.
 ### Build number
 
 The build number is the workflow's run number, so it rises with every build; the APK is named
-`FaceLedgerOnline-b012-v1.5.0-2026-12-01.apk` and Settings → About shows `1.5.0 · b012`. The app
+`FaceLedger-b012-Online-v1.5.0-2026-12-01.apk` and Settings → About shows `1.5.0 · b012`. The app
 installs an update only when the server's `build` is higher than its own. To start above a number
 already in use, set the repository variable `FL_BUILD_OFFSET`.
 
@@ -66,7 +66,10 @@ A debug build (`./gradlew :app:assembleDebug`) is for developers only: it gets t
 
 ## Updates
 
-Upload the signed APK to the licence server from its admin page. Devices ask the server
+Each build is kept in this repository as a **draft** release `build-N` with the file
+`FaceLedger-bNNN-Online-v…apk`. The licence server reads this repository's releases and offers a build
+to shops only once its release is **published** (open the draft on GitHub and press Publish, or run the
+workflow with "publish" ticked). Drafts are never offered. Devices ask the server
 (`POST /api/v1/update`) when the app opens and at most every 6 hours; the answer's `url` is downloaded
 and handed to Android's installer, which only accepts an APK of `com.faceledger.online` signed with the
 same key.
