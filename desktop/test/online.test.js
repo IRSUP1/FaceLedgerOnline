@@ -321,3 +321,47 @@ test('check-in timing: once at start, then every 10 minutes, never after each ch
   } finally { global.setTimeout = realSetTimeout; pc.be.stop(); }
   await srv.close();
 });
+
+test('sign up: creates the account, is treated like a login, and says how long the free trial is', async () => {
+  const { srv, make } = await setup();
+  srv.signup.days = 21; srv.signup.plan = 'standard';
+  const pc = make();
+  const installId = pc.db.kvGet('install.id');
+  assert.match(installId, /^[0-9a-f-]{36}$/, 'an install ID is made on the first launch');
+  const su = (over = {}) => pc.call('activation.signup', { shopName: 'New Shop', email: 'new@shop.test', password: 'first-pass-1', phone: '01712000000', deviceName: 'Shop phone', ...over });
+  const fails = async (over, code, re) => { await assert.rejects(su(over), (e) => { assert.equal(e.code, code); assert.match(e.message, re); return true; }); assert.equal(pc.be.appState().activated, false); };
+  await fails({ shopName: '' }, 'invalid', /Enter your shop name/);
+  await fails({ email: 'not-an-email' }, 'invalid', /Enter a valid email address/);
+  await fails({ password: 'short' }, 'invalid', /at least 8 characters/);
+  await fails({ email: 'shop@example.com' }, 'email_taken', /already has an account\. Log in instead/);
+  srv.signup.limit = true;
+  await fails({}, 'signup_limit', /Too many new accounts/);
+  srv.signup.limit = false; srv.signup.on = false;
+  await fails({}, 'signup_closed', /Sign up is closed/);
+  srv.signup.on = true;
+  const r = await su();
+  assert.equal(r.trialDays, 21); assert.equal(r.shop.name, 'New Shop');
+  const st = pc.be.appState();
+  assert.equal(st.activated, true);
+  assert.equal(st.licence.state, 'active'); assert.equal(st.licence.daysLeft, 21); assert.equal(st.licence.plan, 'standard');
+  assert.equal(st.account.email, 'new@shop.test'); assert.equal(st.account.welcomeTrial, 21);
+  assert.ok(pc.db.kvGet('device.id') && pc.db.kvGet('device.token') && pc.db.kvGet('licence'));
+  assert.ok(!JSON.stringify(pc.db.all('SELECT k, v FROM kv')).includes('first-pass-1'), 'the password is not kept');
+  const req = srv.requests.filter((x) => x.path === '/api/v1/signup').pop();
+  assert.deepEqual(Object.keys(req.body).sort(), ['appVersion', 'deviceName', 'email', 'installId', 'password', 'phone', 'shopName']);
+  assert.equal(req.body.installId, installId);
+  assert.equal(req.headers.authorization, undefined);
+  await pc.call('account.welcomeSeen');
+  assert.equal(pc.be.appState().account.welcomeTrial, 0);
+  // the install ID stays the same for the life of the install: a second trial from this device is refused
+  srv.revokeAll(srv.shops.get('new@shop.test'));
+  await pc.call('sync.now'); // logged out
+  assert.equal(pc.db.kvGet('install.id'), installId);
+  await fails({ email: 'second@shop.test' }, 'trial_used', /already used its free trial/);
+  // an ordinary login never shows the trial screen, and no phone is sent when none was typed
+  const other = make();
+  await other.call('activation.signup', { shopName: 'No Phone', email: 'np@shop.test', password: 'first-pass-1', deviceName: 'x' });
+  assert.ok(!('phone' in srv.requests.filter((x) => x.path === '/api/v1/signup').pop().body));
+  await login(make());
+  await srv.close();
+});

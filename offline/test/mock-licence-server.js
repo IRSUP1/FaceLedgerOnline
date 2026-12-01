@@ -35,6 +35,8 @@ async function startMockServer({ now = () => Date.now() } = {}) {
   const requests = []; // { method, path, headers, body (parsed JSON or raw string) }
   let release = null; // { build, name, notes, size, file: Buffer }
   let offline = false; // true: drop connections, like no internet
+  const signup = { on: true, days: 14, plan: 'basic', limit: false }; // self sign-up settings (the admin page's)
+  const usedInstalls = new Set();
 
   const sign = (payload, key = privateKey) => ({ payload, sig: crypto.sign(null, Buffer.from(canonical(payload)), key).toString('base64') });
   function makeLicence(shop, deviceId) {
@@ -89,6 +91,24 @@ async function startMockServer({ now = () => Date.now() } = {}) {
         return send(res, 200, { deviceId, token, shop: { id: shop.id, code: shop.code, name: shop.name }, licence: makeLicence(shop, deviceId),
           publicKey: shop.forgePublicKey || rawPub });
       }
+      if (path === '/api/v1/signup' && req.method === 'POST') {
+        if (!signup.on) return fail(res, 403, 'signup_closed', 'Sign up is closed. Contact your FaceLedger provider for an account.');
+        const name = String(body.shopName || '').trim().slice(0, 120), email = String(body.email || '').trim().toLowerCase(), pw = String(body.password || '').trim();
+        const install = String(body.installId || '').trim().slice(0, 100);
+        if (!name) return fail(res, 400, 'invalid', 'Enter your shop name.');
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(res, 400, 'invalid', 'Enter a valid email address.');
+        if (pw.length < 8) return fail(res, 400, 'invalid', 'The password needs at least 8 characters.');
+        if (shops.has(email)) return fail(res, 409, 'email_taken', 'This email already has an account. Log in instead.');
+        if (install && usedInstalls.has(install)) return fail(res, 403, 'trial_used', 'This phone has already used its free trial. Log in, or contact your FaceLedger provider.');
+        if (signup.limit) return fail(res, 429, 'signup_limit', 'Too many new accounts right now. Try again tomorrow, or contact your FaceLedger provider.');
+        const shop = { id: crypto.randomUUID(), code: 'FL-' + crypto.randomBytes(3).toString('hex').toUpperCase(), email, password: pw, name, plan: signup.plan,
+          validUntil: now() + signup.days * DAY, suspended: false, maxDevices: 1, fails: 0, failUntil: 0, phone: String(body.phone || '').slice(0, 30), source: 'signup' };
+        shops.set(email, shop);
+        if (install) usedInstalls.add(install);
+        const deviceId = crypto.randomUUID(), token = crypto.randomBytes(32).toString('base64url');
+        devices.set(token, { id: deviceId, shop, revoked: false, name: String(body.deviceName || 'Device').slice(0, 80), appVersion: body.appVersion });
+        return send(res, 200, { deviceId, token, shop: { id: shop.id, code: shop.code, name: shop.name }, licence: makeLicence(shop, deviceId), publicKey: rawPub, trialDays: signup.days });
+      }
       if (path === '/api/v1/password' && req.method === 'POST') {
         const shop = findLogin(res, body);
         if (!shop) return;
@@ -119,6 +139,7 @@ async function startMockServer({ now = () => Date.now() } = {}) {
     publicKey: rawPub,
     requests,
     shops,
+    signup,
     addShop({ email, password, name = 'Test Shop', plan = 'basic', days = 30, maxDevices = 2 }) {
       const shop = { id: crypto.randomUUID(), code: 'FL-' + crypto.randomBytes(3).toString('hex').toUpperCase(), email: email.toLowerCase(), password, name, plan,
         validUntil: now() + days * DAY, suspended: false, maxDevices, fails: 0, failUntil: 0 };

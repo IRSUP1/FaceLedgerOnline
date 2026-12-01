@@ -69,6 +69,23 @@ class SyncClient {
   async activate({ email, password, shopCode, activationKey, deviceName }) {
     const cred = this.licenceOnly ? { email, password } : { shopCode, activationKey };
     const data = await this.open('/api/v1/activate', { ...cred, deviceName, appVersion: this.appVersion }, this.licenceOnly ? 'Login failed' : 'Activation failed');
+    return this.loggedIn(data, email);
+  }
+
+  /**
+   * Create a shop account with a free trial (FaceLedger Online). The server answers like a login, plus
+   * `trialDays`; it allows one trial per `installId`. Resolves { shop, trialDays }.
+   */
+  async signup({ shopName, email, password, phone, deviceName, installId }) {
+    const body = { shopName, email, password, deviceName, appVersion: this.appVersion, installId };
+    if (phone) body.phone = phone;
+    const data = await this.open('/api/v1/signup', body, 'Could not create the account');
+    const shop = this.loggedIn(data, email, Math.max(0, Math.round(Number(data.trialDays) || 0)));
+    return { shop, trialDays: this.db.kvGet('account.welcomeTrial', 0) };
+  }
+
+  /** Store a successful login or signup: device ID, token and licence. Never the password. */
+  loggedIn(data, email, trialDays = 0) {
     const key = this.licenceOnly ? this.publicKey : (this.publicKey || data.publicKey);
     if (!data.token || !data.deviceId || !licence.verify(data.licence, key)) throw Object.assign(new Error('Server licence signature is invalid. Is the server address correct?'), { code: 'bad_signature' });
     this.db.tx(() => {
@@ -78,7 +95,12 @@ class SyncClient {
       this.db.kvSet('licence', data.licence);
       if (!this.publicKey) this.db.kvSet('licence.publicKey', data.publicKey);
       this.db.kvSet('sync.cursor', 0);
-      if (this.licenceOnly) { this.db.kvSet('account.email', String(email || '').trim().slice(0, 200)); this.db.kvDel('account.signedOut'); }
+      if (this.licenceOnly) {
+        this.db.kvSet('account.email', String(email || '').trim().slice(0, 200));
+        this.db.kvDel('account.signedOut');
+        // a new account: the screens say "Your free trial is N days" once before the app opens
+        if (trialDays > 0) this.db.kvSet('account.welcomeTrial', trialDays); else this.db.kvDel('account.welcomeTrial');
+      }
     });
     this.onLicence && this.onLicence(data.licence);
     return data.shop;

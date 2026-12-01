@@ -8,6 +8,7 @@
  *  customer + sale, then a network log proves no shop data left the page ->
  *  expiry: active -> grace warning -> read-only -> active again after renewal ->
  *  change password -> removed device is logged out at the next check-in, logs in again, data kept ->
+ *  create account: errors, "Log in instead", "Your free trial is N days", sign up closed ->
  *  (as the Android app) update check: no update, a higher build is offered and handed to the installer.
  *
  *   FL_ONLINE_TEST_CONFIG is written by this test; run:  node test/online.js
@@ -265,6 +266,81 @@ async function main() {
   must((await r.evaluate(() => window.fl.call('sync.now'))).state === 'ok' && stC.sync.pending === 0, 'check-in works after the restore and nothing waits to upload');
   must(C.errs.length === 0, 'no page errors: ' + JSON.stringify(C.errs.slice(0, 3)));
   await C.ctx.close();
+
+  step('create account (sign up) from the login screen');
+  srv.signup.days = 14;
+  const D = await profile();
+  const u = D.p;
+  await u.waitForSelector('#actForm input[name=email]', { timeout: 60000 });
+  await u.click('[data-lang=en]');
+  await u.waitForSelector('#olSignup');
+  must(/New shop\?\s*Create account/.test(await u.textContent('#actForm')), 'the login screen offers "Create account"');
+  await u.click('#olSignup');
+  await u.waitForSelector('#suForm');
+  must(await u.getAttribute('#suForm input[name=password]', 'type') === 'password', 'the password box is hidden');
+  must(/optional/i.test(await u.textContent('#suForm')), 'the phone number is marked optional');
+  await u.fill('#suForm input[name=password]', 'peekpeek'); await u.click('#suShow');
+  must(await u.getAttribute('#suForm input[name=password]', 'type') === 'text', 'Show reveals the password');
+  await u.click('#suShow');
+  const trySignup = async (shopName, email, password, phone) => {
+    await u.fill('#suForm input[name=shop]', shopName); await u.fill('#suForm input[name=email]', email);
+    await u.fill('#suForm input[name=password]', password); await u.fill('#suForm input[name=phone]', phone || '');
+    await u.click('#suForm button.primary');
+    await u.waitForFunction(() => !document.querySelector('#suForm') || (document.querySelector('#suErr').textContent && !document.querySelector('#suForm button.primary').disabled), null, { timeout: 15000 });
+    return (await u.$('#suErr')) ? u.textContent('#suErr') : '';
+  };
+  must(/shop name/i.test(await trySignup('', 'a@b.test', 'long-enough-1')), 'no shop name: asked for it');
+  must(/at least 8 characters/.test(await trySignup('Nasir Store', 'nasir@shop.test', 'short')), 'a password under 8 characters is refused');
+  must((await trySignup('Nasir Store', 'not-an-email', 'long-enough-1')) === 'Enter a valid email address.', 'bad email: the server\'s message');
+  must((await trySignup('Nasir Store', 'karim@shop.test', 'long-enough-1')) === 'This email already has an account. Log in instead.', 'email already used: the server\'s message');
+  must(await u.isVisible('#suToLogin') && (await u.textContent('#suToLogin')) === 'Log in instead', '"Log in instead" is offered');
+  await u.screenshot({ path: path.join(OUT, 'online-09-signup-email-taken.png') });
+  await u.click('#suToLogin');
+  await u.waitForSelector('#actForm input[name=email]');
+  must(await u.inputValue('#actForm input[name=email]') === 'karim@shop.test', 'it opens the login screen with the email filled in');
+  await u.click('#olSignup');
+  srv.signup.limit = true;
+  must(/^Too many new accounts right now/.test(await trySignup('Nasir Store', 'nasir@shop.test', 'long-enough-1')), 'sign-up limit: the server\'s message');
+  srv.signup.limit = false;
+  const before = srv.requests.length;
+  await trySignup('Nasir Store', 'nasir@shop.test', 'long-enough-1', '01712-345678');
+  await u.waitForSelector('#wlGo', { timeout: 15000 });
+  must((await u.textContent('#wlTitle')) === 'Your free trial is 14 days', 'after success: "Your free trial is 14 days"');
+  await u.screenshot({ path: path.join(OUT, 'online-10-free-trial.png') });
+  const sreq = srv.requests.slice(before).find((x) => x.path === '/api/v1/signup');
+  must(sreq && sreq.body.shopName === 'Nasir Store' && sreq.body.email === 'nasir@shop.test' && sreq.body.phone === '01712-345678' && /^[0-9a-f-]{36}$/.test(sreq.body.installId) && sreq.body.deviceName && sreq.body.appVersion,
+    'the request carries shop name, email, password, phone, device name, app version and install ID');
+  await u.reload();
+  await u.waitForSelector('#wlGo', { timeout: 60000 });
+  ok('the trial message is still there after the app is closed and opened');
+  await u.click('#wlGo');
+  await u.waitForSelector('#setupForm', { timeout: 15000 });
+  must(await u.inputValue('#setupForm input[name=shop]') === 'Nasir Store', 'then the app opens: create the owner, shop name filled in');
+  await u.fill('input[name=name]', 'Nasir'); await u.fill('input[name=pin]', '1234'); await u.fill('input[name=pin2]', '1234');
+  await u.click('#setupForm button.primary');
+  await u.waitForSelector('#camGrid', { timeout: 30000 });
+  const stD = await u.evaluate(() => window.fl.call('app.state'));
+  must(stD.activated && stD.licence.state === 'active' && stD.licence.daysLeft === 14 && stD.account.email === 'nasir@shop.test', 'logged in with a 14-day licence, exactly like a login');
+  must(/Subscription: 14 days left/.test(await u.getAttribute('#syncPill', 'title')), 'the app shows 14 days left');
+  must(!JSON.stringify(stD).includes('long-enough-1'), 'the password is not kept');
+  must(D.errs.length === 0, 'no page errors: ' + JSON.stringify(D.errs.slice(0, 3)));
+  await D.ctx.close();
+
+  step('sign up switched off on the server');
+  srv.signup.on = false;
+  const E = await profile();
+  const v = E.p;
+  await v.waitForSelector('#olSignup', { timeout: 60000 });
+  await v.click('[data-lang=en]'); await v.click('#olSignup');
+  await v.fill('#suForm input[name=shop]', 'Late Shop'); await v.fill('#suForm input[name=email]', 'late@shop.test'); await v.fill('#suForm input[name=password]', 'long-enough-1');
+  await v.click('#suForm button.primary');
+  await v.waitForSelector('#actForm input[name=email]', { timeout: 15000 });
+  must((await v.textContent('#actErr')) === 'Sign up is closed. Contact your FaceLedger provider for an account.', 'signup_closed: the server\'s message, on the login screen');
+  must(!(await v.$('#olSignup')), 'the "Create account" link is hidden');
+  await v.screenshot({ path: path.join(OUT, 'online-11-signup-closed.png') });
+  must(E.errs.length === 0, 'no page errors: ' + JSON.stringify(E.errs.slice(0, 3)));
+  await E.ctx.close();
+  srv.signup.on = true;
 
   step('update check, as the Android app (a stand-in for the phone)');
   srv.requests.length = 0;

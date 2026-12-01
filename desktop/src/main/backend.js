@@ -30,7 +30,8 @@ const DEFAULT_LOCAL = {
   background: { watch: true, notify: 'due', newFaces: true }, // notify: 'all' | 'due' | 'off'
 };
 
-const QUIET_CODES = ['bad_pin', 'invalid', 'locked', 'consent', 'licence', 'forbidden', 'opt_out', 'not_logged_in', 'offline', 'bad_credentials', 'device_limit', 'suspended', 'device_revoked', 'bad_signature', 'server_error'];
+const QUIET_CODES = ['bad_pin', 'invalid', 'locked', 'consent', 'licence', 'forbidden', 'opt_out', 'not_logged_in', 'offline', 'bad_credentials', 'device_limit', 'suspended', 'device_revoked', 'bad_signature', 'server_error',
+  'email_taken', 'trial_used', 'signup_limit', 'signup_closed'];
 
 /**
  * @param {object} o
@@ -50,6 +51,9 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     if (offline || licenceProvider) throw new Error('licenceOnly cannot be combined with the offline key licence');
     if (!config || !config.serverUrl || !config.licencePublicKey) throw new Error('licenceOnly needs serverUrl and licencePublicKey in the app config');
     db.disableSync(); // no row is ever marked for upload
+    // a random ID made once on the first launch and kept for the life of the install; the server allows
+    // one free trial per install ID
+    if (!db.kvGet('install.id')) db.kvSet('install.id', newId());
   }
   if (!db.kvGet('device.localId')) db.kvSet('device.localId', newId());
   const deviceId = () => db.kvGet('device.id') || db.kvGet('device.localId');
@@ -117,7 +121,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
       activated: offline || !!db.kvGet('device.token'),
       offline, seller,
       online: licenceOnly, // FaceLedger Online: email login + licence from the server, data on this device only
-      account: licenceOnly ? { email: db.kvGet('account.email', ''), signedOut: db.kvGet('account.signedOut', '') } : null,
+      account: licenceOnly ? { email: db.kvGet('account.email', ''), signedOut: db.kvGet('account.signedOut', ''), welcomeTrial: db.kvGet('account.welcomeTrial', 0) || 0 } : null,
       deviceId: deviceId(),
       shop: db.kvGet('shop'),
       licence: licenceStatus(),
@@ -232,6 +236,18 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
       svc.audit('account.password', '', {});
       return r;
     };
+    // create a shop account with a free trial; the answer is treated exactly like a login
+    handlers['activation.signup'] = async (a) => {
+      const r = await syncClient.signup({
+        shopName: String(a.shopName || '').trim().slice(0, 120), email: String(a.email || '').trim().slice(0, 200), password: String(a.password || ''),
+        phone: String(a.phone || '').trim().slice(0, 30), deviceName: String(a.deviceName || 'Shop device').slice(0, 80), installId: db.kvGet('install.id') });
+      db.kvDel('device.revoked');
+      await syncClient.syncNow();
+      pushState();
+      return r;
+    };
+    // the "Your free trial is N days" screen was read
+    handlers['account.welcomeSeen'] = () => { db.kvDel('account.welcomeTrial'); pushState(); return true; };
     // app update: the server answers { build, name, notes, url, size }
     handlers['update.check'] = () => syncClient.checkUpdate();
   }

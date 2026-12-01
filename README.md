@@ -21,8 +21,9 @@ The licence server is already live and is **not** part of this repository:
 - `serverUrl` and `licencePublicKey` are in [`offline/online.config.json`](offline/online.config.json)
   and are built into the app. Licences are verified **only** with that built-in key, never with a key
   a server sends.
-- The app calls four endpoints: `POST /api/v1/activate` (login), `POST /api/v1/sync` (licence
-  check-in), `POST /api/v1/password` (change password) and `POST /api/v1/update` (update check).
+- The app calls five endpoints: `POST /api/v1/activate` (login), `POST /api/v1/signup` (create
+  account), `POST /api/v1/sync` (licence check-in), `POST /api/v1/password` (change password) and
+  `POST /api/v1/update` (update check).
   It never calls `/admin` and holds no admin password or private key.
 - **No shop data is uploaded.** The check-in always sends `"changes": []`. Customers, photos, face
   data and sales stay on the device, and no row is ever marked as waiting to upload. The page's
@@ -34,6 +35,12 @@ The licence server is already live and is **not** part of this repository:
   error (wrong password, locked after 10 tries, suspended, device limit). The device ID, token and
   licence are stored; the password is not. There is no self-service reset: "Forgot password? Contact
   your FaceLedger provider."
+- **Create account:** from the login screen: shop name, email, password (8+ characters, with a Show
+  button) and an optional phone number. The request carries an install ID, a random ID made once on
+  the first launch and kept for the life of the install (the server allows one free trial per ID).
+  Success is treated exactly like a login, after a "Your free trial is N days" screen. The server's
+  message is always shown; "email already used" offers **Log in instead**, and when the server says
+  sign up is closed the link is hidden until the app is opened again.
 - **Licence check-in:** when the app opens, then every 10 minutes while it is open, and from
   **Settings → About → Sync now**. A device removed on the server is logged out at its next check-in
   and the login screen returns; its records stay on the device.

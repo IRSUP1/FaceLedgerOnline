@@ -146,6 +146,12 @@ const ready = (async () => {
   if (!localDb) { driver = new SqlJsDriver(SQL, null, markDirty); localDb = new LocalDB(driver); }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
+  // The install ID (one free trial per install) lives in the database and, as a second copy, in the
+  // browser's own storage, so it stays the same if either is kept. A restored backup never replaces it.
+  try {
+    const kept = localDb.kvGet('install.id') || localStorage.getItem('fl.installId');
+    if (kept && /^[0-9a-f-]{36}$/i.test(kept)) { if (localDb.kvGet('install.id') !== kept) localDb.kvSet('install.id', kept); }
+  } catch (e) { /* storage off */ }
   // Online mode: the licence comes from the server after an email + password login and is verified
   // with the baked-in key. `licenceOnly` keeps every row on this device (nothing is ever uploaded).
   backend = createBackend({
@@ -153,6 +159,7 @@ const ready = (async () => {
     appVersion: VERSION, platform: 'offline', emit, log,
     newId: () => crypto.randomUUID(), offline: false, licenceOnly: true,
   });
+  try { localStorage.setItem('fl.installId', localDb.kvGet('install.id')); } catch (e) { /* storage off */ }
   Object.assign(backend.handlers, platformHandlers());
   createBiometric({ backend }).install(); // fingerprint unlock (phone app)
   // Wi-Fi/IP cameras: start/stop readers whenever the camera list changes
@@ -456,7 +463,7 @@ function platformHandlers() {
       // device, or from the offline app) — everything else comes back from the file, including this-device
       // settings (cameras with their address/user/password, theme, printer, recognition). Only a backup with
       // no settings keeps this device's.
-      const DEVICE_KEYS = ['device.localId', 'device.id', 'device.token', 'licence', 'shop', 'account.email', 'account.signedOut', 'sync.cursor', 'sync.lastOk'];
+      const DEVICE_KEYS = ['install.id', 'account.welcomeTrial', 'device.localId', 'device.id', 'device.token', 'licence', 'shop', 'account.email', 'account.signedOut', 'sync.cursor', 'sync.lastOk'];
       for (const k of [...DEVICE_KEYS, 'licence.publicKey', 'device.revoked', 'offline.installId', 'offline.keys', 'offline.firstRun', 'clock.maxSeen']) test.kvDel(k);
       for (const k of DEVICE_KEYS) { const v = localDb.kvGet(k); if (v != null) test.kvSet(k, v); }
       if (test.kvGet('local.settings') == null && localDb.kvGet('local.settings') != null) test.kvSet('local.settings', localDb.kvGet('local.settings'));

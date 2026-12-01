@@ -123,6 +123,7 @@
   function screenOf(a) {
     if (!a) return '';
     if (!a.activated) return 'activate';
+    if (a.online && a.account && a.account.welcomeTrial > 0) return 'welcome'; // a new account: say how long the free trial is, once
     if (a.offline && a.licence && a.licence.state === 'none') return 'licence';
     if (a.ownerSetup) return 'setup';
     if (!a.me) return 'login';
@@ -134,6 +135,7 @@
       if (S.screen === 'main') teardownMain();
       S.screen = scr;
       if (scr === 'activate') renderActivation();
+      else if (scr === 'welcome') renderWelcome();
       else if (scr === 'licence') renderLicence();
       else if (scr === 'setup') renderSetup();
       else if (scr === 'login') renderLogin();
@@ -165,9 +167,13 @@
         <div class="err" id="actErr"></div>
         <button class="primary big">${t('ol_btn')}</button>
         <p class="muted" style="margin:12px 0 0">${t('ol_forgot')}</p>
+        ${S.signupClosed ? '' : `<p style="margin:14px 0 0">${t('su_new_here')} <button type="button" class="ghost" id="olSignup">${t('su_title')}</button></p>`}
       </form>${langSwitch()}</div></div>`;
     wireLang($('#root'));
     const f = $('#actForm');
+    if (S.loginNotice) { $('#actErr').textContent = S.loginNotice; S.loginNotice = ''; }
+    if (S.loginEmail) { f.email.value = S.loginEmail; S.loginEmail = ''; }
+    if ($('#olSignup')) $('#olSignup').onclick = () => { S.authView = 'signup'; S.signupDraft = { email: f.email.value.trim() }; renderActivation(); };
     $('#olShow').onclick = () => {
       const show = f.password.type === 'password';
       f.password.type = show ? 'text' : 'password';
@@ -214,8 +220,72 @@
     });
   }
 
+  // FaceLedger Online: "Create account" (a new shop with a free trial), reached from the login screen
+  function renderSignup() {
+    const d = S.signupDraft || {};
+    $('#root').innerHTML = `<div class="center"><div class="card">
+      <div class="brand-big">Face<span>Ledger</span> <small style="font-size:.45em;font-weight:600;opacity:.7">Online</small></div>
+      <h1>${t('su_title')}</h1><p class="muted">${t('su_intro')}</p>
+      <form id="suForm" novalidate>
+        <label>${t('su_shop')}<input name="shop" required autocomplete="organization" maxlength="120" value="${esc(d.shop || '')}"></label>
+        <label>${t('ol_email')}<input name="email" type="email" required autocomplete="username" autocapitalize="off" spellcheck="false" inputmode="email" value="${esc(d.email || '')}"></label>
+        <label>${t('su_password')}<div style="display:flex;gap:8px;align-items:stretch"><input name="password" type="password" required autocomplete="new-password" autocapitalize="off" spellcheck="false" style="flex:1;min-width:0"><button type="button" id="suShow" aria-pressed="false">${t('ol_show')}</button></div></label>
+        <label>${t('su_phone')}<input name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="30" value="${esc(d.phone || '')}"></label>
+        <div class="err" id="suErr"></div>
+        <div id="suLoginInstead" class="hidden" style="margin:0 0 10px"><button type="button" id="suToLogin">${t('su_login_instead')}</button></div>
+        <button class="primary big">${t('su_btn')}</button>
+        <p style="margin:14px 0 0">${t('su_have_account')} <button type="button" class="ghost" id="suBack">${t('ol_btn')}</button></p>
+      </form>${langSwitch()}</div></div>`;
+    const f = $('#suForm');
+    const keep = () => { S.signupDraft = { shop: f.shop.value, email: f.email.value.trim(), phone: f.phone.value }; };
+    $$('[data-lang]', $('#root')).forEach((b) => b.addEventListener('click', keep, true)); // what was typed survives a language change
+    wireLang($('#root'));
+    const toLogin = (email) => { S.authView = 'login'; S.loginEmail = email || ''; S.signupDraft = null; renderActivation(); };
+    $('#suBack').onclick = () => toLogin(f.email.value.trim());
+    $('#suToLogin').onclick = () => toLogin(f.email.value.trim());
+    $('#suShow').onclick = () => {
+      const show = f.password.type === 'password';
+      f.password.type = show ? 'text' : 'password';
+      $('#suShow').textContent = t(show ? 'ol_hide' : 'ol_show');
+      $('#suShow').setAttribute('aria-pressed', String(show));
+    };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = f.querySelector('button.primary'), er = $('#suErr');
+      er.textContent = ''; $('#suLoginInstead').classList.add('hidden');
+      if (!f.shop.value.trim()) { er.textContent = t('su_need_shop'); return; }
+      if (!f.email.value.trim()) { er.textContent = t('su_need_email'); return; }
+      if (f.password.value.trim().length < 8) { er.textContent = t('su_short'); return; }
+      btn.disabled = true; btn.textContent = t('su_working');
+      try {
+        await fl.call('activation.signup', { shopName: f.shop.value.trim(), email: f.email.value.trim(), password: f.password.value, phone: f.phone.value.trim(), deviceName: PHONE ? t('ol_device_phone') : t('ol_device_pc') });
+        f.password.value = ''; S.signupDraft = null; S.authView = 'login';
+        await refreshState(); // -> "Your free trial is N days", then the app
+      } catch (err) {
+        // always the server's own message
+        const msg = err.message || t('su_failed');
+        if (err.code === 'signup_closed') { // sign up is switched off on the server: back to the login screen, without the link
+          S.signupClosed = true; S.loginNotice = msg; toLogin(f.email.value.trim()); return;
+        }
+        er.textContent = msg;
+        if (err.code === 'email_taken' || err.code === 'trial_used') $('#suLoginInstead').classList.remove('hidden'); // offer "Log in instead"
+        btn.disabled = false; btn.textContent = t('su_btn');
+      }
+    };
+  }
+  // shown once after a new account is created, before the app opens
+  function renderWelcome() {
+    const n = (S.app.account || {}).welcomeTrial || 0;
+    $('#root').innerHTML = `<div class="center"><div class="card" style="text-align:center">
+      <div class="brand-big">Face<span>Ledger</span> <small style="font-size:.45em;font-weight:600;opacity:.7">Online</small></div>
+      <h1 id="wlTitle">${t('su_trial', { n })}</h1>
+      <p class="muted">${t('su_trial_body', { shop: esc((S.app.shop || {}).name || '') })}</p>
+      <button class="primary big" id="wlGo">${t('su_continue')}</button></div></div>`;
+    $('#wlGo').onclick = async () => { $('#wlGo').disabled = true; await fl.call('account.welcomeSeen').catch(() => {}); await refreshState(); };
+  }
+
   function renderActivation() {
-    if (isOnline()) return renderOnlineLogin();
+    if (isOnline()) return S.authView === 'signup' && !S.signupClosed ? renderSignup() : renderOnlineLogin();
     $('#root').innerHTML = `<div class="center"><div class="card">
       <div class="brand-big">Face<span>Ledger</span></div>
       <h1>${t('act_title')}</h1><p class="muted">${t('act_intro')}</p>
