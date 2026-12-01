@@ -1465,7 +1465,7 @@ html.kb .fab,body:has(dialog[open]) .fab,body:has(#callSheet) .fab{display:none!
 #root .ob-inp input{width:100%;height:54px;padding:0 14px 0 46px;font:inherit;font-size:17px;color:var(--ink);background:var(--ob-card);border:1.5px solid var(--field-line);border-radius:14px;outline:0;box-shadow:none}
 #root .ob-inp input::placeholder{color:var(--muted);opacity:.65}
 #root .ob-inp input:focus{border-color:var(--ob-sel);box-shadow:0 0 0 3px var(--ob-ring)}
-#root .ob-inp:has(.ob-eye) input{padding-right:54px}
+#root .ob-f.has-eye .ob-inp input{padding-right:54px}
 #root .ob-eye{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:44px;height:44px;border:0;background:transparent;color:var(--muted);display:grid;place-items:center;padding:0;border-radius:12px;box-shadow:none;min-height:0}
 #root .ob-eye svg{width:22px;height:22px}
 #root .ob-f.bad .ob-inp input,#root .ob-pin.bad .ob-boxes i{border:2px solid var(--due)}
@@ -1503,8 +1503,8 @@ html.kb .fab,body:has(dialog[open]) .fab,body:has(#callSheet) .fab{display:none!
 #root .ob-okbar small{display:block;font-size:13px;font-weight:500}
 #root .ob-pin{display:flex;flex-direction:column;gap:6px;margin:0;font-weight:400}
 #root .ob-pinrow{position:relative;display:block;height:60px}
-#root .ob-pinrow input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:18px;border:0;padding:0;margin:0;z-index:1;caret-color:transparent}
-#root .ob-boxes{position:absolute;inset:0;display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+#root .ob-pinrow input{position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;opacity:0;font-size:18px;border:0;padding:0;margin:0;z-index:1;caret-color:transparent}
+#root .ob-boxes{position:absolute;top:0;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 #root .ob-boxes i{display:grid;place-items:center;border:1.5px solid var(--field-line);border-radius:14px;background:var(--ob-card);font-style:normal}
 #root .ob-boxes i.full::after{content:"";width:13px;height:13px;border-radius:50%;background:var(--ink)}
 #root .ob-boxes i.cur{border-color:var(--ob-sel);box-shadow:0 0 0 3px var(--ob-ring)}
@@ -1522,5 +1522,5 @@ html.kb .fab,body:has(dialog[open]) .fab,body:has(#callSheet) .fab{display:none!
 #dlg .ob-sheet-i svg{width:28px;height:28px}
 @media (max-height:640px){#root .ob-benefits{margin-bottom:14px;gap:9px}#root .ob-top{margin-bottom:14px}#root .ob-h1{font-size:23px}}
 @media (min-width:600px){#root .ob-in{padding-top:40px}}
-#dlg.ob-small{width:calc(100vw - 32px);max-width:400px;height:fit-content;min-height:0;max-height:90vh;margin:auto;inset:0;border-radius:20px;padding:0}
+#dlg.ob-small{width:calc(100vw - 32px);max-width:400px;height:fit-content;min-height:0;max-height:90vh;margin:auto;top:0;left:0;right:0;bottom:0;border-radius:20px;padding:0}
 #dlg.ob-small form{padding:22px 18px 14px}

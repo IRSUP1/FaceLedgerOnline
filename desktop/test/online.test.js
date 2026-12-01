@@ -161,8 +161,12 @@ test('no shop data is uploaded: every check-in sends an empty list and nothing w
   assert.deepEqual([...new Set(srv.requests.map((r) => r.path))].sort(), ['/api/v1/activate', '/api/v1/sync']);
   // rows a restored backup marked for upload are cleared when the app starts
   pc.db.run('UPDATE customers SET dirty = 1');
+  pc.db.disableSync(); // already cleared once for this database: starting the app does not scan every table again
+  assert.equal(pc.db.get('SELECT COUNT(*) n FROM customers WHERE dirty = 1').n, 1);
+  pc.db.kvDel('sync.cleared'); // what a restore does: the restored file is a new database
   pc.db.disableSync();
   assert.equal(pc.db.get('SELECT COUNT(*) n FROM customers WHERE dirty = 1').n, 0);
+  assert.equal(pc.db.dirtyCount(), 0);
   // camera-bridge and token handlers do not exist in this mode
   for (const h of ['bridge.pairCode', 'bridge.remove', 'bridge.token']) assert.equal(pc.be.handlers[h], undefined);
   await srv.close();
@@ -409,5 +413,64 @@ test('log out of the account: the server is told, the login screen returns, reco
   srv.setNoLogout(true);
   assert.equal(await pc.call('account.logout'), true);
   assert.equal(pc.be.appState().activated, false);
+  await srv.close();
+});
+
+test('one phone, one shop: another number is refused while this phone holds a shop\'s records', async () => {
+  const { srv, make } = await setup();
+  srv.addShop({ phone: '01711000009', password: 'other-1234', name: 'Other Shop', ownerName: 'Other' });
+  const pc = make();
+  // before any records exist the phone is free to log in as anyone
+  await login(pc, { phone: '01711000009', password: 'other-1234' });
+  srv.revokeAll(srv.shops.get('+8801711000009'));
+  await pc.call('sync.now'); // removed: logged out, still no owner on this phone
+  await login(pc);
+  await ownerIn(pc);
+  await pc.call('svc.createCustomer', { name: 'Karim', consent: true });
+  await pc.call('account.logout');
+  const sent = srv.requests.length;
+  const other = (e) => { assert.equal(e.code, 'other_shop'); assert.match(e.message, /01711-000001/); return true; };
+  await assert.rejects(login(pc, { phone: '01711000009', password: 'other-1234' }), other);
+  await assert.rejects(pc.call('activation.checkPhone', { phone: '01811000000' }), other);
+  await assert.rejects(pc.call('activation.signup', { shopName: 'New', ownerName: 'N', phone: '01811000000', password: 'abc123', deviceName: 'x' }), other);
+  assert.equal(srv.requests.length, sent, 'nothing was sent to the server');
+  assert.equal(pc.be.appState().activated, false);
+  await login(pc); // the shop's own number still works, typed in any form
+  assert.equal(pc.be.appState().activated, true);
+  await srv.close();
+});
+
+test('passwords: spaces at the ends are dropped, as the server does', async () => {
+  const { srv, make } = await setup();
+  const pc = make();
+  await pc.call('activation.signup', { shopName: 'S', ownerName: 'O', phone: '01811000001', password: '  abc123 ', deviceName: 'x' });
+  assert.equal(srv.requests.filter((x) => x.path === '/api/v1/signup').pop().body.password, 'abc123');
+  await assert.rejects(make().call('activation.signup', { shopName: 'S', ownerName: 'O', phone: '01811000002', password: ' abc12 ', deviceName: 'x' }), (e) => e.code === 'short_password');
+  await login(make(), { password: ' start-1234 ' });
+  assert.equal(srv.requests.filter((x) => x.path === '/api/v1/activate').pop().body.password, 'start-1234');
+  await srv.close();
+});
+
+test('the licence signature is checked once per licence, and again when the stored licence changes', async () => {
+  const { srv, shop, make } = await setup();
+  const licence = require('../src/shared/licence');
+  const real = licence.verify;
+  let n = 0;
+  licence.verify = (...a) => { n++; return real(...a); };
+  try {
+    const pc = make();
+    await login(pc);
+    n = 0;
+    for (let i = 0; i < 50; i++) pc.be.appState();
+    assert.ok(n <= 1, 'fifty status reads cost at most one signature check, not ' + n);
+    shop.plan = 'pro';
+    await pc.call('sync.now'); // a new licence from the server
+    assert.equal(pc.be.appState().licence.plan, 'pro');
+    const lic = pc.db.kvGet('licence');
+    pc.db.kvSet('licence', { ...lic, payload: { ...lic.payload, validUntil: lic.payload.validUntil + 365 * DAY } }); // edited on the device
+    assert.equal(pc.be.appState().licence.reason, 'invalid', 'a changed licence is checked again and refused');
+    pc.db.kvSet('licence', lic);
+    assert.equal(pc.be.appState().licence.state, 'active');
+  } finally { licence.verify = real; }
   await srv.close();
 });

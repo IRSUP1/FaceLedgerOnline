@@ -69,7 +69,13 @@ class LocalDB {
    */
   disableSync() {
     this.noSync = true;
-    for (const t of Object.keys(TABLES)) this.db.exec(`UPDATE ${t} SET dirty = 0 WHERE dirty = 1`);
+    // Scanning every table costs time on a shop with years of entries, so it is done once per database:
+    // from then on no row is ever marked. A restored backup is a new database and is cleared again.
+    if (this.kvGet('sync.cleared')) return;
+    this.tx(() => {
+      for (const t of Object.keys(TABLES)) this.db.exec(`UPDATE ${t} SET dirty = 0 WHERE dirty = 1`);
+      this.kvSet('sync.cleared', 1);
+    });
   }
 
   prep(sql) {

@@ -182,11 +182,11 @@
     info: OI('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.500h.01"/>'),
     finger: OI('<path d="M12 10a2 2 0 0 0-2 2c0 1.020-.100 2.510-.260 4"/><path d="M14 13.120c0 2.380 0 6.380-1 8.880"/><path d="M17.290 21.020c.120-.600.430-2.300.500-3.020"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.800 16c.200-2 .131-5.354 0-6"/><path d="M5 19.500C5.500 18 6 15 6 12a6 6 0 0 1 .340-2"/><path d="M8.650 22c.210-.660.450-1.320.570-2"/><path d="M9 6.800a6 6 0 0 1 9 5.200v2"/>'),
   };
-  const fmtPhone = (p) => FLPhone.displayBD(p);
+  const fmtPhone = (p) => esc(FLPhone.displayBD(p)); // 01711-223344, safe to put into the page
   const telA = (cls, inner) => `<a class="${cls}" href="tel:${SUPPORT_TEL}">${inner}</a>`;
   const obLang = () => `<div class="ob-lang" role="group"><button type="button" data-lang="bn" class="${I18N.getLang() === 'bn' ? 'on' : ''}">বাংলা</button><button type="button" data-lang="en" class="${I18N.getLang() === 'en' ? 'on' : ''}">English</button></div>`;
   const obHelp = (key) => `<div class="ob-help">${telA('ob-helprow', `<span class="ob-hi">${OB_ICON.headset}</span><span>${t(key, { n: `<b>${SUPPORT_SHOWN}</b>` })}</span>`)}</div>`;
-  const obField = ({ name, label, icon, type = 'text', value = '', ph = '', attrs = '', eye = false }) => `<label class="ob-f" data-f="${name}"><span class="ob-l">${label}</span>
+  const obField = ({ name, label, icon, type = 'text', value = '', ph = '', attrs = '', eye = false }) => `<label class="ob-f${eye ? ' has-eye' : ''}" data-f="${name}"><span class="ob-l">${label}</span>
     <span class="ob-inp"><i>${OB_ICON[icon]}</i><input name="${name}" type="${type}" value="${esc(value)}" placeholder="${esc(ph)}" ${attrs}>${eye ? `<button type="button" class="ob-eye" data-eye="${name}" aria-label="${t('ob_show_pw')}" aria-pressed="false">${OB_ICON.eye}</button>` : ''}</span>
     <span class="ob-e" data-e="${name}" role="alert"></span></label>`;
   const authState = () => (S.auth || (S.auth = { view: 'welcome', phone: '', shop: '', owner: '', loginPhone: '', device: '' }));
@@ -195,9 +195,29 @@
   function authMsg(err) {
     const map = { bad_credentials: 'ob_bad_login', bad_phone: 'ob_bad_phone', invalid: 'ob_invalid', locked: 'ob_locked', offline: 'ob_offline', suspended: 'ob_suspended', device_limit: 'ob_device_limit',
       phone_taken: 'ob_taken', trial_used: 'ob_trial_used', signup_limit: 'ob_signup_limit', signup_closed: 'ob_signup_closed', short_password: 'ob_pw_short', bad_signature: 'ob_bad_server' };
+    if (err && err.code === 'other_shop') return t('ob_other_shop', { n: fmtPhone((S.app.account || {}).phone) });
     const k = map[err && err.code];
     return k ? t(k) : ((err && err.message) || t('ob_failed'));
   }
+  // Android's back button and the on-screen "Back" both go one step back inside these screens
+  // (step 2 -> step 1 -> welcome) instead of leaving the app.
+  const authParent = (v) => (v === 'signup2' ? 'signup1' : 'welcome');
+  const authGuard = () => { try { if (!(history.state && history.state.flAuth)) history.pushState({ flAuth: 1 }, ''); } catch (e) { /* file:// in some browsers */ } };
+  function authBack() {
+    let guarded = false;
+    try { guarded = !!(history.state && history.state.flAuth); } catch (e) { guarded = false; }
+    if (guarded) history.back(); // -> popstate below
+    else authStepBack();
+  }
+  function authStepBack() {
+    if (S.authKeep) { try { S.authKeep(); } catch (e) { /* screen already gone */ } }
+    goAuth(authParent(authState().view));
+  }
+  window.addEventListener('popstate', () => {
+    if (!S.app || S.screen !== 'activate' || !isOnline()) return;
+    if ($('#dlg') && $('#dlg').open) { closeDialog(); authGuard(); return; } // back closes the sheet first
+    if (authState().view !== 'welcome') authStepBack();
+  });
   // one screen: brings the active field above the keyboard, wires the language pill, eye buttons and field errors
   function obMount(html, { keep } = {}) {
     $('#root').innerHTML = `<div class="ob"><div class="ob-in">${html}</div></div>`;
@@ -228,7 +248,7 @@
     return !msg;
   }
   const obBusy = (btn, on, label) => { btn.disabled = on; btn.classList.toggle('busy', on); if (label) btn.textContent = label; };
-  function goAuth(view, patch) { Object.assign(authState(), patch || {}, { view }); renderAuth(); }
+  function goAuth(view, patch) { Object.assign(authState(), patch || {}, { view }); S.authKeep = null; renderAuth(); if (authState().view !== 'welcome') authGuard(); }
 
   function renderAuth() {
     const a = authState();
@@ -254,7 +274,7 @@
       </div>
       ${obHelp('ob_help')}`);
     if ($('#obNew')) $('#obNew').onclick = () => goAuth('signup1');
-    $('#obLogin').onclick = () => goAuth('login', { loginPhone: authState().loginPhone || fmtPhone(acc.phone || '') });
+    $('#obLogin').onclick = () => goAuth('login', { loginPhone: authState().loginPhone || FLPhone.displayBD(acc.phone || '') });
   }
 
   // ---- log in: mobile number + password ----
@@ -274,7 +294,8 @@
       <p class="ob-device">${t('ob_device', { name: `<span id="obDevName">${esc(deviceName())}</span>` })} · <button type="button" class="ob-link inline" id="obDevChange">${t('ob_change')}</button></p>`,
     { keep: () => { a.loginPhone = $('#actForm').phone.value; } });
     const f = $('#actForm');
-    $('#obBack').onclick = () => goAuth('welcome', { loginPhone: f.phone.value });
+    S.authKeep = () => { a.loginPhone = f.phone.value; };
+    $('#obBack').onclick = authBack;
     if ($('#obNew')) $('#obNew').onclick = () => goAuth('signup1', { loginPhone: f.phone.value });
     $('#obForgot').onclick = forgotSheet;
     $('#obDevChange').onclick = () => openDialog({
@@ -287,11 +308,11 @@
       $('#actErr').textContent = '';
       const phone = FLPhone.accountBD(f.phone.value);
       let ok = obErr('phone', phone ? '' : t('ob_bad_phone'));
-      ok = obErr('password', f.password.value ? '' : t('ob_need_pw')) && ok;
+      ok = obErr('password', f.password.value.trim() ? '' : t('ob_need_pw')) && ok;
       if (!ok) return;
       obBusy(btn, true, t('ol_working'));
       try {
-        await fl.call('activation.activate', { phone, password: f.password.value, deviceName: deviceName() });
+        await fl.call('activation.activate', { phone, password: f.password.value.trim(), deviceName: deviceName() });
         f.password.value = ''; S.auth = null; S.authNotice = '';
         await refreshState();
       } catch (err) {
@@ -331,7 +352,8 @@
     const f = $('#suForm'), btn = $('#obNext');
     const save = () => { a.shop = f.shop.value; a.owner = f.owner.value; a.phone = f.phone.value; };
     const toLogin = () => { save(); goAuth('login', { loginPhone: f.phone.value }); };
-    $('#obBack').onclick = () => { save(); goAuth('welcome'); };
+    S.authKeep = save;
+    $('#obBack').onclick = authBack;
     $('#obToLogin').onclick = toLogin; $('#obTakenLogin').onclick = toLogin;
     // "number already used": red border + red box with "Log in ›"; Next stays off until the number changes
     const taken = (on) => {
@@ -362,7 +384,8 @@
       } catch (err) {
         obBusy(btn, false, t('ob_next'));
         if (err.code === 'signup_closed') { S.signupClosed = true; S.authNotice = authMsg(err); goAuth('welcome'); return; }
-        if (err.code === 'bad_phone') obErr('phone', authMsg(err)); else $('#suErr').textContent = authMsg(err);
+        if (err.code === 'bad_phone') obErr('phone', authMsg(err));
+        else $('#suErr').textContent = err.code === 'signup_limit' ? t('ob_lookup_limit') : authMsg(err); // checking numbers too often is not "too many shops"
       }
     };
   }
@@ -387,18 +410,19 @@
       </form>
       ${obHelp('ob_help_pw')}`);
     const f = $('#suForm2'), btn = $('#obCreate');
-    const back = () => goAuth('signup1'); // what was typed in step 1 is kept
-    $('#obBack').onclick = back; $('#obChange').onclick = back;
+    // back to step 1: what was typed there is kept
+    $('#obBack').onclick = authBack; $('#obChange').onclick = authBack;
     $('#obTakenLogin').onclick = () => goAuth('login', { loginPhone: a.phone });
     f.onsubmit = async (e) => {
       e.preventDefault();
       $('#suErr').textContent = ''; $('#obTaken').classList.add('hidden');
-      let ok = obErr('password', f.password.value.length >= 6 ? '' : t('ob_pw_short'));
-      ok = obErr('password2', f.password.value === f.password2.value ? '' : t('ob_pw_mismatch')) && ok;
+      const pw1 = f.password.value.trim(), pw2 = f.password2.value.trim(); // spaces at the ends are not part of a password (the server drops them too)
+      let ok = obErr('password', pw1.length >= 6 ? '' : t('ob_pw_short'));
+      ok = obErr('password2', pw1 === pw2 ? '' : t('ob_pw_mismatch')) && ok;
       if (!ok) return;
       obBusy(btn, true, t('ob_opening'));
       try {
-        await fl.call('activation.signup', { shopName: a.shop.trim(), ownerName: a.owner.trim(), phone, password: f.password.value, deviceName: deviceName() });
+        await fl.call('activation.signup', { shopName: a.shop.trim(), ownerName: a.owner.trim(), phone, password: pw1, deviceName: deviceName() });
         f.password.value = f.password2.value = ''; S.auth = null; S.authNotice = '';
         await refreshState(); // -> set a PIN
       } catch (err) {
@@ -419,7 +443,7 @@
     const acc = S.app.account || {}, created = acc.created;
     const needName = !String(acc.ownerName || '').trim(); // only when the server did not send the owner's name
     const boxes = (name, label) => `<label class="ob-pin" data-f="${name}"><span class="ob-l">${label}</span>
-      <span class="ob-pinrow"><input name="${name}" type="password" inputmode="numeric" pattern="\\d*" maxlength="4" autocomplete="off" enterkeyhint="${name === 'pin' ? 'next' : 'done'}" aria-label="${label}"><span class="ob-boxes" aria-hidden="true"><i></i><i></i><i></i><i></i></span></span>
+      <span class="ob-pinrow"><input name="${name}" type="text" inputmode="numeric" pattern="\\d*" maxlength="4" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="${name === 'pin' ? 'next' : 'done'}" aria-label="${label}"><span class="ob-boxes" aria-hidden="true"><i></i><i></i><i></i><i></i></span></span>
       <span class="ob-e" data-e="${name}" role="alert"></span></label>`;
     obMount(`<header class="ob-top"><div class="ob-word">Face<span>Ledger</span></div>${obLang()}</header>
       ${created ? `<div class="ob-okbar" id="obCreated">${OB_ICON.check}<span><b>${t('ob_created')}</b>${created.trialDays > 0 ? `<small>${t('ob_trial', { n: created.trialDays })}</small>` : ''}</span></div>` : ''}
@@ -465,12 +489,12 @@
   const bioOfferDone = () => { S.bioOfferDue = false; S.pinJustSet = ''; try { localStorage.setItem('fl.bioOffered', '1'); } catch (e) { /* storage off */ } };
   /** Resolves true when the offer screen is being shown (the caller must not build the app yet). */
   async function maybeOfferFingerprint() {
-    if (!isOnline() || !NATIVE || bioOffered() || !S.app.me || S.app.locked) return false;
+    if (!isOnline() || !NATIVE || bioOffered() || !S.app.me || S.app.locked) { S.pinJustSet = ''; return false; }
     let st = null;
     try { st = await fl.call('bio.status'); } catch (e) { st = null; }
     if (S.screen !== 'bio-check') return false; // the screen moved on while the phone was asked
     // no sensor, or no fingerprint saved on the phone: no screen at all (it may be offered when one is added later)
-    if (!st || !st.supported || !st.allowed) return false;
+    if (!st || !st.supported || !st.allowed) { S.pinJustSet = ''; return false; }
     if (st.enabled) { bioOfferDone(); return false; }
     S.screen = 'bio-offer';
     const tick = (key) => `<li>${OB_ICON.check}<span>${t(key)}</span></li>`;
@@ -511,11 +535,12 @@
       async onSubmit(f) {
         const er = (m) => { throw new Error(m); };
         $('.err', f).textContent = ''; // an earlier message must not stay while the server is asked
-        if (!f.cur.value) er(t('ob_need_pw'));
-        if (f.next.value.length < 6) er(t('ob_pw_short'));
-        if (f.next.value !== f.next2.value) er(t('ob_pw_mismatch'));
-        if (f.next.value === f.cur.value) er(t('cp_same'));
-        try { await call('account.changePassword', { password: f.cur.value, newPassword: f.next.value }, { quiet: true }); }
+        const cur = f.cur.value.trim(), next = f.next.value.trim();
+        if (!cur) er(t('ob_need_pw'));
+        if (next.length < 6) er(t('ob_pw_short'));
+        if (next !== f.next2.value.trim()) er(t('ob_pw_mismatch'));
+        if (next === cur) er(t('cp_same'));
+        try { await call('account.changePassword', { password: cur, newPassword: next }, { quiet: true }); }
         catch (err) { er(authMsg(err)); }
         toast(t('cp_done'));
       },
@@ -3291,7 +3316,7 @@
         <div>${t('about_valid')}</div><div><b>${L.validUntil ? date(L.validUntil) : '—'}</b> ${L.daysLeft != null && L.state === 'active' ? '(' + t('lic_days', { n: L.daysLeft }) + ')' : ''}</div>
         <div>${t('about_checkin')}</div><div id="abChecked">${esc(checked)}${s.error && s.state !== 'ok' && s.state !== 'syncing' ? `<br><small class="err">${esc(s.state === 'offline' ? t('checkin_offline') : s.error)}</small>` : ''}</div>
         <div>${t('about_version', { v: '' })}</div><div>${esc(a.version)}</div></div>
-        <br><div class="actions"><button class="primary" id="syncNow">${t('sync_now')}</button>${owner ? `<button id="abPass">${t('cp_title')}</button>` : ''}${NATIVE ? `<button id="abUpd">${t('check_updates')}</button>` : ''}${owner ? `<button id="abLogout">${t('acc_logout')}</button>` : ''}</div>
+        <br><div class="actions"><button class="primary" id="syncNow">${t('sync_now')}</button>${owner && (a.account || {}).phone ? `<button id="abPass">${t('cp_title')}</button>` : ''}${NATIVE ? `<button id="abUpd">${t('check_updates')}</button>` : ''}${owner ? `<button id="abLogout">${t('acc_logout')}</button>` : ''}</div>
         <p class="muted"><small>${t('online_data_note')}</small></p>
         <p class="muted"><small>${t('ob_help', { n: `<a href="tel:${SUPPORT_TEL}"><b>${SUPPORT_SHOWN}</b></a>` })}</small></p>
         <div class="grid2"><label>${t('lang')}<select id="langSel"><option value="bn">বাংলা</option><option value="en">English</option></select></label>

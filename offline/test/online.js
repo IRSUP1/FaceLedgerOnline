@@ -81,8 +81,8 @@ async function main() {
   const dark = async (p, on) => { await p.evaluate((v) => { if (v) document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme; }, on); await p.waitForTimeout(450); }; // colours fade
   const pinIn = async (p) => { await p.waitForSelector('.pinpad', { timeout: 15000 }); for (const k of ['1', '2', '3', '4', 'ok']) await p.click(`.pinpad [data-k="${k}"]`); await p.waitForSelector('#camGrid', { timeout: 15000 }); };
 
-  const A = await profile();
-  const p = A.p;
+  let A = await profile();
+  let p = A.p;
   const syncNow = async () => p.evaluate(() => window.fl.call('sync.now'));
   const state = () => p.evaluate(() => window.fl.call('app.state'));
   const text = (sel) => p.textContent(sel);
@@ -260,6 +260,7 @@ async function main() {
   must((await text('.ob-h1')) === 'Set a PIN to open the app' && /4-digit PIN every time you open the app\. The password is only for logging in\./.test(await text('.ob-sub')), 'title and line');
   must(!(await p.$('#setupForm input[name=shop]')) && !(await p.$('#setupForm input[name=name]')), 'it does NOT ask for the shop name or the owner name again');
   must((await p.$$('#setupForm .ob-boxes i')).length === 8 && await p.getAttribute('#setupForm input[name=pin]', 'inputmode') === 'numeric', 'PIN and "PIN again" as 4 boxes each, numeric keypad');
+  must(await p.getAttribute('#setupForm input[name=pin]', 'type') === 'text', 'the PIN box is not a password field (the phone will not offer to save or fill a password there); the digits show as dots');
   await p.fill('#setupForm input[name=pin]', '12');
   must((await p.$$('#setupForm [data-f=pin] .ob-boxes i.full')).length === 2, 'the boxes fill as digits are typed');
   await p.fill('#setupForm input[name=pin]', '1234'); await p.fill('#setupForm input[name=pin2]', '1235');
@@ -294,6 +295,23 @@ async function main() {
   await Z.p.click('#obNext');
   await Z.p.waitForSelector('#obTaken:not(.hidden)');
   must((await Z.p.textContent('#obTaken span')) === 'This number already has an account.', 'from the app (typed as +880 1811-223344): "This number already has an account."');
+
+  step('the phone\'s back button goes one step back, not out of the app');
+  await Z.p.fill('#suForm input[name=phone]', '01911000099');
+  await Z.p.click('#obNext');
+  await Z.p.waitForSelector('#suForm2');
+  await Z.p.evaluate(() => history.back());
+  await Z.p.waitForSelector('#suForm');
+  must(await Z.p.inputValue('#suForm input[name=shop]') === 'Copy' && await Z.p.inputValue('#suForm input[name=phone]') === '01911000099', 'step 2 -> back -> step 1, with what was typed');
+  await Z.p.evaluate(() => history.back());
+  await Z.p.waitForSelector('#obNew');
+  ok('step 1 -> back -> welcome');
+  await Z.p.click('#obLogin'); await Z.p.click('#obForgot');
+  await Z.p.waitForSelector('#dlg[open]');
+  await Z.p.evaluate(() => history.back());
+  await Z.p.waitForFunction(() => !document.querySelector('#dlg').open && !!document.querySelector('#actForm'));
+  ok('with the "Forgot password?" sheet open, back closes the sheet and stays on the login screen');
+  must(Z.errs.length === 0, 'no page errors: ' + JSON.stringify(Z.errs.slice(0, 3)));
   await Z.ctx.close();
 
   step('log out, then number + password -> PIN -> app');
@@ -313,12 +331,32 @@ async function main() {
   await tryLogin('01811223344', 'abc123');
   await pinIn(p);
   ok('number + password -> the existing PIN is asked (no new PIN) -> the app');
-  // switch this phone to Karim Store (basic plan) for the plan / expiry checks
+
+  step('one phone, one shop: another shop\'s number is refused on a phone that holds records');
   await p.click('#nav [data-tab=settings]'); await p.click('[data-st=about]'); await p.click('#abLogout'); await p.click('#dlg button.primary');
   await p.waitForSelector('#obLogin');
   await p.click('#obLogin');
-  await tryLogin('01711000001', 'start-1234');
-  await pinIn(p);
+  const sentBefore = srv.requests.length;
+  r = await tryLogin('01711000001', 'start-1234');
+  must(/already holds the records of the shop with the number 01811-223344/.test(r.form) && srv.requests.length === sentBefore, 'Karim Store cannot log in on the phone that holds Rahim Store\'s records (nothing is sent)');
+  await fits(p, 'log in (other shop message)');
+  await p.click('#obNew');
+  await p.fill('#suForm input[name=shop]', 'Second'); await p.fill('#suForm input[name=owner]', 'S'); await p.fill('#suForm input[name=phone]', '01911000077');
+  await p.click('#obNext');
+  await p.waitForFunction(() => document.querySelector('#suErr').textContent);
+  must(/01811-223344/.test(await text('#suErr')), 'and a second shop cannot be opened on it either');
+  must(A.errs.length === 0, 'no page errors: ' + JSON.stringify(A.errs.slice(0, 3)));
+  await A.ctx.close();
+
+  // Karim Store (basic plan) on its own phone, for the plan / expiry checks
+  A = await profile(); p = A.p;
+  await p.waitForSelector('#obLogin', { timeout: 60000 });
+  await lang(p, 'en');
+  await p.click('#obLogin');
+  await tryLogin('+880 1711-000001', 'start-1234');
+  await p.waitForSelector('#setupForm', { timeout: 20000 });
+  await p.fill('#setupForm input[name=pin]', '1234'); await p.fill('#setupForm input[name=pin2]', '1234'); await p.click('#obSavePin');
+  await p.waitForSelector('#camGrid', { timeout: 30000 });
   must(/Subscription: 20 days left/.test(await p.getAttribute('#syncPill', 'title')), 'the pill shows the subscription days from the server licence');
 
   step('a basic-plan shop cannot open standard or pro features');

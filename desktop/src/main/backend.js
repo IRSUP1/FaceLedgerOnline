@@ -31,7 +31,7 @@ const DEFAULT_LOCAL = {
   background: { watch: true, notify: 'due', newFaces: true }, // notify: 'all' | 'due' | 'off'
 };
 
-const QUIET_CODES = ['bad_pin', 'invalid', 'locked', 'consent', 'licence', 'forbidden', 'opt_out', 'not_logged_in', 'offline', 'bad_credentials', 'device_limit', 'suspended', 'device_revoked', 'bad_signature', 'server_error', 'bad_phone', 'short_password',
+const QUIET_CODES = ['bad_pin', 'invalid', 'locked', 'consent', 'licence', 'forbidden', 'opt_out', 'not_logged_in', 'offline', 'bad_credentials', 'device_limit', 'suspended', 'device_revoked', 'bad_signature', 'server_error', 'bad_phone', 'short_password', 'other_shop',
   'phone_taken', 'trial_used', 'signup_limit', 'signup_closed'];
 
 /**
@@ -66,6 +66,15 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     onChange: (tables) => { emit('data-changed', tables); if (syncClient && !licenceOnly) syncClient.poke(); },
   });
 
+  // Checking an Ed25519 signature in the page takes several milliseconds on a cheap phone, and the status
+  // is asked for on every screen update and every sale. The same licence text with the same key is
+  // checked once; any change to the stored licence (a new one from the server, or tampering) is checked again.
+  let verifiedText = '', verifiedOk = false;
+  function licenceVerified(lic, key) {
+    const text = key + '|' + JSON.stringify(lic);
+    if (text !== verifiedText) { verifiedOk = licence.verify(lic, key); verifiedText = text; }
+    return verifiedOk;
+  }
   function licenceStatus() {
     if (licenceProvider) return licenceProvider.status();
     if (db.kvGet('device.revoked')) return { state: 'readonly', reason: 'revoked' };
@@ -73,7 +82,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     if (!lic) return { state: 'none' };
     // FaceLedger Online: only the key built into the app counts, never one a server sent
     const key = licenceOnly ? config.licencePublicKey : (config.licencePublicKey || db.kvGet('licence.publicKey'));
-    if (!licence.verify(lic, key)) return { state: 'readonly', reason: 'invalid', ...(licenceOnly ? planOf(null) : {}) };
+    if (!(licenceOnly ? licenceVerified(lic, key) : licence.verify(lic, key))) return { state: 'readonly', reason: 'invalid', ...(licenceOnly ? planOf(null) : {}) };
     if (licenceOnly && lic.payload.deviceId !== db.kvGet('device.id')) return { state: 'readonly', reason: 'invalid', ...planOf(null) };
     return { ...licence.status(lic, licenceOnly ? trustedNow() : Date.now()), shopName: lic.payload.shopName, plan: lic.payload.plan, ...(licenceOnly ? planOf(lic.payload) : {}) };
   }
@@ -86,6 +95,18 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     if (now > seen + 3600e3) { db.kvSet('clock.maxSeen', now); return now; }
     return Math.max(now, seen);
   }
+  // This device already holds one shop's records (an owner exists) and belongs to that shop's number.
+  // Logging in or signing up with ANOTHER number here would put a second shop on top of the first
+  // shop's customers and dues, so it is refused before anything is sent.
+  function sameShopOnly(phone) {
+    const mine = Phone.accountBD(db.kvGet('account.phone', ''));
+    if (mine && mine !== phone && !svc.needsOwnerSetup()) {
+      throw Object.assign(new Error('This phone already holds the records of the shop with the number ' + Phone.displayBD(mine) + '. Log in with that number.'), { code: 'other_shop' });
+    }
+    return phone;
+  }
+  // the server trims passwords, so the app does too: what is counted and sent is what the server compares
+  const pw = (v) => String(v == null ? '' : v).trim();
   // the account's mobile number in its one stored form, +8801XXXXXXXXX
   function needPhone(v) {
     const p = Phone.accountBD(v);
@@ -159,7 +180,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     'app.state': () => appState(),
     'activation.activate': async (a) => {
       const shop = await syncClient.activate({
-        phone: licenceOnly ? needPhone(a.phone) : undefined, password: String(a.password || ''),
+        phone: licenceOnly ? sameShopOnly(needPhone(a.phone)) : undefined, password: licenceOnly ? pw(a.password) : String(a.password || ''),
         shopCode: String(a.shopCode || '').trim(), activationKey: String(a.activationKey || ''), deviceName: String(a.deviceName || 'Shop device').slice(0, 80) });
       db.kvDel('device.revoked');
       await syncClient.syncNow(); // pull existing staff/customers if this shop already has data
@@ -239,7 +260,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     handlers['account.changePassword'] = async (a) => {
       if (!(sess.staff && !sess.locked && sess.staff.role === 'owner')) throw Object.assign(new Error('Only the owner can change the account password'), { code: 'forbidden' });
       const phone = needPhone(db.kvGet('account.phone', ''));
-      const password = String(a.password || ''), newPassword = String(a.newPassword || '');
+      const password = pw(a.password), newPassword = pw(a.newPassword);
       if (!password) throw Object.assign(new Error('Enter your current password.'), { code: 'invalid' });
       if (newPassword.length < 6) throw Object.assign(new Error('The new password needs at least 6 letters or numbers.'), { code: 'short_password' });
       const r = await syncClient.changePassword({ phone, password, newPassword });
@@ -258,13 +279,13 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
       return r;
     };
     // step 1 of sign-up: is the number free? { available }
-    handlers['activation.checkPhone'] = async (a) => ({ available: await syncClient.phoneFree(needPhone(a.phone)) });
+    handlers['activation.checkPhone'] = async (a) => ({ available: await syncClient.phoneFree(sameShopOnly(needPhone(a.phone))) });
     // create a shop account with a free trial; the answer is treated exactly like a login
     handlers['activation.signup'] = async (a) => {
-      const shopName = String(a.shopName || '').trim().slice(0, 120), ownerName = String(a.ownerName || '').trim().slice(0, 80), password = String(a.password || '');
+      const shopName = String(a.shopName || '').trim().slice(0, 120), ownerName = String(a.ownerName || '').trim().slice(0, 80), password = pw(a.password);
       if (!shopName || !ownerName) throw Object.assign(new Error('Enter the shop name and your name.'), { code: 'invalid' });
       if (password.length < 6) throw Object.assign(new Error('The password needs at least 6 letters or numbers.'), { code: 'short_password' });
-      const r = await syncClient.signup({ shopName, ownerName, phone: needPhone(a.phone), password, deviceName: String(a.deviceName || 'Shop phone').slice(0, 80), installId: db.kvGet('install.id') });
+      const r = await syncClient.signup({ shopName, ownerName, phone: sameShopOnly(needPhone(a.phone)), password, deviceName: String(a.deviceName || 'Shop phone').slice(0, 80), installId: db.kvGet('install.id') });
       db.kvDel('device.revoked');
       await syncClient.syncNow();
       pushState();

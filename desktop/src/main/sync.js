@@ -117,7 +117,7 @@ class SyncClient {
       if (!this.publicKey) this.db.kvSet('licence.publicKey', data.publicKey);
       this.db.kvSet('sync.cursor', 0);
       if (this.licenceOnly) {
-        this.db.kvSet('account.phone', String(shop.phone || phone || '').slice(0, 20));
+        this.db.kvSet('account.phone', String(phone || shop.phone || '').slice(0, 20)); // the number that was just accepted, already +8801XXXXXXXXX
         // the owner's name typed at sign-up (or kept by the server): the PIN screen does not ask for it again
         const owner = String(shop.ownerName || ownerName || '').trim().slice(0, 80);
         if (owner) this.db.kvSet('account.ownerName', owner); else this.db.kvDel('account.ownerName');
