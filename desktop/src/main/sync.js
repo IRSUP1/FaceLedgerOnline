@@ -63,31 +63,52 @@ class SyncClient {
   }
 
   /**
-   * Log this device in. FaceLedger Online sends { email, password }; the older editions send
-   * { shopCode, activationKey }. The password is used for this one request and never stored.
+   * Log this device in. FaceLedger Online sends { phone, password } (the shop's mobile number, already
+   * normalised to +8801XXXXXXXXX); the older editions send { shopCode, activationKey }. The password
+   * is used for this one request and never stored.
    */
-  async activate({ email, password, shopCode, activationKey, deviceName }) {
-    const cred = this.licenceOnly ? { email, password } : { shopCode, activationKey };
+  async activate({ phone, password, shopCode, activationKey, deviceName }) {
+    const cred = this.licenceOnly ? { phone, password } : { shopCode, activationKey };
     const data = await this.open('/api/v1/activate', { ...cred, deviceName, appVersion: this.appVersion }, this.licenceOnly ? 'Login failed' : 'Activation failed');
-    return this.loggedIn(data, email);
+    return this.loggedIn(data, { phone });
+  }
+
+  /** Is this mobile number free for a new account? Resolves true or false. */
+  async phoneFree(phone) {
+    const r = await this.open('/api/v1/phone-check', { phone }, 'Could not check the number');
+    return !!(r && r.available);
   }
 
   /**
    * Create a shop account with a free trial (FaceLedger Online). The server answers like a login, plus
    * `trialDays`; it allows one trial per `installId`. Resolves { shop, trialDays }.
    */
-  async signup({ shopName, email, password, phone, deviceName, installId }) {
-    const body = { shopName, email, password, deviceName, appVersion: this.appVersion, installId };
-    if (phone) body.phone = phone;
-    const data = await this.open('/api/v1/signup', body, 'Could not create the account');
-    const shop = this.loggedIn(data, email, Math.max(0, Math.round(Number(data.trialDays) || 0)));
-    return { shop, trialDays: this.db.kvGet('account.welcomeTrial', 0) };
+  async signup({ shopName, ownerName, phone, password, deviceName, installId }) {
+    const data = await this.open('/api/v1/signup', { shopName, ownerName, phone, password, deviceName, appVersion: this.appVersion, installId }, 'Could not create the account');
+    const trialDays = Math.max(0, Math.round(Number(data.trialDays) || 0));
+    const shop = this.loggedIn(data, { phone, ownerName, created: true, trialDays });
+    return { shop, trialDays };
+  }
+
+  /** Tell the server this device is logging out (frees its place in the shop's device limit), then forget the login. */
+  async logout() {
+    if (this.token) {
+      try { await this.request('/api/v1/logout', {}); }
+      catch (e) {
+        // no internet: stay logged in, or the device would keep its place on the server and a new login could be refused
+        if (!e.status) throw Object.assign(new Error('Cannot reach the FaceLedger server. Check the internet connection.'), { code: 'offline' });
+        // any answer from the server (even "unknown route" on an older server, or "device removed"): log out here
+      }
+    }
+    this.signOut('user');
+    return true;
   }
 
   /** Store a successful login or signup: device ID, token and licence. Never the password. */
-  loggedIn(data, email, trialDays = 0) {
+  loggedIn(data, { phone, ownerName, created = false, trialDays = 0 } = {}) {
     const key = this.licenceOnly ? this.publicKey : (this.publicKey || data.publicKey);
     if (!data.token || !data.deviceId || !licence.verify(data.licence, key)) throw Object.assign(new Error('Server licence signature is invalid. Is the server address correct?'), { code: 'bad_signature' });
+    const shop = data.shop || {};
     this.db.tx(() => {
       this.db.kvSet('device.id', data.deviceId);
       this.db.kvSet('device.token', data.token);
@@ -96,10 +117,13 @@ class SyncClient {
       if (!this.publicKey) this.db.kvSet('licence.publicKey', data.publicKey);
       this.db.kvSet('sync.cursor', 0);
       if (this.licenceOnly) {
-        this.db.kvSet('account.email', String(email || '').trim().slice(0, 200));
+        this.db.kvSet('account.phone', String(shop.phone || phone || '').slice(0, 20));
+        // the owner's name typed at sign-up (or kept by the server): the PIN screen does not ask for it again
+        const owner = String(shop.ownerName || ownerName || '').trim().slice(0, 80);
+        if (owner) this.db.kvSet('account.ownerName', owner); else this.db.kvDel('account.ownerName');
         this.db.kvDel('account.signedOut');
-        // a new account: the screens say "Your free trial is N days" once before the app opens
-        if (trialDays > 0) this.db.kvSet('account.welcomeTrial', trialDays); else this.db.kvDel('account.welcomeTrial');
+        // a new account: the PIN screen says "Account created" (and how long the free trial is) once
+        if (created) this.db.kvSet('account.created', { trialDays }); else this.db.kvDel('account.created');
       }
     });
     this.onLicence && this.onLicence(data.licence);
@@ -107,8 +131,8 @@ class SyncClient {
   }
 
   /** Choose a new password for the shop account. Neither password is stored on the device. */
-  async changePassword({ email, password, newPassword }) {
-    await this.open('/api/v1/password', { email, password, newPassword }, 'Could not change the password');
+  async changePassword({ phone, password, newPassword }) {
+    await this.open('/api/v1/password', { phone, password, newPassword }, 'Could not change the password');
     return { ok: true };
   }
 

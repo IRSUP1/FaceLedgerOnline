@@ -29,7 +29,7 @@ const dueOf = async (p) => p.evaluate(async () => (await window.fl.call('svc.lis
   p.on('dialog', (d) => d.accept());
   await p.goto('file://' + APP);
   await p.waitForSelector('#setupForm', { timeout: 60000 });
-  await p.click('[data-lang=en]'); await p.waitForSelector('text=Create the owner account');
+  await p.click('[data-lang=en]'); await p.waitForSelector('text=Set a PIN to open the app');
   await p.fill('input[name=shop]', 'Secure Shop'); await p.fill('input[name=name]', 'Owner'); await p.fill('input[name=pin]', '1234'); await p.fill('input[name=pin2]', '1234');
   await p.click('#setupForm button.primary');
   await p.waitForSelector('#camGrid', { timeout: 30000 });

@@ -30,7 +30,7 @@
   const OFFLINE = window.fl.platform === 'offline';
   const WEB = window.fl.platform === 'web' || OFFLINE;
   const ONLINE_WEB = window.fl.platform === 'web'; // only the web app reads CCTV through a paired bridge
-  // FaceLedger Online: the same on-device app, but the shop logs in with an email and password and the
+  // FaceLedger Online: the same on-device app, but the shop logs in with a mobile number and password and the
   // licence (with its plan) comes from the server. Shop data stays on the device.
   const isOnline = () => !!(S.app && S.app.online);
   const KEYED = () => OFFLINE && !isOnline(); // the edition licensed with seller keys
@@ -123,7 +123,6 @@
   function screenOf(a) {
     if (!a) return '';
     if (!a.activated) return 'activate';
-    if (a.online && a.account && a.account.welcomeTrial > 0) return 'welcome'; // a new account: say how long the free trial is, once
     if (a.offline && a.licence && a.licence.state === 'none') return 'licence';
     if (a.ownerSetup) return 'setup';
     if (!a.me) return 'login';
@@ -132,10 +131,16 @@
   function route() {
     const scr = screenOf(S.app);
     if (scr !== S.screen) {
+      if (scr === 'main' && (S.screen === 'bio-check' || S.screen === 'bio-offer')) return; // the fingerprint offer is up
       if (S.screen === 'main') teardownMain();
+      // FaceLedger Online: once per device, before the app opens, offer fingerprint unlock (phones that have it)
+      if (scr === 'main' && isOnline() && NATIVE && !S.bioChecked && !bioOffered()) {
+        S.bioChecked = true; S.screen = 'bio-check';
+        maybeOfferFingerprint().then((shown) => { if (!shown && S.screen === 'bio-check') { S.screen = ''; route(); } });
+        return;
+      }
       S.screen = scr;
       if (scr === 'activate') renderActivation();
-      else if (scr === 'welcome') renderWelcome();
       else if (scr === 'licence') renderLicence();
       else if (scr === 'setup') renderSetup();
       else if (scr === 'login') renderLogin();
@@ -153,139 +158,372 @@
     $$('[data-lang]', root).forEach((b) => (b.onclick = async () => { await fl.call('local.set', { lang: b.dataset.lang }); S.app.local.lang = b.dataset.lang; I18N.setLang(b.dataset.lang); S.screen = ''; route(); }));
   }
 
-  // FaceLedger Online: log in with the shop account's email and password
-  function renderOnlineLogin() {
+  // ======================================================================================
+  // FaceLedger Online: welcome, log in, open a new shop (2 steps), set a PIN, fingerprint offer.
+  // The account is a Bangladesh mobile number + password. No email anywhere.
+  // ======================================================================================
+  const SUPPORT_TEL = '+8801344472497', SUPPORT_SHOWN = '01344-472497';
+  const OI = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const OB_ICON = {
+    book: OI('<path d="M4 19.5A2.500 2.500 0 0 1 6.500 17H20"/><path d="M6.500 2H20v20H6.500A2.500 2.500 0 0 1 4 19.500v-15A2.500 2.500 0 0 1 6.500 2z"/><path d="M9 7h7M9 11h5"/>'),
+    face: OI('<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 14s1.500 2 4 2 4-2 4-2"/><path d="M9 9h.01"/><path d="M15 9h.01"/>'),
+    call: OI('<path d="M22 16.920v3a2 2 0 0 1-2.180 2 19.790 19.790 0 0 1-8.630-3.070 19.500 19.500 0 0 1-6-6 19.790 19.790 0 0 1-3.070-8.670A2 2 0 0 1 4.110 2h3a2 2 0 0 1 2 1.720c.127.960.361 1.903.700 2.810a2 2 0 0 1-.450 2.110L8.090 9.910a16 16 0 0 0 6 6l1.270-1.270a2 2 0 0 1 2.110-.450c.907.339 1.850.573 2.810.700A2 2 0 0 1 22 16.920z"/>'),
+    mobile: OI('<rect x="6" y="2" width="12" height="20" rx="2.500"/><path d="M11 18h2"/>'),
+    headset: OI('<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>'),
+    store: OI('<path d="M4 9v11h16V9"/><path d="M3 9l1.500-5h15L21 9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M9.500 20v-5.500h5V20"/>'),
+    user: OI('<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'),
+    lock: OI('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+    eye: OI('<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/>'),
+    eyeOff: OI('<path d="M17.940 17.940A10.940 10.940 0 0 1 12 19c-7 0-11-7-11-7a20.300 20.300 0 0 1 5.060-5.940"/><path d="M9.900 4.240A10.900 10.900 0 0 1 12 4c7 0 11 7 11 7a20.400 20.400 0 0 1-2.160 3.190"/><path d="M14.120 14.120a3 3 0 1 1-4.240-4.240"/><path d="M2 2l20 20"/>'),
+    chev: OI('<path d="M9 18l6-6-6-6"/>'),
+    back: OI('<path d="M15 18l-6-6 6-6"/>'),
+    login: OI('<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/>'),
+    check: OI('<path d="M20 6L9 17l-5-5"/>'),
+    info: OI('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.500h.01"/>'),
+    finger: OI('<path d="M12 10a2 2 0 0 0-2 2c0 1.020-.100 2.510-.260 4"/><path d="M14 13.120c0 2.380 0 6.380-1 8.880"/><path d="M17.290 21.020c.120-.600.430-2.300.500-3.020"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.800 16c.200-2 .131-5.354 0-6"/><path d="M5 19.500C5.500 18 6 15 6 12a6 6 0 0 1 .340-2"/><path d="M8.650 22c.210-.660.450-1.320.570-2"/><path d="M9 6.800a6 6 0 0 1 9 5.200v2"/>'),
+  };
+  const fmtPhone = (p) => FLPhone.displayBD(p);
+  const telA = (cls, inner) => `<a class="${cls}" href="tel:${SUPPORT_TEL}">${inner}</a>`;
+  const obLang = () => `<div class="ob-lang" role="group"><button type="button" data-lang="bn" class="${I18N.getLang() === 'bn' ? 'on' : ''}">বাংলা</button><button type="button" data-lang="en" class="${I18N.getLang() === 'en' ? 'on' : ''}">English</button></div>`;
+  const obHelp = (key) => `<div class="ob-help">${telA('ob-helprow', `<span class="ob-hi">${OB_ICON.headset}</span><span>${t(key, { n: `<b>${SUPPORT_SHOWN}</b>` })}</span>`)}</div>`;
+  const obField = ({ name, label, icon, type = 'text', value = '', ph = '', attrs = '', eye = false }) => `<label class="ob-f" data-f="${name}"><span class="ob-l">${label}</span>
+    <span class="ob-inp"><i>${OB_ICON[icon]}</i><input name="${name}" type="${type}" value="${esc(value)}" placeholder="${esc(ph)}" ${attrs}>${eye ? `<button type="button" class="ob-eye" data-eye="${name}" aria-label="${t('ob_show_pw')}" aria-pressed="false">${OB_ICON.eye}</button>` : ''}</span>
+    <span class="ob-e" data-e="${name}" role="alert"></span></label>`;
+  const authState = () => (S.auth || (S.auth = { view: 'welcome', phone: '', shop: '', owner: '', loginPhone: '', device: '' }));
+  const deviceName = () => { let d = authState().device; if (!d) { try { d = localStorage.getItem('fl.deviceName') || ''; } catch (e) { d = ''; } } return d || t('ol_device_phone'); };
+  // the server's error codes, in the chosen language; the server's own words only for a code the app does not know
+  function authMsg(err) {
+    const map = { bad_credentials: 'ob_bad_login', bad_phone: 'ob_bad_phone', invalid: 'ob_invalid', locked: 'ob_locked', offline: 'ob_offline', suspended: 'ob_suspended', device_limit: 'ob_device_limit',
+      phone_taken: 'ob_taken', trial_used: 'ob_trial_used', signup_limit: 'ob_signup_limit', signup_closed: 'ob_signup_closed', short_password: 'ob_pw_short', bad_signature: 'ob_bad_server' };
+    const k = map[err && err.code];
+    return k ? t(k) : ((err && err.message) || t('ob_failed'));
+  }
+  // one screen: brings the active field above the keyboard, wires the language pill, eye buttons and field errors
+  function obMount(html, { keep } = {}) {
+    $('#root').innerHTML = `<div class="ob"><div class="ob-in">${html}</div></div>`;
+    const root = $('#root .ob');
+    $$('[data-lang]', root).forEach((b) => (b.onclick = async () => {
+      if (keep) keep();
+      await fl.call('local.set', { lang: b.dataset.lang }); S.app.local.lang = b.dataset.lang; I18N.setLang(b.dataset.lang); S.screen = ''; route();
+    }));
+    $$('[data-eye]', root).forEach((b) => (b.onclick = () => {
+      const inp = root.querySelector(`input[name="${b.dataset.eye}"]`), show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      b.innerHTML = show ? OB_ICON.eyeOff : OB_ICON.eye;
+      b.setAttribute('aria-pressed', String(show)); b.setAttribute('aria-label', t(show ? 'ob_hide_pw' : 'ob_show_pw'));
+      inp.focus();
+    }));
+    // the keyboard must not hide the field being typed in, or the main button under it
+    $$('input', root).forEach((inp) => inp.addEventListener('focus', () => setTimeout(() => {
+      const btn = root.querySelector('.ob-main');
+      try { (btn || inp).scrollIntoView({ block: 'nearest' }); inp.scrollIntoView({ block: 'center' }); } catch (e) { /* old WebView */ }
+    }, 250)));
+    $$('input', root).forEach((inp) => inp.addEventListener('input', () => obErr(inp.name, '')));
+    return root;
+  }
+  function obErr(name, msg) {
+    const f = $(`#root .ob [data-f="${name}"]`), e = $(`#root .ob [data-e="${name}"]`);
+    if (e) e.textContent = msg || '';
+    if (f) f.classList.toggle('bad', !!msg);
+    return !msg;
+  }
+  const obBusy = (btn, on, label) => { btn.disabled = on; btn.classList.toggle('busy', on); if (label) btn.textContent = label; };
+  function goAuth(view, patch) { Object.assign(authState(), patch || {}, { view }); renderAuth(); }
+
+  function renderAuth() {
+    const a = authState();
+    if (a.view === 'login') return renderLoginScreen();
+    if (a.view === 'signup1' && !S.signupClosed) return renderSignup1();
+    if (a.view === 'signup2' && !S.signupClosed) return renderSignup2();
+    return renderWelcomeScreen();
+  }
+
+  // ---- welcome: the first screen when not logged in ----
+  function renderWelcomeScreen() {
     const acc = S.app.account || {};
-    $('#root').innerHTML = `<div class="center"><div class="card">
-      <div class="brand-big">Face<span>Ledger</span> <small style="font-size:.45em;font-weight:600;opacity:.7">Online</small></div>
-      <h1>${t('ol_title')}</h1><p class="muted">${t('ol_intro')}</p>
-      ${acc.signedOut === 'revoked' ? `<p class="err" id="olNotice">${t('ol_removed')}</p>` : ''}
-      <form id="actForm" novalidate>
-        <label>${t('ol_email')}<input name="email" type="email" required autocomplete="username" autocapitalize="off" spellcheck="false" inputmode="email" value="${esc(acc.email || '')}"></label>
-        <label>${t('ol_password')}<div style="display:flex;gap:8px;align-items:stretch"><input name="password" type="password" required autocomplete="current-password" autocapitalize="off" spellcheck="false" style="flex:1;min-width:0"><button type="button" id="olShow" aria-pressed="false">${t('ol_show')}</button></div></label>
-        <label>${t('act_pc')}<input name="pc" value="${esc(PHONE ? t('ol_device_phone') : t('ol_device_pc'))}" autocomplete="off" maxlength="80"></label>
-        <div class="err" id="actErr"></div>
-        <button class="primary big">${t('ol_btn')}</button>
-        <p class="muted" style="margin:12px 0 0">${t('ol_forgot')}</p>
-        ${S.signupClosed ? '' : `<p style="margin:14px 0 0">${t('su_new_here')} <button type="button" class="ghost" id="olSignup">${t('su_title')}</button></p>`}
-      </form>${langSwitch()}</div></div>`;
-    wireLang($('#root'));
+    const benefit = (icon, key) => `<li><span class="ob-tile">${OB_ICON[icon]}</span><span>${t(key)}</span></li>`;
+    const choice = (id, cls, icon, title, sub) => `<button type="button" class="ob-choice ${cls}" id="${id}"><span class="ob-ci">${OB_ICON[icon]}</span><span class="ob-ct"><b>${t(title)}</b><small>${t(sub)}</small></span><span class="ob-cc">${OB_ICON.chev}</span></button>`;
+    obMount(`<header class="ob-top"><div class="ob-word">Face<span>Ledger</span></div>${obLang()}</header>
+      <h1 class="ob-h1">${t('ob_headline')}</h1><p class="ob-sub">${t('ob_subline')}</p>
+      <ul class="ob-benefits">${benefit('book', 'ob_b1')}${benefit('face', 'ob_b2')}${benefit('call', 'ob_b3')}</ul>
+      ${acc.signedOut === 'revoked' ? `<p class="ob-note bad" id="olNotice">${t('ol_removed')}</p>` : ''}
+      ${S.authNotice ? `<p class="ob-note bad" id="obNotice">${esc(S.authNotice)}</p>` : ''}
+      <div class="ob-choices">
+        ${S.signupClosed ? '' : choice('obNew', 'primary', 'store', 'ob_new_shop', 'ob_new_shop_sub')}
+        ${choice('obLogin', 'secondary', 'login', 'ob_login', 'ob_login_sub')}
+      </div>
+      ${obHelp('ob_help')}`);
+    if ($('#obNew')) $('#obNew').onclick = () => goAuth('signup1');
+    $('#obLogin').onclick = () => goAuth('login', { loginPhone: authState().loginPhone || fmtPhone(acc.phone || '') });
+  }
+
+  // ---- log in: mobile number + password ----
+  function renderLoginScreen() {
+    const a = authState();
+    const root = obMount(`<header class="ob-top"><button type="button" class="ob-back" id="obBack">${OB_ICON.back}<span>${t('ob_back')}</span></button>${obLang()}</header>
+      <h1 class="ob-h1">${t('ob_login')}</h1><p class="ob-sub">${t('ob_login_intro')}</p>
+      <form id="actForm" class="ob-form" novalidate>
+        ${obField({ name: 'phone', label: t('ob_mobile'), icon: 'mobile', type: 'tel', value: a.loginPhone || '', ph: '01XXXXXXXXX', attrs: 'inputmode="tel" autocomplete="username" maxlength="20" required' })}
+        ${obField({ name: 'password', label: t('ol_password'), icon: 'lock', type: 'password', attrs: 'autocomplete="current-password" autocapitalize="off" spellcheck="false" required', eye: true })}
+        <div class="ob-e ob-form-e" id="actErr" role="alert"></div>
+        <button class="ob-main" id="obGo">${t('ol_btn')}</button>
+        <button type="button" class="ob-link" id="obForgot">${t('ob_forgot')}</button>
+      </form>
+      ${S.signupClosed ? '' : `<div class="ob-or"><span>${t('ob_or')}</span></div>
+      <button type="button" class="ob-choice outline" id="obNew"><span class="ob-ci">${OB_ICON.store}</span><span class="ob-ct"><b>${t('ob_new_shop')}</b><small>${t('ob_no_account')}</small></span><span class="ob-cc">${OB_ICON.chev}</span></button>`}
+      <p class="ob-device">${t('ob_device', { name: `<span id="obDevName">${esc(deviceName())}</span>` })} · <button type="button" class="ob-link inline" id="obDevChange">${t('ob_change')}</button></p>`,
+    { keep: () => { a.loginPhone = $('#actForm').phone.value; } });
     const f = $('#actForm');
-    if (S.loginNotice) { $('#actErr').textContent = S.loginNotice; S.loginNotice = ''; }
-    if (S.loginEmail) { f.email.value = S.loginEmail; S.loginEmail = ''; }
-    if ($('#olSignup')) $('#olSignup').onclick = () => { S.authView = 'signup'; S.signupDraft = { email: f.email.value.trim() }; renderActivation(); };
-    $('#olShow').onclick = () => {
-      const show = f.password.type === 'password';
-      f.password.type = show ? 'text' : 'password';
-      $('#olShow').textContent = t(show ? 'ol_hide' : 'ol_show');
-      $('#olShow').setAttribute('aria-pressed', String(show));
-    };
+    $('#obBack').onclick = () => goAuth('welcome', { loginPhone: f.phone.value });
+    if ($('#obNew')) $('#obNew').onclick = () => goAuth('signup1', { loginPhone: f.phone.value });
+    $('#obForgot').onclick = forgotSheet;
+    $('#obDevChange').onclick = () => openDialog({
+      html: `<h2>${t('ob_device_title')}</h2><p class="muted">${t('ob_device_intro')}</p><label>${t('ob_device_label')}<input name="dev" maxlength="40" value="${esc(deviceName())}" autocomplete="off"></label>${foot()}`,
+      onSubmit(d) { const v = d.dev.value.trim().slice(0, 40); a.device = v; try { v ? localStorage.setItem('fl.deviceName', v) : localStorage.removeItem('fl.deviceName'); } catch (e) { /* storage off */ } $('#obDevName').textContent = deviceName(); },
+    });
     f.onsubmit = async (e) => {
       e.preventDefault();
-      const btn = f.querySelector('button.primary');
+      const btn = $('#obGo');
       $('#actErr').textContent = '';
-      if (!f.email.value.trim() || !f.password.value) { $('#actErr').textContent = t('ol_need_both'); return; }
-      btn.disabled = true; btn.textContent = t('ol_working');
+      const phone = FLPhone.accountBD(f.phone.value);
+      let ok = obErr('phone', phone ? '' : t('ob_bad_phone'));
+      ok = obErr('password', f.password.value ? '' : t('ob_need_pw')) && ok;
+      if (!ok) return;
+      obBusy(btn, true, t('ol_working'));
       try {
-        await fl.call('activation.activate', { email: f.email.value.trim(), password: f.password.value, deviceName: f.pc.value });
-        f.password.value = '';
+        await fl.call('activation.activate', { phone, password: f.password.value, deviceName: deviceName() });
+        f.password.value = ''; S.auth = null; S.authNotice = '';
         await refreshState();
       } catch (err) {
-        // the server's own message for each case (wrong password, locked, suspended, device limit…)
-        $('#actErr').textContent = err.message || t('ol_failed');
-        btn.disabled = false; btn.textContent = t('ol_btn');
+        const msg = authMsg(err);
+        if (err.code === 'bad_credentials') obErr('password', msg); // under the field, in red
+        else if (err.code === 'bad_phone') obErr('phone', msg);
+        else $('#actErr').textContent = msg; // too many tries, no internet, suspended, device limit…
+        obBusy(btn, false, t('ol_btn'));
+      }
+    };
+    void root;
+  }
+  function forgotSheet() {
+    openDialog({ html: `<div class="ob-sheet"><span class="ob-sheet-i">${OB_ICON.headset}</span><h2>${t('ob_forgot')}</h2><p>${t('ob_forgot_body')}</p>
+      ${telA('ob-main ob-call', `${OB_ICON.call}<span>${t('ob_call', { n: SUPPORT_SHOWN })}</span>`)}
+      <button type="button" class="ob-link" data-close>${t('close')}</button></div>`, onOpen() { $('#dlg').classList.add('ob-small'); } }); // a small sheet, not a full page
+  }
+
+  // ---- open a new shop, step 1 of 2: shop, name, number ----
+  const obSteps = (n, key) => `<div class="ob-steps" aria-label="${t(key)}"><div class="ob-bar"><i class="on"></i><i class="${n > 1 ? 'on' : ''}"></i></div><small>${t(key)}</small></div>`;
+  function renderSignup1() {
+    const a = authState();
+    obMount(`<header class="ob-top"><button type="button" class="ob-back" id="obBack">${OB_ICON.back}<span>${t('ob_back')}</span></button>${obLang()}</header>
+      ${obSteps(1, 'ob_step1')}
+      <h1 class="ob-h1">${t('ob_new_shop')}</h1>
+      <form id="suForm" class="ob-form" novalidate>
+        ${obField({ name: 'shop', label: t('ob_shop'), icon: 'store', value: a.shop, ph: t('ob_shop_ph'), attrs: 'autocomplete="organization" maxlength="120" required' })}
+        ${obField({ name: 'owner', label: t('ob_owner'), icon: 'user', value: a.owner, ph: t('ob_owner_ph'), attrs: 'autocomplete="name" maxlength="80" required' })}
+        ${obField({ name: 'phone', label: t('ob_mobile'), icon: 'mobile', type: 'tel', value: a.phone, ph: '01XXXXXXXXX', attrs: 'inputmode="tel" autocomplete="tel" maxlength="20" required' })}
+        <div class="ob-taken hidden" id="obTaken"><span>${t('ob_taken')}</span> <button type="button" class="ob-link inline strong" id="obTakenLogin">${t('ob_login_arrow')}</button></div>
+        <p class="ob-info">${OB_ICON.info}<span>${t('ob_number_note')}</span></p>
+        <div class="ob-e ob-form-e" id="suErr" role="alert"></div>
+        <button class="ob-main" id="obNext">${t('ob_next')}</button>
+      </form>
+      <p class="ob-alt">${t('ob_have_account')} <button type="button" class="ob-link inline strong" id="obToLogin">${t('ob_login')}</button></p>`,
+    { keep: () => save() });
+    const f = $('#suForm'), btn = $('#obNext');
+    const save = () => { a.shop = f.shop.value; a.owner = f.owner.value; a.phone = f.phone.value; };
+    const toLogin = () => { save(); goAuth('login', { loginPhone: f.phone.value }); };
+    $('#obBack').onclick = () => { save(); goAuth('welcome'); };
+    $('#obToLogin').onclick = toLogin; $('#obTakenLogin').onclick = toLogin;
+    // "number already used": red border + red box with "Log in ›"; Next stays off until the number changes
+    const taken = (on) => {
+      $('#obTaken').classList.toggle('hidden', !on);
+      f.querySelector('[data-f="phone"]').classList.toggle('bad', on);
+      f.querySelector('[data-f="phone"]').classList.toggle('taken', on);
+      btn.disabled = on;
+      a.takenPhone = on ? FLPhone.accountBD(f.phone.value) : '';
+    };
+    f.phone.addEventListener('input', () => { if (a.takenPhone && FLPhone.accountBD(f.phone.value) !== a.takenPhone) taken(false); else if (a.takenPhone) btn.disabled = true; });
+    if (a.takenPhone && FLPhone.accountBD(a.phone) === a.takenPhone) taken(true);
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      $('#suErr').textContent = '';
+      const phone = FLPhone.accountBD(f.phone.value);
+      let ok = obErr('shop', f.shop.value.trim() ? '' : t('ob_need_shop'));
+      ok = obErr('owner', f.owner.value.trim() ? '' : t('ob_need_owner')) && ok;
+      ok = obErr('phone', phone ? '' : t('ob_bad_phone')) && ok;
+      if (!ok) return;
+      save();
+      obBusy(btn, true, t('ob_checking'));
+      try {
+        const r = await fl.call('activation.checkPhone', { phone });
+        obBusy(btn, false, t('ob_next'));
+        if (!r.available) { taken(true); return; }
+        // a "verify this number" step can be put here later, between step 1 and step 2
+        goAuth('signup2', { phone: f.phone.value });
+      } catch (err) {
+        obBusy(btn, false, t('ob_next'));
+        if (err.code === 'signup_closed') { S.signupClosed = true; S.authNotice = authMsg(err); goAuth('welcome'); return; }
+        if (err.code === 'bad_phone') obErr('phone', authMsg(err)); else $('#suErr').textContent = authMsg(err);
       }
     };
   }
+
+  // ---- open a new shop, step 2 of 2: password ----
+  function renderSignup2() {
+    const a = authState();
+    const phone = FLPhone.accountBD(a.phone);
+    if (!phone) return goAuth('signup1');
+    obMount(`<header class="ob-top"><button type="button" class="ob-back" id="obBack">${OB_ICON.back}<span>${t('ob_back')}</span></button>${obLang()}</header>
+      ${obSteps(2, 'ob_step2')}
+      <h1 class="ob-h1">${t('ob_set_pw')}</h1>
+      <div class="ob-numbox"><div><small>${t('ob_your_number')}</small><b id="obNum">${fmtPhone(phone)}</b></div><button type="button" class="ob-link inline strong" id="obChange">${t('ob_change')}</button></div>
+      <p class="ob-sub">${t('ob_need_later')}</p>
+      <form id="suForm2" class="ob-form" novalidate>
+        ${obField({ name: 'password', label: t('ol_password'), icon: 'lock', type: 'password', attrs: 'autocomplete="new-password" autocapitalize="off" spellcheck="false" required', eye: true })}
+        <p class="ob-hint">${t('ob_pw_hint')}</p>
+        ${obField({ name: 'password2', label: t('ob_pw_again'), icon: 'lock', type: 'password', attrs: 'autocomplete="new-password" autocapitalize="off" spellcheck="false" required', eye: true })}
+        <div class="ob-e ob-form-e" id="suErr" role="alert"></div>
+        <div class="ob-taken hidden" id="obTaken"><span>${t('ob_taken')}</span> <button type="button" class="ob-link inline strong" id="obTakenLogin">${t('ob_login_arrow')}</button></div>
+        <button class="ob-main" id="obCreate">${t('ob_open_shop')}</button>
+      </form>
+      ${obHelp('ob_help_pw')}`);
+    const f = $('#suForm2'), btn = $('#obCreate');
+    const back = () => goAuth('signup1'); // what was typed in step 1 is kept
+    $('#obBack').onclick = back; $('#obChange').onclick = back;
+    $('#obTakenLogin').onclick = () => goAuth('login', { loginPhone: a.phone });
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      $('#suErr').textContent = ''; $('#obTaken').classList.add('hidden');
+      let ok = obErr('password', f.password.value.length >= 6 ? '' : t('ob_pw_short'));
+      ok = obErr('password2', f.password.value === f.password2.value ? '' : t('ob_pw_mismatch')) && ok;
+      if (!ok) return;
+      obBusy(btn, true, t('ob_opening'));
+      try {
+        await fl.call('activation.signup', { shopName: a.shop.trim(), ownerName: a.owner.trim(), phone, password: f.password.value, deviceName: deviceName() });
+        f.password.value = f.password2.value = ''; S.auth = null; S.authNotice = '';
+        await refreshState(); // -> set a PIN
+      } catch (err) {
+        obBusy(btn, false, t('ob_open_shop'));
+        if (err.code === 'signup_closed') { S.signupClosed = true; S.authNotice = authMsg(err); goAuth('welcome'); return; }
+        if (err.code === 'phone_taken' || err.code === 'trial_used') { // someone took the number meanwhile, or this phone already had its trial
+          $('#obTaken span').textContent = authMsg(err); $('#obTaken').classList.remove('hidden');
+          if (err.code === 'phone_taken') a.takenPhone = phone;
+          return;
+        }
+        if (err.code === 'short_password') obErr('password', authMsg(err)); else $('#suErr').textContent = authMsg(err);
+      }
+    };
+  }
+
+  // ---- after sign-up, or the first login on a device: set the PIN (shop and owner name are already known) ----
+  function renderPinSetup() {
+    const acc = S.app.account || {}, created = acc.created;
+    const needName = !String(acc.ownerName || '').trim(); // only when the server did not send the owner's name
+    const boxes = (name, label) => `<label class="ob-pin" data-f="${name}"><span class="ob-l">${label}</span>
+      <span class="ob-pinrow"><input name="${name}" type="password" inputmode="numeric" pattern="\\d*" maxlength="4" autocomplete="off" enterkeyhint="${name === 'pin' ? 'next' : 'done'}" aria-label="${label}"><span class="ob-boxes" aria-hidden="true"><i></i><i></i><i></i><i></i></span></span>
+      <span class="ob-e" data-e="${name}" role="alert"></span></label>`;
+    obMount(`<header class="ob-top"><div class="ob-word">Face<span>Ledger</span></div>${obLang()}</header>
+      ${created ? `<div class="ob-okbar" id="obCreated">${OB_ICON.check}<span><b>${t('ob_created')}</b>${created.trialDays > 0 ? `<small>${t('ob_trial', { n: created.trialDays })}</small>` : ''}</span></div>` : ''}
+      <h1 class="ob-h1">${t('ob_pin_title')}</h1><p class="ob-sub">${t('ob_pin_body')}</p>
+      <form id="setupForm" class="ob-form" novalidate>
+        ${needName ? obField({ name: 'name', label: t('ob_owner'), icon: 'user', ph: t('ob_owner_ph'), attrs: 'autocomplete="name" maxlength="80" required' }) : ''}
+        ${boxes('pin', t('ob_pin'))}${boxes('pin2', t('ob_pin_again'))}
+        <div class="ob-e ob-form-e" id="setupErr" role="alert"></div>
+        <button class="ob-main primary" id="obSavePin">${t('ob_save_pin')}</button>
+      </form>`, { keep: () => {} });
+    const f = $('#setupForm');
+    const paint = (inp) => {
+      const v = inp.value.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))).replace(/\D/g, '').slice(0, 4);
+      if (v !== inp.value) inp.value = v;
+      const cells = inp.parentNode.querySelectorAll('.ob-boxes i');
+      cells.forEach((c, i) => { c.className = (i < v.length ? 'full' : '') + (document.activeElement === inp && i === Math.min(v.length, 3) ? ' cur' : ''); });
+    };
+    for (const inp of [f.pin, f.pin2]) {
+      for (const ev of ['input', 'focus', 'blur']) inp.addEventListener(ev, () => paint(inp));
+      paint(inp);
+    }
+    f.pin.addEventListener('input', () => { if (f.pin.value.length === 4) f.pin2.focus(); });
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      $('#setupErr').textContent = '';
+      paint(f.pin); paint(f.pin2);
+      let ok = needName ? obErr('name', f.name.value.trim() ? '' : t('ob_need_owner')) : true;
+      ok = obErr('pin', /^\d{4}$/.test(f.pin.value) ? '' : t('ob_pin_4')) && ok;
+      ok = ok && obErr('pin2', f.pin.value === f.pin2.value ? '' : t('pin_mismatch'));
+      if (!ok) return;
+      const btn = $('#obSavePin'), pin = f.pin.value;
+      obBusy(btn, true);
+      try {
+        await fl.call('auth.setupOwner', { name: needName ? f.name.value.trim() : '', pin });
+        S.pinJustSet = pin; S.bioOfferDue = true; // offer the fingerprint once, right after the PIN
+        await refreshState();
+      } catch (err) { $('#setupErr').textContent = err.message; obBusy(btn, false); }
+    };
+  }
+
+  // ---- "Unlock with fingerprint?": once, only on a phone with a sensor and a fingerprint saved ----
+  const bioOffered = () => { try { return localStorage.getItem('fl.bioOffered') === '1'; } catch (e) { return true; } };
+  const bioOfferDone = () => { S.bioOfferDue = false; S.pinJustSet = ''; try { localStorage.setItem('fl.bioOffered', '1'); } catch (e) { /* storage off */ } };
+  /** Resolves true when the offer screen is being shown (the caller must not build the app yet). */
+  async function maybeOfferFingerprint() {
+    if (!isOnline() || !NATIVE || bioOffered() || !S.app.me || S.app.locked) return false;
+    let st = null;
+    try { st = await fl.call('bio.status'); } catch (e) { st = null; }
+    if (S.screen !== 'bio-check') return false; // the screen moved on while the phone was asked
+    // no sensor, or no fingerprint saved on the phone: no screen at all (it may be offered when one is added later)
+    if (!st || !st.supported || !st.allowed) return false;
+    if (st.enabled) { bioOfferDone(); return false; }
+    S.screen = 'bio-offer';
+    const tick = (key) => `<li>${OB_ICON.check}<span>${t(key)}</span></li>`;
+    $('#root').innerHTML = `<div class="ob"><div class="ob-in ob-center">
+      <span class="ob-fp">${OB_ICON.finger}</span>
+      <h1 class="ob-h1">${t('ob_fp_title')}</h1><p class="ob-sub">${t('ob_fp_body')}</p>
+      <ul class="ob-ticks">${tick('ob_fp_t1')}${tick('ob_fp_t2')}</ul>
+      <div class="ob-e ob-form-e" id="fpErr" role="alert"></div>
+      <button type="button" class="ob-main" id="fpOn">${t('ob_fp_on')}</button>
+      <button type="button" class="ob-link" id="fpLater">${t('ob_fp_later')}</button></div></div>`;
+    const leave = () => { bioOfferDone(); S.screen = ''; route(); };
+    $('#fpLater').onclick = leave;
+    $('#fpOn').onclick = async () => {
+      const btn = $('#fpOn');
+      const enable = (pin) => fl.call('bio.enable', { pin, ...bioTexts() }); // the existing "turn on" flow
+      obBusy(btn, true);
+      try {
+        let res = null;
+        if (S.pinJustSet) res = await enable(S.pinJustSet);
+        else await askPin(t('bio_unlock'), async (pin) => { res = await enable(pin); });
+        if (res && res.result === 'ok') { toast(t('bio_on_done')); leave(); return; }
+        if (res && res.result !== 'cancel' && res.result !== 'usePin') $('#fpErr').textContent = t('bio_on_failed');
+      } catch (err) { $('#fpErr').textContent = err.message || t('bio_on_failed'); }
+      obBusy(btn, false);
+    };
+    return true;
+  }
+
   // Settings > About > Change password (the shop account's password, kept on the server)
   function changePasswordDialog() {
     const acc = S.app.account || {};
     const pw = (name, label, ac) => `<label>${label}<input name="${name}" type="password" required autocomplete="${ac}" autocapitalize="off" spellcheck="false"></label>`;
     openDialog({
-      html: `<h2>${t('cp_title')}</h2><p class="muted">${t('cp_intro')}</p>
-        <label>${t('ol_email')}<input name="email" type="email" required autocomplete="username" autocapitalize="off" spellcheck="false" value="${esc(acc.email || '')}"></label>
+      html: `<h2>${t('cp_title')}</h2><p class="muted">${t('cp_intro', { n: `<b>${fmtPhone(acc.phone)}</b>` })}</p>
         ${pw('cur', t('cp_current'), 'current-password')}${pw('next', t('cp_new'), 'new-password')}${pw('next2', t('cp_again'), 'new-password')}
         <label class="check"><input type="checkbox" id="cpShow"> ${t('cp_show')}</label>${foot(t('cp_btn'))}`,
       onOpen(f) { $('#cpShow', f).onchange = (e) => { for (const n of ['cur', 'next', 'next2']) f[n].type = e.target.checked ? 'text' : 'password'; }; },
       async onSubmit(f) {
         const er = (m) => { throw new Error(m); };
         $('.err', f).textContent = ''; // an earlier message must not stay while the server is asked
-        if (!f.email.value.trim() || !f.cur.value) er(t('ol_need_both'));
-        if (f.next.value.trim().length < 8) er(t('cp_short'));
-        if (f.next.value !== f.next2.value) er(t('cp_mismatch'));
+        if (!f.cur.value) er(t('ob_need_pw'));
+        if (f.next.value.length < 6) er(t('ob_pw_short'));
+        if (f.next.value !== f.next2.value) er(t('ob_pw_mismatch'));
         if (f.next.value === f.cur.value) er(t('cp_same'));
-        await call('account.changePassword', { email: f.email.value.trim(), password: f.cur.value, newPassword: f.next.value }, { quiet: true });
+        try { await call('account.changePassword', { password: f.cur.value, newPassword: f.next.value }, { quiet: true }); }
+        catch (err) { er(authMsg(err)); }
         toast(t('cp_done'));
       },
     });
   }
 
-  // FaceLedger Online: "Create account" (a new shop with a free trial), reached from the login screen
-  function renderSignup() {
-    const d = S.signupDraft || {};
-    $('#root').innerHTML = `<div class="center"><div class="card">
-      <div class="brand-big">Face<span>Ledger</span> <small style="font-size:.45em;font-weight:600;opacity:.7">Online</small></div>
-      <h1>${t('su_title')}</h1><p class="muted">${t('su_intro')}</p>
-      <form id="suForm" novalidate>
-        <label>${t('su_shop')}<input name="shop" required autocomplete="organization" maxlength="120" value="${esc(d.shop || '')}"></label>
-        <label>${t('ol_email')}<input name="email" type="email" required autocomplete="username" autocapitalize="off" spellcheck="false" inputmode="email" value="${esc(d.email || '')}"></label>
-        <label>${t('su_password')}<div style="display:flex;gap:8px;align-items:stretch"><input name="password" type="password" required autocomplete="new-password" autocapitalize="off" spellcheck="false" style="flex:1;min-width:0"><button type="button" id="suShow" aria-pressed="false">${t('ol_show')}</button></div></label>
-        <label>${t('su_phone')}<input name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="30" value="${esc(d.phone || '')}"></label>
-        <div class="err" id="suErr"></div>
-        <div id="suLoginInstead" class="hidden" style="margin:0 0 10px"><button type="button" id="suToLogin">${t('su_login_instead')}</button></div>
-        <button class="primary big">${t('su_btn')}</button>
-        <p style="margin:14px 0 0">${t('su_have_account')} <button type="button" class="ghost" id="suBack">${t('ol_btn')}</button></p>
-      </form>${langSwitch()}</div></div>`;
-    const f = $('#suForm');
-    const keep = () => { S.signupDraft = { shop: f.shop.value, email: f.email.value.trim(), phone: f.phone.value }; };
-    $$('[data-lang]', $('#root')).forEach((b) => b.addEventListener('click', keep, true)); // what was typed survives a language change
-    wireLang($('#root'));
-    const toLogin = (email) => { S.authView = 'login'; S.loginEmail = email || ''; S.signupDraft = null; renderActivation(); };
-    $('#suBack').onclick = () => toLogin(f.email.value.trim());
-    $('#suToLogin').onclick = () => toLogin(f.email.value.trim());
-    $('#suShow').onclick = () => {
-      const show = f.password.type === 'password';
-      f.password.type = show ? 'text' : 'password';
-      $('#suShow').textContent = t(show ? 'ol_hide' : 'ol_show');
-      $('#suShow').setAttribute('aria-pressed', String(show));
-    };
-    f.onsubmit = async (e) => {
-      e.preventDefault();
-      const btn = f.querySelector('button.primary'), er = $('#suErr');
-      er.textContent = ''; $('#suLoginInstead').classList.add('hidden');
-      if (!f.shop.value.trim()) { er.textContent = t('su_need_shop'); return; }
-      if (!f.email.value.trim()) { er.textContent = t('su_need_email'); return; }
-      if (f.password.value.trim().length < 8) { er.textContent = t('su_short'); return; }
-      btn.disabled = true; btn.textContent = t('su_working');
-      try {
-        await fl.call('activation.signup', { shopName: f.shop.value.trim(), email: f.email.value.trim(), password: f.password.value, phone: f.phone.value.trim(), deviceName: PHONE ? t('ol_device_phone') : t('ol_device_pc') });
-        f.password.value = ''; S.signupDraft = null; S.authView = 'login';
-        await refreshState(); // -> "Your free trial is N days", then the app
-      } catch (err) {
-        // always the server's own message
-        const msg = err.message || t('su_failed');
-        if (err.code === 'signup_closed') { // sign up is switched off on the server: back to the login screen, without the link
-          S.signupClosed = true; S.loginNotice = msg; toLogin(f.email.value.trim()); return;
-        }
-        er.textContent = msg;
-        if (err.code === 'email_taken' || err.code === 'trial_used') $('#suLoginInstead').classList.remove('hidden'); // offer "Log in instead"
-        btn.disabled = false; btn.textContent = t('su_btn');
-      }
-    };
-  }
-  // shown once after a new account is created, before the app opens
-  function renderWelcome() {
-    const n = (S.app.account || {}).welcomeTrial || 0;
-    $('#root').innerHTML = `<div class="center"><div class="card" style="text-align:center">
-      <div class="brand-big">Face<span>Ledger</span> <small style="font-size:.45em;font-weight:600;opacity:.7">Online</small></div>
-      <h1 id="wlTitle">${t('su_trial', { n })}</h1>
-      <p class="muted">${t('su_trial_body', { shop: esc((S.app.shop || {}).name || '') })}</p>
-      <button class="primary big" id="wlGo">${t('su_continue')}</button></div></div>`;
-    $('#wlGo').onclick = async () => { $('#wlGo').disabled = true; await fl.call('account.welcomeSeen').catch(() => {}); await refreshState(); };
-  }
-
   function renderActivation() {
-    if (isOnline()) return S.authView === 'signup' && !S.signupClosed ? renderSignup() : renderOnlineLogin();
+    if (isOnline()) return renderAuth();
     $('#root').innerHTML = `<div class="center"><div class="card">
       <div class="brand-big">Face<span>Ledger</span></div>
       <h1>${t('act_title')}</h1><p class="muted">${t('act_intro')}</p>
@@ -357,6 +595,7 @@
   }
 
   function renderSetup() {
+    if (isOnline()) return renderPinSetup();
     $('#root').innerHTML = `<div class="center"><div class="card">
       <div class="brand-big">Face<span>Ledger</span></div>
       <h1>${t('setup_title')}</h1><p class="muted">${t('setup_intro')}</p>
@@ -3047,13 +3286,14 @@
       const checked = s.state === 'syncing' ? t('sync_syncing') : s.lastOk ? t('checkin_ok', { ago: ago(s.lastOk) }) : t('checkin_never');
       body.innerHTML = `<h2>${t('set_about')}</h2><div class="kv">
         <div>${t('about_shop')}</div><div><b>${esc((a.shop || {}).name || '')}</b>${(a.shop || {}).code ? ' · ' + esc(a.shop.code) : ''}</div>
-        <div>${t('about_account')}</div><div>${esc((a.account || {}).email || '—')}</div>
+        <div>${t('about_account')}</div><div id="abPhone">${esc(fmtPhone((a.account || {}).phone) || '—')}</div>
         <div>${t('about_plan')}</div><div><b>${t('plan_' + (L.tierName || 'basic'))}</b></div>
         <div>${t('about_valid')}</div><div><b>${L.validUntil ? date(L.validUntil) : '—'}</b> ${L.daysLeft != null && L.state === 'active' ? '(' + t('lic_days', { n: L.daysLeft }) + ')' : ''}</div>
         <div>${t('about_checkin')}</div><div id="abChecked">${esc(checked)}${s.error && s.state !== 'ok' && s.state !== 'syncing' ? `<br><small class="err">${esc(s.state === 'offline' ? t('checkin_offline') : s.error)}</small>` : ''}</div>
         <div>${t('about_version', { v: '' })}</div><div>${esc(a.version)}</div></div>
-        <br><div class="actions"><button class="primary" id="syncNow">${t('sync_now')}</button>${owner ? `<button id="abPass">${t('cp_title')}</button>` : ''}${NATIVE ? `<button id="abUpd">${t('check_updates')}</button>` : ''}</div>
+        <br><div class="actions"><button class="primary" id="syncNow">${t('sync_now')}</button>${owner ? `<button id="abPass">${t('cp_title')}</button>` : ''}${NATIVE ? `<button id="abUpd">${t('check_updates')}</button>` : ''}${owner ? `<button id="abLogout">${t('acc_logout')}</button>` : ''}</div>
         <p class="muted"><small>${t('online_data_note')}</small></p>
+        <p class="muted"><small>${t('ob_help', { n: `<a href="tel:${SUPPORT_TEL}"><b>${SUPPORT_SHOWN}</b></a>` })}</small></p>
         <div class="grid2"><label>${t('lang')}<select id="langSel"><option value="bn">বাংলা</option><option value="en">English</option></select></label>
         <label>${t('theme')}<select id="themeSel"><option value="light">${t('theme_light')}</option><option value="dark">${t('theme_dark')}</option><option value="auto">${t('theme_auto')}</option></select></label></div>`;
       $('#syncNow').onclick = async (e) => {
@@ -3065,6 +3305,10 @@
         renderSyncPill(); renderBanners(); renderSettings();
       };
       if ($('#abPass')) $('#abPass').onclick = changePasswordDialog;
+      if ($('#abLogout')) $('#abLogout').onclick = () => openDialog({
+        html: `<h2>${t('acc_logout')}</h2><p>${t('acc_logout_body', { n: `<b>${fmtPhone((a.account || {}).phone)}</b>` })}</p>${foot(t('acc_logout'))}`,
+        async onSubmit() { try { await call('account.logout', {}, { quiet: true }); } catch (err) { throw new Error(authMsg(err)); } S.auth = null; await refreshState(); },
+      });
       if ($('#abUpd')) $('#abUpd').onclick = () => maybeCheckUpdate(true);
       $('#langSel').value = a.local.lang;
       $('#langSel').onchange = async (e) => { await fl.call('local.set', { lang: e.target.value }); };

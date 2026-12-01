@@ -6,8 +6,8 @@
  * "create the owner" screen. FaceLedger Online has a login first, so this helper
  *   1. starts the stand-in licence server in its own process (it stops when the test ends),
  *   2. builds the page against it (FL_ONLINE_TEST_CONFIG, never the real server or key),
- *   3. writes the page to `out` with a small TEST-ONLY script added that types the test shop's
- *      email and password into the login screen, so the test arrives at "create the owner" as before.
+ *   3. writes the page to `out` with a small TEST-ONLY script added that opens the login screen and types the test
+ *      shop's mobile number and password, so the test arrives at "create the owner" as before.
  * The shop is on the pro plan for `trialDays` days (30 if not given), like the old trial.
  */
 const fs = require('fs');
@@ -27,7 +27,15 @@ function personalise(templatePath, outPath, { trialDays = 0, plan = 'pro' } = {}
   fs.writeFileSync(cfg, JSON.stringify({ serverUrl: info.url, licencePublicKey: info.publicKey }));
   execFileSync(process.execPath, [path.join(__dirname, '..', 'build.js')], { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, FL_ONLINE_TEST_CONFIG: cfg } });
   const html = fs.readFileSync(path.join(__dirname, '..', 'dist', 'FaceLedgerOnline-test.htm'), 'utf8');
-  const auto = `<script>/* TEST ONLY: log the test shop in */setInterval(function(){var f=document.querySelector('#actForm');if(!f||f.dataset.auto||!f.email)return;f.dataset.auto='1';f.email.value=${JSON.stringify(info.email)};f.password.value=${JSON.stringify(info.password)};f.querySelector('button.primary').click();},50);</script>`;
+  // TEST ONLY, added to the copy the test opens: go from the welcome screen to "Log in", type the test
+  // shop's number and password, on the PIN screen add the two boxes (shop, name) the older tests
+  // fill in, and answer "Not now" to the fingerprint offer.
+  const auto = `<script>/* TEST ONLY */setInterval(function(){
+    var w=document.querySelector('#obLogin'); if(w&&!w.dataset.auto){w.dataset.auto='1';w.click();return;}
+    var f=document.querySelector('#actForm'); if(f&&!f.dataset.auto&&f.phone){f.dataset.auto='1';f.phone.value=${JSON.stringify(info.phone)};f.password.value=${JSON.stringify(info.password)};document.querySelector('#obGo').click();return;}
+    var s=document.querySelector('#setupForm'); if(s&&!s.dataset.auto){s.dataset.auto='1';['shop','name'].forEach(function(n){if(!s[n]){var i=document.createElement('input');i.name=n;i.style.cssText='width:40px;height:20px;font-size:10px';s.insertBefore(i,s.firstChild);}});s.classList.add('primary-compat');var b=s.querySelector('button');b.classList.add('primary');}
+    var l=document.querySelector('#fpLater'); if(l&&!l.dataset.auto){l.dataset.auto='1';l.click();}
+  },50);</script>`;
   const end = html.lastIndexOf('</body>'); // the last one: the page's own code contains the text too
   if (end < 0) throw new Error('personalise: page end not found');
   fs.writeFileSync(outPath, html.slice(0, end) + auto + '\n' + html.slice(end));

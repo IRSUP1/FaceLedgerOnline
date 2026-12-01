@@ -18,6 +18,23 @@
     return /^8801[3-9]\d{8}$/.test(s) ? s : null;
   }
 
+  /**
+   * The number a shop account is known by (FaceLedger Online). Accepts 01XXXXXXXXX, 8801XXXXXXXXX and
+   * +8801XXXXXXXXX, with Bangla digits, spaces or dashes; valid = 11 digits starting 01[3-9].
+   * Returns the one stored form, +8801XXXXXXXXX, or null.
+   */
+  function accountBD(input) {
+    if (input == null) return null;
+    const s = String(input).replace(/[০-৯]/g, (d) => String(BN.indexOf(d))).replace(/[\s\-().]/g, '');
+    const m = /^(?:\+?88)?(01[3-9]\d{8})$/.exec(s);
+    return m ? '+88' + m[1] : null;
+  }
+  /** +8801711223344 -> 01711-223344 (always English digits). Anything else is returned as typed. */
+  function displayBD(input) {
+    const n = accountBD(input);
+    return n ? n.slice(3, 8) + '-' + n.slice(8) : String(input || '');
+  }
+
   /** Fill {placeholders}. Unknown placeholders are left as-is. */
   function fillTemplate(tpl, vars) {
     return String(tpl).replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : m));
@@ -31,5 +48,5 @@
     return { unicode, length: len, parts: len <= single ? 1 : Math.ceil(len / multi) };
   }
 
-  return { normalizeBD, fillTemplate, smsParts };
+  return { normalizeBD, accountBD, displayBD, fillTemplate, smsParts };
 });

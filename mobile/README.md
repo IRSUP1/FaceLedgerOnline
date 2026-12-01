@@ -1,7 +1,7 @@
 # FaceLedger Online for Android
 
 A native Android app (`.apk`) that wraps FaceLedger Online: all screens, rules, the SQLite engine and
-the face-recognition models in one page, stored on the device. The shop logs in with an email and
+the face-recognition models in one page, stored on the device. The shop logs in with a mobile number and
 password; the licence server only handles login, licences and app updates.
 
 - Application ID: `com.faceledger.online` (installs beside the offline FaceLedger, `com.faceledger.app`)

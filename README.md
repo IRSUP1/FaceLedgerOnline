@@ -8,7 +8,7 @@ FaceLedger Online is the FaceLedger shop app (face-recognition credit tracking, 
 | Repository | `IRSUP1/faceledger` | `IRSUP1/FaceLedgerOnline` |
 | Android application ID | `com.faceledger.app` | `com.faceledger.online` |
 | App name | FaceLedger | FaceLedger Online |
-| Licence | 30-day keys from the Key Generator | Email + password login; licence signed by the server |
+| Licence | 30-day keys from the Key Generator | Mobile number + password; licence signed by the server |
 | Shop data | On the device | On the device (never uploaded) |
 
 The source was copied from FaceLedger build **b106 (v1.5.0)**. Nothing here changes or releases the
@@ -21,26 +21,31 @@ The licence server is already live and is **not** part of this repository:
 - `serverUrl` and `licencePublicKey` are in [`offline/online.config.json`](offline/online.config.json)
   and are built into the app. Licences are verified **only** with that built-in key, never with a key
   a server sends.
-- The app calls five endpoints: `POST /api/v1/activate` (login), `POST /api/v1/signup` (create
-  account), `POST /api/v1/sync` (licence check-in), `POST /api/v1/password` (change password) and
-  `POST /api/v1/update` (update check).
-  It never calls `/admin` and holds no admin password or private key.
+- The app calls these endpoints: `POST /api/v1/phone-check`, `/signup`, `/activate` (login),
+  `/logout`, `/sync` (licence check-in), `/password` and `/update`. The full description is in
+  [`docs/ONLINE-SERVER-API.md`](docs/ONLINE-SERVER-API.md). It never calls `/admin` and holds no admin
+  password or private key.
 - **No shop data is uploaded.** The check-in always sends `"changes": []`. Customers, photos, face
   data and sales stay on the device, and no row is ever marked as waiting to upload. The page's
   content-security policy allows connections to the licence server only.
 
 ## Behaviour
 
-- **Login:** email and password (hidden, with a Show button). The server's message is shown for each
-  error (wrong password, locked after 10 tries, suspended, device limit). The device ID, token and
-  licence are stored; the password is not. There is no self-service reset: "Forgot password? Contact
-  your FaceLedger provider."
-- **Create account:** from the login screen: shop name, email, password (8+ characters, with a Show
-  button) and an optional phone number. The request carries an install ID, a random ID made once on
-  the first launch and kept for the life of the install (the server allows one free trial per ID).
-  Success is treated exactly like a login, after a "Your free trial is N days" screen. The server's
-  message is always shown; "email already used" offers **Log in instead**, and when the server says
-  sign up is closed the link is hidden until the app is opened again.
+- **Account:** a Bangladesh mobile number and a password (6 or more letters or numbers). There is
+  no email anywhere. `01XXXXXXXXX`, `8801XXXXXXXXX`, `+8801XXXXXXXXX`, Bangla digits, spaces and dashes
+  are accepted; the app sends `+8801XXXXXXXXX`. Numbers are always shown in English digits.
+- **Welcome screen:** "Open a new shop" (amber) and "Log in", with the support number
+  01344-472497, which opens the dialer wherever it appears.
+- **Open a new shop:** step 1 (shop name, your name, mobile number; the server is asked whether the
+  number is free) and step 2 (password twice). A "verify this number" step can be added between them
+  later. The server refuses a second account for a number.
+- **Log in:** number and password. Errors are shown under the field in the chosen language. Forgot
+  password: call support (no self-service). The device name is filled in ("Shop phone") and can be
+  changed from a small line at the bottom.
+- **PIN:** after sign-up, or the first login on a device, only a 4-digit PIN is asked: the shop and
+  owner names come from the account. Daily use is PIN or fingerprint; the password is asked again only
+  after logging out (Settings > About > Log out of account) or on a new device.
+- **Fingerprint offer:** shown once, only on a phone with a fingerprint sensor and a saved fingerprint.
 - **Licence check-in:** when the app opens, then every 10 minutes while it is open, and from
   **Settings → About → Sync now**. A device removed on the server is logged out at its next check-in
   and the login screen returns; its records stay on the device.
@@ -48,7 +53,7 @@ The licence server is already live and is **not** part of this repository:
   without a check-in (warning 5 days before); read-only when suspended. Setting the device's date back
   does not stretch a licence.
 - **Plans:** `basic`, `standard`, `pro`. The licence's `features` decide what the screens offer.
-- **Change password:** Settings → About → Change password (owner only).
+- **Change password:** Settings → About → Change password (owner only, 6 or more letters or numbers).
 - **Updates (Android):** the app asks the server when it opens and at most every 6 hours after that,
   and installs only a build higher than its own. It never contacts GitHub.
 

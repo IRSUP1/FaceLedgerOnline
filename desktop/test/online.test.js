@@ -15,7 +15,7 @@ const now = () => (clock || realNow());
 
 async function setup(shopOpts = {}) {
   const srv = await startMockServer({ now });
-  const shop = srv.addShop({ email: 'shop@example.com', password: 'start-1234', ...shopOpts });
+  const shop = srv.addShop({ phone: '01711000001', password: 'start-1234', ...shopOpts });
   const make = (extra = {}) => {
     const db = new LocalDB(':memory:');
     const events = [];
@@ -26,7 +26,8 @@ async function setup(shopOpts = {}) {
   };
   return { srv, shop, make };
 }
-const login = (pc, over = {}) => pc.call('activation.activate', { email: 'shop@example.com', password: 'start-1234', deviceName: 'Test phone', ...over });
+const PHONE = '+8801711000001';
+const login = (pc, over = {}) => pc.call('activation.activate', { phone: '01711000001', password: 'start-1234', deviceName: 'Test phone', ...over });
 async function ownerIn(pc) {
   await pc.call('auth.setupOwner', { name: 'Owner', pin: '1234', shopName: 'Test Shop' });
 }
@@ -43,34 +44,45 @@ test('login: stores the device, token and licence but never the password', async
   assert.equal(st.activated, true);
   assert.equal(st.licence.state, 'active');
   assert.equal(st.shop.name, 'Test Shop');
-  assert.equal(st.account.email, 'shop@example.com');
+  assert.equal(st.account.phone, PHONE); assert.equal(st.account.ownerName, 'Owner');
   assert.ok(pc.db.kvGet('device.id') && pc.db.kvGet('device.token') && pc.db.kvGet('licence'));
   const stored = JSON.stringify(pc.db.all('SELECT k, v FROM kv'));
   assert.ok(!stored.includes('start-1234'), 'the password must not be kept on the device');
   const act = srv.requests.find((r) => r.path === '/api/v1/activate');
-  assert.deepEqual(Object.keys(act.body).sort(), ['appVersion', 'deviceName', 'email', 'password']);
+  assert.deepEqual(Object.keys(act.body).sort(), ['appVersion', 'deviceName', 'password', 'phone']);
+  assert.equal(act.body.phone, PHONE, 'the number is sent in its one stored form');
   assert.equal(act.headers.authorization, undefined);
   await srv.close();
 });
 
-test('login errors keep the server\'s code and message', async () => {
+test('login: the number in any accepted form, and each error with its code', async () => {
   const { srv, shop, make } = await setup({ maxDevices: 1 });
   const pc = make();
-  const fails = async (over, code, re) => { await assert.rejects(login(pc, over), (e) => { assert.equal(e.code, code); assert.match(e.message, re); return true; }); };
-  await fails({ email: '', password: '' }, 'invalid', /Enter your email and password/);
-  await fails({ password: 'nope' }, 'bad_credentials', /Email or password is wrong/);
-  for (let i = 0; i < 9; i++) await fails({ password: 'nope' }, 'bad_credentials', /wrong/);
-  await fails({ password: 'start-1234' }, 'locked', /Too many wrong passwords\. Try again in 15 minutes/); // 10 wrong tries: locked even with the right one
+  const fails = async (over, code) => { await assert.rejects(login(pc, over), (e) => { assert.equal(e.code, code, e.message); return true; }); assert.equal(pc.be.appState().activated, false); };
+  for (const bad of ['', '0171100000', '017110000011', '01211000001', '+8811711000001', 'shop@example.com']) await fails({ phone: bad }, 'bad_phone'); // never sent to the server
+  assert.equal(srv.requests.length, 0);
+  await fails({ password: 'nope' }, 'bad_credentials');
+  for (let i = 0; i < 4; i++) await fails({ password: 'nope' + i }, 'bad_credentials');
+  await fails({ password: 'start-1234' }, 'locked'); // 5 wrong tries: a 5-minute wait, even with the right password
   shop.failUntil = 0;
   shop.suspended = true;
-  await fails({}, 'suspended', /suspended/);
+  await fails({}, 'suspended');
   shop.suspended = false;
+  // 8801…, +8801…, Bangla digits, spaces and dashes are all the same account
+  for (const form of ['8801711000001', '+8801711000001', '০১৭১১০০০০০১', '01711-000 001']) {
+    const d = make();
+    srv.shops.get(PHONE).maxDevices = 99;
+    await login(d, { phone: form });
+    assert.equal(d.be.appState().account.phone, PHONE);
+  }
+  srv.shops.get(PHONE).maxDevices = 1;
+  srv.revokeAll(shop);
   await login(pc);
   const second = make();
-  await assert.rejects(login(second), (e) => { assert.equal(e.code, 'device_limit'); assert.match(e.message, /Device limit reached \(1\)/); return true; });
+  await assert.rejects(login(second), (e) => e.code === 'device_limit');
   assert.equal(second.be.appState().activated, false);
   srv.setOffline(true);
-  await assert.rejects(login(make()), (e) => { assert.equal(e.code, 'offline'); assert.match(e.message, /Cannot reach the FaceLedger server/); return true; });
+  await assert.rejects(login(make()), (e) => e.code === 'offline');
   await srv.close();
 });
 
@@ -239,7 +251,7 @@ test('a removed device is logged out at the next check-in and keeps its records'
   const st = pc.be.appState();
   assert.equal(st.activated, false, 'the login screen comes back');
   assert.equal(st.account.signedOut, 'revoked');
-  assert.equal(st.account.email, 'shop@example.com');
+  assert.equal(st.account.phone, PHONE);
   assert.equal(pc.db.kvGet('device.token'), null);
   assert.equal(pc.db.kvGet('licence'), null);
   assert.ok(pc.events.some(([e]) => e === 'state'), 'the screen was told');
@@ -253,21 +265,21 @@ test('a removed device is logged out at the next check-in and keeps its records'
   await srv.close();
 });
 
-test('change password: owner only, 8+ characters, server errors shown, nothing stored', async () => {
+test('change password: owner only, 6+ characters, for this account\'s number, nothing stored', async () => {
   const { srv, shop, make } = await setup();
   const pc = make();
   await login(pc);
   const change = (a) => pc.call('account.changePassword', a);
   await assert.rejects(change({ password: 'start-1234', newPassword: 'brand-new-99' }), (e) => e.code === 'forbidden'); // nobody signed in with a PIN yet
   await ownerIn(pc);
-  await assert.rejects(change({ password: 'start-1234', newPassword: 'short' }), (e) => e.code === 'invalid' && /at least 8 characters/.test(e.message));
-  await assert.rejects(change({ password: 'wrong-one', newPassword: 'brand-new-99' }), (e) => e.code === 'bad_credentials' && /Email or password is wrong/.test(e.message));
-  assert.deepEqual(await change({ password: 'start-1234', newPassword: 'brand-new-99' }), { ok: true });
-  assert.equal(shop.password, 'brand-new-99');
+  await assert.rejects(change({ password: 'start-1234', newPassword: 'abc12' }), (e) => e.code === 'short_password');
+  await assert.rejects(change({ password: 'wrong-one', newPassword: 'brand-new-99' }), (e) => e.code === 'bad_credentials');
+  assert.deepEqual(await change({ password: 'start-1234', newPassword: 'abc123' }), { ok: true }); // 6 letters or numbers is enough
+  assert.equal(shop.password, 'abc123');
   const req = srv.requests.filter((r) => r.path === '/api/v1/password').pop();
-  assert.deepEqual(req.body, { email: 'shop@example.com', password: 'start-1234', newPassword: 'brand-new-99' });
+  assert.deepEqual(req.body, { phone: PHONE, password: 'start-1234', newPassword: 'abc123' });
   const stored = JSON.stringify(pc.db.all('SELECT k, v FROM kv')) + JSON.stringify(pc.db.all('SELECT * FROM audit'));
-  assert.ok(!stored.includes('brand-new-99') && !stored.includes('start-1234'));
+  assert.ok(!stored.includes('abc123') && !stored.includes('start-1234'));
   // the device stays logged in with its token after the change
   await pc.call('sync.now');
   assert.equal(pc.be.appState().sync.state, 'ok');
@@ -322,46 +334,80 @@ test('check-in timing: once at start, then every 10 minutes, never after each ch
   await srv.close();
 });
 
-test('sign up: creates the account, is treated like a login, and says how long the free trial is', async () => {
+test('open a new shop: number check, sign-up treated like a login, owner and shop name kept for the PIN step', async () => {
   const { srv, make } = await setup();
   srv.signup.days = 21; srv.signup.plan = 'standard';
   const pc = make();
   const installId = pc.db.kvGet('install.id');
   assert.match(installId, /^[0-9a-f-]{36}$/, 'an install ID is made on the first launch');
-  const su = (over = {}) => pc.call('activation.signup', { shopName: 'New Shop', email: 'new@shop.test', password: 'first-pass-1', phone: '01712000000', deviceName: 'Shop phone', ...over });
-  const fails = async (over, code, re) => { await assert.rejects(su(over), (e) => { assert.equal(e.code, code); assert.match(e.message, re); return true; }); assert.equal(pc.be.appState().activated, false); };
-  await fails({ shopName: '' }, 'invalid', /Enter your shop name/);
-  await fails({ email: 'not-an-email' }, 'invalid', /Enter a valid email address/);
-  await fails({ password: 'short' }, 'invalid', /at least 8 characters/);
-  await fails({ email: 'shop@example.com' }, 'email_taken', /already has an account\. Log in instead/);
+  // step 1: is the number free?
+  assert.deepEqual(await pc.call('activation.checkPhone', { phone: '01811-222333' }), { available: true });
+  assert.deepEqual(await pc.call('activation.checkPhone', { phone: '০১৭১১০০০০০১' }), { available: false }); // the existing shop, typed in Bangla digits
+  assert.equal(srv.requests.filter((x) => x.path === '/api/v1/phone-check').pop().body.phone, PHONE);
+  await assert.rejects(pc.call('activation.checkPhone', { phone: '12345' }), (e) => e.code === 'bad_phone');
+  const su = (over = {}) => pc.call('activation.signup', { shopName: 'Rahim Store', ownerName: 'Rahim', phone: '01811222333', password: 'abc123', deviceName: 'Shop phone', ...over });
+  const fails = async (over, code) => { await assert.rejects(su(over), (e) => { assert.equal(e.code, code, e.message); return true; }); assert.equal(pc.be.appState().activated, false); };
+  await fails({ shopName: '' }, 'invalid');
+  await fails({ ownerName: ' ' }, 'invalid');
+  await fails({ phone: '0181122233' }, 'bad_phone');
+  await fails({ password: 'abc12' }, 'short_password');
+  // the SERVER refuses a number that already has an account, whatever the app checked first
+  await fails({ phone: '+8801711000001' }, 'phone_taken');
   srv.signup.limit = true;
-  await fails({}, 'signup_limit', /Too many new accounts/);
+  await fails({}, 'signup_limit');
   srv.signup.limit = false; srv.signup.on = false;
-  await fails({}, 'signup_closed', /Sign up is closed/);
+  await fails({}, 'signup_closed');
   srv.signup.on = true;
   const r = await su();
-  assert.equal(r.trialDays, 21); assert.equal(r.shop.name, 'New Shop');
-  const st = pc.be.appState();
-  assert.equal(st.activated, true);
+  assert.equal(r.trialDays, 21); assert.equal(r.shop.name, 'Rahim Store');
+  let st = pc.be.appState();
+  assert.equal(st.activated, true); assert.equal(st.ownerSetup, true);
   assert.equal(st.licence.state, 'active'); assert.equal(st.licence.daysLeft, 21); assert.equal(st.licence.plan, 'standard');
-  assert.equal(st.account.email, 'new@shop.test'); assert.equal(st.account.welcomeTrial, 21);
+  assert.equal(st.account.phone, '+8801811222333'); assert.equal(st.account.ownerName, 'Rahim');
+  assert.deepEqual(st.account.created, { trialDays: 21 });
   assert.ok(pc.db.kvGet('device.id') && pc.db.kvGet('device.token') && pc.db.kvGet('licence'));
-  assert.ok(!JSON.stringify(pc.db.all('SELECT k, v FROM kv')).includes('first-pass-1'), 'the password is not kept');
+  assert.ok(!JSON.stringify(pc.db.all('SELECT k, v FROM kv')).includes('abc123'), 'the password is not kept');
   const req = srv.requests.filter((x) => x.path === '/api/v1/signup').pop();
-  assert.deepEqual(Object.keys(req.body).sort(), ['appVersion', 'deviceName', 'email', 'installId', 'password', 'phone', 'shopName']);
-  assert.equal(req.body.installId, installId);
+  assert.deepEqual(Object.keys(req.body).sort(), ['appVersion', 'deviceName', 'installId', 'ownerName', 'password', 'phone', 'shopName']);
+  assert.equal(req.body.installId, installId); assert.equal(req.body.phone, '+8801811222333');
   assert.equal(req.headers.authorization, undefined);
-  await pc.call('account.welcomeSeen');
-  assert.equal(pc.be.appState().account.welcomeTrial, 0);
-  // the install ID stays the same for the life of the install: a second trial from this device is refused
-  srv.revokeAll(srv.shops.get('new@shop.test'));
-  await pc.call('sync.now'); // logged out
-  assert.equal(pc.db.kvGet('install.id'), installId);
-  await fails({ email: 'second@shop.test' }, 'trial_used', /already used its free trial/);
-  // an ordinary login never shows the trial screen, and no phone is sent when none was typed
-  const other = make();
-  await other.call('activation.signup', { shopName: 'No Phone', email: 'np@shop.test', password: 'first-pass-1', deviceName: 'x' });
-  assert.ok(!('phone' in srv.requests.filter((x) => x.path === '/api/v1/signup').pop().body));
-  await login(make());
+  assert.equal(srv.shops.get('+8801811222333').phoneVerified, false);
+  // the PIN step asks for the PIN only: the owner and the shop name come from sign-up
+  await pc.call('auth.setupOwner', { pin: '4321' });
+  st = pc.be.appState();
+  assert.equal(st.ownerSetup, false); assert.equal(st.me.name, 'Rahim'); assert.equal(st.me.role, 'owner');
+  assert.equal(st.account.created, null);
+  assert.equal((await pc.call('svc.getSettings')).shop.name, 'Rahim Store');
+  // a second account for the same number is refused by the server, from another device too
+  await assert.rejects(make().call('activation.signup', { shopName: 'Copy', ownerName: 'X', phone: '8801811222333', password: 'abc123', deviceName: 'x' }), (e) => e.code === 'phone_taken');
+  await srv.close();
+});
+
+test('log out of the account: the server is told, the login screen returns, records stay; then log in again', async () => {
+  const { srv, shop, make } = await setup({ maxDevices: 1 });
+  const pc = make();
+  await login(pc);
+  await assert.rejects(pc.call('account.logout'), (e) => e.code === 'forbidden'); // the owner must be signed in with the PIN
+  await ownerIn(pc);
+  await pc.call('svc.createCustomer', { name: 'Karim', consent: true });
+  // no internet: stay logged in (otherwise the device would keep its place and the next login could be refused)
+  srv.setOffline(true);
+  await assert.rejects(pc.call('account.logout'), (e) => e.code === 'offline');
+  assert.equal(pc.be.appState().activated, true);
+  srv.setOffline(false);
+  assert.equal(await pc.call('account.logout'), true);
+  let st = pc.be.appState();
+  assert.equal(st.activated, false); assert.equal(st.me, null); assert.equal(st.account.signedOut, 'user'); assert.equal(st.account.phone, PHONE);
+  assert.equal(srv.devicesOf(shop).length, 0, 'the server freed the device');
+  assert.equal(pc.db.get('SELECT COUNT(*) n FROM customers WHERE deleted = 0').n, 1);
+  // number + password again -> the PIN that is already on the device (no new PIN)
+  await login(pc);
+  st = pc.be.appState();
+  assert.equal(st.activated, true); assert.equal(st.ownerSetup, false); assert.equal(st.me, null);
+  // an older server without /logout: the device still logs out here
+  await pc.call('auth.login', { staffId: (await pc.call('auth.staff'))[0].id, pin: '1234' });
+  srv.setNoLogout(true);
+  assert.equal(await pc.call('account.logout'), true);
+  assert.equal(pc.be.appState().activated, false);
   await srv.close();
 });

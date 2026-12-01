@@ -9,6 +9,7 @@ const { Service } = require('./service');
 const { SyncClient } = require('./sync');
 const licence = require('../shared/licence');
 const OfflineKey = require('../shared/offline-key');
+const Phone = require('../shared/phone');
 
 // a camera stream's picture size and rate, as measured on the phone
 const resInfo = (r) => (r && Number.isInteger(r.w) && Number.isInteger(r.h) && r.w > 0 && r.w <= 8192 && r.h > 0 && r.h <= 8192
@@ -30,8 +31,8 @@ const DEFAULT_LOCAL = {
   background: { watch: true, notify: 'due', newFaces: true }, // notify: 'all' | 'due' | 'off'
 };
 
-const QUIET_CODES = ['bad_pin', 'invalid', 'locked', 'consent', 'licence', 'forbidden', 'opt_out', 'not_logged_in', 'offline', 'bad_credentials', 'device_limit', 'suspended', 'device_revoked', 'bad_signature', 'server_error',
-  'email_taken', 'trial_used', 'signup_limit', 'signup_closed'];
+const QUIET_CODES = ['bad_pin', 'invalid', 'locked', 'consent', 'licence', 'forbidden', 'opt_out', 'not_logged_in', 'offline', 'bad_credentials', 'device_limit', 'suspended', 'device_revoked', 'bad_signature', 'server_error', 'bad_phone', 'short_password',
+  'phone_taken', 'trial_used', 'signup_limit', 'signup_closed'];
 
 /**
  * @param {object} o
@@ -85,6 +86,12 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     if (now > seen + 3600e3) { db.kvSet('clock.maxSeen', now); return now; }
     return Math.max(now, seen);
   }
+  // the account's mobile number in its one stored form, +8801XXXXXXXXX
+  function needPhone(v) {
+    const p = Phone.accountBD(v);
+    if (!p) throw Object.assign(new Error('Enter a valid mobile number.'), { code: 'bad_phone' });
+    return p;
+  }
   // What the plan unlocks. The screens hide what `features` does not list, so it must always be sent:
   // without it everything would be unlocked. A licence that names no features gets its plan's standard
   // set, and an unknown plan gets the basic one.
@@ -121,7 +128,10 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
       activated: offline || !!db.kvGet('device.token'),
       offline, seller,
       online: licenceOnly, // FaceLedger Online: email login + licence from the server, data on this device only
-      account: licenceOnly ? { email: db.kvGet('account.email', ''), signedOut: db.kvGet('account.signedOut', ''), welcomeTrial: db.kvGet('account.welcomeTrial', 0) || 0 } : null,
+      account: licenceOnly ? {
+        phone: db.kvGet('account.phone', ''), ownerName: db.kvGet('account.ownerName', ''), signedOut: db.kvGet('account.signedOut', ''),
+        created: db.kvGet('account.created', null), // { trialDays } until the first PIN is saved
+      } : null,
       deviceId: deviceId(),
       shop: db.kvGet('shop'),
       licence: licenceStatus(),
@@ -141,7 +151,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     onStatus: (s) => emit('sync-status', s),
     onChanged: (tables) => { emit('data-changed', tables); if (tables.includes('staff')) pushState(); },
     onLicence: () => pushState(),
-    onSignedOut: () => { sess.lock(); pushState(); },
+    onSignedOut: (reason) => { if (reason === 'user') sess.logout(); else sess.lock(); pushState(); },
     licenceOnly,
   });
 
@@ -149,7 +159,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     'app.state': () => appState(),
     'activation.activate': async (a) => {
       const shop = await syncClient.activate({
-        email: String(a.email || '').trim().slice(0, 200), password: String(a.password || ''),
+        phone: licenceOnly ? needPhone(a.phone) : undefined, password: String(a.password || ''),
         shopCode: String(a.shopCode || '').trim(), activationKey: String(a.activationKey || ''), deviceName: String(a.deviceName || 'Shop device').slice(0, 80) });
       db.kvDel('device.revoked');
       await syncClient.syncNow(); // pull existing staff/customers if this shop already has data
@@ -228,26 +238,44 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     // the shop account's password (the owner's job); neither password is kept on the device
     handlers['account.changePassword'] = async (a) => {
       if (!(sess.staff && !sess.locked && sess.staff.role === 'owner')) throw Object.assign(new Error('Only the owner can change the account password'), { code: 'forbidden' });
-      const email = String(a.email || db.kvGet('account.email', '') || '').trim().slice(0, 200);
+      const phone = needPhone(db.kvGet('account.phone', ''));
       const password = String(a.password || ''), newPassword = String(a.newPassword || '');
-      if (!email || !password) throw Object.assign(new Error('Enter your email and current password.'), { code: 'invalid' });
-      if (newPassword.trim().length < 8) throw Object.assign(new Error('The new password needs at least 8 characters.'), { code: 'invalid' });
-      const r = await syncClient.changePassword({ email, password, newPassword });
+      if (!password) throw Object.assign(new Error('Enter your current password.'), { code: 'invalid' });
+      if (newPassword.length < 6) throw Object.assign(new Error('The new password needs at least 6 letters or numbers.'), { code: 'short_password' });
+      const r = await syncClient.changePassword({ phone, password, newPassword });
       svc.audit('account.password', '', {});
       return r;
     };
+    // The first PIN on this device. The owner's name and the shop's name come from the account (typed at
+    // sign-up, kept by the server), so the screen asks for the PIN only.
+    handlers['auth.setupOwner'] = (a) => {
+      const name = String((a && a.name) || '').trim() || String(db.kvGet('account.ownerName', '') || '').trim();
+      const r = svc.setupOwner({ name, pin: a && a.pin });
+      const shop = db.kvGet('shop');
+      if (shop && shop.name) { try { svc.saveSettings({ key: 'shop', value: { name: String(shop.name) } }); } catch (e) { log.warn('[setup] shop name not saved: ' + e.message); } }
+      db.kvDel('account.created');
+      pushState();
+      return r;
+    };
+    // step 1 of sign-up: is the number free? { available }
+    handlers['activation.checkPhone'] = async (a) => ({ available: await syncClient.phoneFree(needPhone(a.phone)) });
     // create a shop account with a free trial; the answer is treated exactly like a login
     handlers['activation.signup'] = async (a) => {
-      const r = await syncClient.signup({
-        shopName: String(a.shopName || '').trim().slice(0, 120), email: String(a.email || '').trim().slice(0, 200), password: String(a.password || ''),
-        phone: String(a.phone || '').trim().slice(0, 30), deviceName: String(a.deviceName || 'Shop device').slice(0, 80), installId: db.kvGet('install.id') });
+      const shopName = String(a.shopName || '').trim().slice(0, 120), ownerName = String(a.ownerName || '').trim().slice(0, 80), password = String(a.password || '');
+      if (!shopName || !ownerName) throw Object.assign(new Error('Enter the shop name and your name.'), { code: 'invalid' });
+      if (password.length < 6) throw Object.assign(new Error('The password needs at least 6 letters or numbers.'), { code: 'short_password' });
+      const r = await syncClient.signup({ shopName, ownerName, phone: needPhone(a.phone), password, deviceName: String(a.deviceName || 'Shop phone').slice(0, 80), installId: db.kvGet('install.id') });
       db.kvDel('device.revoked');
       await syncClient.syncNow();
       pushState();
       return r;
     };
-    // the "Your free trial is N days" screen was read
-    handlers['account.welcomeSeen'] = () => { db.kvDel('account.welcomeTrial'); pushState(); return true; };
+    // the owner logs this device out of the shop account; the shop's records stay on the device
+    handlers['account.logout'] = async () => {
+      if (!(sess.staff && !sess.locked && sess.staff.role === 'owner')) throw Object.assign(new Error('Only the owner can log out of the account'), { code: 'forbidden' });
+      svc.audit('account.logout', '', {});
+      return syncClient.logout();
+    };
     // app update: the server answers { build, name, notes, url, size }
     handlers['update.check'] = () => syncClient.checkUpdate();
   }

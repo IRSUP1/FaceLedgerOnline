@@ -8,7 +8,7 @@
  * sent. It stores no shop data, like the real one.
  *
  *   const srv = await startMockServer();
- *   srv.url, srv.publicKey, srv.addShop({ email, password, plan }), srv.requests, await srv.close()
+ *   srv.url, srv.publicKey, srv.addShop({ phone, password, plan }), srv.requests, await srv.close()
  */
 const http = require('http');
 const crypto = require('crypto');
@@ -19,7 +19,13 @@ const PLANS = {
   standard: { billing: true, customers: true, faces: true, inventory: true, profit: true },
   pro: { billing: true, customers: true, faces: true, inventory: true, profit: true, analytics: true, multiCam: true },
 };
-const MAX_FAILS = 10, LOCK_MS = 15 * 60000;
+const MAX_FAILS = 5, LOCK_MS = 5 * 60000; // 5 wrong passwords, then a 5-minute wait
+// 01XXXXXXXXX, 8801XXXXXXXXX, +8801XXXXXXXXX, Bangla digits, spaces, dashes -> +8801XXXXXXXXX (or null)
+function normPhone(v) {
+  const t = String(v == null ? '' : v).replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))).replace(/[\s\-().]/g, '');
+  const m = /^(?:\+?88)?(01[3-9]\d{8})$/.exec(t);
+  return m ? '+88' + m[1] : null;
+}
 
 function canonical(v) {
   if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
@@ -30,13 +36,14 @@ function canonical(v) {
 async function startMockServer({ now = () => Date.now() } = {}) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
   const rawPub = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64');
-  const shops = new Map(); // email -> shop
+  const shops = new Map(); // phone (+8801XXXXXXXXX) -> shop
   const devices = new Map(); // token -> { id, shop, revoked, name }
   const requests = []; // { method, path, headers, body (parsed JSON or raw string) }
   let release = null; // { build, name, notes, size, file: Buffer }
   let offline = false; // true: drop connections, like no internet
   const signup = { on: true, days: 14, plan: 'basic', limit: false }; // self sign-up settings (the admin page's)
   const usedInstalls = new Set();
+  let noLogout = false;
 
   const sign = (payload, key = privateKey) => ({ payload, sig: crypto.sign(null, Buffer.from(canonical(payload)), key).toString('base64') });
   function makeLicence(shop, deviceId) {
@@ -52,18 +59,20 @@ async function startMockServer({ now = () => Date.now() } = {}) {
   const fail = (res, status, code, error) => send(res, status, { code, error });
 
   function findLogin(res, body) {
-    const id = String(body.email || '').trim().toLowerCase();
-    const pw = String(body.password || '').trim();
-    if (!id || !pw) { fail(res, 400, 'invalid', 'Enter your email and password.'); return null; }
-    const shop = shops.get(id);
-    if (shop && shop.failUntil > now()) { fail(res, 429, 'locked', 'Too many wrong passwords. Try again in 15 minutes.'); return null; }
+    const phone = normPhone(body.phone);
+    const pw = String(body.password || '');
+    if (!phone) { fail(res, 400, 'invalid', 'Enter a valid mobile number.'); return null; }
+    if (!pw) { fail(res, 400, 'invalid', 'Enter your password.'); return null; }
+    const shop = shops.get(phone);
+    if (shop && shop.failUntil > now()) { res.writeHead(429, { 'content-type': 'application/json', ...CORS }); res.end(JSON.stringify({ code: 'locked', error: 'Too many wrong tries. Wait 5 minutes and try again.', retryAfter: Math.ceil((shop.failUntil - now()) / 1000) })); return null; }
     if (!shop || shop.password !== pw) {
       if (shop) { shop.fails++; if (shop.fails >= MAX_FAILS) { shop.fails = 0; shop.failUntil = now() + LOCK_MS; } }
-      fail(res, 403, 'bad_credentials', 'Email or password is wrong.'); return null;
+      fail(res, 403, 'bad_credentials', 'Mobile number or password is not correct.'); return null;
     }
     shop.fails = 0; shop.failUntil = 0;
     return shop;
   }
+  const shopInfo = (shop) => ({ id: shop.id, code: shop.code, name: shop.name, ownerName: shop.ownerName, phone: shop.phone });
   const deviceOf = (req) => { const m = /^Bearer (.+)$/.exec(req.headers.authorization || ''); return m ? devices.get(m[1]) : null; };
 
   const server = http.createServer((req, res) => {
@@ -85,35 +94,48 @@ async function startMockServer({ now = () => Date.now() } = {}) {
         if (!shop) return;
         if (shop.suspended) return fail(res, 403, 'suspended', 'This account is suspended. Contact your FaceLedger provider.');
         const live = [...devices.values()].filter((d) => d.shop === shop && !d.revoked).length;
-        if (live >= shop.maxDevices) return fail(res, 403, 'device_limit', `Device limit reached (${shop.maxDevices}). Ask your provider to remove an old device or raise the limit.`);
+        if (live >= shop.maxDevices) { res.writeHead(403, { 'content-type': 'application/json', ...CORS }); res.end(JSON.stringify({ code: 'device_limit', error: `Device limit reached (${shop.maxDevices}).`, limit: shop.maxDevices })); return; }
         const deviceId = crypto.randomUUID(), token = crypto.randomBytes(32).toString('base64url');
         devices.set(token, { id: deviceId, shop, revoked: false, name: String(body.deviceName || 'Device').slice(0, 80), appVersion: body.appVersion });
-        return send(res, 200, { deviceId, token, shop: { id: shop.id, code: shop.code, name: shop.name }, licence: makeLicence(shop, deviceId),
-          publicKey: shop.forgePublicKey || rawPub });
+        return send(res, 200, { deviceId, token, shop: shopInfo(shop), licence: makeLicence(shop, deviceId), publicKey: shop.forgePublicKey || rawPub });
+      }
+      if (path === '/api/v1/phone-check' && req.method === 'POST') {
+        if (!signup.on) return fail(res, 403, 'signup_closed', 'Sign up is closed.');
+        const phone = normPhone(body.phone);
+        if (!phone) return fail(res, 400, 'invalid', 'Enter a valid mobile number.');
+        if (signup.limit) return fail(res, 429, 'signup_limit', 'Too many new accounts right now.');
+        return send(res, 200, { available: !shops.has(phone) });
       }
       if (path === '/api/v1/signup' && req.method === 'POST') {
-        if (!signup.on) return fail(res, 403, 'signup_closed', 'Sign up is closed. Contact your FaceLedger provider for an account.');
-        const name = String(body.shopName || '').trim().slice(0, 120), email = String(body.email || '').trim().toLowerCase(), pw = String(body.password || '').trim();
+        if (!signup.on) return fail(res, 403, 'signup_closed', 'Sign up is closed.');
+        const name = String(body.shopName || '').trim().slice(0, 120), ownerName = String(body.ownerName || '').trim().slice(0, 80), phone = normPhone(body.phone), pw = String(body.password || '');
         const install = String(body.installId || '').trim().slice(0, 100);
         if (!name) return fail(res, 400, 'invalid', 'Enter your shop name.');
-        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(res, 400, 'invalid', 'Enter a valid email address.');
-        if (pw.length < 8) return fail(res, 400, 'invalid', 'The password needs at least 8 characters.');
-        if (shops.has(email)) return fail(res, 409, 'email_taken', 'This email already has an account. Log in instead.');
-        if (install && usedInstalls.has(install)) return fail(res, 403, 'trial_used', 'This phone has already used its free trial. Log in, or contact your FaceLedger provider.');
-        if (signup.limit) return fail(res, 429, 'signup_limit', 'Too many new accounts right now. Try again tomorrow, or contact your FaceLedger provider.');
-        const shop = { id: crypto.randomUUID(), code: 'FL-' + crypto.randomBytes(3).toString('hex').toUpperCase(), email, password: pw, name, plan: signup.plan,
-          validUntil: now() + signup.days * DAY, suspended: false, maxDevices: 1, fails: 0, failUntil: 0, phone: String(body.phone || '').slice(0, 30), source: 'signup' };
-        shops.set(email, shop);
+        if (!ownerName) return fail(res, 400, 'invalid', 'Enter your name.');
+        if (!phone) return fail(res, 400, 'invalid', 'Enter a valid mobile number.');
+        if (pw.length < 6) return fail(res, 400, 'invalid', 'The password needs at least 6 characters.');
+        if (shops.has(phone)) return fail(res, 409, 'phone_taken', 'This number already has an account.'); // the server refuses a second account, whatever the app checked
+        if (install && usedInstalls.has(install)) return fail(res, 403, 'trial_used', 'This phone has already used its free trial.');
+        if (signup.limit) return fail(res, 429, 'signup_limit', 'Too many new accounts right now.');
+        const shop = { id: crypto.randomUUID(), code: 'FL-' + crypto.randomBytes(3).toString('hex').toUpperCase(), phone, phoneVerified: false, password: pw, name, ownerName, plan: signup.plan,
+          validUntil: now() + signup.days * DAY, suspended: false, maxDevices: 1, fails: 0, failUntil: 0, source: 'signup' };
+        shops.set(phone, shop);
         if (install) usedInstalls.add(install);
         const deviceId = crypto.randomUUID(), token = crypto.randomBytes(32).toString('base64url');
         devices.set(token, { id: deviceId, shop, revoked: false, name: String(body.deviceName || 'Device').slice(0, 80), appVersion: body.appVersion });
-        return send(res, 200, { deviceId, token, shop: { id: shop.id, code: shop.code, name: shop.name }, licence: makeLicence(shop, deviceId), publicKey: rawPub, trialDays: signup.days });
+        return send(res, 200, { deviceId, token, shop: shopInfo(shop), licence: makeLicence(shop, deviceId), publicKey: rawPub, trialDays: signup.days });
+      }
+      if (path === '/api/v1/logout' && req.method === 'POST') {
+        const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
+        if (noLogout) return fail(res, 404, 'not_found', 'Unknown route'); // an older server without this route
+        if (m) devices.delete(m[1]);
+        return send(res, 200, { ok: true });
       }
       if (path === '/api/v1/password' && req.method === 'POST') {
         const shop = findLogin(res, body);
         if (!shop) return;
-        const np = String(body.newPassword || '').trim();
-        if (np.length < 8) return fail(res, 400, 'invalid', 'The new password needs at least 8 characters.');
+        const np = String(body.newPassword || '');
+        if (np.length < 6) return fail(res, 400, 'invalid', 'The new password needs at least 6 characters.');
         shop.password = np;
         return send(res, 200, { ok: true });
       }
@@ -140,12 +162,14 @@ async function startMockServer({ now = () => Date.now() } = {}) {
     requests,
     shops,
     signup,
-    addShop({ email, password, name = 'Test Shop', plan = 'basic', days = 30, maxDevices = 2 }) {
-      const shop = { id: crypto.randomUUID(), code: 'FL-' + crypto.randomBytes(3).toString('hex').toUpperCase(), email: email.toLowerCase(), password, name, plan,
+    addShop({ phone, password, name = 'Test Shop', ownerName = 'Owner', plan = 'basic', days = 30, maxDevices = 2 }) {
+      const shop = { id: crypto.randomUUID(), code: 'FL-' + crypto.randomBytes(3).toString('hex').toUpperCase(), phone: normPhone(phone), phoneVerified: false, password, name, ownerName, plan,
         validUntil: now() + days * DAY, suspended: false, maxDevices, fails: 0, failUntil: 0 };
-      shops.set(shop.email, shop);
+      if (!shop.phone) throw new Error('addShop: bad phone ' + phone);
+      shops.set(shop.phone, shop);
       return shop;
     },
+    setNoLogout(v) { noLogout = !!v; },
     devicesOf: (shop) => [...devices.values()].filter((d) => d.shop === shop),
     revokeAll(shop) { for (const d of devices.values()) if (d.shop === shop) d.revoked = true; },
     setRelease(r) { release = r; },
@@ -156,4 +180,4 @@ async function startMockServer({ now = () => Date.now() } = {}) {
   };
 }
 
-module.exports = { startMockServer, PLANS, DAY };
+module.exports = { startMockServer, PLANS, DAY, normPhone };

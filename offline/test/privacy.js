@@ -22,7 +22,7 @@ const ok = (m) => console.log('  ✓ ' + m);
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.goto('file://' + APP);
   await page.waitForSelector('#setupForm', { timeout: 60000 }); // trial -> straight to owner setup
-  await page.click('[data-lang=en]'); await page.waitForSelector('text=Create the owner account');
+  await page.click('[data-lang=en]'); await page.waitForSelector('text=Set a PIN to open the app');
   await page.fill('input[name=shop]', 'Test Shop');
   await page.fill('input[name=name]', 'Owner'); await page.fill('input[name=pin]', '1234'); await page.fill('input[name=pin2]', '1234');
   await page.click('#setupForm button.primary');

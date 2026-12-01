@@ -65,7 +65,7 @@ async function both(page, name, prep) {
   try {
     await page.goto('file://' + APP);
     await page.waitForSelector('#setupForm', { timeout: 60000 });
-    await page.click('[data-lang=en]'); await page.waitForSelector('text=Create the owner account');
+    await page.click('[data-lang=en]'); await page.waitForSelector('text=Set a PIN to open the app');
     await both(page, '01-setup');
     await page.fill('input[name=shop]', 'Rahim Store');
     await page.fill('input[name=name]', 'Owner'); await page.fill('input[name=pin]', '1234'); await page.fill('input[name=pin2]', '1234');
