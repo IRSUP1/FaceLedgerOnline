@@ -1,7 +1,8 @@
 name: Build FaceLedger Online (Android)
 
 # Builds the FaceLedger Online APK (com.faceledger.online) and keeps it as a file attached to
-# this run. It NEVER publishes anything: no GitHub release, nothing sent to the licence server,
+# this run and in a DRAFT release ("build-N", visible only to people who can write to this
+# repository). It NEVER publishes anything: no public release, nothing sent to the licence server,
 # nothing shops can see. It runs only when you start it by hand (Actions > this workflow > Run workflow).
 #
 # Keep this repository PRIVATE: in a public repository anyone signed in to GitHub can download the
@@ -25,7 +26,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write   # only to keep the APK in a DRAFT release (hidden; never published by this workflow)
 
 jobs:
   apk:
@@ -104,3 +105,12 @@ jobs:
           path: ${{ env.APK_NAME }}
           retention-days: 14
           if-no-files-found: error
+
+      # a hidden draft (never made public here): a second place to download the APK from
+      - name: Keep the APK in a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "build-$FL_BUILD" "$APK_NAME" --draft --target "${{ github.sha }}" \
+            --title "FaceLedger Online build $FL_BUILD (not published)" --notes "Draft only. Not published."
