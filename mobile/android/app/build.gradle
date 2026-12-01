@@ -1,0 +1,116 @@
+apply plugin: 'com.android.application'
+
+def flBuild = Integer.parseInt(System.getenv("FL_BUILD") ?: "1")
+def flVersion = new groovy.json.JsonSlurper().parse(rootProject.file("../../offline/package.json")).version
+
+// The private release key is used only when BOTH the password and the keystore file are present.
+def flReleaseKey = System.getenv('FL_RELEASE_STOREPASS') && file(System.getenv('FL_RELEASE_KEYSTORE') ?: 'faceledger-release.keystore').exists()
+
+android {
+    namespace "com.faceledger.app"
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "com.faceledger.app"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        // Android's version = the build number (FL_BUILD, set by the build workflow), so a newer
+        // build always installs over an older one; name like "1.2.0 · b018", same as the APK file
+        versionCode flBuild
+        versionName "${flVersion} · b${String.format('%03d', flBuild)}"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // phones: 64- and 32-bit ARM. The x86_64 test emulator's copy (24 MB) only in the test build
+        // (gradle -PflEmulator), so the shop APK stays small.
+        ndk { abiFilters(*(project.hasProperty('flEmulator') ? ['x86_64'] : ['arm64-v8a', 'armeabi-v7a'])) }
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    // A fixed signing key kept in the repo, so every build (CI or local) has the same signature.
+    // Android only installs an update over an app signed with the same key — without this, each
+    // CI run would use a fresh random debug key and shops would have to uninstall (losing data).
+    signingConfigs {
+        debug {
+            storeFile file('faceledger-debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+        // Private release key, supplied by CI from GitHub secrets (never committed). The shipped
+        // (release) APK is signed with this; debug builds and the emulator tests keep the debug key.
+        release {
+            if (flReleaseKey) {
+                storeFile file(System.getenv('FL_RELEASE_KEYSTORE') ?: 'faceledger-release.keystore')
+                storePassword System.getenv('FL_RELEASE_STOREPASS')
+                keyAlias System.getenv('FL_RELEASE_KEYALIAS') ?: 'faceledger'
+                keyPassword System.getenv('FL_RELEASE_KEYPASS') ?: System.getenv('FL_RELEASE_STOREPASS')
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+        release {
+            // the private release key when CI provides it, otherwise the debug key so local builds still work
+            signingConfig flReleaseKey ? signingConfigs.release : signingConfigs.debug
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+// the face models are downloaded and checked by mobile/scripts/fetch-face-models.sh
+tasks.register('checkFaceModels') {
+    doLast {
+        ['yunet.onnx', 'sface_int8.onnx'].each { f ->
+            if (!file("src/main/assets/faces/${f}").exists()) throw new GradleException("Face model ${f} missing: run mobile/scripts/fetch-face-models.sh")
+        }
+    }
+}
+preBuild.dependsOn checkFaceModels
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    // Wi-Fi / IP cameras over RTSP (Imou, Hikvision, Tapo, Reolink, ...): hardware decoding via ExoPlayer
+    // on-phone face engine: YuNet (finding faces) + SFace (face codes), see FaceEngine.java
+    implementation "org.opencv:opencv:4.10.0"
+    implementation "androidx.media3:media3-exoplayer:1.4.1"
+    implementation "androidx.media3:media3-exoplayer-rtsp:1.4.1"
+    // the phone's own camera, readable with the app in the background (CameraX)
+    implementation "androidx.camera:camera-camera2:1.3.4"
+    implementation "androidx.camera:camera-lifecycle:1.3.4"
+    // automatic backups into a folder the owner picks (Android's folder picker)
+    implementation "androidx.documentfile:documentfile:1.0.1"
+    // fingerprint unlock: Android's system BiometricPrompt sheet
+    implementation "androidx.biometric:biometric:1.1.0"
+    // barcode scanning with the phone camera (Google's code scanner: no camera permission, Play services)
+    implementation "com.google.android.gms:play-services-code-scanner:16.1.0"
+    implementation "com.google.android.gms:play-services-base:18.5.0" // download the scanner in advance
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

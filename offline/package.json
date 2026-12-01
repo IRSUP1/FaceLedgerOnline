@@ -1,0 +1,21 @@
+{
+  "name": "faceledger-offline",
+  "version": "1.5.0",
+  "private": true,
+  "description": "FaceLedger as ONE offline .htm file with seller-issued keys, plus the seller's Key Generator",
+  "scripts": {
+    "build": "node build.js",
+    "test": "node test/e2e.js"
+  },
+  "devDependencies": {
+    "@tensorflow/tfjs-backend-wasm": "^4.22.0",
+    "@vladmandic/face-api": "1.7.15",
+    "@zxing/library": "^0.21.3",
+    "buffer": "^6.0.3",
+    "esbuild": "^0.25.0",
+    "javascript-obfuscator": "^4.2.2",
+    "scrypt-js": "^3.0.1",
+    "sql.js": "^1.12.0",
+    "tweetnacl": "^1.0.3"
+  }
+}
