@@ -35,3 +35,28 @@ logs in again is refused with `device_limit`. The app tolerates a server that do
 Unchanged: `{ payload: { shopId, shopCode, shopName, deviceId, plan, features, validUntil, issuedAt,
 suspended }, sig }`, Ed25519 over the canonical JSON of `payload`, verified only with the public key
 built into the app.
+
+## Account profile (v1.7.0 — new)
+
+The app's Account section reads and edits profile fields kept on the account. Shop customers/sales are
+never involved. The app expects:
+
+### POST /api/v1/profile   Authorization: Bearer <device token>
+- Body = the fields to change, any subset of: `{ shopName?, ownerName?, address?, extraPhone? }`.
+  An **empty body `{}` reads only** (returns the current profile, changes nothing).
+- Success 200 → the full profile:
+  `{ shopName, ownerName, phone, extraPhone, address, plan, validUntil, suspended }`
+  - `phone`, `plan`, `validUntil`, `suspended` are read-only (ignored if sent).
+  - Trim and cap: shopName 1–120 (non-empty if sent), ownerName 1–80 (non-empty if sent),
+    address 0–200, extraPhone 0–20 (free text — may be a landline, so don't force the 01[3-9] rule).
+- Errors (same `{ code, error }` shape): `invalid` 400 (empty shopName/ownerName), `device_revoked` 401.
+- Changing `shopName` / `ownerName` should also update what future licences and the admin page show.
+
+### Also: include the profile fields in the shop object
+`activate` and `signup` already return `shop: { id, code, name, ownerName, phone }`. Add `address` and
+`extraPhone` to that object (empty string when unset) so a fresh login shows them without a second call.
+
+The app degrades gracefully if this endpoint is missing (it keeps returning `not_supported` 404 for any
+unknown `/api/v1/` route): the Account section still shows name/owner/number/plan and still changes the
+password, and editing reports that an update is needed. So deploying the endpoint is what switches
+profile editing on.
