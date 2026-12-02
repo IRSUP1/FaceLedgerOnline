@@ -261,7 +261,7 @@
     total_baki: 'Total baki', n_customers_owe: '{n} customers owe', highest_due: 'Highest due first', sort_name: 'Name', sort_recent: 'Recent',
     sms_everyone: 'SMS everyone who owes', dues_by_age: 'Dues by age', khata_none: 'Nobody owes you right now. 🎉',
     share: 'Share', total_due_now: 'Total due now', due_received: 'Due received', sold_on_credit: 'Sold on credit',
-    customers_recognised: 'Customers recognised', sales_per_day: 'Sales per day', cash_word: 'Cash', more_details: 'More details',
+    customers_recognised: 'Customers recognised', sales_per_day: 'Sales per day', sales_by_hour: 'Sales by hour', sales_per_week: 'Sales per week', cash_word: 'Cash', more_details: 'More details',
     rep_khata_note: 'Who owes, slow payers & dues by age → Khata', customer_visits: 'Customer visits', copied: 'Copied',
     // cash sale (a sale with no customer)
     cash_sale: 'Cash sale', cash_sales_list: 'Today’s cash sales', cash_sale_title: 'Cash sale — no customer', cash_sale_hint: 'For a buyer who pays now. For baki, open the customer and sell from there.',
@@ -615,7 +615,7 @@
     total_baki: 'মোট বাকি', n_customers_owe: '{n} জন বাকি', highest_due: 'বেশি বাকি আগে', sort_name: 'নাম', sort_recent: 'সাম্প্রতিক',
     sms_everyone: 'যারা বাকি সবাইকে SMS', dues_by_age: 'বাকির বয়স', khata_none: 'এখন কারও বাকি নেই। 🎉',
     share: 'শেয়ার', total_due_now: 'মোট বাকি এখন', due_received: 'বাকি আদায়', sold_on_credit: 'বাকিতে বিক্রি',
-    customers_recognised: 'চেনা ক্রেতা', sales_per_day: 'দিনে বিক্রি', cash_word: 'নগদ', more_details: 'আরও বিস্তারিত',
+    customers_recognised: 'চেনা ক্রেতা', sales_per_day: 'দিনে বিক্রি', sales_by_hour: 'ঘণ্টায় বিক্রি', sales_per_week: 'সপ্তাহে বিক্রি', cash_word: 'নগদ', more_details: 'আরও বিস্তারিত',
     rep_khata_note: 'কে বাকি, ধীর পরিশোধকারী ও বাকির বয়স → খাতা', customer_visits: 'ক্রেতার ভিজিট', copied: 'কপি হয়েছে',
     // cash sale (a sale with no customer)
     cash_sale: 'নগদ বিক্রি', cash_sales_list: 'আজকের নগদ বিক্রি', cash_sale_title: 'নগদ বিক্রি — ক্রেতা ছাড়া', cash_sale_hint: 'যিনি এখনই টাকা দেবেন তাঁর জন্য। বাকিতে দিতে হলে ক্রেতার হিসাব খুলে বিক্রি করুন।',

@@ -3646,10 +3646,28 @@
     const cashPart = Math.max(0, T.billed - T.credit), creditPart = T.credit, splitTotal = Math.max(1, T.billed);
     const presets = ['today', 'yesterday', '7d', 'month', 'custom'];
     const none = `<div class="rep-none">${t('rep_nothing')}</div>`;
-    const days = rep.days, maxDay = Math.max(1, ...days.map((d) => d.billed));
-    const bestDay = days.reduce((b, d) => (d.billed > (b ? b.billed : -1) ? d : b), null);
-    const chart = days.length ? `<section class="panel"><div class="panel-h"><h3>${t('sales_per_day')}</h3></div>
-        <div class="spd">${days.map((d) => `<div class="spd-b${bestDay && d.day === bestDay.day && d.billed > 0 ? ' best' : ''}" title="${esc(fmtDate(new Date(d.day + 'T00:00:00').getTime(), { day: 'numeric', month: 'short' }))} — ${fmt(d.billed, false)}"><i style="height:${Math.max(2, Math.round((d.billed / maxDay) * 100))}%"></i><span>${fmtDate(new Date(d.day + 'T00:00:00').getTime(), { day: 'numeric' })}</span></div>`).join('')}</div></section>` : '';
+    // the sales chart matches the period: one day -> by hour, a few weeks -> by day, longer -> by week
+    const spanDays = Math.max(1, Math.round((to - from) / DAY));
+    const salesTx = rep.transactions.filter((x) => x.type === 'sale' && !x.voided);
+    const atTime = (d) => new Date(d + 'T00:00:00').getTime();
+    let cs;
+    if (spanDays <= 1) {
+      const hrs = new Array(24).fill(0);
+      for (const x of salesTx) hrs[new Date(x.at).getHours()] += x.total || 0;
+      let lo = 23, hi = 0; hrs.forEach((v, h) => { if (v > 0) { lo = Math.min(lo, h); hi = Math.max(hi, h); } });
+      if (hi < lo) { lo = 8; hi = 21; } else { lo = Math.min(lo, 8); hi = Math.max(hi, 20); }
+      const bars = []; for (let h = lo; h <= hi; h++) bars.push({ v: hrs[h], lab: h % 3 === 0 ? digits(h) : '', tip: digits(h) + ':00' });
+      cs = { title: t('sales_by_hour'), bars };
+    } else if (spanDays <= 31) {
+      cs = { title: t('sales_per_day'), bars: rep.days.map((d) => ({ v: d.billed, lab: fmtDate(atTime(d.day), { day: 'numeric' }), tip: fmtDate(atTime(d.day), { day: 'numeric', month: 'short' }) })) };
+    } else {
+      const wk = new Map();
+      for (const d of rep.days) { const dt = new Date(atTime(d.day)); const w = new Date(dt); w.setDate(dt.getDate() - dt.getDay()); const k = w.getTime(); wk.set(k, (wk.get(k) || 0) + d.billed); }
+      cs = { title: t('sales_per_week'), bars: [...wk.entries()].sort((a, b) => a[0] - b[0]).map(([k, v]) => ({ v, lab: fmtDate(k, { day: 'numeric', month: 'short' }), tip: fmtDate(k, { day: 'numeric', month: 'short' }) })) };
+    }
+    const maxBar = Math.max(1, ...cs.bars.map((b) => b.v)), peak = cs.bars.reduce((mi, b, i, a) => (b.v > a[mi].v ? i : mi), 0);
+    const chart = cs.bars.length > 1 && cs.bars.some((b) => b.v > 0) ? `<section class="panel"><div class="panel-h"><h3>${esc(cs.title)}</h3></div>
+        <div class="spd">${cs.bars.map((b, i) => `<div class="spd-b${i === peak && b.v > 0 ? ' best' : ''}" title="${esc(b.tip)} — ${fmt(b.v, false)}"><i style="height:${Math.max(2, Math.round((b.v / maxBar) * 100))}%"></i><span>${esc(b.lab)}</span></div>`).join('')}</div></section>` : '';
     el.innerHTML = `<div class="rep-tools"><div class="rep-periods" role="tablist">${presets.map((p) => `<button data-p="${p}" class="${S.rep.preset === p ? 'on' : ''}">${t('rep_' + p)}</button>`).join('')}</div>
         ${S.rep.preset === 'custom' ? `<div class="rep-custom"><input type="date" id="rFrom" value="${toDateInput(from)}"> – <input type="date" id="rTo" value="${toDateInput(to - DAY)}"></div>` : ''}
         <div class="rep-actions"><button id="rShare">${t('share')}</button><button id="rPrint">${t('rep_print')}</button><button id="rCsv">CSV</button></div></div>
@@ -3667,11 +3685,11 @@
       </div>
       ${T.voidedCount ? `<p class="muted"><small>${t('rep_voided', { n: T.voidedCount })}</small></p>` : ''}
       ${chart}
-      <section class="panel"><div class="panel-h"><h3>${t('rep_items')}</h3></div><div class="scroll">${!rep.items.length ? none : ''}<table><tbody>${rep.items.map((i) => `<tr><td>${prodImg(prodOf(i), 'sm')}${esc(i.name)}<div class="bar"><i style="width:${(i.amount / maxItem) * 100}%"></i></div></td><td class="num">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</td><td class="num">${fmt(i.amount, false)}</td></tr>`).join('')}</tbody></table></div></section>
-      <section class="panel"><div class="panel-h"><h3>${t('rep_expenses')}</h3>${can('payment.create') ? `<button class="ghost" id="addExp">+ ${t('add_expense')}</button>` : ''}</div><div class="scroll">${rep.expenses.length ? `<table><tbody>${rep.expenses.map((x) => `<tr><td>${esc(x.category || '—')}<br><small class="muted">${esc([x.note, x.staff].filter(Boolean).join(' · '))}</small></td><td><small class="muted">${fmtDate(x.at)}</small></td><td class="num">${fmt(x.amount, false)}</td>${can('entry.void') ? `<td><button class="x" data-delexp="${esc(x.id)}" title="${t('cancel_entry')}">✕</button></td>` : ''}</tr>`).join('')}</tbody></table>` : `<div class="empty"><span class="ico">🧾</span>${t('no_expenses')}</div>`}</div></section>
+      <section class="panel"><div class="panel-h"><h3>${t('rep_items')}</h3></div>${!rep.items.length ? none : `<div class="ri-list">${rep.items.map((i) => `<div class="ri"><span class="ri-th">${prodPic(prodOf(i), i.name, 'ri-pic')}</span><div class="ri-m"><b>${esc(i.name)}</b><div class="bar"><i style="width:${(i.amount / maxItem) * 100}%"></i></div></div><span class="ri-q">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</span><span class="ri-a">${fmt(i.amount, false)}</span></div>`).join('')}</div>`}</section>
+      <section class="panel"><div class="panel-h"><h3>${t('rep_expenses')}</h3>${can('payment.create') ? `<button class="exp-add" id="addExp">+ ${t('add_expense')}</button>` : ''}</div><div class="scroll">${rep.expenses.length ? `<table><tbody>${rep.expenses.map((x) => `<tr><td>${esc(x.category || '—')}<br><small class="muted">${esc([x.note, x.staff].filter(Boolean).join(' · '))}</small></td><td><small class="muted">${fmtDate(x.at)}</small></td><td class="num">${fmt(x.amount, false)}</td>${can('entry.void') ? `<td><button class="x" data-delexp="${esc(x.id)}" title="${t('cancel_entry')}">✕</button></td>` : ''}</tr>`).join('')}</tbody></table>` : `<div class="empty"><span class="ico">🧾</span>${t('no_expenses')}</div>`}</div></section>
       <button type="button" class="rep-note" id="goKhata"><span>${t('rep_khata_note')}</span><i>›</i></button>
       <details class="rep-more"><summary>${t('more_details')}</summary><div class="rep-grid">
-        ${T.cogs > 0 && hasFeature('profit') ? `<section class="panel"><div class="panel-h"><h3>${t('rep_profit_by_product')}</h3></div><div class="scroll"><table><thead><tr><th>${t('product')}</th><th class="num">${t('rep_sold')}</th><th class="num">${t('rep_revenue')}</th><th class="num">${t('rep_profit')}</th></tr></thead><tbody>${[...rep.items].filter((i) => i.cost > 0).sort((a, b) => b.profit - a.profit).slice(0, 20).map((i) => `<tr><td>${esc(i.name)}</td><td class="num">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</td><td class="num">${fmt(i.amount, false)}</td><td class="num ${i.profit < 0 ? 'minus' : 'plus'}">${fmt(i.profit, false)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+        ${T.cogs > 0 && hasFeature('profit') ? `<section class="panel"><div class="panel-h"><h3>${t('rep_profit_by_product')}</h3></div><div class="scroll"><table><thead><tr><th>${t('product')}</th><th class="num">${t('rep_sold')}</th><th class="num">${t('rep_revenue')}</th><th class="num">${t('rep_profit')}</th></tr></thead><tbody>${[...rep.items].filter((i) => i.cost > 0).sort((a, b) => b.profit - a.profit).slice(0, 20).map((i) => `<tr><td>${esc(i.name)}</td><td class="num">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</td><td class="num">${fmt(i.amount, false)}</td><td class="num" style="color:${i.profit >= 0 ? 'var(--ok)' : 'var(--ink)'};font-weight:600">${fmt(i.profit, false)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
         ${anal && anal.totalVisits ? (() => {
           const maxH = Math.max(1, ...anal.footfallHour), maxD = Math.max(1, ...anal.footfallDay);
           const wk = [t('dow_sun'), t('dow_mon'), t('dow_tue'), t('dow_wed'), t('dow_thu'), t('dow_fri'), t('dow_sat')];
@@ -3696,7 +3714,7 @@
           ${T.discounts ? `<tr><td class="muted">${t('rep_discounts')}</td><td class="num muted">${fmt(T.discounts, false)}</td></tr>` : ''}
           ${T.returns ? `<tr><td class="muted">${t('rep_returns')}</td><td class="num muted">${fmt(T.returns, false)}</td></tr>` : ''}
           ${T.roundoff ? `<tr><td class="muted">${t('rep_roundoff')}</td><td class="num muted">${(T.roundoff > 0 ? '+' : '') + fmt(T.roundoff, false)}</td></tr>` : ''}
-          ${T.cogs > 0 && hasFeature('profit') ? `<tr><td class="muted">${t('rep_cogs')}</td><td class="num muted">${fmt(T.cogs, false)}</td></tr><tr><td><b>${t('rep_profit')}</b></td><td class="num plus"><b>${fmt(T.profit, false)}</b></td></tr>` : ''}
+          ${T.cogs > 0 && hasFeature('profit') ? `<tr><td class="muted">${t('rep_cogs')}</td><td class="num muted">${fmt(T.cogs, false)}</td></tr><tr><td><b>${t('rep_profit')}</b></td><td class="num" style="color:var(--ok)"><b>${fmt(T.profit, false)}</b></td></tr>` : ''}
         </tbody></table></div></section>
       </div></details>`;
     if (stock) $$('[data-prod]', el).forEach((r) => (r.onclick = () => { const p = stock.items.find((x) => x.id === r.dataset.prod); if (p && can('product.manage')) productDialog(p); }));

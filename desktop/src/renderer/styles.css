@@ -1746,3 +1746,28 @@ html.phone .nav .sellfab:hover{background:none}
 [data-theme="dark"] .home-actions .outline{border-color:var(--line);color:var(--ink)}
 html.phone .cam-panel .cam-handle{order:2}
 html.phone .cam-panel .cams-empty{order:1}
+
+/* ---- 1.9.1: Reports polish ---- */
+/* period chips scroll with a soft fade on the right */
+.rep-periods{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;-webkit-mask-image:linear-gradient(to right,#000 86%,transparent);mask-image:linear-gradient(to right,#000 86%,transparent);padding-right:14px}
+.rep-periods::-webkit-scrollbar{display:none}
+.rep-periods button{flex:none;white-space:nowrap}
+/* Top items: 34px thumbnail/tile + fixed, aligned columns with the volume bar under the name */
+.ri-list{display:flex;flex-direction:column}
+.ri{display:grid;grid-template-columns:34px minmax(0,1fr) auto auto;align-items:center;column-gap:10px;padding:9px 2px;border-bottom:1px solid var(--line2)}
+.ri:last-child{border-bottom:none}
+.ri-th{width:34px;height:34px}
+.ri-th .pimg,.ri-th .pph,.ri-pic{width:34px;height:34px;margin:0;border-radius:8px;font-size:14px}
+.ri-pic.pph{background:var(--navy-tint);color:var(--navy)}
+.ri-m{min-width:0;display:flex;flex-direction:column;gap:5px}
+.ri-m b{font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ri-m .bar{margin:0}
+.ri-q{min-width:56px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums;font-size:13.5px}
+.ri-a{min-width:72px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+[data-theme="dark"] .ri-pic.pph{background:var(--sel-soft);color:var(--amber)}
+/* Khata note: full text, never truncated */
+.rep-note span{flex:1;min-width:0;white-space:normal;line-height:1.35}
+.rep-note i{flex:none}
+/* Add expense: filled */
+.exp-add{background:var(--navy);color:#fff;border:none;font-weight:600;border-radius:9px;padding:7px 12px;font-size:13px}
+[data-theme="dark"] .exp-add{background:var(--amber);color:var(--on-amber)}

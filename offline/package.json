@@ -1,6 +1,6 @@
 {
   "name": "faceledger-online",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "private": true,
   "description": "FaceLedger Online as ONE .htm file: email + password login, licence from the server, shop data on the device",
   "scripts": {
