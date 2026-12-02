@@ -179,6 +179,9 @@
 
   const BASE_COLUMNS = ['id', 'created_at', 'updated_at', 'deleted'];
   const ID_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+  // A sale to someone who is not in the customer list (a walk-in who pays on the spot) is stored under
+  // this id. There is no customer row for it, so it never shows up among customers, dues or reminders.
+  const CASH_SALE_ID = 'cash-sale';
 
   function columnsOf(table) {
     return BASE_COLUMNS.concat(Object.keys(TABLES[table].columns));
@@ -379,5 +382,5 @@
   const toQtyMilli = (q) => Math.round((Number(q) || 0) * QUNIT);
   const fromQtyMilli = (m) => (Number(m) || 0) / QUNIT;
 
-  return { SCHEMA_VERSION, TABLES, BASE_COLUMNS, columnsOf, validateRow, validateEntry, validatePurchase, dueDelta, purchaseDelta, summarize, summarizePurchases, wins, ID_RE, QUNIT, toQtyMilli, fromQtyMilli };
+  return { SCHEMA_VERSION, TABLES, BASE_COLUMNS, columnsOf, validateRow, validateEntry, validatePurchase, dueDelta, purchaseDelta, summarize, summarizePurchases, wins, ID_RE, CASH_SALE_ID, QUNIT, toQtyMilli, fromQtyMilli };
 });

@@ -5,7 +5,7 @@
  * the logged-in staff member, written to the audit log, and marked for sync.
  */
 const crypto = require('node:crypto');
-const { validateRow, validateEntry, validatePurchase, summarize, summarizePurchases, dueDelta, toQtyMilli, fromQtyMilli } = require('../shared/schema');
+const { validateRow, validateEntry, validatePurchase, summarize, summarizePurchases, dueDelta, toQtyMilli, fromQtyMilli, CASH_SALE_ID } = require('../shared/schema');
 const { normalizeBD, fillTemplate, smsParts } = require('../shared/phone');
 const money = require('../shared/money');
 const { pruneDescriptors, distance } = require('../shared/matcher');
@@ -625,7 +625,9 @@ class Service {
   createSale({ customerId, items, paid, note, method, discount }) {
     const staff = this.session.require('sale.create');
     this.requireWritable('sale');
-    this.customerOrThrow(customerId);
+    // a cash sale has no customer: the buyer pays the whole bill on the spot, nothing goes on an account
+    const cash = customerId === CASH_SALE_ID;
+    if (!cash) this.customerOrThrow(customerId);
     // snapshot each line against the catalogue: cost (for profit) and unit are frozen at sale time
     const clean = (items || []).map((it) => {
       const name = str(it.name, 120);
@@ -646,7 +648,7 @@ class Service {
     const roundoff = total - net;
     // more money than the bill (no change in the drawer): the bill is paid in full, and the rest is
     // kept on the customer's account - it clears an old due first, and what is left is change the shop owes
-    const given = Number(paid) || 0;
+    const given = cash ? total : Number(paid) || 0; // (a cash sale is always paid in full; change is handed back, not kept)
     const extra = Number.isFinite(given) && given > total ? Math.round(given - total) : 0;
     if (extra > 0) this.session.require('payment.create');
     paid = extra > 0 ? total : given;
@@ -670,10 +672,24 @@ class Service {
       }
     });
     this.changed('entries', 'products', 'stock_moves');
+    if (cash) return { id: entry.id, total, roundoff, due: 0, extra: 0, changeOwed: 0 };
     this.markCame(customerId);
     if (entry.paid > 0) this.checkPromise(customerId);
     const balance = extra > 0 ? this.balanceOf(customerId) : 0;
     return { id: entry.id, total, roundoff, due: total - entry.paid, extra, changeOwed: balance < 0 ? -balance : 0 };
+  }
+  /** Cash sales (no customer), newest first, and what they add up to in [from, to). Cancelled ones are marked. */
+  cashSales({ from, to, limit } = {}) {
+    this.session.require('sale.create');
+    const a = Number(from) || 0, b = Number(to) || Date.now() + 60000;
+    const voided = new Set(this.db.all("SELECT ref_id FROM entries WHERE type = 'void' AND customer_id = ? AND deleted = 0", CASH_SALE_ID).map((r) => r.ref_id));
+    const rows = this.db.all("SELECT * FROM entries WHERE customer_id = ? AND type = 'sale' AND deleted = 0 AND created_at >= ? AND created_at < ? ORDER BY created_at DESC LIMIT ?",
+      CASH_SALE_ID, a, b, Math.min(500, Math.max(1, Number(limit) || 100))).map((e) => this.db.decode('entries', e));
+    const staff = Object.fromEntries(this.db.all('SELECT id, name FROM staff').map((s) => [s.id, s.name]));
+    const list = rows.map((e) => ({ id: e.id, at: e.created_at, total: e.total, method: e.method || '', note: e.note || '', staff: staff[e.staff_id] || '', voided: voided.has(e.id),
+      items: (e.items || []).map((it) => ({ name: it.name, qty: it.qty, unit: it.unit || '' })) }));
+    const good = list.filter((x) => !x.voided);
+    return { list, count: good.length, total: good.reduce((s, x) => s + x.total, 0) };
   }
   balanceOf(customerId) {
     return this.db.get(`SELECT COALESCE(SUM(CASE type WHEN 'sale' THEN total - paid WHEN 'payment' THEN -amount WHEN 'adjust' THEN amount WHEN 'return' THEN -(amount - COALESCE(refunded, 0)) ELSE 0 END), 0) d
@@ -774,6 +790,10 @@ class Service {
     this.session.require('receipt.print');
     const e = this.db.getRow('entries', id);
     if (!e) throw err('Entry not found', 'not_found');
+    if (e.customer_id === CASH_SALE_ID) { // no customer, no account: a plain receipt
+      const st = e.staff_id ? this.db.getRow('staff', e.staff_id) : null;
+      return { entry: e, customer: null, cash: true, staff: st ? st.name : '', dueAfter: 0, dueNow: 0, voided: !!this.db.get("SELECT 1 FROM entries WHERE type='void' AND ref_id = ? AND deleted = 0", id) };
+    }
     const c = this.db.getRow('customers', e.customer_id);
     const staff = e.staff_id ? this.db.getRow('staff', e.staff_id) : null;
     const after = summarize(this.entriesOf(e.customer_id).filter((x) => x.created_at <= e.created_at || x.type === 'void')).due;
@@ -1108,6 +1128,7 @@ class Service {
     const rows = this.db.all("SELECT * FROM entries WHERE deleted = 0 AND type != 'void' AND created_at >= ? AND created_at < ? ORDER BY created_at", from, to).map((e) => this.db.decode('entries', e));
     const staffNames = Object.fromEntries(this.db.all('SELECT id, name FROM staff').map((s) => [s.id, s.name]));
     const custNames = Object.fromEntries(this.db.all('SELECT id, name FROM customers').map((s) => [s.id, s.name]));
+    custNames[CASH_SALE_ID] = 'Cash sale';
     const t = { sales: 0, billed: 0, cashFromSales: 0, credit: 0, payments: 0, paymentCount: 0, adjustments: 0, returns: 0, refunds: 0, changeBack: 0, discounts: 0, roundoff: 0, cogs: 0, costedRevenue: 0, costedDiscount: 0, voidedCount: 0 };
     const items = new Map(), byStaff = new Map(), byDay = new Map();
     const dayKey = (ts) => new Date(ts + 6 * 3600e3).toISOString().slice(0, 10); // Bangladesh date

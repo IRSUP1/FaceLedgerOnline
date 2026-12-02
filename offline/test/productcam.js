@@ -4,6 +4,7 @@
  * licence server. Pictures of made-up packs (drawn on a canvas, then tilted / moved / dimmed like a hand
  * would) stand in for products held to the camera.
  *
+ *  cash sale (no customer): paid in full, change to give back, the list, cancel ->
  *  the network starts and passes its self-test (processor engine; graphics engine too) ->
  *  New sale: Camera button -> nothing learned yet: "which product is this?" -> pick -> on the bill, remembered ->
  *  the same pack again (held differently): offered first, one tap -> quantity 2 ->
@@ -116,6 +117,50 @@ async function main() {
   await p.waitForFunction(() => document.querySelector('#camGrid') || document.querySelector('.pinpad'), null, { timeout: 30000 }).catch(async () => { await shot('pcam-00-debug'); console.log(await p.evaluate(() => document.querySelector('#root').innerText.slice(0, 300)), errs); throw new Error('did not reach the app'); });
   if (!(await p.$('#camGrid'))) await pinIn();
 
+  step('cash sale: a sale with no customer');
+  must((await p.textContent('#v-counter .cash-new')).trim() === 'Cash sale' && (await p.textContent('#v-counter .cash-list')).trim() === 'Today’s cash sales', 'Counter screen: "Cash sale" and "Today’s cash sales" buttons');
+  await p.click('#v-counter .cash-new');
+  await p.waitForSelector('#dlg[open] #rows');
+  must((await p.textContent('#dlg h2')) === 'Cash sale — no customer' && /For a buyer who pays now/.test(await p.textContent('.cash-hint')), 'opens "Cash sale — no customer" without choosing anyone');
+  must(await p.$eval('.paidbtns', (e) => e.classList.contains('hidden')) && /Cash received/.test(await p.textContent('#dlg label:has(input[name=paid])')) && (await p.textContent('#sDueL')) === 'Change to give back', 'no baki here: "Cash received (optional)" and "Change to give back"');
+  must(!!(await p.$('#seeCam')) && !!(await p.$('#scanCam')), 'Scan and Camera work in a cash sale too');
+  await p.fill('#rows .nm', 'Salt 1kg'); await p.dispatchEvent('#rows .nm', 'change');
+  await p.fill('#rows .qt', '2');
+  await p.waitForFunction(() => /80/.test(document.querySelector('#sTotal').textContent));
+  await p.fill('#dlg input[name=paid]', '50');
+  await p.click('#dlg button[type=submit]');
+  await p.waitForFunction(() => /must be paid in full/.test(document.querySelector('#dlg .err').textContent));
+  ok('less cash than the bill is refused: "A cash sale must be paid in full. For baki, sell from the customer’s account."');
+  await p.fill('#dlg input[name=paid]', '100');
+  must(/20/.test(await p.textContent('#sDue')), '100 received for a bill of 80 -> change to give back 20');
+  await p.evaluate(() => {
+    const out = [];
+    for (const el of document.querySelectorAll('#dlg[open] *')) { const r = el.getBoundingClientRect(); if (r.width && r.height && (r.right > innerWidth + 1 || r.left < -1)) out.push(el.id || el.className || el.tagName); }
+    if (out.length) throw new Error('cut off: ' + out.slice(0, 4).join(', '));
+  });
+  ok('cash sale screen: nothing cut off at 390px'); await shot('pcam-10-cash-sale');
+  await p.click('#dlg button[type=submit]');
+  await p.waitForFunction(() => !document.querySelector('#dlg[open]'));
+  await p.click('#v-counter .cash-new'); await p.waitForSelector('#dlg[open] #rows');
+  await p.fill('#rows .nm', 'Loose rice'); await p.fill('#rows .pr', '60');
+  await p.click('#dlg button[type=submit]'); // nothing typed in "cash received": the bill is simply paid
+  await p.waitForFunction(() => !document.querySelector('#dlg[open]'));
+  const books = await p.evaluate(async () => ({ cs: await window.fl.call('svc.cashSales', {}), custs: (await window.fl.call('svc.listCustomers')).map((c) => c.name + ':' + c.due) }));
+  must(books.cs.count === 2 && books.cs.total === 14000 && books.custs.join() === 'Shirin:0', 'two cash sales saved (৳140); no customer was created and nobody owes anything');
+  await p.click('#v-counter .cash-list');
+  await p.waitForSelector('#dlg[open] .cs-row');
+  must((await p.$$eval('.cs-row', (r) => r.length)) === 2 && /2 sales/.test(await p.textContent('#dlg .sumrow')) && /140/.test(await p.textContent('#dlg .sumrow')), '"Today’s cash sales": 2 sales, ৳140, each with its items');
+  await shot('pcam-11-cash-list');
+  await p.click('.cs-row:has-text("Loose rice") [data-csvoid]');
+  await p.fill('#dlg input[name=reason]', 'wrong');
+  await p.click('#dlg button.primary, #dlg button[type=submit]');
+  await p.waitForFunction(async () => (await window.fl.call('svc.cashSales', {})).count === 1, null, { timeout: 10000 });
+  ok('a wrong cash sale can be cancelled from the list');
+  await p.waitForFunction(() => !document.querySelector('#dlg[open]'));
+  await p.click('#nav [data-tab=customers]');
+  must(await p.isVisible('#v-customers .cash-new'), 'the Customers screen has the Cash sale button too');
+  await p.click('#nav [data-tab=counter]');
+
   step('the picture network');
   must(await p.evaluate(() => window.FLProductEye.available()), 'available in this browser');
   const eng = await p.evaluate(async () => {
@@ -146,7 +191,7 @@ async function main() {
   await p.click('#seeCam');
   await answered();
   must(await decision() === 'pick' && /has not learned any product yet/.test(await p.textContent('.see-q')), 'first time: "The camera has not learned any product yet. Which product is this?"');
-  must((await p.$$eval('.see-item[data-pid]', (b) => b.length)) === 4, 'the shop\'s products are listed to pick from');
+  must((await p.$$eval('.see-item[data-pid]', (b) => b.length)) === 5, 'the shop\'s products are listed to pick from');
   await fits('picker'); await shot('pcam-02-first-pick');
   await p.fill('.see-search', 'taza');
   must((await p.$$eval('.see-item[data-pid]', (b) => b.map((x) => x.textContent).join())).startsWith('Taza Black Tea 200g'), 'search narrows the list');

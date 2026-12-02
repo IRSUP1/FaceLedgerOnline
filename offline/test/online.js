@@ -390,7 +390,7 @@ async function main() {
   await p.waitForSelector('[data-st=account]');
   const tabs = () => p.$$eval('[data-st]', (els) => els.map((e) => e.dataset.st));
   let tl = await tabs();
-  must(!tl.includes('products') && !tl.includes('suppliers'), 'basic: Products and Suppliers (inventory) are not offered');
+  must(tl.includes('products') && !tl.includes('suppliers'), 'basic: Products is offered on every plan; Suppliers (inventory) is not');
   await p.click('[data-st=account]'); await p.waitForSelector('#acLogout');
   must(/Basic/.test(await text('#v-settings')), 'the Account section shows the Basic plan');
   await shot(p, 'online-14-about');

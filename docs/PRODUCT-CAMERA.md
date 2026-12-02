@@ -15,8 +15,8 @@ one tap puts it on the bill.
 - **The camera learns the shop's own products.** There are two ways, and both can be mixed:
   - *While selling:* the first time, choose the product under "Another product". The look is remembered.
     Every later correction is remembered too.
-  - *Products → a product → Show to camera:* take 3–5 looks (front, back, tilted, further away). Needs a
-    plan with Products (Standard, Pro).
+  - *Products → a product → Show to camera:* take 3–5 looks (front, back, tilted, further away). Products
+    is on every plan.
 - **Forget** in the product editor makes the camera forget that product.
 
 ## How it works

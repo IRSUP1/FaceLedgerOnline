@@ -249,6 +249,11 @@
     new_code_title: 'New product — not in your list yet', not_now: 'Not now', save_and_add: 'Save & add', product_saved_added: '{name} saved and added', no_match_scan_staff: 'This barcode is not in your products. Ask the owner to add it.',
     scan_hint: 'Point the camera at the barcode. It reads it by itself.', scan_no_camera: 'The camera could not be opened for scanning. Allow the camera, or use a handheld scanner.',
     scan_camera: 'Scan a barcode with the camera', scan_short: 'Scan', scan_or_search_phone: 'Search or scan',
+    // cash sale (a sale with no customer)
+    cash_sale: 'Cash sale', cash_sales_list: 'Today’s cash sales', cash_sale_title: 'Cash sale — no customer', cash_sale_hint: 'For a buyer who pays now. For baki, open the customer and sell from there.',
+    cash_received: 'Cash received (optional)', change_to_give: 'Change to give back', cash_short: 'A cash sale must be paid in full. For baki, sell from the customer’s account.',
+    cash_saved_change: 'Sale saved — give back {amount}', cash_sales_title: 'Cash sales', cash_sales_count: '{n} sales', cash_sales_none: 'No cash sales yet.',
+    cash_today: 'Today', cash_week: 'Last 7 days', cash_voided: 'cancelled', cash_print: 'Receipt',
     // product camera (knows a packaged product by its look)
     see_camera: 'Find a product with the camera, no barcode needed', see_short: 'Camera', see_starting: 'Getting the camera ready…', see_looking: 'Looking…',
     see_unavailable: 'The product camera cannot run on this phone. Use the barcode or search.',
@@ -584,6 +589,11 @@
     new_code_title: 'নতুন পণ্য — এখনও তালিকায় নেই', not_now: 'এখন না', save_and_add: 'সেভ ও যোগ', product_saved_added: '{name} সেভ ও যোগ হয়েছে', no_match_scan_staff: 'এই বারকোড আপনার পণ্যে নেই। মালিককে যোগ করতে বলুন।',
     scan_hint: 'ক্যামেরা বারকোডের দিকে ধরুন। নিজে থেকেই পড়ে নেবে।', scan_no_camera: 'স্ক্যানের জন্য ক্যামেরা খোলা যায়নি। ক্যামেরার অনুমতি দিন, অথবা হাতের স্ক্যানার ব্যবহার করুন।',
     scan_camera: 'ক্যামেরা দিয়ে বারকোড স্ক্যান করুন', scan_short: 'স্ক্যান', scan_or_search_phone: 'খুঁজুন বা স্ক্যান',
+    // cash sale (a sale with no customer)
+    cash_sale: 'নগদ বিক্রি', cash_sales_list: 'আজকের নগদ বিক্রি', cash_sale_title: 'নগদ বিক্রি — ক্রেতা ছাড়া', cash_sale_hint: 'যিনি এখনই টাকা দেবেন তাঁর জন্য। বাকিতে দিতে হলে ক্রেতার হিসাব খুলে বিক্রি করুন।',
+    cash_received: 'ক্রেতা দিলেন (না লিখলেও চলবে)', change_to_give: 'ফেরত দিন', cash_short: 'নগদ বিক্রিতে পুরো টাকা নিতে হবে। বাকিতে দিতে হলে ক্রেতার হিসাব থেকে বিক্রি করুন।',
+    cash_saved_change: 'বিক্রি সেভ হয়েছে — {amount} ফেরত দিন', cash_sales_title: 'নগদ বিক্রি', cash_sales_count: '{n}টি বিক্রি', cash_sales_none: 'এখনো কোনো নগদ বিক্রি নেই।',
+    cash_today: 'আজ', cash_week: 'গত ৭ দিন', cash_voided: 'বাতিল', cash_print: 'রসিদ',
     // product camera (knows a packaged product by its look)
     see_camera: 'ক্যামেরা দিয়ে পণ্য খুঁজুন, বারকোড লাগবে না', see_short: 'ক্যামেরা', see_starting: 'ক্যামেরা তৈরি হচ্ছে…', see_looking: 'দেখছে…',
     see_unavailable: 'এই ফোনে পণ্য চেনার ক্যামেরা চলছে না। বারকোড বা সার্চ ব্যবহার করুন।',

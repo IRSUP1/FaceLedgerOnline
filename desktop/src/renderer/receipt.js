@@ -34,6 +34,7 @@
     let body = header(shop);
     body += `<div>${esc(t('col_date'))}: ${esc(fmtDate(e.created_at))}</div><div>#${no}${data.staff ? ' · ' + esc(data.staff) : ''}</div>`;
     if (data.customer) body += `<div class="b">${esc(data.customer.name)}${data.customer.phone ? ' · ' + esc(data.customer.phone) : ''}</div>`;
+    else if (data.cash) body += `<div class="b">${esc(t('cash_sale'))}</div>`;
     if (data.voided) body += `<div class="void">${esc(t('voided')).toUpperCase()}</div>`;
     body += '<hr>';
     if (e.type === 'sale') {
@@ -46,14 +47,15 @@
         ${e.roundoff ? `<tr><td>${esc(t('round_off'))}</td><td class="num">${e.roundoff > 0 ? '+ ' : '− '}${esc(fmt(Math.abs(e.roundoff)))}</td></tr>` : ''}
         <tr><td class="b">${esc(t('total'))}</td><td class="num big">${esc(fmt(e.total))}</td></tr>
         <tr><td>${esc(t('col_paid'))}</td><td class="num">${esc(fmt(e.paid))}</td></tr>
-        <tr><td>${esc(t('added_to_due'))}</td><td class="num">${esc(fmt(e.total - e.paid))}</td></tr></table>`;
+        ${data.cash ? '' : `<tr><td>${esc(t('added_to_due'))}</td><td class="num">${esc(fmt(e.total - e.paid))}</td></tr>`}</table>`;
       if (toWords) body += `<div class="words"><small><i>${esc(t('in_words'))}: ${esc(toWords(e.total))}</i></small></div>`;
     } else if (e.type === 'payment') {
       body += `<table><tr><td class="b">${esc(t('tx_payment'))}</td><td class="num big">${esc(fmt(e.amount))}</td></tr></table>`;
     }
     if (e.method) body += `<div>${esc(t('method'))}: ${esc(t('m_' + e.method))}</div>`;
     if (e.note) body += `<div>${esc(e.note === 'Opening due' ? t('opening_due_note') : e.note)}</div>`;
-    body += `<hr><table><tr><td class="b">${esc(t('amount_due'))}</td><td class="num big">${esc(fmt(data.dueNow))}</td></tr></table><hr>`;
+    // a cash sale (no customer) has no account, so no "amount due" line
+    body += data.cash ? '<hr>' : `<hr><table><tr><td class="b">${esc(t('amount_due'))}</td><td class="num big">${esc(fmt(data.dueNow))}</td></tr></table><hr>`;
     if (shop.receiptFooter) body += `<div class="c">${esc(shop.receiptFooter)}</div>`;
     body += '<div class="c"><small>FaceLedger</small></div>';
     return page(body, paper);

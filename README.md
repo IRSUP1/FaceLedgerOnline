@@ -61,6 +61,10 @@ The licence server is already live and is **not** part of this repository:
   it (matched by the server-issued shop id, with the login number as a fallback). Restoring another
   shop's backup is refused, so one shop can never load and read another shop's customers, dues or faces.
   Moving to a new phone still works: log in to the same account, then restore.
+- **Cash sale** (Counter and Customers screens): a sale with no customer, for a buyer who pays on the spot.
+  It is always paid in full (the screen shows the change to give back), counts in the day's money, reports
+  and stock, and never creates a customer or a due. "Today's cash sales" lists them to reprint or cancel.
+- **Products** (Settings → Products) is on every plan; Suppliers needs a plan with `inventory`.
 - **Product camera** (New sale → Camera): tells packaged goods apart by their look, no barcode needed. The
   shop shows the camera its own products (while selling, or Products → Show to camera); the app proposes
   the product and one tap adds it. A 6 MB picture network inside the app does this on the phone; no

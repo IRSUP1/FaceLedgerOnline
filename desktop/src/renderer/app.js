@@ -1768,6 +1768,7 @@
   function buildCounter() {
     $('#v-counter').innerHTML = `<div class="counter-grid">
       <div class="counter-left">
+        ${cashBar()}
         ${can('reports.view') ? `<button type="button" class="today-strip hidden" id="todayStrip"></button>` : ''}
         <div class="cams-wrap">
           <div class="cam-grid" id="camGrid" data-n="1"></div>
@@ -1784,6 +1785,7 @@
       </div>
       <aside class="panel detail" id="detail-counter"></aside>
     </div>`;
+    wireCashBar($('#v-counter'));
     const gc = $('#goCams'); if (gc) gc.onclick = () => { S.settingsTab = 'cameras'; S.settingsOpen = true; setTab('settings'); };
     // Wi-Fi camera straight from a photo of its sticker: read it, find the camera, save it
     const qp = $('#qrPhotoCam');
@@ -2055,6 +2057,7 @@
   function buildCustomers() {
     $('#v-customers').innerHTML = `<div class="split">
       <section class="panel list-col">
+        ${cashBar()}
         <div class="tools ctools">
           <div class="ct-row"><input type="search" id="q" placeholder="${t('search')}">
             <label class="sortbtn" title="${t('sort_by')}" aria-label="${t('sort_by')}">${li('<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>', 22)}
@@ -2066,6 +2069,7 @@
         ${can('customer.create') ? `<button type="button" id="addCust" class="primary fab">${li('<path d="M12 5v14"/><path d="M5 12h14"/>', 20)}<span>${t('add_customer_fab')}</span></button>` : ''}
       </section>
       <aside class="panel detail" id="detail-customers"></aside></div>`;
+    wireCashBar($('#v-customers'));
     $('#q').oninput = (e) => { S.q = e.target.value; renderCustomerList(); };
     $('#sort').value = S.sort || 'due';
     navHeight(); requestAnimationFrame(navHeight); setTimeout(navHeight, 400);
@@ -2462,7 +2466,40 @@
   }
   const sugRow = (p, q) => `<button type="button" class="psug-row" data-id="${esc(p.id)}">${prodPic(p, p.name, 'qs')}<span class="psug-name"><span>${markMatch(p.name, q)}</span>${p.category ? `<small>${esc(p.category)}</small>` : ''}</span><span class="psug-price">${p.price != null ? fmt(p.price, false) : ''}${p.unit ? `<small>/${esc(p.unit)}</small>` : ''}</span></button>`;
 
+  // ---------- cash sale: a sale with no customer (someone who buys and pays on the spot) ----------
+  const CASH_ID = 'cash-sale'; // the same id as CASH_SALE_ID in shared/schema.js
+  const cashCustomer = () => ({ id: CASH_ID, name: t('cash_sale') });
+  const cashBar = () => (can('sale.create') ? `<div class="cashbar"><button type="button" class="primary cash-new">${li('<circle cx="9" cy="20" r="1.500"/><circle cx="18" cy="20" r="1.500"/><path d="M2 3h3l2.600 12.500h11L21 7H6.200"/>', 20)}<span>${t('cash_sale')}</span></button><button type="button" class="ghost cash-list">${t('cash_sales_list')}</button></div>` : '');
+  function wireCashBar(root) {
+    const n = root.querySelector('.cash-new'), l = root.querySelector('.cash-list');
+    if (n) n.onclick = () => saleDialog(cashCustomer());
+    if (l) l.onclick = () => cashSalesDialog(0);
+  }
+  /** Cash sales of today (days = 0) or of the last 7 days: look, print again, cancel a wrong one. */
+  async function cashSalesDialog(days) {
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    let r;
+    try { r = await call('svc.cashSales', { from: d0.getTime() - days * 86400000, limit: 300 }); } catch (e) { return; }
+    const line = (x) => `<div class="cs-row${x.voided ? ' voided' : ''}"><div class="cs-main"><b>${fmt(x.total)}</b><span class="muted">${esc(days ? fmtDateTime(x.at) : fmtTime(x.at))}${x.staff ? ' · ' + esc(x.staff) : ''}${x.voided ? ' · ' + t('cash_voided') : ''}</span>
+      <span class="cs-items">${esc(x.items.map((it) => it.name + (it.qty !== 1 ? ' ×' + fmtNum(it.qty) : '')).join(', '))}</span></div>
+      <div class="cs-btns">${can('receipt.print') ? `<button type="button" class="ghost sm" data-csprint="${esc(x.id)}">${t('cash_print')}</button>` : ''}${!x.voided && can('entry.void') ? `<button type="button" class="ghost sm danger" data-csvoid="${esc(x.id)}">${t('cancel_entry')}</button>` : ''}</div></div>`;
+    openDialog({
+      html: `<h2>${t('cash_sales_title')}</h2>
+        <div class="seg cs-range"><button type="button" data-days="0" class="${days ? '' : 'on'}">${t('cash_today')}</button><button type="button" data-days="7" class="${days ? 'on' : ''}">${t('cash_week')}</button></div>
+        <div class="sumrow"><span>${t('cash_sales_count', { n: digits(r.count) })}</span><b>${fmt(r.total)}</b></div>
+        <div class="cs-list">${r.list.length ? r.list.map(line).join('') : `<div class="empty">${t('cash_sales_none')}</div>`}</div>
+        <div class="dlg-foot"><button type="button" data-close>${t('close')}</button><div><button type="button" class="primary" id="csNew">${t('cash_sale')}</button></div></div>`,
+      onOpen(f) {
+        f.querySelectorAll('[data-days]').forEach((b) => (b.onclick = () => cashSalesDialog(Number(b.dataset.days))));
+        f.querySelectorAll('[data-csprint]').forEach((b) => (b.onclick = () => printEntry(b.dataset.csprint)));
+        f.querySelectorAll('[data-csvoid]').forEach((b) => (b.onclick = () => voidDialog(b.dataset.csvoid)));
+        $('#csNew').onclick = () => saleDialog(cashCustomer());
+      },
+    });
+  }
+
   function saleDialog(c, prefill, preset) {
+    const cash = c.id === CASH_ID; // no customer: paid in full on the spot, nothing goes on an account
     const catOf = (name) => (S.catalog || []).find((x) => x.name.toLowerCase() === String(name).trim().toLowerCase());
     const priceOf = (name) => { const p = S.products.find((x) => x.name.toLowerCase() === String(name).trim().toLowerCase()); return p ? p.price : null; };
     const roundTo = Math.min(50000, Math.max(0, Number((S.settings.counter || {}).roundTo) || 0));
@@ -2472,7 +2509,7 @@
       <span class="lt">—</span><button type="button" class="x rm" title="✕">✕</button></div>`;
     openDialog({
       wide: true,
-      html: `<h2>${t('sale_title', { name: esc(c.name) })}</h2>
+      html: `<h2>${cash ? t('cash_sale_title') : t('sale_title', { name: esc(c.name) })}</h2>${cash ? `<p class="muted cash-hint">${t('cash_sale_hint')}</p>` : ''}
         <div class="qsbar"><input id="scan" placeholder="${t(CAN_CAM_SCAN ? 'scan_or_search_phone' : 'scan_or_search')}" autocomplete="off" inputmode="search">${camScanBtn('scanCam')}${seeBtn('seeCam')}<button type="button" id="qsToggle" class="ghost">${t('pick_product')}</button></div>
         <div id="scanSug" class="psug hidden"></div>
         <div id="qsGrid" class="qsgrid hidden"></div>
@@ -2484,9 +2521,9 @@
         <div class="grid2"><label>${t('discount')}<input name="discount" inputmode="decimal" placeholder="0" autocomplete="off"></label><label>${t('method')}${methodSelect()}</label></div>
         <div class="sumrow" id="roundRow" style="display:none"><span>${t('round_off')}</span><b id="sRound">${fmt(0)}</b></div>
         <div class="sumrow"><span><b>${t('total')}</b></span><b id="sTotal">${fmt(0)}</b></div>
-        <label>${t('paid_now')}<input name="paid" inputmode="decimal"></label>
-        <div class="paidbtns"><button type="button" id="pFull">${t('full')}</button><button type="button" id="pNone">${t('none')}</button></div>
-        <div class="sumrow"><span id="sDueL">${t('added_to_due')}</span><b id="sDue" class="plus">${fmt(0)}</b></div>
+        <label>${t(cash ? 'cash_received' : 'paid_now')}<input name="paid" inputmode="decimal"></label>
+        <div class="paidbtns${cash ? ' hidden' : ''}"><button type="button" id="pFull">${t('full')}</button><button type="button" id="pNone">${t('none')}</button></div>
+        <div class="sumrow"><span id="sDueL">${t(cash ? 'change_to_give' : 'added_to_due')}</span><b id="sDue" class="${cash ? '' : 'plus'}">${fmt(0)}</b></div>
         <div id="sExtra" class="extra-note hidden"></div>
         <div id="creditWarn" style="color:var(--warn);font-size:13.5px"></div>
         <label>${t('note')}<input name="note" autocomplete="off"></label>
@@ -2518,6 +2555,14 @@
           const total = roundNet(net);
           $('#roundRow').style.display = total !== net ? '' : 'none';
           $('#sRound').textContent = (total - net > 0 ? '+' : '') + fmt(total - net, false);
+          if (cash) { // the box is "cash received" (may stay empty): show the change to hand back
+            const got = M.toPaisa(f.paid.value) || 0;
+            f.paid.placeholder = total ? M.toInputString(total) : '';
+            $('#sGross').textContent = fmt(gross); $('#sTotal').textContent = fmt(total);
+            $('#sDue').textContent = fmt(Math.max(0, got - total));
+            const er = f.querySelector('.err'); if (er && (!f.paid.value.trim() || got >= total)) er.textContent = '';
+            return;
+          }
           if (!paidTouched) f.paid.value = total ? M.toInputString(total) : '';
           const paid = M.toPaisa(f.paid.value) || 0;
           $('#sGross').textContent = fmt(gross);
@@ -2704,7 +2749,7 @@
           if (preset.discount) f.discount.value = M.toInputString(preset.discount);
           if (preset.method) f.method.value = preset.method;
           if (preset.note) f.note.value = preset.note;
-          if (preset.paid != null) { paidTouched = true; f.paid.value = M.toInputString(preset.paid); }
+          if (preset.paid != null && !(cash && !preset.paid)) { paidTouched = true; f.paid.value = M.toInputString(preset.paid); }
         }
         $$('#rows .it', f).forEach(setUnit);
         recalc();
@@ -2719,6 +2764,15 @@
         const discount = f.discount.value.trim() === '' ? 0 : M.toPaisa(f.discount.value);
         if (Number.isNaN(discount) || discount < 0) fail(t('bad_number'));
         const total = roundNet(Math.max(0, gross - Math.min(gross, discount)));
+        if (cash) {
+          const got = f.paid.value.trim() === '' ? total : M.toPaisa(f.paid.value);
+          if (Number.isNaN(got) || got < 0) fail(t('bad_number'));
+          if (got < total) fail(t('cash_short'));
+          const cr = await call('svc.createSale', { customerId: CASH_ID, items: its, paid: total, discount, note: f.note.value, method: f.method.value }, { quiet: true });
+          toast(got > total ? t('cash_saved_change', { amount: fmt(got - total) }) : t('sale_saved'));
+          if (f.print.checked) printEntry(cr.id);
+          return;
+        }
         const paid = f.paid.value.trim() === '' ? 0 : M.toPaisa(f.paid.value);
         if (Number.isNaN(paid) || paid < 0 || (paid > total && !can('payment.create'))) fail(t('bad_number'));
         const r = await call('svc.createSale', { customerId: c.id, items: its, paid, discount, note: f.note.value, method: f.method.value }, { quiet: true });
@@ -3436,7 +3490,7 @@
 
   // ---------- settings ----------
   function settingsTabs() {
-    const tabs = [['account', 'set_account', isOnline()], ['about', 'set_about', true], ['shop', 'set_shop', can('settings.manage')], ['products', 'set_products', can('product.manage') && hasFeature('inventory')], ['suppliers', 'set_suppliers', can('product.manage') && hasFeature('inventory')], ['cameras', 'set_cameras', can('cameras.manage')], ['recognition', 'set_recognition', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
+    const tabs = [['account', 'set_account', isOnline()], ['about', 'set_about', true], ['shop', 'set_shop', can('settings.manage')], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('product.manage') && hasFeature('inventory')], ['cameras', 'set_cameras', can('cameras.manage')], ['recognition', 'set_recognition', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
       ['staff', 'set_staff', can('staff.manage')], ['sms', 'set_sms', can('settings.manage')], ['printer', 'set_printer', can('cameras.manage')], ['backup', 'set_backup', can('backup.manage')], ['activity', 'set_activity', can('settings.manage')]];
     return tabs.filter((x) => x[2]);
   }

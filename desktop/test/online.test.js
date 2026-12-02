@@ -538,3 +538,53 @@ test('account profile: only the owner can change it; a server without the endpoi
   assert.equal(after.licence.plan, before.licence.plan);
   await srv.close();
 });
+
+test('cash sale: a sale with no customer is paid in full, counted in the books and never becomes a customer or a due', async () => {
+  const { srv, make } = await setup({ plan: 'standard' });
+  const pc = make();
+  await login(pc); await ownerIn(pc);
+  const CASH = require('../src/shared/schema').CASH_SALE_ID;
+  const shirin = (await pc.call('svc.createCustomer', { name: 'Shirin' })).id;
+  const salt = (await pc.call('svc.saveProduct', { name: 'Salt 1kg', price: 4000, cost: 3000 })).id;
+  await pc.call('svc.adjustStock', { productId: salt, qty: 10, note: 'count' });
+
+  // whatever "paid" says, a cash sale is paid in full: nothing can go on an account that does not exist
+  const a = await pc.call('svc.createSale', { customerId: CASH, items: [{ name: 'Salt 1kg', qty: 2, price: 4000 }], paid: 0, method: 'cash' });
+  assert.deepEqual({ total: a.total, due: a.due, extra: a.extra, changeOwed: a.changeOwed }, { total: 8000, due: 0, extra: 0, changeOwed: 0 });
+  const b = await pc.call('svc.createSale', { customerId: CASH, items: [{ name: 'Loose rice', qty: 1.5, price: 6000 }], paid: 50000 });
+  assert.equal(b.total, 9000); assert.equal(b.due, 0); assert.equal(b.extra, 0, 'extra cash is change handed back, not kept on an account');
+
+  // no customer appears, nobody owes anything
+  const custs = await pc.call('svc.listCustomers');
+  assert.deepEqual(custs.map((c) => [c.name, c.due]), [['Shirin', 0]]);
+  assert.equal(pc.db.get('SELECT COUNT(*) n FROM customers').n, 1);
+
+  // the money and the stock are in the books
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  const rep = await pc.call('svc.report', { from: d0.getTime(), to: d0.getTime() + 86400000 });
+  assert.equal(rep.totals.billed, 17000); assert.equal(rep.totals.credit, 0);
+  assert.ok(rep.transactions.every((x) => x.customer === 'Cash sale'));
+  assert.equal((await pc.call('svc.daySummary', { from: d0.getTime(), to: d0.getTime() + 86400000 })).received, 17000);
+  assert.equal((await pc.call('svc.stockLevels'))[salt], 8);
+
+  // the list of cash sales, the receipt, and cancelling a wrong one
+  let cs = await pc.call('svc.cashSales', { from: d0.getTime() });
+  assert.equal(cs.count, 2); assert.equal(cs.total, 17000);
+  assert.deepEqual(cs.list.map((x) => x.id).sort(), [a.id, b.id].sort());
+  const rc = await pc.call('svc.getEntry', { id: a.id });
+  assert.equal(rc.cash, true); assert.equal(rc.customer, null); assert.equal(rc.dueNow, 0);
+  await pc.call('svc.voidEntry', { entryId: a.id, reason: 'wrong item' });
+  cs = await pc.call('svc.cashSales', { from: d0.getTime() });
+  assert.equal(cs.count, 1); assert.equal(cs.total, 9000);
+  assert.equal(cs.list.find((x) => x.id === a.id).voided, true);
+  assert.equal((await pc.call('svc.stockLevels'))[salt], 10, 'cancelling puts the goods back');
+
+  // nothing else can be hung on "no customer"
+  await assert.rejects(pc.call('svc.createPayment', { customerId: CASH, amount: 1000 }), /not found/i);
+  await assert.rejects(pc.call('svc.adjustDue', { customerId: CASH, amount: 1000, note: 'x' }), /not found/i);
+  await assert.rejects(pc.call('svc.getCustomer', { id: CASH }), /not found/i);
+  // a real customer still sells on baki as before
+  const c = await pc.call('svc.createSale', { customerId: shirin, items: [{ name: 'Salt 1kg', qty: 1, price: 4000 }], paid: 1000 });
+  assert.equal(c.due, 3000);
+  await srv.close();
+});
