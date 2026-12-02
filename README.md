@@ -63,6 +63,10 @@ The licence server is already live and is **not** part of this repository:
   it (matched by the server-issued shop id, with the login number as a fallback). Restoring another
   shop's backup is refused, so one shop can never load and read another shop's customers, dues or faces.
   Moving to a new phone still works: log in to the same account, then restore.
+- **Sale line items** are cards: a 40px product photo or first-letter tile, the name, a large
+  quantity stepper (− / number / +, tap the number to type a decimal for kg goods), a unit-price
+  field with a ৳ prefix, and the line total — so the quantity is always readable (it used to hide
+  behind the unit label). Search, scan and product lists show the same thumbnail.
 - **Cash sale** (Counter and Customers screens): a sale with no customer, for a buyer who pays on the spot.
   It is always paid in full (the screen shows the change to give back), counts in the day's money, reports
   and stock, and never creates a customer or a due. "Today's cash sales" lists them to reprint or cancel.
@@ -102,6 +106,7 @@ with each run.
 node --disable-warning=ExperimentalWarning --test desktop/test/online.test.js desktop/test/productcam.test.js   # rules, against a stand-in server
 cd offline && node test/online.js                                               # the real page in Chrome
 cd offline && node test/productcam.js                                           # the product camera in Chrome
+cd offline && node test/saleitems.js                                            # the sale line-item cards in Chrome
 ```
 
 Both use a stand-in licence server (`offline/test/mock-licence-server.js`) and a throw-away key. A test

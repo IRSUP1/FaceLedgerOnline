@@ -2504,9 +2504,17 @@
     const priceOf = (name) => { const p = S.products.find((x) => x.name.toLowerCase() === String(name).trim().toLowerCase()); return p ? p.price : null; };
     const roundTo = Math.min(50000, Math.max(0, Number((S.settings.counter || {}).roundTo) || 0));
     const roundNet = (net) => (roundTo > 0 ? Math.round(net / roundTo) * roundTo : net);
-    const row = (it = {}) => `<div class="it" data-pid="${esc(it.product_id || '')}"><input class="nm" placeholder="${t('item')}" autocomplete="off" value="${esc(it.name || '')}">
-      <div class="qtc"><input class="qt" inputmode="decimal" value="${esc(it.qty || 1)}"><span class="un">${esc(it.unit || '')}</span></div><input class="pr" inputmode="decimal" placeholder="0" value="${it.price != null ? esc(M.toInputString(it.price)) : ''}">
-      <span class="lt">—</span><button type="button" class="x rm" title="✕">✕</button></div>`;
+    // each line item is a card: thumbnail + name on top, a big quantity stepper and unit price below, line total at the foot
+    const row = (it = {}) => `<div class="it" data-pid="${esc(it.product_id || '')}">
+      <div class="it-top"><span class="it-th">${letterTile(it.name, 'th40')}</span>
+        <input class="nm" placeholder="${t('item')}" autocomplete="off" value="${esc(it.name || '')}">
+        <button type="button" class="x rm" title="${t('remove')}" aria-label="${t('remove')}">✕</button></div>
+      <div class="it-mid">
+        <div class="it-col"><span class="it-lab">${t('qty')}<span class="un">${it.unit ? ' · ' + esc(unitText(it.unit)) : ''}</span></span>
+          <span class="stepper"><button type="button" class="stp minus" tabindex="-1" aria-label="−">−</button><input class="qt" inputmode="decimal" value="${esc(locDigits(it.qty || 1))}" aria-label="${t('qty')}"><button type="button" class="stp plus" tabindex="-1" aria-label="+">+</button></span></div>
+        <div class="it-col"><span class="it-lab">${t('unit_price')}</span>
+          <span class="prwrap"><span class="cur">৳</span><input class="pr" inputmode="decimal" placeholder="0" value="${it.price != null ? esc(locDigits(M.toInputString(it.price))) : ''}" aria-label="${t('unit_price')}"></span></div></div>
+      <div class="it-bot"><span class="it-lab">${t('line_total')}</span><b class="lt">—</b></div></div>`;
     openDialog({
       wide: true,
       html: `<h2>${cash ? t('cash_sale_title') : t('sale_title', { name: esc(c.name) })}</h2>${cash ? `<p class="muted cash-hint">${t('cash_sale_hint')}</p>` : ''}
@@ -2514,7 +2522,7 @@
         <div id="scanSug" class="psug hidden"></div>
         <div id="qsGrid" class="qsgrid hidden"></div>
 
-        <div class="items"><div class="it ih"><span>${t('item')}</span><span>${t('qty')}</span><span>${t('unit_price')}</span><span class="lt">${t('total')}</span><span></span></div>
+        <div class="items">
         <div id="rows">${(prefill && prefill.length ? prefill : [{}]).map(row).join('')}</div></div>
         <div><button type="button" id="addRow">${t('add_item')}</button></div>
         <div class="sumrow"><span>${t('items_total')}</span><b id="sGross">${fmt(0)}</b></div>
@@ -2541,13 +2549,29 @@
           toast(t('bill_held'));
         };
         const items = () => $$('#rows .it', f).map((r) => ({ name: r.querySelector('.nm').value.trim(), qty: M.toQty(r.querySelector('.qt').value), price: M.toPaisa(r.querySelector('.pr').value), el: r }));
-        const setUnit = (r) => { const p = catOf(r.querySelector('.nm').value); r.querySelector('.un').textContent = p && p.unit ? p.unit : ''; if (p) r.dataset.pid = p.id; };
+        // the product behind a line (by its id, else by an exact name match), for the unit label and the thumbnail
+        const setPic = (r) => {
+          const nm = r.querySelector('.nm').value.trim();
+          const p = prodOf({ product_id: r.dataset.pid, name: nm });
+          const th = r.querySelector('.it-th');
+          const show = (src) => { th.innerHTML = src ? `<img class="pimg th40" src="${esc(src)}" alt="">` : letterTile(nm || (p && p.name), 'th40'); };
+          const cached = p && p.pv && S.prodPhotos.get(p.id);
+          show(cached ? cached.photo : '');
+          if (p && p.pv && !cached) fl.call('svc.productPhotos', { ids: [p.id] }).then((res) => {
+            const v = res[p.id]; if (!v) return; S.prodPhotos.set(p.id, v);
+            const now = prodOf({ product_id: r.dataset.pid, name: r.querySelector('.nm').value.trim() });
+            if (now && now.id === p.id) show(v.photo);
+          }).catch(() => {});
+        };
+        const setUnit = (r) => { const p = catOf(r.querySelector('.nm').value); const u = p && p.unit ? p.unit : ''; r.querySelector('.un').textContent = u ? ' · ' + unitText(u) : ''; if (p) r.dataset.pid = p.id; setPic(r); };
+        // the quantity stepper: never below 1, keeps up to 3 decimals for kg-type units, shown in the shop's digits
+        const bumpQty = (r, d) => { const q = r.querySelector('.qt'); let n = M.toQty(q.value); if (!(n > 0)) n = 1; n = Math.max(1, Number((n + d).toFixed(3))); q.value = locDigits(n); recalc(); };
         const recalc = () => {
           let gross = 0;
           for (const it of items()) {
             const ok = it.name && !Number.isNaN(it.qty) && !Number.isNaN(it.price);
             const lt = ok ? M.lineTotal(it.qty, it.price) : 0;
-            it.el.querySelector('.lt').textContent = ok ? fmt(lt, false) : '—';
+            it.el.querySelector('.lt').textContent = ok ? fmt(lt) : '—';
             gross += lt;
           }
           const disc = Math.min(gross, M.toPaisa(f.discount.value) || 0);
@@ -2580,20 +2604,22 @@
         };
         const wire = (r) => {
           const nm = r.querySelector('.nm'), pr = r.querySelector('.pr');
-          nm.addEventListener('change', () => { const p = priceOf(nm.value); if (p != null && !pr.value) pr.value = M.toInputString(p); setUnit(r); recalc(); });
+          nm.addEventListener('change', () => { const p = priceOf(nm.value); if (p != null && !pr.value) pr.value = locDigits(M.toInputString(p)); setUnit(r); recalc(); });
           pr.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#addRow').click(); } });
+          r.querySelector('.minus').onclick = () => bumpQty(r, -1);
+          r.querySelector('.plus').onclick = () => bumpQty(r, 1);
           r.querySelector('.rm').onclick = () => { if ($$('#rows .it', f).length > 1) r.remove(); else { nm.value = ''; pr.value = ''; r.dataset.pid = ''; setUnit(r); } recalc(); };
         };
         $$('#rows .it', f).forEach(wire);
         // add a catalogue product as a line (or bump its qty if already on the bill)
         const addProduct = (p) => {
           const existing = $$('#rows .it', f).find((r) => r.dataset.pid === p.id && r.querySelector('.nm').value.trim().toLowerCase() === p.name.toLowerCase());
-          if (existing) { const q = existing.querySelector('.qt'); q.value = String((M.toQty(q.value) || 0) + 1); }
+          if (existing) { const q = existing.querySelector('.qt'); q.value = locDigits((M.toQty(q.value) || 0) + 1); }
           else {
             let r = $$('#rows .it', f).find((x) => !x.querySelector('.nm').value.trim());
             if (!r) { $('#rows').insertAdjacentHTML('beforeend', row()); r = $('#rows').lastElementChild; wire(r); }
-            r.dataset.pid = p.id; r.querySelector('.nm').value = p.name; r.querySelector('.qt').value = '1';
-            r.querySelector('.pr').value = p.price != null ? M.toInputString(p.price) : ''; setUnit(r);
+            r.dataset.pid = p.id; r.querySelector('.nm').value = p.name; r.querySelector('.qt').value = locDigits(1);
+            r.querySelector('.pr').value = p.price != null ? locDigits(M.toInputString(p.price)) : ''; setUnit(r);
           }
           recalc();
         };
@@ -2601,7 +2627,7 @@
         const grid = $('#qsGrid'), scan = $('#scan');
         const drawGrid = (q = '') => {
           const list = q ? searchProducts(q, 60) : (S.catalog || []).filter((p) => p.active !== 0);
-          grid.innerHTML = list.length ? list.slice(0, 60).map((p) => `<button type="button" class="qsp${p.pv ? ' has-img' : ''}" data-id="${esc(p.id)}">${prodImg(p, 'qs')}${esc(p.name)}<small>${p.price != null ? fmt(p.price, false) : ''}${p.unit ? ' /' + esc(p.unit) : ''}</small></button>`).join('')
+          grid.innerHTML = list.length ? list.slice(0, 60).map((p) => `<button type="button" class="qsp has-img" data-id="${esc(p.id)}">${prodPic(p, p.name, 'qs')}<span class="qsp-nm">${esc(p.name)}</span><small>${p.price != null ? fmt(p.price, false) : ''}${p.unit ? ' /' + esc(p.unit) : ''}</small></button>`).join('')
             : `<div class="muted" style="padding:8px">${t(q ? 'sug_none' : 'no_products_yet')}</div>`;
           loadProdPhotos(grid);
           grid.querySelectorAll('.qsp').forEach((b) => (b.onclick = () => { const p = (S.catalog || []).find((x) => x.id === b.dataset.id); if (p) { addProduct(p); scan.value = ''; drawGrid(); scan.focus(); } }));
@@ -2613,8 +2639,8 @@
         const hideSug = (el) => { el.classList.add('hidden'); el.innerHTML = ''; };
         const fillRow = (r, p) => {
           r.dataset.pid = p.id; r.querySelector('.nm').value = p.name;
-          if (!M.toQty(r.querySelector('.qt').value)) r.querySelector('.qt').value = '1';
-          r.querySelector('.pr').value = p.price != null ? M.toInputString(p.price) : ''; setUnit(r); recalc();
+          if (!M.toQty(r.querySelector('.qt').value)) r.querySelector('.qt').value = locDigits(1);
+          r.querySelector('.pr').value = p.price != null ? locDigits(M.toInputString(p.price)) : ''; setUnit(r); recalc();
         };
         const drawSug = (el, q, withNew) => {
           const list = searchProducts(q);
@@ -3747,6 +3773,12 @@
   // no photo (or a typed item that is not a product): a small square with the first letter, the photo's size
   const firstLetter = (name) => { const s = String(name || '').trim(); if (!s) return '?'; try { if (window.Intl && Intl.Segmenter) { for (const g of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)) return g.segment.toUpperCase(); } } catch (e) { /* older WebView */ } return Array.from(s)[0].toUpperCase(); };
   const prodPic = (p, name, cls) => (p && p.pv ? prodImg(p, cls) : `<span class="pph ${cls || ''}" aria-hidden="true">${esc(firstLetter(name || (p && p.name)))}</span>`);
+  // a 40px first-letter tile (never an empty box) — used while a product photo loads, and for free-text lines
+  const letterTile = (name, cls) => `<span class="pph ${cls || ''}" aria-hidden="true">${esc(firstLetter(name))}</span>`;
+  // show numbers in the shop's digits: Bangla digits in Bangla mode, for values the app fills in itself
+  const locDigits = (v) => (I18N.getLang() === 'bn' ? M.asciiToBnDigits(String(v)) : String(v));
+  // a friendly unit name under the quantity ("piece", "kg", …); unknown units are shown as typed
+  const unitText = (u) => { const k = String(u || '').trim().toLowerCase(); const m = { pcs: 'unit_pcs', pc: 'unit_pcs', piece: 'unit_pcs', pieces: 'unit_pcs', kg: 'unit_kg', kgs: 'unit_kg' }; return m[k] ? t(m[k]) : u; };
   const prodOf = (i) => { const l = S.catalog || []; return (i.product_id && l.find((p) => p.id === i.product_id)) || l.find((p) => p.name.toLowerCase() === String(i.name || '').trim().toLowerCase()) || null; };
   // a tap on a product, staff or customer picture shows it big (not in the pickers, where a tap chooses the row)
   document.addEventListener('click', (e) => {
