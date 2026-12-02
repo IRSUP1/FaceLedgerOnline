@@ -79,7 +79,7 @@ async function main() {
   const shot = (p, name) => p.screenshot({ path: path.join(OUT, name + '.png') });
   const lang = async (p, l) => { await p.click(`#root .ob-lang [data-lang=${l}]`); await p.waitForFunction((x) => document.documentElement.lang === x, l); await p.waitForTimeout(80); };
   const dark = async (p, on) => { await p.evaluate((v) => { if (v) document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme; }, on); await p.waitForTimeout(450); }; // colours fade
-  const pinIn = async (p) => { await p.waitForSelector('.pinpad', { timeout: 15000 }); for (const k of ['1', '2', '3', '4', 'ok']) await p.click(`.pinpad [data-k="${k}"]`); await p.waitForSelector('#camGrid', { timeout: 15000 }); };
+  const pinIn = async (p) => { await p.waitForSelector('.pinpad', { timeout: 15000 }); for (const k of ['1', '2', '3', '4', 'ok']) await p.click(`.pinpad [data-k="${k}"]`); await p.waitForFunction(() => { const v = document.querySelector('#v-counter'); return v && !v.classList.contains('hidden') && v.querySelector('.home'); }, null, { timeout: 30000 }); };
 
   let A = await profile();
   let p = A.p;
@@ -275,7 +275,7 @@ async function main() {
   await lang(p, 'en');
   await p.fill('#setupForm input[name=pin]', '1234'); await p.fill('#setupForm input[name=pin2]', '1234');
   await p.click('#obSavePin');
-  await p.waitForSelector('#camGrid', { timeout: 30000 });
+  await p.waitForSelector('.home', { timeout: 30000 });
   ok('PIN saved: the app opens (this browser has no fingerprint sensor, so no fingerprint screen)');
   const st = await state();
   must(st.me.name === 'Rahim' && st.me.role === 'owner' && st.account.phone === '+8801811223344' && st.account.created === null, 'the owner is Rahim, from sign-up');
@@ -382,7 +382,7 @@ async function main() {
   await tryLogin('+880 1711-000001', 'start-1234');
   await p.waitForSelector('#setupForm', { timeout: 20000 });
   await p.fill('#setupForm input[name=pin]', '1234'); await p.fill('#setupForm input[name=pin2]', '1234'); await p.click('#obSavePin');
-  await p.waitForSelector('#camGrid', { timeout: 30000 });
+  await p.waitForSelector('.home', { timeout: 30000 });
   must(/Subscription: 20 days left/.test(await p.getAttribute('#syncPill', 'title')), 'the pill shows the subscription days from the server licence');
 
   step('one subscription: every section is there, whatever plan name the server writes');
@@ -491,7 +491,7 @@ async function main() {
   await q0.waitForSelector('#setupForm', { timeout: 30000 });
   must(!(await q0.$('#obCreated')) && !(await q0.$('#setupForm input[name=name]')), 'a login (not a sign-up): no "Account created" bar, and the name is not asked');
   await q0.fill('#setupForm input[name=pin]', '9999'); await q0.fill('#setupForm input[name=pin2]', '9999'); await q0.click('#obSavePin');
-  await q0.waitForSelector('#camGrid', { timeout: 30000 });
+  await q0.waitForSelector('.home', { timeout: 30000 });
   const stC0 = await q0.evaluate(() => window.fl.call('app.state'));
   must(stC0.me.name === 'Karim', 'the owner is named from the account (Karim)');
   await q0.click('#nav [data-tab=settings]'); await q0.click('[data-st=backup]');
@@ -517,7 +517,7 @@ async function main() {
   await qx.fill('#suForm2 input[name=password]', 'abc123'); await qx.fill('#suForm2 input[name=password2]', 'abc123'); await qx.click('#obCreate');
   await qx.waitForSelector('#setupForm', { timeout: 20000 });
   await qx.fill('#setupForm input[name=pin]', '1111'); await qx.fill('#setupForm input[name=pin2]', '1111'); await qx.click('#obSavePin');
-  await qx.waitForSelector('#camGrid', { timeout: 30000 });
+  await qx.waitForSelector('.home', { timeout: 30000 });
   await qx.click('#nav [data-tab=settings]'); await qx.click('[data-st=backup]');
   await qx.waitForSelector('#bImp');
   const [fcx] = await Promise.all([qx.waitForEvent('filechooser'), qx.click('#bImp')]); // BACKUP is Karim Store's file
@@ -544,7 +544,7 @@ async function main() {
   await qy.fill('#actForm input[name=phone]', '01711000001'); await qy.fill('#actForm input[name=password]', 'newpw123'); await qy.click('#obGo');
   await qy.waitForSelector('#setupForm', { timeout: 30000 });
   await qy.fill('#setupForm input[name=pin]', '5555'); await qy.fill('#setupForm input[name=pin2]', '5555'); await qy.click('#obSavePin');
-  await qy.waitForSelector('#camGrid', { timeout: 30000 });
+  await qy.waitForSelector('.home', { timeout: 30000 });
   await qy.click('#nav [data-tab=settings]'); await qy.click('[data-st=backup]');
   await qy.waitForSelector('#bImp');
   const [fcy] = await Promise.all([qy.waitForEvent('filechooser'), qy.click('#bImp')]);

@@ -1194,7 +1194,7 @@ class Service {
       items: [...items.values()].map((i) => ({ ...i, profit: i.costed - i.cost })).sort((a, b) => b.amount - a.amount).slice(0, 30),
       staff: [...byStaff.values()].sort((a, b) => b.billed - a.billed).map((s) => ({ ...s, photo: (this.db.get('SELECT photo FROM staff WHERE id = ?', s.id || '') || {}).photo || null })),
       days: [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1)),
-      transactions: rows.map((e) => ({ id: e.id, at: e.created_at, type: e.type, customer: custNames[e.customer_id] || '', total: e.total, paid: e.paid, amount: e.amount, staff: staffNames[e.staff_id] || '', voided: voided.has(e.id), note: e.note })),
+      transactions: rows.map((e) => ({ id: e.id, at: e.created_at, type: e.type, customerId: e.customer_id, cash: e.customer_id === CASH_SALE_ID, customer: custNames[e.customer_id] || '', total: e.total, paid: e.paid, amount: e.amount, items: Array.isArray(e.items) ? e.items.map((i) => i.name) : [], staff: staffNames[e.staff_id] || '', voided: voided.has(e.id), note: e.note })),
     };
   }
   auditLog({ limit }) {

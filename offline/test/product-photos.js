@@ -32,7 +32,7 @@ const FAKE = () => {
     await page.goto('file://' + APP);
     await page.waitForSelector('#setupForm', { timeout: 60000 });
     await page.evaluate(async () => { await window.fl.call('local.set', { lang: 'en', theme: 'light' }); await window.fl.call('auth.setupOwner', { name: 'Joytun', pin: '1234' }); });
-    await page.waitForSelector('#camGrid', { timeout: 30000 });
+    await page.waitForSelector('.home', { timeout: 30000 });
     // a wide (non-square) picture, to catch squeezing
     const photo = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 320; c.height = 120; const g = c.getContext('2d'); g.fillStyle = '#c0392b'; g.fillRect(0, 0, 320, 120); g.fillStyle = '#fff'; g.fillRect(130, 30, 60, 60); return c.toDataURL('image/jpeg', 0.8); });
     const chips = await svc('saveProduct', { name: 'Chips', price: 2000, photo });
@@ -70,7 +70,7 @@ const FAKE = () => {
       if (r.chipImg.length !== 1 || r.chipImg[0][0][0] !== 28 || r.chipImg[0][0][1] !== 28 || !r.chipImg[0][1] || r.chipImg[0][2] !== 'cover') throw new Error(where + ' "Usually buys" photo must be a 28x28 square: ' + JSON.stringify(r.chipImg));
       if (r.chipPh.length !== 2 || r.chipPh.some((x) => x[1][0] !== 28 || x[1][1] !== 28)) throw new Error(where + ' "Usually buys" placeholders: ' + JSON.stringify(r.chipPh));
     };
-    await page.click('#nav [data-tab=customers]'); await page.click(`#v-customers [data-open="${karim}"]`);
+    await page.click('#nav [data-tab=settings]'); await page.click('.snav [data-st=customers]'); await page.click(`#v-customers [data-open="${karim}"]`);
     await check('#detail-customers', 'Customers tab');
     await page.screenshot({ path: path.join(OUT, 'pp-customer.png'), fullPage: true });
     ok('after a cold start (locked, then PIN): photos show in History and "Usually buys" on the Customers tab');
@@ -91,7 +91,7 @@ const FAKE = () => {
 
     // ---- Bangla + dark
     await page.evaluate(() => window.fl.call('local.set', { lang: 'bn', theme: 'dark' })); await sleep(600);
-    await page.click('#nav [data-tab=customers]'); await page.evaluate((id) => window.__fl.showCustomer(id), karim); await sleep(600);
+    await page.click('#nav [data-tab=settings]'); await page.click('.snav [data-st=customers]'); await page.evaluate((id) => window.__fl.showCustomer(id), karim); await sleep(600);
     await check('#detail-customers', 'Bangla dark');
     const off = await page.evaluate(() => [...document.querySelectorAll('#detail-customers .hitem, #detail-customers .chips button')].filter((e) => e.offsetParent && e.getBoundingClientRect().right > innerWidth + 1).length);
     if (off) throw new Error('Bangla: ' + off + ' items run off the screen');

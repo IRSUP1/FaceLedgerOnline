@@ -9,6 +9,10 @@
   const fmt = (p, sym = true) => M.format(p || 0, { lang: I18N.getLang(), symbol: sym ? '৳' : '' });
   // feather-style line icons for the ERPNext-style sidebar
   const NAV_ICONS = {
+    home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>',
+    khata: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H19a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5.5A1.5 1.5 0 0 1 4 19.5z"/><path d="M4 17.5h16M8 7h7M8 11h5"/></svg>',
+    sell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>',
+    more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>',
     counter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
     customers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
     reports: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="11" width="3" height="6"/><rect x="12" y="7" width="3" height="10"/><rect x="17" y="13" width="3" height="4"/></svg>',
@@ -712,6 +716,7 @@
         </header>
         <div id="banners"></div>
         <div class="view" id="v-counter"></div>
+        <div class="view hidden" id="v-khata"></div>
         <div class="view hidden" id="v-customers"></div>
         <div class="view hidden" id="v-reports"></div>
         <div class="view hidden" id="v-settings"></div>
@@ -735,15 +740,21 @@
   function updateChrome() {
     const a = S.app;
     $('#shopName').textContent = (a.shop && a.shop.name) || '';
-    const tabs = [['counter', 'nav_counter'], ['customers', 'nav_customers']];
-    if (can('reports.view')) tabs.push(['reports', 'nav_reports']);
-    tabs.push(['settings', 'nav_settings']);
-    $('#nav').innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="ni">${NAV_ICONS[k] || ''}</span><span class="nl">${t(l)}</span></button>`).join('');
+    // Home | Khata | (Sell +) | Reports | More — the centre Sell is a raised amber button, not a tab
+    const tabs = [['counter', 'nav_home', 'home'], ['khata', 'nav_khata', 'khata']];
+    if (can('reports.view')) tabs.push(['reports', 'nav_reports', 'reports']);
+    tabs.push(['settings', 'nav_more', 'more']);
+    const navBtn = ([k, l, ic]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="ni">${NAV_ICONS[ic] || ''}</span><span class="nl">${t(l)}</span></button>`;
+    const sellFab = can('sale.create') ? `<button class="sellfab" data-sell aria-label="${t('nav_sell')}"><span class="ni">${NAV_ICONS.sell}</span><span class="nl">${t('nav_sell')}</span></button>` : '';
+    // on phones Sell sits in the middle of the bar; on desktop it leads the sidebar
+    $('#nav').innerHTML = PHONE
+      ? navBtn(tabs[0]) + navBtn(tabs[1]) + sellFab + tabs.slice(2).map(navBtn).join('')
+      : sellFab + tabs.map(navBtn).join('');
     $$('#nav [data-tab]').forEach((b) => (b.onclick = () => {
       if (b.dataset.tab === 'settings') S.settingsOpen = false; // phones: start from the list of settings
-      if (b.dataset.tab === 'customers') S.custOpen = false; // phones: the Customers tab starts at the list
       setTab(b.dataset.tab); $('#sidebar').classList.remove('open');
     }));
+    const sf = $('#nav [data-sell]'); if (sf) sf.onclick = () => { $('#sidebar').classList.remove('open'); startSell(); };
     const cur = tabs.find((x) => x[0] === S.tab) || tabs[0];
     if ($('#crumbPage')) $('#crumbPage').textContent = t(cur[1]);
     $('#userBox').innerHTML = `<button class="helpbtn" id="helpBtn" title="${t('help')}">?</button>` + (WEB ? '<button id="installTop" class="hidden">⬇ ' + t('install_app') + '</button>' : '') + (PHONE ? `<button class="iconbtn" id="lockBtn" title="${t('lock')}" aria-label="${t('lock')}">${ICON.lock}</button><button class="iconbtn" id="logoutBtn" title="${t('logout')}" aria-label="${t('logout')}">${ICON.logout}</button>`
@@ -772,11 +783,12 @@
   function setTab(tab) {
     if (tab === 'reports' && !can('reports.view')) tab = 'counter';
     S.tab = tab;
-    for (const v of ['counter', 'customers', 'reports', 'settings']) $('#v-' + v).classList.toggle('hidden', v !== tab);
+    for (const v of ['counter', 'khata', 'customers', 'reports', 'settings']) $('#v-' + v).classList.toggle('hidden', v !== tab);
     $$('#nav [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
-    const cp = $('#crumbPage'); if (cp) cp.textContent = t({ counter: 'nav_counter', customers: 'nav_customers', reports: 'nav_reports', settings: 'nav_settings' }[tab]);
+    const cp = $('#crumbPage'); if (cp) cp.textContent = t({ counter: 'nav_home', khata: 'nav_khata', customers: 'nav_customers', reports: 'nav_reports', settings: 'nav_more' }[tab]);
     if (tab === 'reports') renderReports();
     if (tab === 'settings') renderSettings();
+    if (tab === 'khata') renderKhata();
     if (tab === 'customers') { renderCustomerList(); renderDetail(); }
     if (PHONE) { const v = $('#v-' + tab); if (v) v.scrollTop = 0; backGuard(); }
   }
@@ -1430,7 +1442,7 @@
   fl.on('update', (u) => { S.update = u; renderBanners(); });
   fl.on('bridges', () => { if (S.tab === 'settings' && S.settingsTab === 'cameras' && !$('#dlg').open && !document.activeElement.closest('.cam-cfg')) renderSettings(); });
   fl.on('install-available', () => { if (S.screen === 'main') updateChrome(); });
-  setInterval(() => { if (S.screen === 'main') { renderSyncPill(); renderArrivals(); } }, 30000);
+  setInterval(() => { if (S.screen === 'main') { renderSyncPill(); if (S.tab === 'counter') updateTodayStrip(); } }, 30000);
 
   // ---------- vision ----------
   const camKey = () => JSON.stringify(S.app.local.cameras || []);
@@ -1452,11 +1464,11 @@
         onFaceTap,
       });
       setVisionMsg(t('models_loading'));
-      vision.init().then(async () => { setVisionMsg(''); await reloadFaces(); if (!S.app.locked || keepWatching()) vision.start(); })
+      vision.init().then(async () => { setVisionMsg(''); await reloadFaces(); if (!homeCamOff() && (!S.app.locked || keepWatching())) vision.start(); })
         .catch((e) => { console.error(e); setVisionMsg(t('models_failed') + ': ' + e.message); });
     }
     applyCameras();
-    if (vision.ready && (!S.app.locked || keepWatching())) { reloadFaces(); vision.start(); }
+    if (vision.ready && !homeCamOff() && (!S.app.locked || keepWatching())) { reloadFaces(); vision.start(); }
   }
   function applyCameras() {
     if (hdOnce()) return; // saved; the cameras restart with the new setting
@@ -1464,9 +1476,9 @@
     if (!host || !vision) return;
     S.camKey = camKey();
     // while the barcode scanner uses the phone camera, the counter's own phone camera pauses
-    const cams = (S.app.local.cameras || []).filter((c) => c.enabled && !(S.scanPause && c.kind === 'webcam'));
+    const cams = homeCamOff() ? [] : (S.app.local.cameras || []).filter((c) => c.enabled && !(S.scanPause && c.kind === 'webcam'));
     vision.setCameras(cams, host);
-    $('#camsEmpty').classList.toggle('hidden', cams.length > 0);
+    $('#camsEmpty').classList.toggle('hidden', cams.length > 0 || homeCamOff());
     // a camera switched off or removed while it was recording: its recording ends (and the app no
     // longer keeps running for it)
     const recIds = new Set(recCams().map((c) => c.id));
@@ -1644,7 +1656,7 @@
           if (S.app.locked) return; // behind the lock: logged and alerted, nothing opened
           if (!primary) { toast(`${c.name} — ${c.due > 0 ? t('amount_due') + ' ' + fmt(c.due) : t('no_dues')}`); return; }
           if (S.tab !== 'counter') toast(`${c.name} — ${c.due > 0 ? t('amount_due') + ' ' + fmt(c.due) : t('no_dues')}`);
-          if (!$('#dlg').open && now - (S.manualAt || 0) > 60000) { showCustomer(id, true, true); return; }
+          if (!$('#dlg').open && now - (S.manualAt || 0) > 60000) { showReco(c); if (!(PHONE && S.tab === 'counter')) showCustomer(id, true, true); return; }
         }
       } catch (e) {}
     }
@@ -1717,18 +1729,109 @@
     registerDialog(info.descriptor ? info : null);
   }
   /** The line at the top of the counter: what was sold today and how much credit is out. A tap opens Reports. */
-  async function updateTodayStrip() {
-    const el = $('#todayStrip'); if (!el || S.todayBusy) return;
-    S.todayBusy = true;
+  // ---------- Home: today summary + today's entries ----------
+  const HOMECAM_KEY = 'fl.homeCam';
+  // the live camera on Home starts OFF (collapsed) so a new shopkeeper sees their sales first, and the
+  // camera permission is only asked for when they pull the panel down. The choice is kept per device.
+  function homeCamOff() {
+    if (S.homeCamOff === undefined) { try { S.homeCamOff = localStorage.getItem(HOMECAM_KEY) !== 'on'; } catch (e) { S.homeCamOff = true; } }
+    return S.homeCamOff;
+  }
+  function setHomeCam(on) {
+    S.homeCamOff = !on;
+    try { localStorage.setItem(HOMECAM_KEY, on ? 'on' : 'off'); } catch (e) { /* private mode */ }
+    const panel = $('#camPanel'), slim = $('#camSlim');
+    if (panel) panel.classList.toggle('collapsed', !on);
+    if (slim) slim.classList.toggle('hidden', on);
+    applyCameras();
+    if (on) { if (vision && vision.ready && (!S.app.locked || keepWatching())) { reloadFaces(); vision.start(); } }
+    else { hideReco(); if (vision) vision.stop(); }
+  }
+  // a short vertical swipe fires `cb` (dir 'up' or 'down'); taps still work via onclick
+  function swipeToggle(el, dir, cb) {
+    if (!el) return;
+    let y0 = null;
+    el.addEventListener('touchstart', (e) => { y0 = e.touches[0].clientY; }, { passive: true });
+    el.addEventListener('touchend', (e) => {
+      if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null;
+      if (dir === 'up' && dy < -45) cb(); if (dir === 'down' && dy > 45) cb();
+    }, { passive: true });
+  }
+  // the recognised-customer card over the live feed: avatar, name, baki now, and a one-tap Sell
+  function showReco(c) {
+    const el = $('#recoCard'); if (!el || homeCamOff()) return;
+    el.classList.remove('hidden');
+    el.dataset.cid = c.id;
+    el.innerHTML = `${avatar(c, 'av')}<div class="rc-info"><b>${esc(c.name)}</b>${c.due > 0 ? `<span class="plus">${t('baki_now', { amount: fmtDue(c.due) })}</span>` : `<span class="muted">${t('no_dues')}</span>`}</div>
+      ${can('sale.create') ? `<button type="button" class="primary rc-sell">${t('nav_sell')}</button>` : ''}`;
+    const open = () => showCustomer(c.id, false, true);
+    el.querySelector('.rc-info').onclick = open; el.querySelector('.av').onclick = open;
+    const sell = el.querySelector('.rc-sell'); if (sell) sell.onclick = (e) => { e.stopPropagation(); startSell(c); };
+    clearTimeout(S.recoTimer); S.recoTimer = setTimeout(hideReco, 20000);
+  }
+  function hideReco() { const el = $('#recoCard'); if (el) { el.classList.add('hidden'); el.dataset.cid = ''; } clearTimeout(S.recoTimer); }
+
+  const todayRange = () => { const d0 = new Date(); d0.setHours(0, 0, 0, 0); return [d0.getTime(), d0.getTime() + DAY]; };
+  async function updateTodayStrip() { await Promise.all([renderTodaySum(), renderTodayTx()]); }
+  async function renderTodaySum() {
+    const el = $('#todaySum'); if (!el) return;
     try {
-      const d0 = new Date(); d0.setHours(0, 0, 0, 0);
-      const r = await fl.call('svc.report', { from: d0.getTime(), to: d0.getTime() + DAY });
-      const m = (p) => (amountsHidden() ? '•••' : fmt(p));
-      el.innerHTML = `<span><small>${t('today_sold')}</small><b>${m(r.totals.billed)}</b></span><span><small>${t('credit_owed')}</small><b class="plus">${m(r.outstanding)}</b></span><i>›</i>`;
-      el.classList.remove('hidden');
-      el.onclick = () => { S.rep.preset = 'today'; setTab('reports'); };
-    } catch (e) { el.classList.add('hidden'); }
-    finally { S.todayBusy = false; }
+      const [from, to] = todayRange();
+      const r = await fl.call('svc.report', { from, to });
+      const T = r.totals, m = (p) => (amountsHidden() ? '•••' : fmt(p));
+      el.innerHTML = `<div class="ts-hero"><span>${t('todays_sales')}</span><b>${m(T.billed)}</b><small>${t('sales_n', { n: fmtNum(T.sales) })}</small></div>
+        <div class="ts-tiles">
+          <div class="ts-tile good"><span>${t('cash_in')}</span><b>${m(T.cashFromSales + T.payments)}</b></div>
+          <div class="ts-tile bad"><span>${t('baki_given')}</span><b>${m(T.credit)}</b></div>
+          <div class="ts-tile good"><span>${t('collected')}</span><b>${m(T.payments)}</b></div>
+        </div>`;
+    } catch (e) { el.innerHTML = ''; }
+  }
+  function txRow(x) {
+    const c = x.customerId ? S.byId.get(x.customerId) : null;
+    const who = x.cash ? t('cash') : (x.customer || t('cash'));
+    const pic = x.cash ? `<span class="av sm cash-av">${t('cash').slice(0, 2)}</span>` : avatar(c || { name: x.customer }, 'av sm');
+    const tag = x.type === 'payment' ? `<span class="txtag paid">+${t('receive')}</span>`
+      : x.cash ? `<span class="txtag cash">${t('cash')}</span>`
+      : (x.total - (x.paid || 0) > 0 ? `<span class="txtag baki">${t('baki')}</span>` : `<span class="txtag paid">${t('paid_word')}</span>`);
+    const det = x.type === 'payment' ? t('payment_received') : (x.items && x.items.length ? x.items.slice(0, 2).join(', ') + (x.items.length > 2 ? '…' : '') : t('tx_sale'));
+    const amt = x.type === 'payment' ? x.amount : x.total;
+    return `<div class="txr${x.voided ? ' voided' : ''}" ${x.customerId && !x.cash ? `data-open="${esc(x.customerId)}"` : `data-txprint="${esc(x.id)}"`}>
+      ${pic}<div class="txr-m"><b>${esc(who)}</b><small class="muted">${esc(det)}</small></div>
+      <div class="txr-r"><span class="txr-amt">${amountsHidden() ? '•••' : fmt(amt)}</span>${tag}</div></div>`;
+  }
+  async function renderTodayTx(host) {
+    const el = host || $('#todayTx'); if (!el) return;
+    try {
+      const [from, to] = todayRange();
+      const r = await fl.call('svc.report', { from, to });
+      const list = r.transactions.slice().reverse();
+      el.innerHTML = list.length ? list.map(txRow).join('') : `<div class="empty"><span class="ico">🧾</span>${t('no_entries_today')}</div>`;
+      $$('[data-open]', el).forEach((b) => (b.onclick = () => showCustomer(b.dataset.open, false, false)));
+      $$('[data-txprint]', el).forEach((b) => (b.onclick = () => { if (can('receipt.print')) printEntry(b.dataset.txprint); }));
+    } catch (e) { el.innerHTML = ''; }
+  }
+  // "See all" / all recent entries
+  async function entriesDialog() {
+    openDialog({ wide: true, html: `<h2>${t('todays_entries')}</h2><div class="tx-list" id="allTx"><div class="empty">…</div></div><div class="dlg-foot"><button type="button" data-close>${t('close')}</button></div>`,
+      onOpen() { renderTodayTx($('#allTx')); } });
+  }
+  // Home "Receive baki": pick a customer who owes, then the usual payment flow
+  async function receiveBakiDialog() {
+    const owing = (S.customers || []).filter((c) => c.due > 0).sort((a, b) => b.due - a.due);
+    openDialog({ html: `<h2>${t('receive_baki')}</h2>
+      <input id="rbSearch" placeholder="${t('search_customer')}" autocomplete="off" inputmode="search">
+      <div class="sc-list" id="rbList"></div><div class="dlg-foot"><button type="button" data-close>${t('close')}</button></div>`,
+      onOpen() {
+        const inp = $('#rbSearch'), list = $('#rbList');
+        const draw = () => {
+          const q = inp.value.trim().toLowerCase();
+          const found = (q ? (S.customers || []).filter((c) => c.name.toLowerCase().includes(q) || (c.phone || '').includes(q)) : owing).slice(0, 40);
+          list.innerHTML = found.map((c) => `<button type="button" class="sc-item" data-cid="${esc(c.id)}">${avatar(c, 'av sm')}<span class="sc-nm">${esc(c.name)}</span>${c.due > 0 ? `<span class="plus">${fmtDue(c.due)}</span>` : ''}</button>`).join('') || `<div class="empty sm">${t(owing.length ? 'no_matches' : 'no_dues_anyone')}</div>`;
+          list.querySelectorAll('[data-cid]').forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.cid); closeDialog(); if (c) paymentDialog(c, c.due); }));
+        };
+        inp.addEventListener('input', draw); draw();
+      } });
   }
   function hideUnknown() { S.unknown = null; const b = $('#unkBar'); if (b) b.classList.add('hidden'); }
 
@@ -1766,26 +1869,43 @@
 
   // ---------- counter ----------
   function buildCounter() {
+    const expanded = !homeCamOff();
     $('#v-counter').innerHTML = `<div class="counter-grid">
-      <div class="counter-left">
-        ${cashBar()}
-        ${can('reports.view') ? `<button type="button" class="today-strip hidden" id="todayStrip"></button>` : ''}
-        <div class="cams-wrap">
-          <div class="cam-grid" id="camGrid" data-n="1"></div>
-          <div class="rec-bar hidden" id="recBar"></div>
-          <div class="cams-empty" id="camsEmpty"><b>${t('cam_off')}</b><span>${t(PHONE ? 'cam_off_hint_phone' : 'cam_off_hint')}</span>${can('cameras.manage') ? `<div class="row-btns">${PHONE ? `<button class="primary" id="usePhoneCam">${t('cam_use_phone')}</button>` : ''}<button id="goCams">${t(PHONE ? 'cam_add_wifi_short' : 'set_cameras')}</button>${NATIVE ? `<button id="qrPhotoCam" title="${t('cam_qr_photo')}">🖼 ${t('cam_qr_photo_short')}</button>` : ''}</div>` : ''}</div>
-          <div class="vision-msg hidden" id="visionMsg"></div>
-          <div class="unknown-bar hidden" id="unkBar"><img id="unkImg" alt=""><div class="t">${t('new_face')}</div>
-            <button class="primary" id="unkReg">${t('register')}</button><button class="ghost" id="unkDis">${t('dismiss')}</button></div>
+      <div class="counter-left home">
+        <section class="cam-panel${expanded ? '' : ' collapsed'}" id="camPanel">
+          <div class="cams-wrap">
+            <div class="cam-grid" id="camGrid" data-n="1"></div>
+            <div class="rec-bar hidden" id="recBar"></div>
+            <div class="cams-empty" id="camsEmpty"><b>${t('cam_off')}</b><span>${t(PHONE ? 'cam_off_hint_phone' : 'cam_off_hint')}</span>${can('cameras.manage') ? `<div class="row-btns">${PHONE ? `<button class="primary" id="usePhoneCam">${t('cam_use_phone')}</button>` : ''}<button id="goCams">${t(PHONE ? 'cam_add_wifi_short' : 'set_cameras')}</button>${NATIVE ? `<button id="qrPhotoCam" title="${t('cam_qr_photo')}">🖼 ${t('cam_qr_photo_short')}</button>` : ''}</div>` : ''}</div>
+            <div class="vision-msg hidden" id="visionMsg"></div>
+            <div class="unknown-bar hidden" id="unkBar"><img id="unkImg" alt=""><div class="t">${t('new_face')}</div>
+              <button class="primary" id="unkReg">${t('register')}</button><button class="ghost" id="unkDis">${t('dismiss')}</button></div>
+            <div class="reco-card hidden" id="recoCard"></div>
+          </div>
+          <button type="button" class="cam-handle" id="camHandle" aria-label="${t('swipe_up_off')}"><i></i><span>${t('swipe_up_off')}</span></button>
+        </section>
+        <button type="button" class="cam-slim${expanded ? ' hidden' : ''}" id="camSlim"><span class="cam-dot"></span><span class="cam-slim-t"><b>${t('cam_is_off')}</b><small>${t('pull_down_reco')}</small></span><i>⌄</i></button>
+        <section class="today-sum" id="todaySum"></section>
+        <div class="home-actions">
+          ${can('sale.create') ? `<button type="button" class="primary big" id="homeSell"><span class="ni">${NAV_ICONS.sell}</span>${t('new_sale')}</button>` : ''}
+          ${can('payment.create') ? `<button type="button" class="big outline" id="homeReceive">${t('receive_baki')}</button>` : ''}
         </div>
-        <section class="panel" style="display:flex;flex-direction:column;flex:1;min-height:0">
-          <div class="panel-h"><h3>${t('arrivals')}</h3><span style="flex:1"></span><button class="ghost" id="hideAmtBtn" style="font-size:13px"></button></div>
-          <div class="arrivals" id="arrivals"></div>
+        <section class="panel today-entries" style="display:flex;flex-direction:column;flex:1;min-height:0">
+          <div class="panel-h"><h3>${t('todays_entries')}</h3><span style="flex:1"></span><button class="ghost" id="hideAmtBtn" style="font-size:13px"></button><button type="button" class="linkish" id="seeAllTx">${t('see_all')}</button></div>
+          <div class="tx-list" id="todayTx"></div>
         </section>
       </div>
       <aside class="panel detail" id="detail-counter"></aside>
     </div>`;
-    wireCashBar($('#v-counter'));
+    // the live camera panel: swipe up (or tap the handle) to release the camera; pull down the slim bar to turn recognition on
+    const setCam = (on) => setHomeCam(on);
+    $('#camHandle').onclick = () => setCam(false);
+    $('#camSlim').onclick = () => setCam(true);
+    swipeToggle($('#camPanel'), 'up', () => setCam(false));
+    swipeToggle($('#camSlim'), 'down', () => setCam(true));
+    const hs = $('#homeSell'); if (hs) hs.onclick = () => startSell();
+    const hr = $('#homeReceive'); if (hr) hr.onclick = receiveBakiDialog;
+    $('#seeAllTx').onclick = entriesDialog;
     const gc = $('#goCams'); if (gc) gc.onclick = () => { S.settingsTab = 'cameras'; S.settingsOpen = true; setTab('settings'); };
     // Wi-Fi camera straight from a photo of its sticker: read it, find the camera, save it
     const qp = $('#qrPhotoCam');
@@ -2057,7 +2177,6 @@
   function buildCustomers() {
     $('#v-customers').innerHTML = `<div class="split">
       <section class="panel list-col">
-        ${cashBar()}
         <div class="tools ctools">
           <div class="ct-row"><input type="search" id="q" placeholder="${t('search')}">
             <label class="sortbtn" title="${t('sort_by')}" aria-label="${t('sort_by')}">${li('<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>', 22)}
@@ -2069,7 +2188,6 @@
         ${can('customer.create') ? `<button type="button" id="addCust" class="primary fab">${li('<path d="M12 5v14"/><path d="M5 12h14"/>', 20)}<span>${t('add_customer_fab')}</span></button>` : ''}
       </section>
       <aside class="panel detail" id="detail-customers"></aside></div>`;
-    wireCashBar($('#v-customers'));
     $('#q').oninput = (e) => { S.q = e.target.value; renderCustomerList(); };
     $('#sort').value = S.sort || 'due';
     navHeight(); requestAnimationFrame(navHeight); setTimeout(navHeight, 400);
@@ -2498,8 +2616,12 @@
     });
   }
 
+  // the Sell flow: opened by the centre Sell button (cash by default), by a customer's "New sale",
+  // or by a recognised customer on Home (baki, pre-set to them)
+  function startSell(customer) { saleDialog(customer && customer.id !== CASH_ID ? customer : cashCustomer()); }
   function saleDialog(c, prefill, preset) {
-    const cash = c.id === CASH_ID; // no customer: paid in full on the spot, nothing goes on an account
+    let cur = c && c.id !== CASH_ID ? c : null; // the chosen customer (null = a cash sale)
+    let cash = !cur;                             // current mode; the Cash / Baki toggle flips it
     const catOf = (name) => (S.catalog || []).find((x) => x.name.toLowerCase() === String(name).trim().toLowerCase());
     const priceOf = (name) => { const p = S.products.find((x) => x.name.toLowerCase() === String(name).trim().toLowerCase()); return p ? p.price : null; };
     const roundTo = Math.min(50000, Math.max(0, Number((S.settings.counter || {}).roundTo) || 0));
@@ -2517,7 +2639,9 @@
       <div class="it-bot"><span class="it-lab">${t('line_total')}</span><b class="lt">—</b></div></div>`;
     openDialog({
       wide: true,
-      html: `<h2>${cash ? t('cash_sale_title') : t('sale_title', { name: esc(c.name) })}</h2>${cash ? `<p class="muted cash-hint">${t('cash_sale_hint')}</p>` : ''}
+      html: `<h2>${t('sell_title')}</h2>
+        <div class="seg sale-mode" id="saleMode"><button type="button" data-m="cash" class="${cash ? 'on' : ''}">${t('cash')}</button><button type="button" data-m="baki" class="${cash ? '' : 'on'}">${t('baki')}</button></div>
+        <div class="sale-cust${cash ? ' hidden' : ''}" id="saleCust"></div>
         <div class="qsbar"><input id="scan" placeholder="${t(CAN_CAM_SCAN ? 'scan_or_search_phone' : 'scan_or_search')}" autocomplete="off" inputmode="search">${camScanBtn('scanCam')}${seeBtn('seeCam')}<button type="button" id="qsToggle" class="ghost">${t('pick_product')}</button></div>
         <div id="scanSug" class="psug hidden"></div>
         <div id="qsGrid" class="qsgrid hidden"></div>
@@ -2529,9 +2653,9 @@
         <div class="grid2"><label>${t('discount')}<input name="discount" inputmode="decimal" placeholder="0" autocomplete="off"></label><label>${t('method')}${methodSelect()}</label></div>
         <div class="sumrow" id="roundRow" style="display:none"><span>${t('round_off')}</span><b id="sRound">${fmt(0)}</b></div>
         <div class="sumrow"><span><b>${t('total')}</b></span><b id="sTotal">${fmt(0)}</b></div>
-        <label>${t(cash ? 'cash_received' : 'paid_now')}<input name="paid" inputmode="decimal"></label>
+        <label><span id="paidLab">${t(cash ? 'cash_received' : 'paid_now')}</span><input name="paid" inputmode="decimal"></label>
         <div class="paidbtns${cash ? ' hidden' : ''}"><button type="button" id="pFull">${t('full')}</button><button type="button" id="pNone">${t('none')}</button></div>
-        <div class="sumrow"><span id="sDueL">${t(cash ? 'change_to_give' : 'added_to_due')}</span><b id="sDue" class="${cash ? '' : 'plus'}">${fmt(0)}</b></div>
+        <div class="sumrow"><span id="sDueL">${t(cash ? 'change_to_give' : 'remaining_baki')}</span><b id="sDue" class="${cash ? '' : 'plus'}">${fmt(0)}</b></div>
         <div id="sExtra" class="extra-note hidden"></div>
         <div id="creditWarn" style="color:var(--warn);font-size:13.5px"></div>
         <label>${t('note')}<input name="note" autocomplete="off"></label>
@@ -2539,11 +2663,51 @@
         <div class="err"></div><div class="dlg-foot"><button type="button" data-close>${t('cancel')}</button><div><button type="button" class="ghost" id="holdBill">${t('hold')}</button><button class="primary" type="submit">${t('save')}</button></div></div>`,
       onOpen(f) {
         let paidTouched = false;
+        // ---- Cash / Baki toggle, the customer strip and the pick-a-customer search ----
+        const paidLab = $('#paidLab'), dueL = $('#sDueL'), pbtns = f.querySelector('.paidbtns'), custBox = $('#saleCust'), modeSeg = $('#saleMode');
+        const renderCust = () => {
+          if (cash || !cur) { custBox.classList.add('hidden'); custBox.innerHTML = ''; return; }
+          custBox.classList.remove('hidden');
+          custBox.innerHTML = `<div class="sc-strip">${avatar(cur, 'av sm')}<div class="sc-info"><b>${esc(cur.name)}</b>${cur.due > 0 ? `<small class="plus">${t('amount_due')} ${fmt(cur.due)}</small>` : `<small class="muted">${t('no_dues')}</small>`}</div><button type="button" class="linkish" id="scChange">${t('not_him')}</button></div>`;
+          $('#scChange').onclick = openPicker;
+        };
+        function openPicker() {
+          custBox.classList.remove('hidden');
+          custBox.innerHTML = `<div class="sc-pick"><input id="scSearch" placeholder="${t('search_customer')}" autocomplete="off" inputmode="search"><div class="sc-list" id="scList"></div></div>`;
+          const inp = $('#scSearch'), list = $('#scList');
+          const draw = () => {
+            const q = inp.value.trim().toLowerCase();
+            const all = S.customers || [];
+            const found = (q ? all.filter((c0) => c0.name.toLowerCase().includes(q) || (c0.phone || '').includes(q)) : all.slice().sort((a, b) => (b.last_visit || 0) - (a.last_visit || 0))).slice(0, 30);
+            list.innerHTML = (found.map((c0) => `<button type="button" class="sc-item" data-cid="${esc(c0.id)}">${avatar(c0, 'av sm')}<span class="sc-nm">${esc(c0.name)}</span>${c0.due > 0 ? `<span class="plus">${fmtDue(c0.due)}</span>` : ''}</button>`).join('')
+              + (inp.value.trim() && can('customer.edit') ? `<button type="button" class="sc-item sc-new">＋ ${esc(t('add_customer_named', { name: inp.value.trim() }))}</button>` : '')) || `<div class="empty sm">${t(all.length ? 'no_matches' : 'no_customers_yet')}</div>`;
+            list.querySelectorAll('[data-cid]').forEach((b) => (b.onclick = () => { cur = S.byId.get(b.dataset.cid) || cur; setMode('baki'); }));
+            const nw = list.querySelector('.sc-new');
+            if (nw) nw.onclick = async () => {
+              try { const r = await fl.call('svc.createCustomer', { name: inp.value.trim(), phone: '' }); await reloadCustomers(); cur = S.byId.get(r.id) || { id: r.id, name: inp.value.trim(), due: 0 }; setMode('baki'); }
+              catch (e) { toast(e.message || String(e), 'bad'); }
+            };
+          };
+          inp.addEventListener('input', draw); draw(); setTimeout(() => inp.focus(), 30);
+        }
+        function setMode(m) {
+          cash = m === 'cash';
+          modeSeg.querySelectorAll('[data-m]').forEach((b) => b.classList.toggle('on', b.dataset.m === m));
+          paidLab.textContent = t(cash ? 'cash_received' : 'paid_now');
+          dueL.textContent = t(cash ? 'change_to_give' : 'remaining_baki');
+          $('#sDue').classList.toggle('plus', !cash);
+          if (pbtns) pbtns.classList.toggle('hidden', cash);
+          if (!cash && !cur) openPicker(); else renderCust();
+          recalc();
+        }
+        modeSeg.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => setMode(b.dataset.m)));
+        renderCust();
         $('#holdBill').onclick = () => {
           const its = $$('#rows .it', f).map((r) => ({ name: r.querySelector('.nm').value.trim(), qty: M.toQty(r.querySelector('.qt').value), price: M.toPaisa(r.querySelector('.pr').value), productId: r.dataset.pid || undefined })).filter((i) => i.name && !Number.isNaN(i.qty) && !Number.isNaN(i.price));
           if (!its.length) { toast(t('need_item'), 'bad'); return; }
           const held = heldBills();
-          held.unshift({ id: 'h' + Date.now(), customer: { id: c.id, name: c.name, phone: c.phone, credit_limit: c.credit_limit }, items: its, discount: M.toPaisa(f.discount.value) || 0, paid: M.toPaisa(f.paid.value) || 0, method: f.method.value, note: f.note.value, at: Date.now() });
+          const hc = cur ? { id: cur.id, name: cur.name, phone: cur.phone, credit_limit: cur.credit_limit } : cashCustomer();
+          held.unshift({ id: 'h' + Date.now(), customer: hc, items: its, discount: M.toPaisa(f.discount.value) || 0, paid: M.toPaisa(f.paid.value) || 0, method: f.method.value, note: f.note.value, at: Date.now() });
           setHeld(held);
           closeDialog();
           toast(t('bill_held'));
@@ -2799,9 +2963,10 @@
           if (f.print.checked) printEntry(cr.id);
           return;
         }
+        if (!cur) fail(t('need_customer'));
         const paid = f.paid.value.trim() === '' ? 0 : M.toPaisa(f.paid.value);
         if (Number.isNaN(paid) || paid < 0 || (paid > total && !can('payment.create'))) fail(t('bad_number'));
-        const r = await call('svc.createSale', { customerId: c.id, items: its, paid, discount, note: f.note.value, method: f.method.value }, { quiet: true });
+        const r = await call('svc.createSale', { customerId: cur.id, items: its, paid, discount, note: f.note.value, method: f.method.value }, { quiet: true });
         toast(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : r.due > 0 ? t('sale_saved_due', { due: fmt(r.due) }) : t('sale_saved'));
         if (f.print.checked) printEntry(r.id);
       },
@@ -3378,6 +3543,75 @@
     } catch (e) { toast(e.message, 'bad'); }
   }
 
+  // ---------- Khata (who owes): credit tracking ----------
+  S.khata = { sort: 'due', min: 0, q: '' };
+  async function renderKhata() {
+    const el = $('#v-khata'); if (!el) return;
+    try { await reloadCustomers(); } catch (e) { /* keep what we have */ }
+    let rep, anal;
+    const [kf, kt] = rangeFor('month');
+    try { rep = await call('svc.report', { from: kf, to: kt }); } catch (e) { return; }
+    try { anal = await call('svc.analytics', { from: kf, to: kt }); } catch (e) { anal = null; }
+    // photos for the faces shown
+    const need = [...new Set(rep.debtors.map((d) => d.id))].filter((id) => { const c = S.byId.get(id), ph = S.photos.get(id); return c && c.has_photo !== 0 && (!ph || ph.v !== c.updated_at); });
+    if (need.length) { try { const res = await fl.call('svc.photos', { ids: need }); for (const [id, v] of Object.entries(res)) S.photos.set(id, v); } catch (e) {} }
+    const total = S.customers.reduce((s, c) => s + Math.max(0, c.due), 0);
+    const owing = S.customers.filter((c) => c.due > 0).length;
+    const lastPay = Object.fromEntries(rep.debtors.map((d) => [d.id, d.lastPayment]));
+    const ag = rep.dueAging;
+    const aging = [['aging_0', 'd0', 'n0'], ['aging_30', 'd30', 'n30'], ['aging_60', 'd60', 'n60'], ['aging_90', 'd90', 'n90']];
+    el.innerHTML = `<div class="khata">
+      <div class="kh-hero"><div class="kh-hero-l"><span>${t('total_baki')}</span><b>${amountsHidden() ? '•••' : fmt(total)}</b></div><div class="kh-hero-n">${t('n_customers_owe', { n: fmtNum(owing) })}</div></div>
+      <div class="kh-tools">
+        <input id="khSearch" placeholder="${t('search_customer')}" autocomplete="off" inputmode="search" value="${esc(S.khata.q)}">
+        <div class="kh-tools-row"><select id="khSort"><option value="due">${t('highest_due')}</option><option value="name">${t('sort_name')}</option><option value="recent">${t('sort_recent')}</option></select>
+          <input id="khMin" inputmode="decimal" placeholder="${t('min_due')}" value="${S.khata.min ? M.toInputString(S.khata.min) : ''}">
+          ${can('sms.send') ? `<button type="button" id="khSmsAll">${t('sms_everyone')}</button>` : ''}<button type="button" id="khCsv">CSV</button></div>
+      </div>
+      <div class="kh-list" id="khList"></div>
+      <section class="panel kh-aging"><div class="panel-h"><h3>${t('dues_by_age')}</h3></div><div class="scroll"><table><tbody>
+        ${aging.map(([lbl, dk, nk]) => `<tr><td>${t(lbl)} <small class="muted">(${fmtNum(ag[nk])})</small></td><td class="num ${dk === 'd90' && ag[dk] ? 'plus' : ''}">${fmt(ag[dk], false)}</td></tr>`).join('')}
+      </tbody></table></div></section>
+      ${anal && anal.slow && anal.slow.length ? `<section class="panel kh-slow"><div class="panel-h"><h3>${t('slow_payers')}</h3></div><div class="scroll"><table><thead><tr><th>${t('customer')}</th><th class="num">${t('days_since_pay')}</th><th class="num">${t('amount_due')}</th></tr></thead><tbody>
+        ${anal.slow.map((c) => `<tr data-open="${esc(c.id)}" style="cursor:pointer"><td><div class="who">${avatar(S.byId.get(c.id) || c, 'av sm')}<span>${esc(c.name)}</span></div></td><td class="num ${c.days >= 60 ? 'minus' : ''}">${fmtNum(c.days)}</td><td class="num plus">${fmt(c.due, false)}</td></tr>`).join('')}
+      </tbody></table></div></section>` : ''}
+    </div>`;
+    const drawList = () => {
+      const box = $('#khList'); if (!box) return;
+      const q = S.khata.q.trim().toLowerCase();
+      let list = S.customers.filter((c) => c.due > 0 && c.due >= S.khata.min);
+      if (q) list = list.filter((c) => c.name.toLowerCase().includes(q) || (c.phone || '').includes(q));
+      list.sort((a, b) => S.khata.sort === 'name' ? a.name.localeCompare(b.name) : S.khata.sort === 'recent' ? (b.last_visit || 0) - (a.last_visit || 0) : b.due - a.due);
+      box.innerHTML = list.length ? list.map((c) => `<div class="kh-card" data-open="${esc(c.id)}">${avatar(c, 'av sm')}
+        <div class="kh-info"><b>${esc(c.name)}</b><small class="muted">${lastPay[c.id] ? t('last_paid', { ago: ago(lastPay[c.id]) }) : t('never_paid')}</small>${dueTags(c)}</div>
+        <strong class="plus">${fmtDue(c.due)}</strong>
+        <div class="kh-acts">${can('payment.create') ? `<button type="button" class="dpay" data-rpay="${esc(c.id)}">${t('receive')}</button>` : ''}<button type="button" class="dcall" data-rcall="${esc(c.id)}">${li(P_PHONE)}<span>${t('call_word')}</span></button><button type="button" class="dmsg" data-rsms="${esc(c.id)}">${li(P_MSG)}<span>${t('message_word')}</span></button></div></div>`).join('')
+        : `<div class="empty"><span class="ico">${ICON_USER}</span>${t(S.khata.q || S.khata.min ? 'no_matches' : 'khata_none')}</div>`;
+      $$('[data-open]', box).forEach((b) => (b.onclick = () => showCustomer(b.dataset.open, false, false)));
+      $$('[data-rpay]', box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.rpay); if (c) paymentDialog(c, c.due); }));
+      $$('[data-rsms]', box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.rsms); if (c) smsDialog(c); }));
+      $$('[data-rcall]', box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.rcall); if (c) callCustomer(c); }));
+      loadProdPhotos(box);
+    };
+    drawList();
+    $('#khSearch').addEventListener('input', (e) => { S.khata.q = e.target.value; drawList(); });
+    $('#khSort').value = S.khata.sort; $('#khSort').onchange = (e) => { S.khata.sort = e.target.value; drawList(); };
+    $('#khMin').addEventListener('input', (e) => { S.khata.min = M.toPaisa(e.target.value) || 0; drawList(); });
+    $$('[data-open]', $('.kh-slow') || el).forEach((b) => (b.onclick = () => showCustomer(b.dataset.open, false, false)));
+    $('#khCsv').onclick = () => fl.call('file.saveText', { name: `faceledger-baki-${toDateInput(Date.now())}.csv`, content: toCsv([['name', 'phone', 'due', 'last_paid'], ...S.customers.filter((c) => c.due > 0).sort((a, b) => b.due - a.due).map((c) => [c.name, c.phone, c.due / 100, lastPay[c.id] ? new Date(lastPay[c.id]).toISOString().slice(0, 10) : ''])]), ext: 'csv' });
+    const sa = $('#khSmsAll');
+    if (sa) sa.onclick = async () => {
+      const min = S.khata.min || 100;
+      const targets = await call('svc.smsBulkTargets', { minDue: min });
+      if (!targets.length) { toast(t('no_matches')); return; }
+      const rows = [];
+      for (const x of targets.slice(0, 200)) { const pr = await fl.call('svc.smsPreview', { customerId: x.id }); rows.push({ ...x, phone: pr.phone, text: pr.text }); }
+      openDialog({ wide: true, html: `<h2>${t('reminders_list')}</h2><small class="muted">${t('reminder_offline')}</small><table><tbody>${rows.map((r) => `<tr><td>${esc(r.name)}<br><small class="muted">${esc(r.phone)}</small></td><td class="num plus">${fmt(r.due)}</td>
+        <td style="white-space:nowrap"><a class="btnlink wa-btn" target="_blank" rel="noopener" data-remind="${esc(r.id)}" data-via="wa" href="${esc(waLink(r.phone, r.text))}">${waLogo()}<span>${t('wa_send')}</span></a> <a class="btnlink" data-remind="${esc(r.id)}" data-via="sms" href="${esc(smsLink(r.phone, r.text))}">${t('sms_app')}</a></td></tr>`).join('') || `<tr><td>${t('no_matches')}</td></tr>`}</tbody></table>
+        <div class="dlg-foot"><button type="button" data-close>${t('close')}</button></div>` });
+    };
+  }
+
   // ---------- reports ----------
   function rangeFor(preset) {
     const d0 = new Date(); d0.setHours(0, 0, 0, 0);
@@ -3402,61 +3636,55 @@
     try { stock = await call('svc.stockReport'); } catch (e) { stock = null; }
     try { anal = hasFeature('analytics') ? await call('svc.analytics', { from, to }) : null; } catch (e) { anal = null; }
     S.rep.data = rep;
-    // pictures for the report: products (top items) and the customers named in it
     if (!S.catalog) { try { S.catalog = await fl.call('svc.listProducts'); } catch (e) {} }
-    const needPh = [...new Set([...rep.debtors, ...((anal && anal.slow) || []), ...((anal && anal.best) || [])].map((x) => x.id))]
+    const needPh = [...new Set(((anal && anal.best) || []).map((x) => x.id))]
       .filter((id) => { const c = S.byId.get(id), ph = S.photos.get(id); return c && c.has_photo !== 0 && (!ph || ph.v !== c.updated_at); });
     if (needPh.length) { try { const res = await fl.call('svc.photos', { ids: needPh }); for (const [id, v] of Object.entries(res)) S.photos.set(id, v); } catch (e) {} }
     const T = rep.totals;
+    const m = (p, sym = true) => (amountsHidden() ? '•••' : fmt(p, sym));
     const maxItem = Math.max(1, ...rep.items.map((i) => i.amount));
-    const presets = ['today', 'yesterday', '7d', 'month', 'last_month', 'custom'];
+    const cashPart = Math.max(0, T.billed - T.credit), creditPart = T.credit, splitTotal = Math.max(1, T.billed);
+    const presets = ['today', 'yesterday', '7d', 'month', 'custom'];
     const none = `<div class="rep-none">${t('rep_nothing')}</div>`;
+    const days = rep.days, maxDay = Math.max(1, ...days.map((d) => d.billed));
+    const bestDay = days.reduce((b, d) => (d.billed > (b ? b.billed : -1) ? d : b), null);
+    const chart = days.length ? `<section class="panel"><div class="panel-h"><h3>${t('sales_per_day')}</h3></div>
+        <div class="spd">${days.map((d) => `<div class="spd-b${bestDay && d.day === bestDay.day && d.billed > 0 ? ' best' : ''}" title="${esc(fmtDate(new Date(d.day + 'T00:00:00').getTime(), { day: 'numeric', month: 'short' }))} — ${fmt(d.billed, false)}"><i style="height:${Math.max(2, Math.round((d.billed / maxDay) * 100))}%"></i><span>${fmtDate(new Date(d.day + 'T00:00:00').getTime(), { day: 'numeric' })}</span></div>`).join('')}</div></section>` : '';
     el.innerHTML = `<div class="rep-tools"><div class="rep-periods" role="tablist">${presets.map((p) => `<button data-p="${p}" class="${S.rep.preset === p ? 'on' : ''}">${t('rep_' + p)}</button>`).join('')}</div>
         ${S.rep.preset === 'custom' ? `<div class="rep-custom"><input type="date" id="rFrom" value="${toDateInput(from)}"> – <input type="date" id="rTo" value="${toDateInput(to - DAY)}"></div>` : ''}
-        <div class="rep-actions">${can('payment.create') ? `<button id="addExp">+ ${t('add_expense')}</button>` : ''}<button id="rCsv">${t('rep_export')}</button><button id="rPrint">${t('rep_print')}</button></div></div>
-      <div class="hero2">
-        <div class="stat hero"><span>${t('rep_billed')} · ${t('rep_' + S.rep.preset)}</span><b>${fmt(T.billed)}</b><small>${t('rep_sales_n', { n: fmtNum(T.sales) })}</small></div>
-        <div class="stat hero bad"><span>${t('rep_outstanding')}</span><b>${fmt(rep.outstanding)}</b><small>${t('owing', { n: fmtNum(S.customers.filter((c) => c.due > 0).length) })}</small></div>
-      </div>
+        <div class="rep-actions"><button id="rShare">${t('share')}</button><button id="rPrint">${t('rep_print')}</button><button id="rCsv">CSV</button></div></div>
+      <section class="panel rep-sales"><div class="panel-h"><h3>${t('rep_billed')} · ${t('rep_' + S.rep.preset)}</h3></div>
+        <div class="rep-salesbig">${m(T.billed)}<small>${t('rep_sales_n', { n: fmtNum(T.sales) })}</small></div>
+        <div class="split"><i class="good" style="width:${Math.round((cashPart / splitTotal) * 100)}%"></i><i class="bad" style="width:${Math.round((creditPart / splitTotal) * 100)}%"></i></div>
+        <div class="split-key"><span><b class="kdot good"></b>${t('cash_word')} ${m(cashPart, false)}</span><span><b class="kdot bad"></b>${t('baki')} ${m(creditPart, false)}</span></div></section>
       <div class="cards">
-        <div class="stat good"><span>${t('rep_collected')}</span><b>${fmt(T.collected)}</b></div>
-        <div class="stat bad"><span>${t('rep_credit')}</span><b>${fmt(T.credit)}</b></div>
-        <div class="stat good"><span>${t('rep_payments')}</span><b>${fmt(T.payments)}</b></div>
-        ${T.cogs > 0 && hasFeature('profit') ? `<div class="stat good"><span>${t('rep_profit')}</span><b>${fmt(T.profit)}</b><small>${T.costedRevenue ? digits(Math.round((T.profit / T.costedRevenue) * 100)) + '%' : ''}${T.uncostedRevenue > 0 ? `${T.costedRevenue ? ' · ' : ''}${t('rep_profit_note')}` : ''}</small></div>` : ''}
-        <div class="stat"><span>${t('rep_visitors')}</span><b>${fmtNum(rep.visitors)}</b><small>${t('rep_new')}: ${fmtNum(rep.newCustomers)}</small></div>
+        <div class="stat good"><span>${t('rep_collected')}</span><b>${m(T.collected)}</b></div>
+        <div class="stat bad"><span>${t('total_due_now')}</span><b>${m(rep.outstanding)}</b></div>
+        <div class="stat good"><span>${t('due_received')}</span><b>${m(T.payments)}</b></div>
+        <div class="stat bad"><span>${t('sold_on_credit')}</span><b>${m(T.credit)}</b></div>
+        ${T.cogs > 0 && hasFeature('profit') ? `<div class="stat good"><span>${t('rep_profit')}</span><b>${m(T.profit)}</b><small>${T.costedRevenue ? digits(Math.round((T.profit / T.costedRevenue) * 100)) + '%' : ''}${T.uncostedRevenue > 0 ? `${T.costedRevenue ? ' · ' : ''}${t('rep_profit_note')}` : ''}</small></div>` : ''}
+        <div class="stat"><span>${t('customers_recognised')}</span><b>${fmtNum(rep.visitors)}</b><small>${t('rep_new')}: ${fmtNum(rep.newCustomers)}</small></div>
       </div>
       ${T.voidedCount ? `<p class="muted"><small>${t('rep_voided', { n: T.voidedCount })}</small></p>` : ''}
-      <div class="rep-grid">
-        <section class="panel debtors"><div class="panel-h"><h3>${t('rep_debtors')}</h3><div class="debt-tools">${can('sms.send') ? `<input id="minDue" inputmode="decimal" placeholder="${t('min_due')}"><button id="smsAll">${t('rep_sms_all')}</button>` : ''}<button id="dCsv">CSV</button></div></div>
-          <div class="scroll">${!rep.debtors.length ? `<div class="rep-none">${t('rep_no_debtors')}</div>` : ''}${rep.debtors.map((d) => `<div class="debt-row" data-open="${esc(d.id)}">${avatar(S.byId.get(d.id) || d, 'av sm')}
-            <div class="dn"><b>${esc(d.name)}</b><small class="muted">${d.lastPayment ? t('last_paid', { ago: ago(d.lastPayment) }) : t('never_paid')}</small>${dueTags(S.byId.get(d.id))}</div>
-            <strong class="plus">${fmt(d.due)}</strong>
-            <div class="da">${can('payment.create') ? `<button type="button" class="dpay" data-rpay="${esc(d.id)}">${t('receive_payment')}</button>` : ''}<button type="button" class="dcall" data-rcall="${esc(d.id)}">${li(P_PHONE)}<span>${t('call_word')}</span></button><button type="button" class="dmsg" data-rsms="${esc(d.id)}">${li(P_MSG)}<span>${t('message_word')}</span></button></div></div>`).join('')}</div></section>
-        ${rep.days.length > 1 ? `<section class="panel"><div class="panel-h"><h3>${t('rep_daily')}</h3></div><div class="scroll"><table><thead><tr><th>${t('day')}</th><th class="num">${t('rep_billed')}</th><th class="num">${t('rep_collected')}</th><th class="num">${t('rep_credit')}</th></tr></thead>
-          <tbody>${rep.days.map((d) => `<tr><td>${fmtDate(new Date(d.day + 'T00:00:00').getTime(), { day: 'numeric', month: 'short', weekday: 'short' })}</td><td class="num">${fmt(d.billed, false)}</td><td class="num">${fmt(d.collected, false)}</td><td class="num">${fmt(d.credit, false)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
-        <section class="panel"><div class="panel-h"><h3>${t('rep_items')}</h3></div><div class="scroll">${!rep.items.length ? none : ''}<table><tbody>${rep.items.map((i) => `<tr><td>${prodImg(prodOf(i), 'sm')}${esc(i.name)}<div class="bar"><i style="width:${(i.amount / maxItem) * 100}%"></i></div></td><td class="num">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</td><td class="num">${fmt(i.amount, false)}</td></tr>`).join('')}</tbody></table></div></section>
+      ${chart}
+      <section class="panel"><div class="panel-h"><h3>${t('rep_items')}</h3></div><div class="scroll">${!rep.items.length ? none : ''}<table><tbody>${rep.items.map((i) => `<tr><td>${prodImg(prodOf(i), 'sm')}${esc(i.name)}<div class="bar"><i style="width:${(i.amount / maxItem) * 100}%"></i></div></td><td class="num">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</td><td class="num">${fmt(i.amount, false)}</td></tr>`).join('')}</tbody></table></div></section>
+      <section class="panel"><div class="panel-h"><h3>${t('rep_expenses')}</h3>${can('payment.create') ? `<button class="ghost" id="addExp">+ ${t('add_expense')}</button>` : ''}</div><div class="scroll">${rep.expenses.length ? `<table><tbody>${rep.expenses.map((x) => `<tr><td>${esc(x.category || '—')}<br><small class="muted">${esc([x.note, x.staff].filter(Boolean).join(' · '))}</small></td><td><small class="muted">${fmtDate(x.at)}</small></td><td class="num">${fmt(x.amount, false)}</td>${can('entry.void') ? `<td><button class="x" data-delexp="${esc(x.id)}" title="${t('cancel_entry')}">✕</button></td>` : ''}</tr>`).join('')}</tbody></table>` : `<div class="empty"><span class="ico">🧾</span>${t('no_expenses')}</div>`}</div></section>
+      <button type="button" class="rep-note" id="goKhata"><span>${t('rep_khata_note')}</span><i>›</i></button>
+      <details class="rep-more"><summary>${t('more_details')}</summary><div class="rep-grid">
         ${T.cogs > 0 && hasFeature('profit') ? `<section class="panel"><div class="panel-h"><h3>${t('rep_profit_by_product')}</h3></div><div class="scroll"><table><thead><tr><th>${t('product')}</th><th class="num">${t('rep_sold')}</th><th class="num">${t('rep_revenue')}</th><th class="num">${t('rep_profit')}</th></tr></thead><tbody>${[...rep.items].filter((i) => i.cost > 0).sort((a, b) => b.profit - a.profit).slice(0, 20).map((i) => `<tr><td>${esc(i.name)}</td><td class="num">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</td><td class="num">${fmt(i.amount, false)}</td><td class="num ${i.profit < 0 ? 'minus' : 'plus'}">${fmt(i.profit, false)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
-        ${stock && (stock.lowStock.length || stock.expiringSoon.length) ? `<section class="panel"><div class="panel-h"><h3>${t('stock_alerts')}</h3><small class="muted">${t('stock_value')}: ${amt(stock.stockValue, false)}</small></div><div class="scroll"><table><tbody>
+        ${anal && anal.totalVisits ? (() => {
+          const maxH = Math.max(1, ...anal.footfallHour), maxD = Math.max(1, ...anal.footfallDay);
+          const wk = [t('dow_sun'), t('dow_mon'), t('dow_tue'), t('dow_wed'), t('dow_thu'), t('dow_fri'), t('dow_sat')];
+          const hourBars = anal.footfallHour.map((v, h) => `<div class="ffb" title="${h}:00 — ${v}"><i style="height:${Math.round((v / maxH) * 100)}%"></i><span>${h % 6 === 0 ? digits(h) : ''}</span></div>`).join('');
+          const dayBars = anal.footfallDay.map((v, i) => `<div class="ffb" title="${wk[i]} — ${v}"><i style="height:${Math.round((v / maxD) * 100)}%"></i><span>${wk[i]}</span></div>`).join('');
+          return `<section class="panel"><div class="panel-h"><h3>${t('customer_visits')}</h3><small class="muted">${t('total_visits')}: ${fmtNum(anal.totalVisits)}</small></div><div class="ffwrap"><div class="ffttl">${t('by_hour')}</div><div class="ffchart">${hourBars}</div><div class="ffttl">${t('by_day')}</div><div class="ffchart">${dayBars}</div></div></section>`;
+        })() : ''}
+        ${anal && anal.best.length ? `<section class="panel"><div class="panel-h"><h3>${t('best_customers')}</h3></div><div class="scroll"><table><thead><tr><th>${t('customer')}</th><th class="num">${t('rep_visits')}</th><th class="num">${t('rep_spend')}</th></tr></thead><tbody>${anal.best.map((c) => `<tr data-open="${esc(c.id)}" style="cursor:pointer"><td><div class="who">${avatar(S.byId.get(c.id) || c, 'av sm')}<span>${esc(c.name)}</span></div></td><td class="num">${fmtNum(c.visits)}</td><td class="num">${fmt(c.spend, false)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+        ${stock && (stock.lowStock.length || stock.expiringSoon.length) ? `<section class="panel"><div class="panel-h"><h3>${t('stock_alerts')}</h3><small class="muted">${t('stock_value')}: ${m(stock.stockValue, false)}</small></div><div class="scroll"><table><tbody>
           ${stock.lowStock.map((p) => `<tr data-prod="${esc(p.id)}" style="cursor:pointer"><td>${esc(p.name)} <span class="chip owes">${t('low')}</span></td><td class="num">${fmtNum(p.stock)}${p.unit ? ' ' + esc(p.unit) : ''}</td></tr>`).join('')}
           ${stock.expiringSoon.map((p) => `<tr data-prod="${esc(p.id)}" style="cursor:pointer"><td>${esc(p.name)} <span class="chip warn">${t('expiring')}</span></td><td class="num"><small class="muted">${fmtDate(p.expiry, { day: 'numeric', month: 'short' })}</small></td></tr>`).join('')}
         </tbody></table></div></section>` : ''}
-        ${anal && anal.totalVisits ? (() => {
-          const maxH = Math.max(1, ...anal.footfallHour), maxD = Math.max(1, ...anal.footfallDay);
-          const days = [t('dow_sun'), t('dow_mon'), t('dow_tue'), t('dow_wed'), t('dow_thu'), t('dow_fri'), t('dow_sat')];
-          const hourBars = anal.footfallHour.map((v, h) => `<div class="ffb" title="${h}:00 — ${v}"><i style="height:${Math.round((v / maxH) * 100)}%"></i><span>${h % 6 === 0 ? digits(h) : ''}</span></div>`).join('');
-          const dayBars = anal.footfallDay.map((v, i) => `<div class="ffb" title="${days[i]} — ${v}"><i style="height:${Math.round((v / maxD) * 100)}%"></i><span>${days[i]}</span></div>`).join('');
-          return `<section class="panel"><div class="panel-h"><h3>${t('footfall')}</h3><small class="muted">${t('total_visits')}: ${fmtNum(anal.totalVisits)}</small></div>
-            <div class="ffwrap"><div class="ffttl">${t('by_hour')}</div><div class="ffchart">${hourBars}</div><div class="ffttl">${t('by_day')}</div><div class="ffchart">${dayBars}</div></div></section>`;
-        })() : ''}
-        ${anal && anal.best.length ? `<section class="panel"><div class="panel-h"><h3>${t('best_customers')}</h3></div><div class="scroll"><table><thead><tr><th>${t('customer')}</th><th class="num">${t('rep_visits')}</th><th class="num">${t('rep_spend')}</th></tr></thead><tbody>
-          ${anal.best.map((c) => `<tr data-open="${esc(c.id)}" style="cursor:pointer"><td><div class="who">${avatar(S.byId.get(c.id) || c, 'av sm')}<span>${esc(c.name)}</span></div></td><td class="num">${fmtNum(c.visits)}</td><td class="num">${fmt(c.spend, false)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
-        ${anal && anal.slow.length ? `<section class="panel"><div class="panel-h"><h3>${t('slow_payers')}</h3></div><div class="scroll"><table><thead><tr><th>${t('customer')}</th><th class="num">${t('days_since_pay')}</th><th class="num">${t('amount_due')}</th></tr></thead><tbody>
-          ${anal.slow.map((c) => `<tr data-open="${esc(c.id)}" style="cursor:pointer"><td><div class="who">${avatar(S.byId.get(c.id) || c, 'av sm')}<span>${esc(c.name)}</span></div></td><td class="num ${c.days >= 60 ? 'minus' : ''}">${fmtNum(c.days)}</td><td class="num plus">${fmt(c.due, false)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
-        <section class="panel"><div class="panel-h"><h3>${t('due_aging')}</h3></div><div class="scroll"><table><tbody>
-          ${[['aging_0', 'd0', 'n0'], ['aging_30', 'd30', 'n30'], ['aging_60', 'd60', 'n60'], ['aging_90', 'd90', 'n90']].map(([lbl, dk, nk]) => `<tr><td>${t(lbl)} <small class="muted">(${fmtNum(rep.dueAging[nk])})</small></td><td class="num ${dk === 'd90' && rep.dueAging[dk] ? 'plus' : ''}">${fmt(rep.dueAging[dk], false)}</td></tr>`).join('')}
-        </tbody></table></div></section>
-        <section class="panel"><div class="panel-h"><h3>${t('rep_staff')}</h3></div><div class="scroll">${!rep.staff.length ? none : ''}<table class="${rep.staff.length ? '' : 'hidden'}"><thead><tr><th>${t('col_staff')}</th><th class="num">#</th><th class="num">${t('rep_billed')}</th><th class="num">${t('rep_collected')}</th></tr></thead>
-          <tbody>${rep.staff.map((s) => `<tr><td><div class="who">${staffImg(s)}<span>${esc(s.name)}</span></div></td><td class="num">${fmtNum(s.sales)}</td><td class="num">${fmt(s.billed, false)}</td><td class="num">${fmt(s.collected, false)}</td></tr>`).join('')}</tbody></table></div></section>
+        <section class="panel"><div class="panel-h"><h3>${t('rep_staff')}</h3></div><div class="scroll">${!rep.staff.length ? none : ''}<table class="${rep.staff.length ? '' : 'hidden'}"><thead><tr><th>${t('col_staff')}</th><th class="num">#</th><th class="num">${t('rep_billed')}</th><th class="num">${t('rep_collected')}</th></tr></thead><tbody>${rep.staff.map((s) => `<tr><td><div class="who">${staffImg(s)}<span>${esc(s.name)}</span></div></td><td class="num">${fmtNum(s.sales)}</td><td class="num">${fmt(s.billed, false)}</td><td class="num">${fmt(s.collected, false)}</td></tr>`).join('')}</tbody></table></div></section>
         <section class="panel"><div class="panel-h"><h3>${t('cash_book')}</h3></div><div class="scroll"><table><tbody>
           <tr><td>${t('rep_from_sales')}</td><td class="num">${fmt(rep.cash.fromSales, false)}</td></tr>
           <tr><td>${t('rep_from_dues')}</td><td class="num">${fmt(rep.cash.fromDues, false)}</td></tr>
@@ -3470,16 +3698,13 @@
           ${T.roundoff ? `<tr><td class="muted">${t('rep_roundoff')}</td><td class="num muted">${(T.roundoff > 0 ? '+' : '') + fmt(T.roundoff, false)}</td></tr>` : ''}
           ${T.cogs > 0 && hasFeature('profit') ? `<tr><td class="muted">${t('rep_cogs')}</td><td class="num muted">${fmt(T.cogs, false)}</td></tr><tr><td><b>${t('rep_profit')}</b></td><td class="num plus"><b>${fmt(T.profit, false)}</b></td></tr>` : ''}
         </tbody></table></div></section>
-        <section class="panel"><div class="panel-h"><h3>${t('rep_expenses')}</h3></div><div class="scroll">${rep.expenses.length ? `<table><tbody>${rep.expenses.map((x) => `<tr><td>${esc(x.category || '—')}<br><small class="muted">${esc([x.note, x.staff].filter(Boolean).join(' · '))}</small></td><td><small class="muted">${fmtDate(x.at)}</small></td><td class="num">${fmt(x.amount, false)}</td>${can('entry.void') ? `<td><button class="x" data-delexp="${esc(x.id)}" title="${t('cancel_entry')}">✕</button></td>` : ''}</tr>`).join('')}</tbody></table>` : `<div class="empty"><span class="ico">🧾</span>${t('no_expenses')}</div>`}</div></section>
-      </div>`;
+      </div></details>`;
     if (stock) $$('[data-prod]', el).forEach((r) => (r.onclick = () => { const p = stock.items.find((x) => x.id === r.dataset.prod); if (p && can('product.manage')) productDialog(p); }));
     const ae = $('#addExp'); if (ae) ae.onclick = expenseDialog;
-    // one tap on a debtor's row: receive money, or send a reminder (without opening the customer first)
-    $$('[data-rpay]', el).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.rpay); if (c) paymentDialog(c, c.due); }));
-    $$('[data-rsms]', el).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.rsms); if (c) smsDialog(c); }));
-    $$('[data-rcall]', el).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.rcall); if (c) callCustomer(c); }));
+    $$('[data-open]', el).forEach((b) => (b.onclick = () => showCustomer(b.dataset.open, false, false)));
     $$('[data-delexp]', el).forEach((b) => (b.onclick = async () => { if (confirm(t('exp_delete_confirm'))) { await call('svc.deleteExpense', { id: b.dataset.delexp }); renderReports(); } }));
     $$('[data-p]', el).forEach((b) => (b.onclick = () => { S.rep.preset = b.dataset.p; renderReports(); }));
+    $('#goKhata').onclick = () => setTab('khata');
     const rf = $('#rFrom'), rt = $('#rTo');
     if (rf) { const upd = () => { const a = new Date(rf.value + 'T00:00:00').getTime(), b = new Date(rt.value + 'T00:00:00').getTime() + DAY; if (b > a) { S.rep.from = a; S.rep.to = b; renderReports(); } }; rf.onchange = upd; rt.onchange = upd; }
     $('#rCsv').onclick = () => {
@@ -3487,42 +3712,26 @@
       const lines = rep.transactions.map((x) => [new Date(x.at).toISOString(), x.type, x.customer, x.total != null ? x.total / 100 : '', x.paid != null ? x.paid / 100 : '', x.amount != null ? x.amount / 100 : '', x.staff, x.voided ? 'yes' : '', x.note || '']);
       fl.call('file.saveText', { name: `faceledger-transactions-${toDateInput(from)}.csv`, content: toCsv([head, ...lines]), ext: 'csv' });
     };
-    $('#dCsv').onclick = () => fl.call('file.saveText', { name: `faceledger-dues-${toDateInput(Date.now())}.csv`, content: toCsv([['name', 'phone', 'due'], ...rep.debtors.map((d) => [d.name, d.phone, d.due / 100])]), ext: 'csv' });
     $('#rPrint').onclick = () => printHtml(Receipts.report({ rep, shop: S.settings.shop, title: `${t('nav_reports')}: ${fmtDate(from, { day: 'numeric', month: 'short', year: 'numeric' })} – ${fmtDate(to - 1, { day: 'numeric', month: 'short', year: 'numeric' })}`, t, fmt, fmtNum }), 'A4');
+    $('#rShare').onclick = async () => {
+      const txt = `${(S.settings.shop && S.settings.shop.name) || 'FaceLedger'} · ${t('rep_' + S.rep.preset)}\n${t('rep_billed')}: ${fmt(T.billed)}\n${t('rep_collected')}: ${fmt(T.collected)}\n${t('total_due_now')}: ${fmt(rep.outstanding)}`;
+      try { if (navigator.share) await navigator.share({ text: txt }); else { await navigator.clipboard.writeText(txt); toast(t('copied')); } } catch (e) { /* cancelled */ }
+    };
     loadProdPhotos(el);
-    const sa = $('#smsAll');
-    if (sa && OFFLINE) sa.onclick = async () => {
-      const min = M.toPaisa($('#minDue').value || '1') || 100;
-      const targets = await call('svc.smsBulkTargets', { minDue: min });
-      const rows = [];
-      for (const x of targets.slice(0, 200)) { const p = await fl.call('svc.smsPreview', { customerId: x.id }); rows.push({ ...x, phone: p.phone, text: p.text }); }
-      openDialog({ wide: true, html: `<h2>${t('reminders_list')}</h2><small class="muted">${t('reminder_offline')}</small><table><tbody>${rows.map((r) => `<tr><td>${esc(r.name)}<br><small class="muted">${esc(r.phone)}</small></td><td class="num plus">${fmt(r.due)}</td>
-          <td style="white-space:nowrap"><a class="btnlink wa-btn" target="_blank" rel="noopener" data-remind="${esc(r.id)}" data-via="wa" href="${esc(waLink(r.phone, r.text))}">${waLogo()}<span>${t('wa_send')}</span></a> <a class="btnlink" data-remind="${esc(r.id)}" data-via="sms" href="${esc(smsLink(r.phone, r.text))}">${t('sms_app')}</a></td></tr>`).join('') || `<tr><td>${t('no_matches')}</td></tr>`}</tbody></table>
-          <div class="dlg-foot"><button type="button" data-close>${t('close')}</button></div>` });
-    };
-    else if (sa) sa.onclick = async () => {
-      const min = M.toPaisa($('#minDue').value || '1') || 100;
-      const targets = await call('svc.smsBulkTargets', { minDue: min });
-      if (!targets.length || !confirm(t('rep_bulk_confirm', { n: targets.length }))) return;
-      let n = 0;
-      for (const x of targets) {
-        try { const p = await fl.call('svc.smsPreview', { customerId: x.id }); await fl.call('svc.sendSms', { customerId: x.id, message: p.text }); n++; } catch (e) { console.warn(e); }
-      }
-      toast(t('rep_bulk_done', { n }));
-      fl.call('sync.now').catch(() => {});
-    };
   }
+
   function toCsv(rows) { return rows.map((r) => r.map((v) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\r\n'); }
 
   // ---------- settings ----------
   function settingsTabs() {
-    const tabs = [['account', 'set_account', isOnline()], ['about', 'set_about', true], ['shop', 'set_shop', can('settings.manage')], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('product.manage') && hasFeature('inventory')], ['cameras', 'set_cameras', can('cameras.manage')], ['recognition', 'set_recognition', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
+    const tabs = [['account', 'set_account', isOnline()], ['about', 'set_about', true], ['customers', 'nav_customers', true], ['shop', 'set_shop', can('settings.manage')], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('product.manage') && hasFeature('inventory')], ['cameras', 'set_cameras', can('cameras.manage')], ['recognition', 'set_recognition', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
       ['staff', 'set_staff', can('staff.manage')], ['sms', 'set_sms', can('settings.manage')], ['printer', 'set_printer', can('cameras.manage')], ['backup', 'set_backup', can('backup.manage')], ['activity', 'set_activity', can('settings.manage')]];
     return tabs.filter((x) => x[2]);
   }
   // thin outline icons for the settings menu (drawn in the text colour)
   const sIcon = (d) => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const SET_ICON = {
+    customers: sIcon('<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.5-3 2.7-4.6 5.5-4.6S14 16 14.5 19"/><path d="M16 5.2a3.2 3.2 0 0 1 0 6.1M15.5 14.6c2.3.3 3.8 1.8 4.2 4.4"/>'),
     account: sIcon('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.6-3.6 3.3-5.6 7-5.6s6.4 2 7 5.6"/>'),
     about: sIcon('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6v.1"/>'),
     shop: sIcon('<path d="M4 9.5 5.2 4h13.6L20 9.5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 12v8h13v-8"/><path d="M10 20v-4.5h4V20"/>'),
@@ -3545,7 +3754,7 @@
     const bioPage = S.settingsTab === 'fingerprint' && S.bio && S.bio.supported;
     if (!bioPage && !tabs.find((x) => x[0] === S.settingsTab)) S.settingsTab = 'about';
     $('#v-settings').innerHTML = `<div class="settings ${S.settingsOpen ? 'open' : ''}"><nav class="panel snav">${tabs.map(([k, l]) => `<button data-st="${k}" class="${k === S.settingsTab ? 'on' : ''}"><span class="si">${SET_ICON[k] || SET_ICON.about}</span><span class="sl">${t(l)}</span></button>`).join('')}</nav><section class="panel sbody" id="sbody"></section></div>`;
-    $$('[data-st]').forEach((b) => (b.onclick = () => { S.settingsTab = b.dataset.st; S.settingsOpen = true; renderSettings(); backGuard(); }));
+    $$('[data-st]').forEach((b) => (b.onclick = () => { if (b.dataset.st === 'customers') { S.custOpen = false; setTab('customers'); return; } S.settingsTab = b.dataset.st; S.settingsOpen = true; renderSettings(); backGuard(); }));
     const body = $('#sbody');
     if (PHONE) {
       const bar = document.createElement('button');

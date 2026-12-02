@@ -55,9 +55,9 @@ async function main() {
     await window.fl.call('svc.saveProduct', { name: 'Loose Rice', price: 6000, unit: 'kg' });
     await window.fl.call('svc.saveProduct', { name: 'Lux Soap', price: 4500, unit: 'pcs' });
   });
-  await p.waitForSelector('#camGrid', { timeout: 60000 }); // setup logs the owner straight in — no reload needed
+  await p.waitForSelector('.home', { timeout: 60000 }); // setup logs the owner straight in — no reload needed
 
-  const openSale = async () => { await p.click('#v-counter .cash-new'); await p.waitForSelector('#dlg[open] #rows .it'); };
+  const openSale = async () => { await p.click('#nav [data-sell]'); await p.waitForSelector('#dlg[open] #rows .it'); };
   const rowCount = () => p.$$eval('#rows .it', (r) => r.length);
   const qtyVal = (i) => p.$eval(`#rows .it:nth-child(${i}) .qt`, (e) => e.value);
   const lineTotals = () => p.$$eval('#rows .it .lt', (b) => b.map((x) => x.textContent.trim()));

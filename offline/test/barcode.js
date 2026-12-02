@@ -52,7 +52,7 @@ const FAKE = () => {
       await window.fl.call('svc.saveProduct', { name: 'Miniket Rice 5kg', price: 38000, cost: 35000, unit: 'bag', barcode: code });
       await window.fl.call('svc.saveProduct', { name: 'Lux Soap', price: 6000, unit: 'pcs', barcode: '1111111111116' });
     }, CODE);
-    await page.waitForSelector('#camGrid', { timeout: 30000 });
+    await page.waitForSelector('.home', { timeout: 30000 });
     await page.evaluate(() => window.__fl.showCustomer(window.__cid));
     await page.waitForSelector('#detail-counter [data-act=sale]');
 

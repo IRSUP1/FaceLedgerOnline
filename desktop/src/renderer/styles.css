@@ -1611,3 +1611,138 @@ html.kb .fab,body:has(dialog[open]) .fab,body:has(#callSheet) .fab{display:none!
 .cs-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.cs-main .muted{font-size:12.5px}
 .cs-items{font-size:13.5px;overflow-wrap:anywhere}
 .cs-btns{display:flex;flex-direction:column;gap:6px;flex:none}.cs-btns button{min-height:38px}
+
+/* ============ 1.9.0: Home / Khata / Sell / reorganised Reports ============ */
+/* raised amber Sell button in the nav (centre on phone, leading on desktop) */
+.nav .sellfab{background:var(--amber);color:var(--on-amber);font-weight:700}
+.nav .sellfab .ni{color:var(--on-amber)}
+.nav .sellfab:hover{background:var(--amber-2);color:var(--on-amber)}
+html.phone .nav .sellfab{background:none;color:var(--amber-2)}
+html.phone .nav .sellfab .ni{width:54px;height:54px;border-radius:50%;background:var(--amber);color:var(--on-amber);box-shadow:0 5px 14px rgba(0,0,0,.28);margin-top:-22px;margin-bottom:1px;align-items:center;justify-content:center}
+html.phone .nav .sellfab .ni svg{width:28px;height:28px}
+html.phone .nav .sellfab .nl{color:var(--amber-2);font-weight:700}
+html.phone .nav .sellfab:hover{background:none}
+[data-theme="dark"] .nav .sellfab,html.phone[data-theme="dark"] .nav .sellfab .ni{background:var(--amber);color:var(--on-amber)}
+
+/* Home */
+.home{display:flex;flex-direction:column;gap:12px;min-height:0}
+.cam-panel{display:flex;flex-direction:column;gap:0}
+.cam-panel.collapsed{display:none}
+.cam-handle{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:34px;border:none;background:var(--soft);color:var(--muted);border-radius:0 0 12px 12px;font-size:12.5px;font-weight:600}
+.cam-handle i{display:block;width:34px;height:4px;border-radius:2px;background:var(--line);flex:none}
+.cam-slim{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.cam-slim.hidden{display:none}
+.cam-slim .cam-dot{width:10px;height:10px;border-radius:50%;background:var(--muted);flex:none}
+.cam-slim .cam-slim-t{display:flex;flex-direction:column;flex:1;min-width:0}
+.cam-slim .cam-slim-t b{font-size:15px}.cam-slim .cam-slim-t small{color:var(--muted);font-size:12.5px}
+.cam-slim i{font-style:normal;font-size:20px;color:var(--muted)}
+.reco-card{position:absolute;left:8px;right:8px;bottom:8px;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:14px;background:rgba(17,17,17,.82);color:#fff;backdrop-filter:blur(4px);z-index:4}
+.reco-card.hidden{display:none}
+.reco-card .av{width:44px;height:44px;flex:none}
+.reco-card .rc-info{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.reco-card .rc-info b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reco-card .rc-info .plus{color:#ffb4b4;font-weight:700}.reco-card .rc-info .muted{color:#cfd6de}
+.reco-card .rc-sell{flex:none;min-height:40px;padding:0 16px;border-radius:10px}
+/* today summary */
+.today-sum{display:flex;flex-direction:column;gap:10px}
+.ts-hero{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:2px}
+.ts-hero>span{color:var(--muted);font-size:13px;font-weight:600}
+.ts-hero>b{font-size:30px;font-variant-numeric:tabular-nums;line-height:1.1}
+.ts-hero>small{color:var(--muted);font-size:13px}
+.ts-tiles{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.ts-tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:3px;text-align:center}
+.ts-tile span{color:var(--muted);font-size:12px;font-weight:600}
+.ts-tile b{font-size:17px;font-variant-numeric:tabular-nums}
+.ts-tile.good b{color:var(--ok)}.ts-tile.bad b{color:var(--due)}
+/* home actions */
+.home-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.home-actions button{min-height:52px;font-size:16px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:14px}
+.home-actions .ni{display:inline-flex;width:20px;height:20px}.home-actions .ni svg{width:20px;height:20px}
+.home-actions .outline{background:transparent;border:1.5px solid var(--line);color:var(--ink)}
+/* today's entries */
+.tx-list{display:flex;flex-direction:column;overflow:auto;min-height:0}
+.txr{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line2);cursor:pointer}
+.txr:last-child{border-bottom:none}
+.txr.voided{opacity:.5}.txr.voided .txr-amt{text-decoration:line-through}
+.txr .av{width:40px;height:40px;flex:none}
+.txr .cash-av{display:inline-flex;align-items:center;justify-content:center;background:var(--sel-soft);color:var(--accent);font-weight:700;font-size:13px;text-transform:uppercase}
+.txr-m{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.txr-m b{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.txr-m small{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.txr-r{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.txr-amt{font-weight:600;font-variant-numeric:tabular-nums}
+.txtag{font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px}
+.txtag.cash{background:var(--ok-bg);color:var(--ok)}
+.txtag.baki{background:var(--due-bg);color:var(--due)}
+.txtag.paid{background:var(--sel-soft);color:var(--accent)}
+
+/* Sell: Cash/Baki toggle + customer strip + picker */
+.sale-mode{margin-bottom:10px}
+.sale-cust{margin-bottom:10px}
+.sale-cust.hidden{display:none}
+.sc-strip{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
+.sc-strip .av{width:40px;height:40px;flex:none}
+.sc-info{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.sc-info b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc-pick{border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--soft)}
+.sc-pick input{width:100%;min-height:46px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 12px;font-size:16px}
+.sc-list{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:34dvh;overflow-y:auto}
+.sc-item{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);text-align:left;font-size:15px}
+.sc-item .av{width:34px;height:34px;flex:none}
+.sc-item .sc-nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc-item .plus{flex:none;font-weight:600}
+.sc-item.sc-new{border-style:dashed;color:var(--accent);justify-content:center}
+.empty.sm{padding:14px;text-align:center;color:var(--muted)}
+
+/* Khata */
+.khata{display:flex;flex-direction:column;gap:12px}
+.kh-hero{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.kh-hero-l{display:flex;flex-direction:column;gap:2px}
+.kh-hero-l span{color:var(--muted);font-size:13px;font-weight:600}
+.kh-hero-l b{font-size:28px;color:var(--due);font-variant-numeric:tabular-nums;line-height:1.1}
+.kh-hero-n{color:var(--muted);font-size:13.5px;white-space:nowrap}
+.kh-tools{display:flex;flex-direction:column;gap:8px}
+.kh-tools>input,.kh-tools select,.kh-tools-row input{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 12px;font-size:15px}
+.kh-tools-row{display:flex;gap:8px;flex-wrap:wrap}
+.kh-tools-row select{flex:1 1 40%}.kh-tools-row input{flex:1 1 30%;min-width:90px}
+.kh-tools-row button{flex:1 1 auto;min-height:44px}
+.kh-list{display:flex;flex-direction:column;gap:8px}
+.kh-card{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"av info due" "acts acts acts";align-items:center;gap:8px 10px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--panel);cursor:pointer}
+.kh-card>.av{grid-area:av;width:44px;height:44px}
+.kh-info{grid-area:info;display:flex;flex-direction:column;min-width:0}
+.kh-info b{font-size:15.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kh-info small{font-size:13px}
+.kh-card>strong{grid-area:due;font-size:18px;color:var(--due);font-variant-numeric:tabular-nums;white-space:nowrap}
+.kh-acts{grid-area:acts;display:flex;gap:8px;margin-top:2px}
+.kh-acts button{flex:1;min-height:42px;font-weight:600;border-radius:10px}
+.kh-acts .dpay{border-color:var(--ok);color:var(--ok)}
+.kh-aging,.kh-slow{margin-top:2px}
+
+/* reorganised Reports */
+.rep-sales{display:flex;flex-direction:column}
+.rep-salesbig{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:10px;padding:0 2px}
+.rep-salesbig small{font-size:13px;color:var(--muted);font-weight:500}
+.split{display:flex;height:12px;border-radius:999px;overflow:hidden;background:var(--line);margin:10px 2px 8px}
+.split i{display:block;height:100%}.split .good{background:var(--ok)}.split .bad{background:var(--due)}
+.split-key{display:flex;gap:16px;padding:0 2px;font-size:13px;color:var(--muted)}
+.split-key .kdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.split-key .kdot.good{background:var(--ok)}.split-key .kdot.bad{background:var(--due)}
+.spd{display:flex;align-items:flex-end;gap:4px;height:120px;padding:8px 4px 0}
+.spd-b{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px;min-width:0}
+.spd-b i{width:70%;max-width:26px;background:var(--navy-tint);border-radius:4px 4px 0 0;transition:height .2s}
+.spd-b.best i{background:var(--amber)}
+.spd-b span{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.rep-note{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--sel-soft);color:var(--accent);font-weight:600}
+.rep-note i{font-style:normal;font-size:20px}
+.rep-more{border:1px solid var(--line);border-radius:14px;background:var(--panel);overflow:hidden}
+.rep-more>summary{padding:14px 16px;font-weight:700;cursor:pointer;list-style:none}
+.rep-more>summary::-webkit-details-marker{display:none}
+.rep-more>summary::after{content:'▾';float:right;color:var(--muted)}
+.rep-more[open]>summary::after{content:'▴'}
+.rep-more .rep-grid{padding:0 10px 10px}
+[data-theme="dark"] .spd-b i{background:var(--sel-soft)}
+[data-theme="dark"] .spd-b.best i{background:var(--amber)}
+[data-theme="dark"] .txr .cash-av,[data-theme="dark"] .txtag.paid{background:var(--sel-soft);color:var(--amber)}
+[data-theme="dark"] .home-actions .outline{border-color:var(--line);color:var(--ink)}
+html.phone .cam-panel .cam-handle{order:2}
+html.phone .cam-panel .cams-empty{order:1}

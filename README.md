@@ -107,6 +107,7 @@ node --disable-warning=ExperimentalWarning --test desktop/test/online.test.js de
 cd offline && node test/online.js                                               # the real page in Chrome
 cd offline && node test/productcam.js                                           # the product camera in Chrome
 cd offline && node test/saleitems.js                                            # the sale line-item cards in Chrome
+cd offline && node test/homekhata.js                                            # Home / Khata / Reports reorganisation in Chrome
 ```
 
 Both use a stand-in licence server (`offline/test/mock-licence-server.js`) and a throw-away key. A test

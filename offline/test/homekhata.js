@@ -1,0 +1,150 @@
+#!/usr/bin/env node
+/*
+ * The 1.9.0 reorganisation in Chrome as a phone (390px): the Home | Khata | Sell | Reports | More bar,
+ * the Home today-summary + entries + collapsible camera, the Sell Cash/Baki toggle (a partly-paid baki
+ * sale leaves the right remaining baki), the Khata credit screen, the reorganised Reports, and More → Customers.
+ *
+ *   node test/homekhata.js
+ */
+'use strict';
+const { chromium } = require('../../desktop/node_modules/playwright-core');
+const { execFileSync } = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path');
+const { startMockServer } = require('./mock-licence-server');
+
+const OUT = path.join(__dirname, 'out'); fs.mkdirSync(OUT, { recursive: true });
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fl-hk-'));
+const step = (m) => console.log(`\n▶ ${m}`);
+const ok = (m) => console.log(`  ✓ ${m}`);
+const must = (c, m) => { if (!c) throw new Error('FAILED: ' + m); ok(m); };
+
+async function main() {
+  const srv = await startMockServer();
+  srv.addShop({ phone: '01711000001', password: 'start-1234', name: 'Karim Store', ownerName: 'Karim', plan: 'basic', days: 200, maxDevices: 5 });
+  const cfg = path.join(TMP, 'c.json'); fs.writeFileSync(cfg, JSON.stringify({ serverUrl: srv.url, licencePublicKey: srv.publicKey }));
+  execFileSync(process.execPath, [path.join(__dirname, '..', 'build.js')], { stdio: 'inherit', env: { ...process.env, FL_ONLINE_TEST_CONFIG: cfg } });
+  const APP = path.join(TMP, 'a.htm'); fs.copyFileSync(path.join(__dirname, '..', 'dist', 'FaceLedgerOnline-test.htm'), APP);
+
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, permissions: ['camera'],
+    userAgent: 'Mozilla/5.0 (Linux; Android 13; SM-A145F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36' });
+  const p = await ctx.newPage();
+  const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+  p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|rec_not_supported/.test(m.text())) errs.push(m.text()); });
+  p.on('dialog', (d) => d.accept());
+  const shot = (n) => p.screenshot({ path: path.join(OUT, n + '.png') });
+  const home = () => p.waitForFunction(() => { const v = document.querySelector('#v-counter'); return v && !v.classList.contains('hidden') && v.querySelector('.home'); }, null, { timeout: 30000 });
+  const fits = async (label, sel) => {
+    const bad = await p.evaluate((s) => { const out = []; for (const el of document.querySelectorAll(s)) { const r = el.getBoundingClientRect(); if (r.width && r.height && (r.right > innerWidth + 1 || r.left < -1)) out.push(el.className || el.tagName); } return out.slice(0, 4); }, sel);
+    must(bad.length === 0, `${label}: nothing cut off at 390px${bad.length ? ' — ' + bad.join(', ') : ''}`);
+  };
+
+  await p.goto('file://' + APP);
+  await p.waitForSelector('#obNew', { timeout: 60000 });
+  await p.evaluate(async () => {
+    await window.fl.call('local.set', { lang: 'en' });
+    await window.fl.call('activation.activate', { phone: '01711000001', password: 'start-1234', deviceName: 'T' });
+    await window.fl.call('auth.setupOwner', { name: 'Karim', pin: '1234', shopName: 'Karim Store' });
+    window.__a = (await window.fl.call('svc.createCustomer', { name: 'Shirin Akter', phone: '01822000002' })).id;
+    await window.fl.call('svc.saveProduct', { name: 'Rice 1kg', price: 6000, unit: 'kg' });
+    await window.fl.call('svc.createSale', { customerId: 'cash-sale', items: [{ name: 'Rice 1kg', qty: 2, price: 6000 }], paid: 12000, method: 'cash' });
+  });
+  await home();
+  await p.waitForTimeout(400);
+
+  step('the five-slot navigation with a raised Sell button');
+  const nav = await p.$$eval('#nav button', (bs) => bs.map((b) => (b.dataset.tab || (b.classList.contains('sellfab') ? 'sell' : '?')) + ':' + b.querySelector('.nl').textContent.trim()));
+  must(nav.join(' | ') === 'counter:Home | khata:Khata | sell:Sell | reports:Reports | settings:More', 'Home | Khata | Sell | Reports | More: ' + nav.join(' | '));
+  must(await p.$('#nav .sellfab[data-sell]'), 'the centre Sell is a button, not a tab');
+
+  step('Home: today summary, three tiles, actions, entries, collapsed camera');
+  must(/120/.test(await p.textContent('.ts-hero')) && /1 sales/.test(await p.textContent('.ts-hero')), 'Today’s sales ৳240 · 1 sales');
+  const tiles = await p.$$eval('.ts-tile', (ts) => ts.map((t) => t.querySelector('span').textContent + '=' + t.querySelector('b').textContent));
+  must(tiles.join() === 'Cash in=৳ 120,Baki given=৳ 0,Collected=৳ 0', 'three tiles: Cash in / Baki given / Collected — ' + tiles.join(' '));
+  must(!!(await p.$('#homeSell')) && !!(await p.$('#homeReceive')), 'New sale + Receive baki actions');
+  must((await p.$$eval('#todayTx .txr', (r) => r.length)) === 1 && !!(await p.$('#todayTx .txtag.cash')), 'Today’s entries shows the cash sale, tagged Cash');
+  must(await p.$eval('#camPanel', (e) => e.classList.contains('collapsed')) && !(await p.$eval('#camSlim', (e) => e.classList.contains('hidden'))), 'the camera starts collapsed, with the "Camera is off" slim bar');
+  await fits('Home', '.home *');
+  await shot('hk-01-home');
+
+  step('the camera turns on when pulled down and the choice is remembered');
+  await p.click('#camSlim');
+  await p.waitForFunction(() => { const e = document.querySelector('#camPanel'); return e && !e.classList.contains('collapsed'); }, null, { timeout: 8000 });
+  must(await p.evaluate(() => localStorage.getItem('fl.homeCam') === 'on'), 'turning it on is saved per device');
+  await p.click('#camHandle');
+  await p.waitForFunction(() => document.querySelector('#camPanel').classList.contains('collapsed'));
+  must(await p.evaluate(() => localStorage.getItem('fl.homeCam') === 'off'), 'and turning it off again is saved');
+
+  step('Sell: Cash is the default; a partly-paid Baki sale leaves the right remaining baki');
+  await p.click('#nav [data-sell]');
+  await p.waitForSelector('#dlg[open] .sale-mode');
+  must(!!(await p.$('#saleMode [data-m=cash].on')) && await p.$eval('#saleCust', (e) => e.classList.contains('hidden')), 'opens in Cash mode, no customer shown');
+  await p.click('#saleMode [data-m=baki]');
+  await p.waitForSelector('.sc-pick');
+  must((await p.textContent('#paidLab')) === 'Paid now' && (await p.textContent('#sDueL')) === 'Remaining baki', 'Baki mode: "Paid now" and "Remaining baki"');
+  await p.fill('.sc-pick #scSearch', 'Shirin'); await p.waitForSelector('.sc-item[data-cid]');
+  await p.click('.sc-item[data-cid]');
+  await p.waitForSelector('.sc-strip');
+  must(/Shirin Akter/.test(await p.textContent('.sc-strip')), 'the chosen customer shows in the strip with a "Not him?" link');
+  await fits('Sell (baki)', '#dlg .sale-mode, #dlg .sale-cust *, #dlg .qsbar *');
+  await p.fill('#rows .nm', 'Rice 1kg'); await p.dispatchEvent('#rows .nm', 'change');
+  await p.fill('#rows .qt', '3');
+  await p.waitForFunction(() => /180/.test(document.querySelector('#sTotal').textContent));
+  await p.fill('#dlg input[name=paid]', '50');
+  await p.waitForFunction(() => /130/.test(document.querySelector('#sDue').textContent));
+  must(await p.$eval('#sDue', (e) => e.classList.contains('plus')), 'remaining baki ৳130 shown in red');
+  await shot('hk-02-sell-baki');
+  await p.click('#dlg button[type=submit]');
+  await p.waitForFunction(() => !document.querySelector('#dlg[open]'), null, { timeout: 10000 });
+  must((await p.evaluate(async () => (await window.fl.call('svc.listCustomers')).find((c) => c.name === 'Shirin Akter').due)) === 13000, 'the baki sale added ৳130 to Shirin’s account');
+
+  step('Khata: total baki, the owing customer, Receive, and dues by age');
+  await p.click('#nav [data-tab=khata]');
+  await p.waitForSelector('.khata');
+  must(/130/.test(await p.textContent('.kh-hero')) && /1 customers owe/.test(await p.textContent('.kh-hero')), 'Total baki ৳130 · 1 customers owe');
+  must((await p.$$eval('.kh-card', (c) => c.length)) === 1 && /Shirin Akter/.test(await p.textContent('.kh-card')) && /never paid/.test(await p.textContent('.kh-card')), 'the owing customer card: name, "never paid", due');
+  must(!!(await p.$('.kh-card [data-rpay]')) && !!(await p.$('.kh-card [data-rcall]')) && !!(await p.$('.kh-card [data-rsms]')), 'Receive / Call / Message on the card');
+  must(/0–30 days/.test(await p.textContent('.kh-aging')) && /130/.test(await p.textContent('.kh-aging')), 'Dues by age: ৳130 in 0–30 days');
+  await fits('Khata', '.khata .kh-hero *, .khata .kh-tools *, .kh-card *');
+  await shot('hk-03-khata');
+  // receive a payment from the Khata card
+  await p.click('.kh-card [data-rpay]');
+  await p.waitForSelector('#dlg[open] input[name=amount]');
+  await p.click('#dlg button[type=submit]');
+  await p.waitForFunction(() => !document.querySelector('#dlg[open]'), null, { timeout: 10000 });
+  must((await p.evaluate(async () => (await window.fl.call('svc.listCustomers')).find((c) => c.name === 'Shirin Akter').due)) === 0, 'Receive cleared the baki');
+
+  step('Reports: period chips, sales hero + split, tiles, Khata note, More details');
+  await p.click('#nav [data-tab=reports]');
+  await p.waitForSelector('.rep-sales');
+  const chips = await p.$$eval('.rep-periods button', (b) => b.map((x) => x.textContent.trim()));
+  must(chips.slice(0, 4).join() === 'Today,Yesterday,Last 7 days,This month', 'period chips: Today / Yesterday / Last 7 days / This month');
+  must(!!(await p.$('.rep-sales .split')) && /Cash/.test(await p.textContent('.split-key')) && /Baki/.test(await p.textContent('.split-key')), 'sales hero with a cash/credit split bar');
+  const cards = await p.$$eval('.cards .stat span', (s) => s.map((x) => x.textContent));
+  must(['Cash collected', 'Total due now', 'Due received', 'Sold on credit', 'Customers recognised'].every((x) => cards.includes(x)), 'tiles: ' + cards.join(', '));
+  must(!!(await p.$('.rep-note')) && /Khata/.test(await p.textContent('.rep-note')), 'a note card links to Khata');
+  const more = await p.$('details.rep-more');
+  must(more && !(await p.$eval('details.rep-more', (e) => e.open)), 'a "More details" section, collapsed by default');
+  await p.click('details.rep-more summary');
+  must(await p.$eval('details.rep-more', (e) => e.open) && /Cash book/.test(await p.textContent('.rep-more')), 'it opens to reveal the cash book etc.');
+  must(!(await p.$('.debtors')) && !(await p.$('.rep-grid .debt-row')), 'the who-owes lists are no longer duplicated in Reports');
+  await fits('Reports', '.rep-sales *, .cards *, .rep-note, .rep-more > summary');
+  await shot('hk-04-reports');
+  await p.click('.rep-note');
+  await p.waitForSelector('.khata');
+  ok('the Khata note jumps to the Khata tab');
+
+  step('More holds the setup sections and a Customers entry');
+  await p.click('#nav [data-tab=settings]');
+  await p.waitForSelector('.snav [data-st=customers]');
+  const sset = await p.$$eval('.snav [data-st]', (b) => b.map((x) => x.dataset.st));
+  must(['customers', 'products', 'staff', 'sms', 'backup', 'shop'].every((x) => sset.includes(x)), 'More lists Customers plus the setup sections: ' + sset.join(', '));
+  await p.click('.snav [data-st=customers]');
+  await p.waitForFunction(() => { const v = document.querySelector('#v-customers'); return v && !v.classList.contains('hidden'); }, null, { timeout: 8000 });
+  must(/Shirin Akter/.test(await p.textContent('#v-customers')), 'More → Customers opens the full customer list');
+
+  must(errs.length === 0, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
+  await browser.close(); await srv.close();
+  console.log('\nALL HOME / KHATA / REPORTS CHECKS PASSED');
+}
+main().catch((e) => { console.error('\n' + (e.stack || e)); process.exit(1); });
