@@ -474,3 +474,67 @@ test('the licence signature is checked once per licence, and again when the stor
   } finally { licence.verify = real; }
   await srv.close();
 });
+
+test('account profile: owner reads and updates shop name, owner name, address, extra contact on the server', async () => {
+  const { srv, make } = await setup();
+  const pc = make();
+  await login(pc);
+  await ownerIn(pc);
+  // read: starts from the account, address/extra empty
+  let pr = await pc.call('account.profile');
+  assert.equal(pr.editable, true);
+  assert.equal(pr.phone, PHONE);
+  assert.equal(pr.address, ''); assert.equal(pr.extraPhone, '');
+  // update all four fields
+  pr = await pc.call('account.saveProfile', { shopName: 'Karim Super Store', ownerName: 'Karim Uddin', address: '12 Market Road, Mirpur', extraPhone: '01511-222333' });
+  assert.equal(pr.shopName, 'Karim Super Store');
+  assert.equal(pr.ownerName, 'Karim Uddin');
+  assert.equal(pr.address, '12 Market Road, Mirpur');
+  assert.equal(pr.extraPhone, '01511-222333');
+  // stored locally and reflected in app state
+  const st = pc.be.appState();
+  assert.equal(st.shop.name, 'Karim Super Store');
+  assert.equal(st.account.ownerName, 'Karim Uddin');
+  assert.equal(st.account.address, '12 Market Road, Mirpur');
+  assert.equal(st.account.extraPhone, '01511-222333');
+  assert.equal((await pc.call('svc.getSettings')).shop.name, 'Karim Super Store', 'receipts use the new shop name');
+  // persisted on the server: a fresh login on another device sees them
+  const other = make();
+  await login(other);
+  const st2 = other.be.appState();
+  assert.equal(st2.shop.name, 'Karim Super Store');
+  assert.equal(st2.account.address, '12 Market Road, Mirpur');
+  assert.equal(st2.account.extraPhone, '01511-222333');
+  // the request carries only the editable fields, with the device token
+  const req = srv.requests.filter((r) => r.path === '/api/v1/profile').find((r) => r.body.shopName);
+  assert.deepEqual(Object.keys(req.body).sort(), ['address', 'extraPhone', 'ownerName', 'shopName']);
+  assert.match(req.headers.authorization, /^Bearer .+/);
+  // empty shop name / owner name are refused before sending
+  await assert.rejects(pc.call('account.saveProfile', { shopName: '  ' }), (e) => e.code === 'invalid');
+  await assert.rejects(pc.call('account.saveProfile', { ownerName: '' }), (e) => e.code === 'invalid');
+  await srv.close();
+});
+
+test('account profile: only the owner can change it; a server without the endpoint degrades gracefully', async () => {
+  const { srv, make } = await setup();
+  const pc = make();
+  await login(pc);
+  // not signed in with a PIN yet -> saving is refused
+  await assert.rejects(pc.call('account.saveProfile', { address: 'x' }), (e) => e.code === 'forbidden');
+  await ownerIn(pc);
+  // a server that has no profile endpoint: read falls back to the account, marked not editable; saving reports not_supported
+  srv.setNoProfile(true);
+  const pr = await pc.call('account.profile');
+  assert.equal(pr.editable, false);
+  assert.equal(pr.shopName, 'Test Shop'); // still shows what we know
+  assert.equal(pr.phone, PHONE);
+  await assert.rejects(pc.call('account.saveProfile', { address: 'y' }), (e) => e.code === 'not_supported');
+  srv.setNoProfile(false);
+  // the login number, plan and subscription are never changed through this call
+  const before = pc.be.appState();
+  await pc.call('account.saveProfile', { shopName: 'Renamed' });
+  const after = pc.be.appState();
+  assert.equal(after.account.phone, before.account.phone);
+  assert.equal(after.licence.plan, before.licence.plan);
+  await srv.close();
+});

@@ -43,7 +43,7 @@ async function startMockServer({ now = () => Date.now() } = {}) {
   let offline = false; // true: drop connections, like no internet
   const signup = { on: true, days: 14, plan: 'basic', limit: false }; // self sign-up settings (the admin page's)
   const usedInstalls = new Set();
-  let noLogout = false;
+  let noLogout = false, noProfile = false;
 
   const sign = (payload, key = privateKey) => ({ payload, sig: crypto.sign(null, Buffer.from(canonical(payload)), key).toString('base64') });
   function makeLicence(shop, deviceId) {
@@ -72,7 +72,7 @@ async function startMockServer({ now = () => Date.now() } = {}) {
     shop.fails = 0; shop.failUntil = 0;
     return shop;
   }
-  const shopInfo = (shop) => ({ id: shop.id, code: shop.code, name: shop.name, ownerName: shop.ownerName, phone: shop.phone });
+  const shopInfo = (shop) => ({ id: shop.id, code: shop.code, name: shop.name, ownerName: shop.ownerName, phone: shop.phone, address: shop.address || '', extraPhone: shop.extraPhone || '' });
   const deviceOf = (req) => { const m = /^Bearer (.+)$/.exec(req.headers.authorization || ''); return m ? devices.get(m[1]) : null; };
 
   const server = http.createServer((req, res) => {
@@ -125,6 +125,17 @@ async function startMockServer({ now = () => Date.now() } = {}) {
         devices.set(token, { id: deviceId, shop, revoked: false, name: String(body.deviceName || 'Device').slice(0, 80), appVersion: body.appVersion });
         return send(res, 200, { deviceId, token, shop: shopInfo(shop), licence: makeLicence(shop, deviceId), publicKey: rawPub, trialDays: signup.days });
       }
+      if (path === '/api/v1/profile' && req.method === 'POST') {
+        if (noProfile) return fail(res, 404, 'not_supported', 'Not available on this server');
+        const d = deviceOf(req);
+        if (!d || d.revoked) return fail(res, 401, 'device_revoked', 'This device was removed from the shop account.');
+        const shop = d.shop;
+        if (body.shopName != null) { const v = String(body.shopName).trim().slice(0, 120); if (!v) return fail(res, 400, 'invalid', 'Enter the shop name.'); shop.name = v; }
+        if (body.ownerName != null) { const v = String(body.ownerName).trim().slice(0, 80); if (!v) return fail(res, 400, 'invalid', 'Enter your name.'); shop.ownerName = v; }
+        if (body.address != null) shop.address = String(body.address).trim().slice(0, 200);
+        if (body.extraPhone != null) shop.extraPhone = String(body.extraPhone).trim().slice(0, 20);
+        return send(res, 200, { shopName: shop.name, ownerName: shop.ownerName || '', phone: shop.phone, address: shop.address || '', extraPhone: shop.extraPhone || '', plan: shop.plan, validUntil: shop.validUntil, suspended: !!shop.suspended });
+      }
       if (path === '/api/v1/logout' && req.method === 'POST') {
         const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
         if (noLogout) return fail(res, 404, 'not_found', 'Unknown route'); // an older server without this route
@@ -170,6 +181,7 @@ async function startMockServer({ now = () => Date.now() } = {}) {
       return shop;
     },
     setNoLogout(v) { noLogout = !!v; },
+    setNoProfile(v) { noProfile = !!v; },
     devicesOf: (shop) => [...devices.values()].filter((d) => d.shop === shop),
     revokeAll(shop) { for (const d of devices.values()) if (d.shop === shop) d.revoked = true; },
     setRelease(r) { release = r; },

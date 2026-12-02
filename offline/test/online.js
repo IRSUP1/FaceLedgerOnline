@@ -314,12 +314,38 @@ async function main() {
   must(Z.errs.length === 0, 'no page errors: ' + JSON.stringify(Z.errs.slice(0, 3)));
   await Z.ctx.close();
 
-  step('log out, then number + password -> PIN -> app');
+  step('Account section: view the account data');
   await p.click('#nav [data-tab=settings]');
-  await p.waitForSelector('[data-st=about]');
-  must((await text('#abPhone')) === '01811-223344', 'About shows the login number');
-  must(await p.$eval('#v-settings a[href^="tel:"]', (a) => a.getAttribute('href')) === SUPPORT, 'the support number in Settings opens the dialer');
-  await p.click('#abLogout');
+  await p.waitForSelector('[data-st=account]');
+  await p.click('[data-st=account]');
+  await p.waitForSelector('#acLogout');
+  const acctText = () => text('#v-settings');
+  let txt = await acctText();
+  must(/Rahim Store/.test(txt) && /Rahim/.test(txt) && /01811-223344/.test(txt), 'Account shows shop name, owner and login number');
+  must(await p.$eval('#v-settings a[href^="tel:"]', (a) => a.getAttribute('href')) === SUPPORT, 'the support number in the Account section opens the dialer');
+  must(/To change it, call/i.test(await text('#v-settings')), 'a note says the login number is changed by calling support');
+  await fits(p, 'account section'); await shot(p, 'online-14a-account');
+
+  step('Account section: edit shop name, owner name, address and extra contact');
+  await p.click('#acEdit');
+  await p.waitForSelector('#dlg[open] input[name=shopName]');
+  await p.fill('#dlg input[name=shopName]', 'Rahim Super Store');
+  await p.fill('#dlg input[name=ownerName]', 'Rahim Uddin');
+  await p.fill('#dlg input[name=extraPhone]', '01511-222333');
+  await p.fill('#dlg textarea[name=address]', '12 Market Road, Mirpur');
+  await fits(p, 'edit account dialog'); await shot(p, 'online-14b-account-edit');
+  await p.click('#dlg button.primary');
+  await p.waitForFunction(() => !document.querySelector('#dlg').open, null, { timeout: 10000 });
+  await p.waitForFunction(() => /Rahim Super Store/.test(document.querySelector('#v-settings').textContent), null, { timeout: 8000 });
+  txt = await acctText();
+  must(/Rahim Super Store/.test(txt) && /Rahim Uddin/.test(txt) && /12 Market Road, Mirpur/.test(txt), 'the edited details show in the Account section');
+  must(await p.$eval('#v-settings a[href="tel:01511-222333"]', (a) => !!a).catch(() => false), 'the extra contact number is a dialer link');
+  const preq = srv.requests.filter((x) => x.path === '/api/v1/profile').find((x) => x.body.shopName);
+  must(preq && preq.body.address === '12 Market Road, Mirpur' && preq.body.extraPhone === '01511-222333' && /^Bearer /.test(preq.headers.authorization), 'the four fields were sent to the server with the device token');
+  must(srv.shops.get('+8801811223344').address === '12 Market Road, Mirpur', 'the server stored the address');
+
+  step('log out from the Account section, then number + password -> PIN -> app');
+  await p.click('#acLogout');
   await p.waitForSelector('#dlg[open]');
   must(/01811-223344/.test(await text('#dlg')), 'the box names the number needed to log in again');
   await p.click('#dlg button.primary');
@@ -333,7 +359,7 @@ async function main() {
   ok('number + password -> the existing PIN is asked (no new PIN) -> the app');
 
   step('one phone, one shop: another shop\'s number is refused on a phone that holds records');
-  await p.click('#nav [data-tab=settings]'); await p.click('[data-st=about]'); await p.click('#abLogout'); await p.click('#dlg button.primary');
+  await p.click('#nav [data-tab=settings]'); await p.click('[data-st=account]'); await p.waitForSelector('#acLogout'); await p.click('#acLogout'); await p.click('#dlg button.primary');
   await p.waitForSelector('#obLogin');
   await p.click('#obLogin');
   const sentBefore = srv.requests.length;
@@ -361,14 +387,15 @@ async function main() {
 
   step('a basic-plan shop cannot open standard or pro features');
   await p.click('#nav [data-tab=settings]');
-  await p.waitForSelector('[data-st=about]');
+  await p.waitForSelector('[data-st=account]');
   const tabs = () => p.$$eval('[data-st]', (els) => els.map((e) => e.dataset.st));
   let tl = await tabs();
   must(!tl.includes('products') && !tl.includes('suppliers'), 'basic: Products and Suppliers (inventory) are not offered');
-  must(/Basic/.test(await text('#v-settings')), 'About shows the Basic plan');
+  await p.click('[data-st=account]'); await p.waitForSelector('#acLogout');
+  must(/Basic/.test(await text('#v-settings')), 'the Account section shows the Basic plan');
   await shot(p, 'online-14-about');
   shop.plan = 'standard';
-  await p.click('#syncNow');
+  await syncNow();
   await p.waitForFunction(() => window.fl.call('app.state').then((s) => s.licence.features.inventory === true), null, { timeout: 10000 });
   must(!(await state()).licence.features.analytics, 'standard: inventory opens, analytics stays locked');
   shop.plan = 'pro';
@@ -392,7 +419,7 @@ async function main() {
   const hosts = [...new Set(A.net.map((x) => new URL(x.url).origin))];
   must(hosts.length === 1 && hosts[0] === srv.url, 'the page talked to the licence server only: ' + hosts.join(', '));
   const paths = [...new Set(srv.requests.map((x) => x.path))].sort();
-  must(paths.join(' ') === '/api/v1/activate /api/v1/logout /api/v1/phone-check /api/v1/signup /api/v1/sync', 'only login, logout, number check, sign-up and check-in were called: ' + paths.join(' '));
+  must(paths.join(' ') === '/api/v1/activate /api/v1/logout /api/v1/phone-check /api/v1/profile /api/v1/signup /api/v1/sync', 'only account endpoints (login, logout, number check, profile, sign-up, check-in) were called: ' + paths.join(' '));
   const syncs = srv.requests.filter((x) => x.path === '/api/v1/sync');
   must(syncs.length > 0 && syncs.every((x) => Array.isArray(x.body.changes) && x.body.changes.length === 0), `all ${syncs.length} check-ins sent "changes": []`);
   must(!/Secretcustomer|Secretrice|01912/.test(srv.requests.map((x) => x.raw).join('\n')), 'no customer or sale data left the page in any request');
@@ -416,10 +443,11 @@ async function main() {
   await p.waitForFunction(() => !/Subscription/.test(document.querySelector('#banners').textContent), null, { timeout: 8000 });
   must((await state()).licence.state === 'active', 'renewed on the server: active again at the next check-in');
 
-  step('change password (Settings > About)');
+  step('change password (Settings > Account)');
   await p.click('#nav [data-tab=settings]');
-  await p.click('[data-st=about]');
-  await p.click('#abPass');
+  await p.click('[data-st=account]');
+  await p.waitForSelector('#acPass');
+  await p.click('#acPass');
   await p.waitForSelector('dialog input[name=cur]');
   must(!(await p.$('dialog input[name=email]')) && /01711-000001/.test(await text('#dlg')), 'no email box; it names the login number');
   const change = async (cur, next, next2) => {
@@ -442,7 +470,7 @@ async function main() {
   await dl.saveAs(BACKUP);
   ok('backup saved: ' + dl.suggestedFilename());
   const devA = (await state()).deviceId;
-  await p.click('[data-st=about]');
+  await p.click('[data-st=about]'); // About has the "Sync now" button used next
 
   step('a removed device is logged out at the next check-in');
   srv.revokeAll(shop);

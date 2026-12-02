@@ -53,7 +53,10 @@ The licence server is already live and is **not** part of this repository:
   without a check-in (warning 5 days before); read-only when suspended. Setting the device's date back
   does not stretch a licence.
 - **Plans:** `basic`, `standard`, `pro`. The licence's `features` decide what the screens offer.
-- **Change password:** Settings → About → Change password (owner only, 6 or more letters or numbers).
+- **Account section** (Settings → Account): shows the shop name, owner name, login number, extra contact,
+  address, plan and subscription. The owner can edit the shop name, owner name, address and extra contact,
+  and change the password (enter the current one, then the new one). These profile fields are kept on the
+  server account (shown in admin, survive reinstall); the login number is changed only by calling support.
 - **Backups stay within one account:** a backup can be restored only into the shop account that made
   it (matched by the server-issued shop id, with the login number as a fallback). Restoring another
   shop's backup is refused, so one shop can never load and read another shop's customers, dues or faces.

@@ -3224,13 +3224,14 @@
 
   // ---------- settings ----------
   function settingsTabs() {
-    const tabs = [['about', 'set_about', true], ['shop', 'set_shop', can('settings.manage')], ['products', 'set_products', can('product.manage') && hasFeature('inventory')], ['suppliers', 'set_suppliers', can('product.manage') && hasFeature('inventory')], ['cameras', 'set_cameras', can('cameras.manage')], ['recognition', 'set_recognition', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
+    const tabs = [['account', 'set_account', isOnline()], ['about', 'set_about', true], ['shop', 'set_shop', can('settings.manage')], ['products', 'set_products', can('product.manage') && hasFeature('inventory')], ['suppliers', 'set_suppliers', can('product.manage') && hasFeature('inventory')], ['cameras', 'set_cameras', can('cameras.manage')], ['recognition', 'set_recognition', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
       ['staff', 'set_staff', can('staff.manage')], ['sms', 'set_sms', can('settings.manage')], ['printer', 'set_printer', can('cameras.manage')], ['backup', 'set_backup', can('backup.manage')], ['activity', 'set_activity', can('settings.manage')]];
     return tabs.filter((x) => x[2]);
   }
   // thin outline icons for the settings menu (drawn in the text colour)
   const sIcon = (d) => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const SET_ICON = {
+    account: sIcon('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.6-3.6 3.3-5.6 7-5.6s6.4 2 7 5.6"/>'),
     about: sIcon('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6v.1"/>'),
     shop: sIcon('<path d="M4 9.5 5.2 4h13.6L20 9.5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 12v8h13v-8"/><path d="M10 20v-4.5h4V20"/>'),
     products: sIcon('<path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="m4 7 8 4 8-4"/><path d="M12 11v10"/><path d="m8 5 8 4"/>'),
@@ -3261,7 +3262,7 @@
       bar.onclick = () => { S.settingsOpen = false; renderSettings(); };
       body.before(bar);
     }
-    const fn = { about: setAbout, shop: setShop, products: setProducts, suppliers: setSuppliers, cameras: setCameras, background: setBackground, recordings: setRecordings, recognition: setRecognition, privacy: setPrivacy, fingerprint: setFingerprint, staff: setStaff, sms: setSms, printer: setPrinter, backup: setBackup, activity: setActivity }[S.settingsTab];
+    const fn = { account: setAccount, about: setAbout, shop: setShop, products: setProducts, suppliers: setSuppliers, cameras: setCameras, background: setBackground, recordings: setRecordings, recognition: setRecognition, privacy: setPrivacy, fingerprint: setFingerprint, staff: setStaff, sms: setSms, printer: setPrinter, backup: setBackup, activity: setActivity }[S.settingsTab];
     try { await fn(body); } catch (e) { body.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
   }
   // ---------- phone app: keep running in the background ----------
@@ -3303,6 +3304,75 @@
   // quiet: a save the app makes by itself (no "Saved" message the owner did not ask for)
   const saveLocal = async (patch, quiet) => { const t0 = performance.now(); S.app.local = await call('local.set', patch); if (window.__flTraceAdd) window.__flTraceAdd('saveLocal:' + Object.keys(patch).join(','), t0); if (!quiet) toast(t('saved')); };
 
+  // FaceLedger Online: the owner logs this device out of the shop account
+  function logoutAccountDialog() {
+    const a = S.app;
+    openDialog({
+      html: `<h2>${t('acc_logout')}</h2><p>${t('acc_logout_body', { n: `<b>${fmtPhone((a.account || {}).phone)}</b>` })}</p>${foot(t('acc_logout'))}`,
+      async onSubmit() { try { await call('account.logout', {}, { quiet: true }); } catch (err) { throw new Error(authMsg(err)); } S.auth = null; S.accProfile = null; await refreshState(); },
+    });
+  }
+  // FaceLedger Online: edit the account details the server keeps (shop name, owner name, address, extra contact)
+  function editProfileDialog() {
+    const acc = S.app.account || {}, shopName = (S.app.shop || {}).name || '';
+    openDialog({
+      html: `<h2>${t('acc_edit')}</h2>
+        <label>${t('ob_shop')}<input name="shopName" maxlength="120" autocomplete="organization" value="${esc(shopName)}"></label>
+        <label>${t('ob_owner')}<input name="ownerName" maxlength="80" autocomplete="name" value="${esc(acc.ownerName || '')}"></label>
+        <label>${t('acc_extra')}<input name="extraPhone" type="tel" inputmode="tel" maxlength="20" autocomplete="off" placeholder="${esc(t('acc_extra_ph'))}" value="${esc(acc.extraPhone || '')}"></label>
+        <label>${t('acc_address')}<textarea name="address" maxlength="200" rows="3" placeholder="${esc(t('acc_address_ph'))}">${esc(acc.address || '')}</textarea></label>
+        ${foot(t('acc_save'))}`,
+      async onSubmit(f) {
+        const er = (m) => { throw new Error(m); };
+        $('.err', f).textContent = '';
+        if (!f.shopName.value.trim()) er(t('ob_need_shop'));
+        if (!f.ownerName.value.trim()) er(t('ob_need_owner'));
+        let pr;
+        try {
+          pr = await call('account.saveProfile', { shopName: f.shopName.value, ownerName: f.ownerName.value, address: f.address.value, extraPhone: f.extraPhone.value }, { quiet: true });
+        } catch (err) {
+          if (err.code === 'not_supported' || err.status === 404) er(t('acc_save_unsupported'));
+          if (!err.status) er(t('acc_save_offline'));
+          er(authMsg(err));
+        }
+        S.accProfile = pr; S.accProfileAt = Date.now();
+        toast(t('acc_saved'));
+        if (S.tab === 'settings' && S.settingsTab === 'account') renderSettings(); // show the new values (route does not re-render an unchanged view)
+      },
+    });
+  }
+  async function setAccount(body) {
+    const a = S.app, L = a.licence || {}, acc = a.account || {};
+    const owner = !!(a.me && a.me.role === 'owner');
+    const date = (ms) => fmtDate(ms, { day: 'numeric', month: 'long', year: 'numeric' });
+    const line = (v) => (v ? esc(v) : '—');
+    body.innerHTML = `<h2>${t('set_account')}</h2>
+      <div class="kv">
+        <div>${t('ob_shop')}</div><div><b>${line((a.shop || {}).name)}</b>${(a.shop || {}).code ? ' · ' + esc(a.shop.code) : ''}</div>
+        <div>${t('ob_owner')}</div><div>${line(acc.ownerName)}</div>
+        <div>${t('about_account')}</div><div>${line(fmtPhone(acc.phone))}</div>
+        <div>${t('acc_extra')}</div><div>${acc.extraPhone ? `<a href="tel:${esc(acc.extraPhone)}">${esc(acc.extraPhone)}</a>` : '—'}</div>
+        <div>${t('acc_address')}</div><div>${acc.address ? esc(acc.address) : '—'}</div>
+        <div>${t('about_plan')}</div><div><b>${t('plan_' + (L.tierName || 'basic'))}</b></div>
+        <div>${t('about_valid')}</div><div><b>${L.validUntil ? date(L.validUntil) : '—'}</b> ${L.daysLeft != null && L.state === 'active' ? '(' + t('lic_days', { n: L.daysLeft }) + ')' : ''}</div>
+      </div>
+      <p class="muted"><small>${t('acc_login_note', { n: `<a href="tel:${SUPPORT_TEL}"><b>${SUPPORT_SHOWN}</b></a>` })}</small></p>
+      ${owner ? `<div class="actions"><button class="primary" id="acEdit">${t('acc_edit')}</button><button id="acPass">${t('cp_title')}</button></div>` : `<p class="muted">${t('acc_view_only')}</p>`}
+      <div class="actions"><button id="acLogout">${t('acc_logout')}</button></div>
+      <p class="muted"><small>${t('online_data_note')}</small></p>`;
+    if ($('#acEdit')) $('#acEdit').onclick = editProfileDialog;
+    if ($('#acPass')) $('#acPass').onclick = changePasswordDialog;
+    $('#acLogout').onclick = logoutAccountDialog;
+    // refresh from the server once (picks up a change made on another device or by support), then re-render
+    if (owner && (!S.accProfile || Date.now() - (S.accProfileAt || 0) > 30000)) {
+      fl.call('account.profile').then((pr) => {
+        S.accProfile = pr; S.accProfileAt = Date.now();
+        // app.state already carries the stored values (the handler saved them); re-render if still here
+        if (S.tab === 'settings' && S.settingsTab === 'account' && !($('#dlg') && $('#dlg').open)) renderSettings();
+      }).catch(() => {});
+    }
+  }
+
   function setAbout(body) {
     const a = S.app, L = a.licence || {}, s = a.sync || {};
     if (isOnline()) {
@@ -3310,15 +3380,12 @@
       const date = (ms) => fmtDate(ms, { day: 'numeric', month: 'long', year: 'numeric' });
       const checked = s.state === 'syncing' ? t('sync_syncing') : s.lastOk ? t('checkin_ok', { ago: ago(s.lastOk) }) : t('checkin_never');
       body.innerHTML = `<h2>${t('set_about')}</h2><div class="kv">
-        <div>${t('about_shop')}</div><div><b>${esc((a.shop || {}).name || '')}</b>${(a.shop || {}).code ? ' · ' + esc(a.shop.code) : ''}</div>
-        <div>${t('about_account')}</div><div id="abPhone">${esc(fmtPhone((a.account || {}).phone) || '—')}</div>
         <div>${t('about_plan')}</div><div><b>${t('plan_' + (L.tierName || 'basic'))}</b></div>
         <div>${t('about_valid')}</div><div><b>${L.validUntil ? date(L.validUntil) : '—'}</b> ${L.daysLeft != null && L.state === 'active' ? '(' + t('lic_days', { n: L.daysLeft }) + ')' : ''}</div>
         <div>${t('about_checkin')}</div><div id="abChecked">${esc(checked)}${s.error && s.state !== 'ok' && s.state !== 'syncing' ? `<br><small class="err">${esc(s.state === 'offline' ? t('checkin_offline') : s.error)}</small>` : ''}</div>
         <div>${t('about_version', { v: '' })}</div><div>${esc(a.version)}</div></div>
-        <br><div class="actions"><button class="primary" id="syncNow">${t('sync_now')}</button>${owner && (a.account || {}).phone ? `<button id="abPass">${t('cp_title')}</button>` : ''}${NATIVE ? `<button id="abUpd">${t('check_updates')}</button>` : ''}${owner ? `<button id="abLogout">${t('acc_logout')}</button>` : ''}</div>
-        <p class="muted"><small>${t('online_data_note')}</small></p>
-        <p class="muted"><small>${t('ob_help', { n: `<a href="tel:${SUPPORT_TEL}"><b>${SUPPORT_SHOWN}</b></a>` })}</small></p>
+        <br><div class="actions"><button class="primary" id="syncNow">${t('sync_now')}</button>${NATIVE ? `<button id="abUpd">${t('check_updates')}</button>` : ''}</div>
+        <p class="muted"><small>${t('acc_in_account', { a: t('set_account') })}</small></p>
         <div class="grid2"><label>${t('lang')}<select id="langSel"><option value="bn">বাংলা</option><option value="en">English</option></select></label>
         <label>${t('theme')}<select id="themeSel"><option value="light">${t('theme_light')}</option><option value="dark">${t('theme_dark')}</option><option value="auto">${t('theme_auto')}</option></select></label></div>`;
       $('#syncNow').onclick = async (e) => {
@@ -3329,11 +3396,6 @@
         toast(st && st.state === 'ok' ? t('checkin_done') : t('checkin_offline'), st && st.state === 'ok' ? undefined : 'bad');
         renderSyncPill(); renderBanners(); renderSettings();
       };
-      if ($('#abPass')) $('#abPass').onclick = changePasswordDialog;
-      if ($('#abLogout')) $('#abLogout').onclick = () => openDialog({
-        html: `<h2>${t('acc_logout')}</h2><p>${t('acc_logout_body', { n: `<b>${fmtPhone((a.account || {}).phone)}</b>` })}</p>${foot(t('acc_logout'))}`,
-        async onSubmit() { try { await call('account.logout', {}, { quiet: true }); } catch (err) { throw new Error(authMsg(err)); } S.auth = null; await refreshState(); },
-      });
       if ($('#abUpd')) $('#abUpd').onclick = () => maybeCheckUpdate(true);
       $('#langSel').value = a.local.lang;
       $('#langSel').onchange = async (e) => { await fl.call('local.set', { lang: e.target.value }); };

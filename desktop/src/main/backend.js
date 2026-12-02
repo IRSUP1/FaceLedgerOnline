@@ -107,6 +107,16 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
   }
   // the server trims passwords, so the app does too: what is counted and sent is what the server compares
   const pw = (v) => String(v == null ? '' : v).trim();
+  const bad = (code, message) => Object.assign(new Error(message), { code });
+  function requireOwner(message) {
+    if (!(sess.staff && !sess.locked && sess.staff.role === 'owner')) throw bad('forbidden', message || 'Only the owner can do this');
+  }
+  // keep only the profile fields the app knows; the plan and subscription come from the signed licence, not here
+  function cleanProfile(p) {
+    const o = {};
+    for (const k of ['shopName', 'ownerName', 'phone', 'address', 'extraPhone']) if (p && p[k] != null) o[k] = String(p[k]);
+    return o;
+  }
   // the account's mobile number in its one stored form, +8801XXXXXXXXX
   function needPhone(v) {
     const p = Phone.accountBD(v);
@@ -151,6 +161,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
       online: licenceOnly, // FaceLedger Online: email login + licence from the server, data on this device only
       account: licenceOnly ? {
         phone: db.kvGet('account.phone', ''), ownerName: db.kvGet('account.ownerName', ''), signedOut: db.kvGet('account.signedOut', ''),
+        address: db.kvGet('account.address', ''), extraPhone: db.kvGet('account.extraPhone', ''),
         created: db.kvGet('account.created', null), // { trialDays } until the first PIN is saved
       } : null,
       deviceId: deviceId(),
@@ -293,9 +304,58 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     };
     // the owner logs this device out of the shop account; the shop's records stay on the device
     handlers['account.logout'] = async () => {
-      if (!(sess.staff && !sess.locked && sess.staff.role === 'owner')) throw Object.assign(new Error('Only the owner can log out of the account'), { code: 'forbidden' });
+      requireOwner('Only the owner can log out of the account');
       svc.audit('account.logout', '', {});
       return syncClient.logout();
+    };
+    // The account profile the server keeps: shop name, owner name, address, extra contact number (plus the
+    // read-only login number, plan and subscription). The shop's customers and sales are NOT part of this
+    // and never leave the device.
+    const localProfile = () => ({
+      shopName: (db.kvGet('shop') || {}).name || '',
+      ownerName: db.kvGet('account.ownerName', '') || '',
+      phone: db.kvGet('account.phone', '') || '',
+      address: db.kvGet('account.address', '') || '',
+      extraPhone: db.kvGet('account.extraPhone', '') || '',
+    });
+    function storeProfile(p) {
+      if (!p || typeof p !== 'object') return;
+      db.tx(() => {
+        if (p.ownerName != null) db.kvSet('account.ownerName', String(p.ownerName).slice(0, 80));
+        if (p.address != null) db.kvSet('account.address', String(p.address).slice(0, 200));
+        if (p.extraPhone != null) db.kvSet('account.extraPhone', String(p.extraPhone).slice(0, 20));
+        if (p.shopName != null) { const sh = db.kvGet('shop') || {}; db.kvSet('shop', { ...sh, name: String(p.shopName) }); }
+      });
+      if (p.shopName != null) { try { svc.saveSettings({ key: 'shop', value: { name: String(p.shopName) } }); } catch (e) { /* receipts keep the old name until next change */ } }
+    }
+    // read the profile; falls back to the cached copy when the server is unreachable or has no profile endpoint yet
+    handlers['account.profile'] = async () => {
+      const local = localProfile();
+      try {
+        const p = await syncClient.profile({});
+        storeProfile(p);
+        pushState();
+        return { ...local, ...cleanProfile(p), editable: true };
+      } catch (e) {
+        if (!e.status) return { ...local, editable: true, offline: true };          // no internet: show what we have
+        if (e.code === 'not_supported' || e.status === 404) return { ...local, editable: false }; // server has no profile endpoint yet
+        throw e;
+      }
+    };
+    // save the fields the owner changed
+    handlers['account.saveProfile'] = async (a) => {
+      requireOwner('Only the owner can change the account details');
+      const fields = {};
+      if (a.shopName != null) { const v = String(a.shopName).trim().slice(0, 120); if (!v) throw bad('invalid', 'Enter the shop name.'); fields.shopName = v; }
+      if (a.ownerName != null) { const v = String(a.ownerName).trim().slice(0, 80); if (!v) throw bad('invalid', 'Enter your name.'); fields.ownerName = v; }
+      if (a.address != null) fields.address = String(a.address).trim().slice(0, 200);
+      if (a.extraPhone != null) fields.extraPhone = String(a.extraPhone).trim().slice(0, 20);
+      if (!Object.keys(fields).length) return { ...localProfile(), editable: true };
+      const p = await syncClient.profile(fields);
+      storeProfile(p);
+      svc.audit('account.profile', '', { fields: Object.keys(fields).join(',') });
+      pushState();
+      return { ...localProfile(), ...cleanProfile(p), editable: true };
     };
     // app update: the server answers { build, name, notes, url, size }
     handlers['update.check'] = () => syncClient.checkUpdate();

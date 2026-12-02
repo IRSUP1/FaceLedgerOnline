@@ -124,6 +124,10 @@ class SyncClient {
         this.db.kvDel('account.signedOut');
         // a new account: the PIN screen says "Account created" (and how long the free trial is) once
         if (created) this.db.kvSet('account.created', { trialDays }); else this.db.kvDel('account.created');
+        // profile fields the server keeps (address, extra contact). Only overwrite when the server actually
+        // sent them, so a server that does not know these fields yet does not wipe a cached value.
+        if ('address' in shop) this.db.kvSet('account.address', String(shop.address || '').slice(0, 200));
+        if ('extraPhone' in shop) this.db.kvSet('account.extraPhone', String(shop.extraPhone || '').slice(0, 20));
       }
     });
     this.onLicence && this.onLicence(data.licence);
@@ -134,6 +138,16 @@ class SyncClient {
   async changePassword({ phone, password, newPassword }) {
     await this.open('/api/v1/password', { phone, password, newPassword }, 'Could not change the password');
     return { ok: true };
+  }
+
+  /**
+   * Read or update the account profile the server keeps (shop name, owner name, address, extra contact).
+   * An empty `fields` only reads. Returns the full profile the server sends back. The login number, plan
+   * and subscription are read-only here. Throws code 'not_supported' if this server has no profile endpoint.
+   */
+  async profile(fields) {
+    try { return await this.request('/api/v1/profile', fields || {}); }
+    catch (e) { if (e.code === 'device_revoked') this.signOut('revoked'); throw e; }
   }
 
   /** Ask the server for the newest app build: { build, name, notes, url, size }; build 0 = nothing newer. */
