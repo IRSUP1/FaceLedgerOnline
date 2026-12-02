@@ -39,6 +39,7 @@
     || (/Android|iPhone|iPod/i.test(navigator.userAgent) && Math.min(screen.width, screen.height) < 600));
   document.documentElement.classList.toggle('phone', PHONE);
   const ICON = {
+    eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M12 7.500 16.500 10v5L12 17.500 7.500 15v-5z" stroke-width="1.600"/><path d="M7.500 10 12 12.500l4.500-2.500M12 12.500v5" stroke-width="1.600"/></svg>',
     lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
     logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>',
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
@@ -963,6 +964,207 @@
     S.scanPause = false; applyCameras();
     if (code) { try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) { /* no vibration */ } }
     return code;
+  }
+
+  // ---------- product camera: know a packaged product by its look, no barcode ----------
+  // The shop shows the camera its own products (a few looks each); after that the camera proposes the
+  // product and one tap puts it on the bill. Everything runs on the phone (producteye.js + shared/productmatch.js).
+  const EYE = window.FLProductEye, PM = window.FLProductMatch;
+  const CAN_SEE = () => CAN_CAM_SCAN && !!EYE && !!PM && EYE.available();
+  const seeBtn = (id) => (CAN_SEE() ? `<button type="button" class="scanbtn seebtn" id="${id}" title="${t('see_camera')}" aria-label="${t('see_camera')}">${ICON.eye}<span>${t('see_short')}</span></button>` : '');
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  /** The camera screen both product-camera jobs use. Resolves null when the camera cannot be opened. */
+  async function openSeeCam(panelHtml, footHtml) {
+    S.scanPause = true; applyCameras();
+    const dlg = document.createElement('dialog');
+    dlg.className = 'scan-dlg see-dlg';
+    dlg.innerHTML = `<div class="scan-box"><video playsinline muted></video><div class="see-frame"></div><div class="see-busy">${t('see_starting')}</div></div>
+      <div class="see-panel">${panelHtml}</div><div class="scan-foot see-foot">${footHtml}</div>`;
+    document.body.appendChild(dlg);
+    dlg.showModal();
+    const video = dlg.querySelector('video'), busy = dlg.querySelector('.see-busy');
+    let stream = null, open = true;
+    const close = () => {
+      if (!open) return; open = false;
+      if (stream) stream.getTracks().forEach((tr) => tr.stop());
+      dlg.close(); dlg.remove();
+      S.scanPause = false; applyCameras();
+    };
+    try {
+      if (!window.__flProductFrame) {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        video.srcObject = stream; await video.play();
+      }
+    } catch (e) { close(); toast(t('scan_no_camera'), 'bad'); return null; }
+    try { await EYE.start(); } catch (e) { close(); toast(t('see_unavailable'), 'bad'); return null; }
+    if (!open) return null;
+    busy.remove();
+    /** The part of the camera picture inside the square, 224 px (what the network looks at). */
+    const frame = () => {
+      const c = document.createElement('canvas'); c.width = c.height = 224;
+      const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+      const fake = window.__flProductFrame; // tests put a picture here instead of holding a product to a camera
+      if (fake) { g.drawImage(fake, 0, 0, 224, 224); return c; }
+      if (!video.videoWidth) return null;
+      const box = video.getBoundingClientRect(), fr = dlg.querySelector('.see-frame').getBoundingClientRect();
+      const k = Math.max(box.width / video.videoWidth, box.height / video.videoHeight); // the video fills the box (object-fit: cover)
+      const ox = (box.width - video.videoWidth * k) / 2, oy = (box.height - video.videoHeight * k) / 2;
+      g.drawImage(video, (fr.left - box.left - ox) / k, (fr.top - box.top - oy) / k, fr.width / k, fr.height / k, 0, 0, 224, 224);
+      return c;
+    };
+    return { dlg, frame, close, isOpen: () => open, panel: dlg.querySelector('.see-panel'), foot: dlg.querySelector('.see-foot') };
+  }
+
+  /**
+   * "What is this product?" Point the camera, tap the product. Resolves the product (a row of the product
+   * list) or null. What the person taps is also remembered, so the camera gets better with use.
+   */
+  async function seeProduct() {
+    if (!CAN_SEE()) { toast(t('see_unavailable'), 'bad'); return null; }
+    const cam = await openSeeCam(`<p class="scan-hint">${t('see_hint')}</p>`, `<button type="button" class="scan-cancel">${t('cancel')}</button>`);
+    if (!cam) return null;
+    const { dlg, panel } = cam, m = EYE.matcher;
+    let done; const result = new Promise((r) => { done = r; });
+    const finish = (v) => { if (done) { const d = done; done = null; d(v); } };
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); finish(null); });
+    cam.foot.querySelector('.scan-cancel').onclick = () => finish(null);
+    const byId = new Map((S.catalog || []).map((p) => [p.id, p]));
+    let ix = m.index([]);
+    try { ix = m.index((await fl.call('svc.productLooks')).filter((x) => byId.has(x.id) && byId.get(x.id).active !== 0)); } catch (e) { /* nothing learned yet */ }
+
+    let look = null, running = false;
+    const opt = (p, big) => `<button type="button" class="see-opt${big ? ' big' : ''}" data-pid="${esc(p.id)}"><img class="see-pic" data-pphoto="${esc(p.id)}" alt=""><span class="see-nm">${esc(p.name)}</span><span class="see-pr">${fmt(p.price || 0)}</span></button>`;
+    const pictures = async () => {
+      const ids = [...panel.querySelectorAll('img[data-pphoto]')].map((im) => im.dataset.pphoto).filter((id) => byId.get(id) && byId.get(id).pv);
+      if (!ids.length) return;
+      try { const r = await fl.call('svc.productPhotos', { ids }); for (const im of panel.querySelectorAll('img[data-pphoto]')) { const v = r[im.dataset.pphoto]; if (v) im.src = v.photo; } } catch (e) { /* names are enough */ }
+    };
+    // the person said which product it is: remember the look when that teaches the camera something
+    const choose = async (p, how) => {
+      if (!done) return;
+      if (look && (how !== 'sure' || (p.lk || 0) < 4)) {
+        try { await fl.call('svc.learnProductLook', { id: p.id, look }); if (how !== 'sure') toast(t('see_learned', { name: p.name })); } catch (e) { /* selling goes on without it */ }
+      }
+      finish(p);
+    };
+    const wireOpts = (how) => panel.querySelectorAll('.see-opt').forEach((b, i) => { b.onclick = () => choose(byId.get(b.dataset.pid), how === 'sure' && i === 0 ? 'sure' : 'chosen'); });
+    const moreBtns = (again) => `<div class="see-more"><button type="button" class="see-other">${t('see_other')}</button>${again ? `<button type="button" class="see-again">${t('see_again')}</button>` : ''}</div>`;
+    const wireMore = () => {
+      const o = panel.querySelector('.see-other'), a = panel.querySelector('.see-again');
+      if (o) o.onclick = () => picker(t('see_pick_title'));
+      if (a) a.onclick = () => { look = null; panel.innerHTML = `<p class="scan-hint">${t('see_hint')}</p>`; dlg.classList.remove('see-picking'); watch(); };
+    };
+    const show = (r) => {
+      const list = r.list.map((x) => byId.get(x.id)).filter(Boolean);
+      dlg.dataset.decision = r.decision; // (tests read this)
+      if (r.decision === 'none' || !list.length) { panel.innerHTML = `<p class="see-q">${t('see_none')}</p>${moreBtns(true)}`; wireMore(); return; }
+      if (r.decision === 'sure') panel.innerHTML = `<p class="see-q">${t('see_sure')}</p>${opt(list[0], true)}${list.length > 1 ? `<p class="see-sub">${t('see_or')}</p><div class="see-row">${list.slice(1).map((p) => opt(p)).join('')}</div>` : ''}${moreBtns(true)}`;
+      else panel.innerHTML = `<p class="see-q">${t('see_choose')}</p><div class="see-col">${list.map((p) => opt(p)).join('')}</div>${moreBtns(true)}`;
+      wireOpts(r.decision); wireMore(); pictures();
+    };
+    // "which product is this?": search the shop's products, or add a new one right here
+    const picker = (title) => {
+      dlg.classList.add('see-picking'); dlg.dataset.decision = 'pick';
+      panel.innerHTML = `<p class="see-q">${esc(title)}</p><input class="see-search" placeholder="${t('see_search')}" autocomplete="off" inputmode="search"><div class="see-list"></div><div class="see-more"><button type="button" class="see-again">${t('see_again')}</button></div>`;
+      const q = panel.querySelector('.see-search'), box = panel.querySelector('.see-list');
+      const draw = () => {
+        const s = q.value.trim();
+        const found = s ? searchProducts(s, 30) : (S.catalog || []).filter((p) => p.active !== 0).slice(0, 30);
+        const exact = s && (S.catalog || []).some((p) => normTxt(p.name) === normTxt(s));
+        box.innerHTML = found.map((p) => `<button type="button" class="see-item" data-pid="${esc(p.id)}"><span>${esc(p.name)}</span><span class="see-pr">${fmt(p.price || 0)}</span></button>`).join('')
+          + (s && !exact && can('product.manage') ? `<button type="button" class="see-item see-new">＋ ${esc(t('see_new', { name: s }))}</button>` : '')
+          || `<p class="see-sub">${t(can('product.manage') ? 'see_type_name' : 'no_products_yet')}</p>`;
+        box.querySelectorAll('.see-item[data-pid]').forEach((b) => { b.onclick = () => choose(byId.get(b.dataset.pid), 'picked'); });
+        const nw = box.querySelector('.see-new');
+        if (nw) nw.onclick = () => {
+          box.innerHTML = `<div class="see-newbox"><b>${esc(s)}</b><label>${t('price')}<input class="see-price" inputmode="decimal" placeholder="0"></label><div class="err"></div><button type="button" class="see-save">${t('save_and_add')}</button></div>`;
+          const pr = box.querySelector('.see-price'), er = box.querySelector('.err');
+          const save = async () => {
+            const price = pr.value.trim() ? M.toPaisa(pr.value) : 0;
+            if (Number.isNaN(price)) { er.textContent = t('bad_number'); return; }
+            try {
+              const r = await fl.call('svc.saveProduct', { name: s, price, looks: look ? [look] : [] });
+              S.catalog = await fl.call('svc.listProducts');
+              const p = S.catalog.find((x) => x.id === r.id);
+              toast(t('product_saved_added', { name: s }));
+              finish(p || null);
+            } catch (e) { er.textContent = e.message || String(e); }
+          };
+          box.querySelector('.see-save').onclick = save;
+          pr.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+          pr.focus();
+        };
+      };
+      q.addEventListener('input', draw); draw(); wireMore();
+    };
+    // look until the answer is steady: the same thing in the square for 2-3 pictures in a row
+    const watch = async () => {
+      if (running) return; running = true;
+      let feats = [];
+      try {
+        while (done && cam.isOpen() && !look) {
+          const c = cam.frame();
+          if (!c) { await pause(150); continue; }
+          const f = await EYE.look(c);
+          if (!done || !cam.isOpen()) break;
+          if (feats.length && m.alike(feats[feats.length - 1], f) < 0.7) feats = []; // the camera moved to something else
+          feats.push(f);
+          const avg = PM.average(feats), r = ix.match(avg, 3);
+          const slow = EYE.ms > 1500; // a slow phone: one picture has to do
+          if (r.empty || slow || feats.length >= 3 || (r.decision === 'sure' && feats.length >= 2)) {
+            look = m.encode(avg);
+            try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) { /* no vibration */ }
+            if (r.empty) picker(t('see_first_title')); else show(r);
+          }
+        }
+      } catch (e) { if (done) { toast(t('see_unavailable'), 'bad'); finish(null); } }
+      running = false;
+    };
+    watch();
+    const p = await result;
+    cam.close();
+    return p;
+  }
+
+  /**
+   * Show a product to the camera a few times (front, back, tilted…). Resolves the new looks, or null.
+   */
+  async function teachProduct(name, have) {
+    if (!CAN_SEE()) { toast(t('see_unavailable'), 'bad'); return null; }
+    const tips = ['teach_tip_1', 'teach_tip_2', 'teach_tip_3', 'teach_tip_4', 'teach_tip_5'];
+    const cam = await openSeeCam(`<p class="see-q">${esc(name || t('teach_title'))}</p><p class="scan-hint see-tip"></p><div class="see-dots"></div><p class="see-sub see-msg"></p>`,
+      `<button type="button" class="scan-cancel">${t('cancel')}</button><button type="button" class="see-shot">${t('teach_shot')}</button><button type="button" class="see-done" disabled>${t('done')}</button>`);
+    if (!cam) return null;
+    const { dlg, panel, foot } = cam, m = EYE.matcher;
+    let looks = [], busy = false, done; const result = new Promise((r) => { done = r; });
+    const finish = (v) => { if (done) { const d = done; done = null; d(v); } };
+    const draw = (msg) => {
+      panel.querySelector('.see-tip').textContent = t(tips[Math.min(looks.length, tips.length - 1)]);
+      panel.querySelector('.see-dots').innerHTML = Array.from({ length: 5 }, (_, i) => `<i class="${i < looks.length ? 'on' : ''}"></i>`).join('') + `<span>${t('teach_count', { n: looks.length + (have || 0) })}</span>`;
+      panel.querySelector('.see-msg').textContent = msg || (looks.length >= 3 ? t('teach_enough') : t('teach_more'));
+      foot.querySelector('.see-done').disabled = !looks.length;
+      foot.querySelector('.see-shot').disabled = busy || looks.length >= 8;
+    };
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); finish(null); });
+    foot.querySelector('.scan-cancel').onclick = () => finish(null);
+    foot.querySelector('.see-done').onclick = () => finish(looks);
+    foot.querySelector('.see-shot').onclick = async () => {
+      if (busy) return;
+      const c = cam.frame(); if (!c) return;
+      busy = true; draw(t('see_looking'));
+      try {
+        const look = m.encode(await EYE.look(c)), next = PM.addLook(looks, look);
+        const same = next.length === looks.length;
+        looks = next; busy = false;
+        try { if (!same && navigator.vibrate) navigator.vibrate(40); } catch (e) { /* no vibration */ }
+        draw(same ? t('teach_same') : '');
+      } catch (e) { busy = false; draw(t('see_unavailable')); }
+    };
+    draw();
+    const out = await result;
+    cam.close();
+    return out;
   }
 
   // diagnostics: time spent drawing the screen (see vision.js trace)
@@ -2271,7 +2473,7 @@
     openDialog({
       wide: true,
       html: `<h2>${t('sale_title', { name: esc(c.name) })}</h2>
-        <div class="qsbar"><input id="scan" placeholder="${t(CAN_CAM_SCAN ? 'scan_or_search_phone' : 'scan_or_search')}" autocomplete="off" inputmode="search">${camScanBtn('scanCam')}<button type="button" id="qsToggle" class="ghost">${t('pick_product')}</button></div>
+        <div class="qsbar"><input id="scan" placeholder="${t(CAN_CAM_SCAN ? 'scan_or_search_phone' : 'scan_or_search')}" autocomplete="off" inputmode="search">${camScanBtn('scanCam')}${seeBtn('seeCam')}<button type="button" id="qsToggle" class="ghost">${t('pick_product')}</button></div>
         <div id="scanSug" class="psug hidden"></div>
         <div id="qsGrid" class="qsgrid hidden"></div>
 
@@ -2484,6 +2686,16 @@
         });
         const sc = $('#scanCam');
         if (sc) sc.onclick = async () => { const code = await camScan(); if (code) lookupCode(code); };
+        // the product camera: no barcode needed, the camera knows the pack by its look
+        const see = $('#seeCam');
+        // start the picture network now when the shop uses it, so the camera opens without a wait
+        if (see && (S.catalog || []).some((x) => x.lk)) EYE.start().catch(() => {});
+        if (see) see.onclick = async () => {
+          const p = await seeProduct();
+          if (!p) return;
+          addProduct(p); scan.value = ''; hideNew(); hideSug(sug);
+          if (!grid.classList.contains('hidden')) drawGrid();
+        };
         f.addEventListener('input', (e) => { if (e.target.name === 'paid') paidTouched = true; if (e.target.classList && e.target.classList.contains('nm')) setUnit(e.target.closest('.it')); recalc(); });
         $('#addRow').onclick = () => { $('#rows').insertAdjacentHTML('beforeend', row()); const r = $('#rows').lastElementChild; wire(r); r.querySelector('.nm').focus(); };
         $('#pFull').onclick = () => { paidTouched = false; recalc(); };
@@ -3537,6 +3749,8 @@
         <label>${t('reorder_at')}<input name="reorder" inputmode="decimal" value="${esc(reorderQty)}" placeholder="0"></label></div>
         <div class="grid2"><label>${t('barcode')}<span class="paidrow"><input name="barcode" value="${p ? esc(p.barcode || '') : ''}" autocomplete="off" placeholder="${t('barcode_hint')}">${camScanBtn('barcodeCam')}</span></label>
         <label>${t('expiry_date')}<input name="expiry" type="date" value="${p && p.expiry ? toDateInput(p.expiry) : ''}"></label></div>
+        ${CAN_SEE() ? `<div class="pteach"><div class="pteach-t"><b>${t('teach_title')}</b><span class="muted" id="ptCount"></span></div>
+          <div class="pphoto-btns"><button type="button" id="ptTeach">${ICON.eye} ${t('teach_btn')}</button><button type="button" class="ghost hidden" id="ptForget">${t('teach_forget')}</button></div></div>` : ''}
         ${p ? `<label class="check"><input type="checkbox" name="active" ${p.active !== 0 ? 'checked' : ''}> ${t('active_in_quicksell')}</label>` : ''}
         <div class="err"></div>
         <div class="dlg-foot">${p ? `<button type="button" class="danger ghost" id="delProd">${t('delete')}</button>` : '<span></span>'}<div><button type="button" class="ghost" data-close>${t('cancel')}</button><button class="primary">${t('save')}</button></div></div>`,
@@ -3555,6 +3769,23 @@
         $('#ppCamIn').onchange = (e) => picked(e.target);
         $('#ppGalIn').onchange = (e) => picked(e.target);
         $('#ppDel').onclick = () => { f._photo = ''; show(''); };
+        // the product camera's looks: undefined = unchanged, a list = what to keep ([] = forget)
+        f._looks = undefined;
+        if ($('#ptTeach')) {
+          let stored = [];
+          const count = () => (f._looks !== undefined ? f._looks : stored).length;
+          const drawLooks = () => { const n = count(); $('#ptCount').textContent = n ? t('teach_count', { n }) : t('teach_none'); $('#ptForget').classList.toggle('hidden', !n); };
+          drawLooks();
+          if (p && p.lk) fl.call('svc.productLooks', { ids: [p.id] }).then((r) => { stored = (r[0] && r[0].looks) || []; drawLooks(); }).catch(() => {});
+          $('#ptTeach').onclick = async () => {
+            const fresh = await teachProduct(f.name.value.trim(), count());
+            if (!fresh || !fresh.length) return;
+            let all = f._looks !== undefined ? f._looks : stored;
+            for (const l of fresh) all = PM.addLook(all, l);
+            f._looks = all; drawLooks();
+          };
+          $('#ptForget').onclick = () => { if (!confirm(t('teach_forget_confirm'))) return; f._looks = []; drawLooks(); };
+        }
         const bc = $('#barcodeCam');
         if (bc) bc.onclick = async (e) => { e.preventDefault(); const code = await camScan(); if (code) { f.barcode.value = code; f.barcode.dispatchEvent(new Event('input', { bubbles: true })); } };
         if (p) $('#delProd').onclick = async () => { if (!confirm(t('delete_product_confirm', { name: p.name }))) return; await call('svc.deleteProduct', { id: p.id }); closeDialog(); toast(t('deleted')); };
@@ -3569,6 +3800,7 @@
           expiry: f.expiry.value ? new Date(f.expiry.value + 'T00:00:00').getTime() : 0 };
         if (p) payload.active = f.active.checked;
         if (f._photo !== undefined) { payload.photo = f._photo; S.prodPhotos.delete(payload.id || ''); }
+        if (f._looks !== undefined) payload.looks = f._looks;
         const r = await call('svc.saveProduct', payload, { quiet: true });
         // apply any change to the on-hand count as a stock correction
         const want = f.stock.value.trim() ? M.toQty(f.stock.value) : 0;

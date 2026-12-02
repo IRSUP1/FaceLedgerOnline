@@ -112,13 +112,15 @@ async function main() {
     // CPU face engine for the Android app: unlike the GPU engine it keeps working with the app in the
     // background / screen off (Android's web view only runs GPU work while it is on screen)
     script(`window.FL_TF_WASM = ${JSON.stringify({ plain: b64(path.join(NM, '@tensorflow', 'tfjs-backend-wasm', 'dist', 'tfjs-backend-wasm.wasm')), simd: b64(path.join(NM, '@tensorflow', 'tfjs-backend-wasm', 'dist', 'tfjs-backend-wasm-simd.wasm')) })};`),
+    // the product camera's picture network (tells packaged goods apart without a barcode): runs on the device
+    script(`window.FL_PRODUCT_NET = "${b64(path.join(__dirname, 'models', 'product-net.bin'))}";`),
     // id: the Android app also starts this library in a background worker (smooth video while recognising)
     script(read(path.join(fa, 'dist', 'face-api.js'))).replace('<script>', '<script id="fl-faceapi">'),
     // barcode reading on the camera picture, for phones without Google's scanner (works offline)
     script(read(path.join(NM, '@zxing', 'library', 'umd', 'index.min.js'))),
-    ...(await Promise.all(['money.js', 'matcher.js', 'phone.js'].map(async (f) => script(await minify(read(path.join(DESK, 'shared', f))))))),
+    ...(await Promise.all(['money.js', 'matcher.js', 'phone.js', 'productmatch.js'].map(async (f) => script(await minify(read(path.join(DESK, 'shared', f))))))),
     script(engine),
-    ...(await Promise.all(['i18n.js', 'vision.js', 'receipt.js', 'app.js'].map(async (f) => script(await minify(read(path.join(DESK, 'renderer', f)).replace('__WA_LOGO_DATA__', waLogoData())))))),
+    ...(await Promise.all(['i18n.js', 'vision.js', 'producteye.js', 'receipt.js', 'app.js'].map(async (f) => script(await minify(read(path.join(DESK, 'renderer', f)).replace('__WA_LOGO_DATA__', waLogoData())))))),
     '</body>',
     '</html>',
   ].join('\n');

@@ -87,6 +87,7 @@
         reorder: { type: 'int' }, // low-stock threshold in milli-units (qty × 1000); 0 = no alert
         expiry: { type: 'int' }, // nearest expiry date (ms), optional
         photo: { type: 'text', max: 200000 }, // JPEG data URL, 640 px (taken with the camera or picked from the gallery)
+        looks: { type: 'text', max: 4000 }, // what the product camera remembers of it: JSON list of up to 12 looks (shared/productmatch.js)
       },
     },
     suppliers: {

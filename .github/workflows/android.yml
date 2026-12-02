@@ -78,7 +78,7 @@ jobs:
 
       # login, licence rules, plans, "no shop data is uploaded", removed device, password, update check
       - name: Tests (stand-in licence server)
-        run: node --disable-warning=ExperimentalWarning --test desktop/test/online.test.js
+        run: node --disable-warning=ExperimentalWarning --test desktop/test/online.test.js desktop/test/productcam.test.js
 
       - name: Build the page and the Android project
         run: |

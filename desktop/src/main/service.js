@@ -9,6 +9,7 @@ const { validateRow, validateEntry, validatePurchase, summarize, summarizePurcha
 const { normalizeBD, fillTemplate, smsParts } = require('../shared/phone');
 const money = require('../shared/money');
 const { pruneDescriptors, distance } = require('../shared/matcher');
+const { isLook, parseLooks, addLook } = require('../shared/productmatch');
 const { hashPin, validPin, err } = require('./auth');
 
 const uid = () => crypto.randomUUID();
@@ -786,6 +787,7 @@ class Service {
     this.session.require('customer.view');
     const where = includeArchived ? '' : ' AND (active IS NULL OR active = 1)';
     return this.db.all(`SELECT id, name, price, cost, unit, barcode, category, active, reorder, expiry,
+      CASE WHEN looks IS NULL OR looks = '' OR looks = '[]' THEN 0 ELSE LENGTH(looks) - LENGTH(REPLACE(looks, ',', '')) + 1 END AS lk,
       CASE WHEN photo IS NOT NULL AND photo != '' THEN updated_at ELSE 0 END AS pv FROM products WHERE deleted = 0${where} ORDER BY category, name`);
   }
   /** Product pictures, fetched apart from the list (they are big). */
@@ -798,6 +800,29 @@ class Service {
     }
     return out;
   }
+  /**
+   * What the product camera remembers: [{ id, looks: [look, …] }] of the products that were shown to it
+   * (all of them, or only `ids`). Looks never leave the device.
+   */
+  productLooks({ ids } = {}) {
+    this.session.require('customer.view');
+    const rows = this.db.all("SELECT id, looks FROM products WHERE deleted = 0 AND looks IS NOT NULL AND looks != '' AND looks != '[]'");
+    const only = Array.isArray(ids) ? new Set(ids.map(String)) : null;
+    return rows.filter((r) => !only || only.has(r.id)).map((r) => ({ id: r.id, looks: parseLooks(r.looks) })).filter((r) => r.looks.length);
+  }
+  /** The camera was told "this is that product" on a bill: remember the look (anyone who can sell). */
+  learnProductLook({ id, look }) {
+    this.session.require('sale.create');
+    const p = this.db.getRow('products', String(id || ''));
+    if (!p || p.deleted) throw err('Product not found', 'not_found');
+    if (!isLook(look)) throw err('Bad look', 'invalid');
+    const before = parseLooks(p.looks), after = addLook(before, look);
+    if (after.length !== before.length || after.some((x, i) => x !== before[i])) {
+      this.save('products', { ...p, looks: JSON.stringify(after) });
+      this.changed('products');
+    }
+    return { id: p.id, looks: after.length };
+  }
   findByBarcode({ code }) {
     this.session.require('customer.view');
     const bc = str(code, 40);
@@ -809,7 +834,7 @@ class Service {
     if (!bare) return null;
     return this.db.get("SELECT id, name, price, cost, unit, barcode, category, active FROM products WHERE ltrim(barcode, '0') = ? AND barcode <> '' AND deleted = 0 LIMIT 1", bare) || null;
   }
-  saveProduct({ id, name, price, cost, unit, barcode, category, active, reorder, expiry, photo }) {
+  saveProduct({ id, name, price, cost, unit, barcode, category, active, reorder, expiry, photo, looks }) {
     this.session.require('product.manage');
     name = str(name, 120);
     if (!name) throw err('Name is required', 'invalid');
@@ -831,6 +856,8 @@ class Service {
       reorder: reorder !== undefined ? Math.max(0, toQtyMilli(reorder)) : (ex ? ex.reorder : 0), // stored in milli-units
       expiry: expiry !== undefined ? (expiry ? Number(expiry) : 0) : (ex ? ex.expiry : 0),
       photo: photo !== undefined ? (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(photo || '')) && String(photo).length <= 200000 ? String(photo) : null) : (ex ? ex.photo || null : null),
+      // the product camera's looks: a new list replaces the old one ([] = forget)
+      looks: looks !== undefined ? (parseLooks(looks).length ? JSON.stringify(parseLooks(looks)) : null) : (ex ? ex.looks || null : null),
     };
     this.save('products', row);
     this.audit('product.save', pid, { name: row.name });

@@ -764,6 +764,50 @@ html.phone .dlg-foot a.btnlink{flex:1 1 auto;min-width:max-content;max-width:100
 .scan-foot{padding:0 16px calc(16px + env(safe-area-inset-bottom))}
 .scan-foot button{width:100%;min-height:50px;font-size:16px;background:#fff;color:#111;border-radius:12px;border:none;font-weight:600}
 html.phone dialog.scan-dlg{width:100vw;max-width:100vw;max-height:100dvh;margin:0;border-radius:0;padding:0}
+
+/* product camera: the camera on top, the answer (big buttons) under it */
+.see-dlg .scan-box{min-height:34dvh}
+.see-frame{position:absolute;left:50%;top:50%;width:min(76vw,62vh,420px);aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid rgba(255,255,255,.92);border-radius:18px;box-shadow:0 0 0 100vmax rgba(0,0,0,.45);pointer-events:none}
+.see-busy{position:absolute;left:0;right:0;bottom:14px;text-align:center;font-size:15px;color:#fff;text-shadow:0 1px 3px #000}
+.see-panel{flex:none;max-height:56dvh;overflow-y:auto;padding:12px 16px 4px;background:#111;color:#fff}
+.see-panel .scan-hint{padding:6px 0 10px}
+.see-q{margin:0 0 10px;font-size:16px;font-weight:600;text-align:center}
+.see-sub{margin:10px 0 6px;font-size:13px;color:#bbb;text-align:center}
+.see-opt{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:8px 12px;border-radius:12px;border:1px solid #444;background:#1d1d1d;color:#fff;text-align:left;font-size:15px}
+.see-opt.big{min-height:72px;font-size:18px;font-weight:700;background:#fff;color:#111;border-color:#fff}
+.see-pic{width:44px;height:44px;flex:none;border-radius:8px;object-fit:cover;background:#333}
+.see-pic:not([src]){display:none}
+.see-opt.big .see-pic{width:56px;height:56px}
+.see-nm{flex:1;min-width:0;overflow-wrap:anywhere}
+.see-pr{flex:none;font-weight:600;white-space:nowrap}
+.see-row{display:flex;gap:8px}.see-row .see-opt{flex:1 1 0;min-width:0;flex-wrap:wrap}
+.see-col{display:flex;flex-direction:column;gap:8px}
+.see-more{display:flex;gap:8px;margin:12px 0 8px}
+.see-more button{flex:1;min-height:46px;border-radius:12px;border:1px solid #555;background:transparent;color:#fff;font-size:15px}
+.see-search{width:100%;min-height:46px;border-radius:10px;border:1px solid #555;background:#1d1d1d;color:#fff;padding:0 12px;font-size:16px}
+.see-list{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:30dvh;overflow-y:auto}
+.see-item{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:46px;padding:6px 12px;border-radius:10px;border:1px solid #333;background:#1d1d1d;color:#fff;text-align:left;font-size:15px}
+.see-item span:first-child{min-width:0;overflow-wrap:anywhere}
+.see-item.see-new{border-style:dashed;border-color:#888}
+.see-newbox{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid #444;border-radius:12px}
+.see-newbox label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#bbb}
+.see-newbox input{min-height:46px;border-radius:10px;border:1px solid #555;background:#1d1d1d;color:#fff;padding:0 12px;font-size:16px}
+.see-newbox .see-save{min-height:48px;border-radius:12px;border:none;background:#fff;color:#111;font-weight:700;font-size:16px}
+.see-newbox .err{color:#ff8a8a;font-size:13px;min-height:0}
+.see-dlg.see-picking .scan-box{flex:0 0 22dvh;min-height:0}
+.see-dlg.see-picking .see-panel{flex:1;max-height:none}
+.see-dots{display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px}
+.see-dots i{width:12px;height:12px;border-radius:50%;border:2px solid #fff;display:inline-block}.see-dots i.on{background:#fff}
+.see-dots span{margin-left:6px;color:#ddd}
+.see-foot{display:flex;gap:8px;padding-top:8px;background:#111}
+.see-foot button{flex:1;width:auto}
+.see-foot .scan-cancel{background:transparent;color:#fff;border:1px solid #555}
+.see-foot .see-shot{flex:2;background:#f5a524;color:#111}
+.see-foot button:disabled{opacity:.45}
+.seebtn svg{width:22px;height:22px}
+.pteach{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:6px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
+.pteach-t{display:flex;flex-direction:column;gap:2px;min-width:0}.pteach-t .muted{font-size:13px;color:var(--muted)}
+.pteach button svg{width:18px;height:18px;vertical-align:-3px}
 .scanbtn:hover,.scanbtn:focus,.scanbtn:active,.scanbtn:focus-visible{background:var(--accent);color:#fff;border-color:var(--accent);filter:brightness(.93)}
 [data-theme="dark"] .scanbtn:hover,[data-theme="dark"] .scanbtn:focus,[data-theme="dark"] .scanbtn:active{color:var(--on-amber)}
 

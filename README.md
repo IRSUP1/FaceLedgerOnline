@@ -61,6 +61,11 @@ The licence server is already live and is **not** part of this repository:
   it (matched by the server-issued shop id, with the login number as a fallback). Restoring another
   shop's backup is refused, so one shop can never load and read another shop's customers, dues or faces.
   Moving to a new phone still works: log in to the same account, then restore.
+- **Product camera** (New sale → Camera): tells packaged goods apart by their look, no barcode needed. The
+  shop shows the camera its own products (while selling, or Products → Show to camera); the app proposes
+  the product and one tap adds it. A 6 MB picture network inside the app does this on the phone; no
+  picture, look or product name is sent anywhere. Details and measured accuracy:
+  [`docs/PRODUCT-CAMERA.md`](docs/PRODUCT-CAMERA.md).
 - **Updates (Android):** the app asks the server when it opens and at most every 6 hours after that,
   and installs only a build higher than its own. It never contacts GitHub.
 
@@ -72,6 +77,7 @@ The licence server is already live and is **not** part of this repository:
 | `desktop/src/` | Shared screens (`renderer/`), rules and licence client (`main/`, `shared/`) used by the page |
 | `mobile/` | The Android wrapper (Capacitor) and native camera / background / update code |
 | `shared/` | Source of the files copied into `desktop/src/shared` by `scripts/sync-shared.js` |
+| `offline/models/`, `tools/product-model/` | The product camera's picture network and the tools that made and measured it |
 | `server/`, `web/`, `bridge/`, `desktop/` packaging, `docs/` | Carried over from FaceLedger and **not used** by FaceLedger Online (the old self-hosted sync server, browser app, camera bridge and their guides) |
 
 ## Build
@@ -88,8 +94,9 @@ with each run.
 ## Tests
 
 ```
-node --disable-warning=ExperimentalWarning --test desktop/test/online.test.js   # rules, against a stand-in server
+node --disable-warning=ExperimentalWarning --test desktop/test/online.test.js desktop/test/productcam.test.js   # rules, against a stand-in server
 cd offline && node test/online.js                                               # the real page in Chrome
+cd offline && node test/productcam.js                                           # the product camera in Chrome
 ```
 
 Both use a stand-in licence server (`offline/test/mock-licence-server.js`) and a throw-away key. A test
