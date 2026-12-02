@@ -15,6 +15,7 @@ import { LocalDB } from '../../desktop/src/main/db.js';
 import { createBackend } from '../../desktop/src/main/backend.js';
 import ONLINE from '../online.config.json';
 import VaultCrypto from '../../shared/vault-crypto.js';
+import Phone from '../../shared/phone.js';
 import { createBackground, nativeDevice as nativeApp } from './background.js';
 import { createCameraManager } from './cameras.js';
 import { createBiometric } from './biometric.js';
@@ -459,6 +460,26 @@ function platformHandlers() {
         test = new LocalDB(new SqlJsDriver(SQL, bytes, () => {}));
         if (test.get("SELECT COUNT(*) n FROM sqlite_master WHERE name IN ('customers','entries','kv')").n !== 3) throw new Error('x');
       } catch (e) { throw err('This file is not a FaceLedger backup.'); }
+      // A backup may be restored ONLY into the same shop account on this phone. Each backup carries the
+      // shop it was made for (the shop id the server issued, and the login number); without this check a
+      // shopkeeper could load another shop's backup and read its customers, dues and faces. The shop id is
+      // the ground truth (it never changes, even if the number is edited on the server); the number is the
+      // fallback for a very old backup that has no id. (Read these before the device keys are cleared below.)
+      {
+        const bShop = test.kvGet('shop'), bPhone = Phone.accountBD(test.kvGet('account.phone'));
+        const mShop = localDb.kvGet('shop'), mPhone = Phone.accountBD(localDb.kvGet('account.phone'));
+        const haveAccount = (mShop && mShop.id) || mPhone; // this phone is logged in to an account to protect
+        let same = false;
+        if (bShop && bShop.id && mShop && mShop.id) same = bShop.id === mShop.id; // id vs id
+        else if (bPhone && mPhone) same = bPhone === mPhone;                      // number vs number (older backup)
+        if (haveAccount && !same) {
+          const lang = ((localDb.kvGet('local.settings') || {}).lang) === 'en' ? 'en' : 'bn';
+          const who = Phone.displayBD(test.kvGet('account.phone')) || (bShop && bShop.name) || '';
+          throw err(lang === 'en'
+            ? `This backup belongs to a different shop${who ? ` (${who})` : ''}. You can only restore a backup made by this account.`
+            : `এই ব্যাকআপ অন্য একটি দোকানের${who ? ` (${who})` : ''}। শুধু এই অ্যাকাউন্টে তৈরি ব্যাকআপ রিস্টোর করা যাবে।`, 'backup_other_shop');
+        }
+      }
       // the login and licence belong to THIS device, not to the backup file (which may come from another
       // device, or from the offline app) — everything else comes back from the file, including this-device
       // settings (cameras with their address/user/password, theme, printer, recognition). Only a backup with

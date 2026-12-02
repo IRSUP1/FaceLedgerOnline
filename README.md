@@ -54,6 +54,10 @@ The licence server is already live and is **not** part of this repository:
   does not stretch a licence.
 - **Plans:** `basic`, `standard`, `pro`. The licence's `features` decide what the screens offer.
 - **Change password:** Settings → About → Change password (owner only, 6 or more letters or numbers).
+- **Backups stay within one account:** a backup can be restored only into the shop account that made
+  it (matched by the server-issued shop id, with the login number as a fallback). Restoring another
+  shop's backup is refused, so one shop can never load and read another shop's customers, dues or faces.
+  Moving to a new phone still works: log in to the same account, then restore.
 - **Updates (Android):** the app asks the server when it opens and at most every 6 hours after that,
   and installs only a build higher than its own. It never contacts GitHub.
 

@@ -373,10 +373,12 @@ async function main() {
   must(!(await state()).licence.features.analytics, 'standard: inventory opens, analytics stays locked');
   shop.plan = 'pro';
   await syncNow();
-  must((await state()).licence.features.analytics === true && (await state()).licence.features.multiCam === true, 'pro: everything is unlocked');
+  await p.waitForFunction(() => window.fl.call('app.state').then((s) => s.licence.features.analytics === true && s.licence.features.multiCam === true), null, { timeout: 10000 });
+  ok('pro: everything is unlocked');
   shop.plan = 'basic';
   await syncNow();
-  must((await state()).licence.features.inventory === undefined, 'back on basic at the next check-in: inventory is locked again');
+  await p.waitForFunction(() => window.fl.call('app.state').then((s) => s.licence.features.inventory === undefined && s.licence.features.analytics === undefined), null, { timeout: 10000 });
+  ok('back on basic at the next check-in: inventory and analytics are locked again');
 
   step('customer and sale, then the network log');
   await p.evaluate(async () => {
@@ -483,6 +485,55 @@ async function main() {
   must(custC.length === 1 && custC[0].due === 15000, 'the customers and dues came back from the file');
   must(C.errs.length === 0, 'no page errors: ' + JSON.stringify(C.errs.slice(0, 3)));
   await C.ctx.close();
+
+  step('a backup from another shop cannot be restored (one shop never sees another shop\'s data)');
+  const X = await profile();
+  const qx = X.p;
+  await qx.waitForSelector('#obLogin', { timeout: 60000 });
+  await lang(qx, 'en');
+  await qx.click('#obNew');
+  await qx.fill('#suForm input[name=shop]', 'Other Shop'); await qx.fill('#suForm input[name=owner]', 'Other'); await qx.fill('#suForm input[name=phone]', '01911000050');
+  await qx.click('#obNext'); await qx.waitForSelector('#suForm2');
+  await qx.fill('#suForm2 input[name=password]', 'abc123'); await qx.fill('#suForm2 input[name=password2]', 'abc123'); await qx.click('#obCreate');
+  await qx.waitForSelector('#setupForm', { timeout: 20000 });
+  await qx.fill('#setupForm input[name=pin]', '1111'); await qx.fill('#setupForm input[name=pin2]', '1111'); await qx.click('#obSavePin');
+  await qx.waitForSelector('#camGrid', { timeout: 30000 });
+  await qx.click('#nav [data-tab=settings]'); await qx.click('[data-st=backup]');
+  await qx.waitForSelector('#bImp');
+  const [fcx] = await Promise.all([qx.waitForEvent('filechooser'), qx.click('#bImp')]); // BACKUP is Karim Store's file
+  await fcx.setFiles(BACKUP);
+  await qx.waitForFunction(() => /different shop/i.test(document.querySelector('#toasts').textContent), null, { timeout: 10000 });
+  must(/different shop/i.test(await qx.textContent('#toasts')) && /01711-000001/.test(await qx.textContent('#toasts')), 'restoring another shop\'s backup is refused, and the message names the other shop');
+  await qx.screenshot({ path: path.join(OUT, 'online-16-restore-blocked.png') });
+  await qx.waitForTimeout(400);
+  const stX = await qx.evaluate(() => window.fl.call('app.state'));
+  must(stX.account.phone === '+8801911000050' && stX.activated, 'this phone is still logged in as its own shop');
+  const custX = await qx.evaluate(() => window.fl.call('svc.listCustomers'));
+  must(custX.length === 0, 'none of the other shop\'s customers were loaded in');
+  // this step deliberately triggers a rejected restore, which the app logs to the console; the
+  // functional checks above (refused, data unchanged) are what prove it, so the console-error count
+  // is not asserted here. The happy-path profiles still assert zero console errors.
+  await X.ctx.close();
+
+  step('and the same shop\'s own backup still restores');
+  const Y = await profile();
+  const qy = Y.p;
+  await qy.waitForSelector('#obLogin', { timeout: 60000 });
+  await lang(qy, 'en');
+  await qy.click('#obLogin');
+  await qy.fill('#actForm input[name=phone]', '01711000001'); await qy.fill('#actForm input[name=password]', 'newpw123'); await qy.click('#obGo');
+  await qy.waitForSelector('#setupForm', { timeout: 30000 });
+  await qy.fill('#setupForm input[name=pin]', '5555'); await qy.fill('#setupForm input[name=pin2]', '5555'); await qy.click('#obSavePin');
+  await qy.waitForSelector('#camGrid', { timeout: 30000 });
+  await qy.click('#nav [data-tab=settings]'); await qy.click('[data-st=backup]');
+  await qy.waitForSelector('#bImp');
+  const [fcy] = await Promise.all([qy.waitForEvent('filechooser'), qy.click('#bImp')]);
+  await Promise.all([qy.waitForNavigation({ timeout: 30000 }), fcy.setFiles(BACKUP)]);
+  await pinIn(qy);
+  const custY = await qy.evaluate(() => window.fl.call('svc.listCustomers'));
+  must(custY.length === 1 && custY[0].due === 15000, 'Karim Store restoring its own backup still works (same account)');
+  must(Y.errs.length === 0, 'no page errors: ' + JSON.stringify(Y.errs.slice(0, 3)));
+  await Y.ctx.close();
 
   step('sign up switched off on the server');
   srv.signup.on = false;
