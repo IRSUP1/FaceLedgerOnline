@@ -102,35 +102,31 @@ test('a licence is only accepted when signed for the key built into the app', as
   await pc.call('sync.now');
   assert.deepEqual(pc.db.kvGet('licence'), good);
   assert.equal(pc.be.appState().licence.plan, 'basic');
-  // a licence edited on the device is refused: read-only, basic features only
+  // a licence edited on the device is refused: read-only
   const lic = pc.db.kvGet('licence');
   pc.db.kvSet('licence', { ...lic, payload: { ...lic.payload, plan: 'pro', validUntil: lic.payload.validUntil + 365 * DAY } });
   const st = pc.be.appState().licence;
   assert.equal(st.state, 'readonly'); assert.equal(st.reason, 'invalid');
-  assert.deepEqual(st.features, { billing: true, customers: true, faces: true });
   await srv.close();
 });
 
-test('plans lock features: the licence status always carries payload.features', async () => {
+test('one subscription: every shop gets every feature, whatever plan name is on the licence', async () => {
   const { srv, shop, make } = await setup({ plan: 'basic' });
   const pc = make();
   await login(pc);
-  let L = pc.be.appState().licence;
-  assert.deepEqual(L.features, { billing: true, customers: true, faces: true });
-  assert.equal(L.tierName, 'basic');
-  shop.plan = 'standard';
+  const ALL = { billing: true, customers: true, faces: true, inventory: true, profit: true, analytics: true, multiCam: true };
+  for (const plan of ['basic', 'standard', 'pro']) {
+    shop.plan = plan; shop.noFeatures = plan === 'standard';
+    await pc.call('sync.now');
+    const L = pc.be.appState().licence;
+    assert.deepEqual(L.features, ALL, plan);
+    assert.equal(L.onePlan, true);
+    assert.equal(L.state, 'active');
+  }
+  // the expiry rules are untouched: an expired subscription is still read-only
+  shop.validUntil = Date.now() - 30 * DAY;
   await pc.call('sync.now');
-  L = pc.be.appState().licence;
-  assert.deepEqual(L.features, { billing: true, customers: true, faces: true, inventory: true, profit: true });
-  shop.plan = 'pro';
-  await pc.call('sync.now');
-  L = pc.be.appState().licence;
-  assert.equal(L.features.analytics, true); assert.equal(L.features.multiCam, true); assert.equal(L.tierName, 'pro');
-  // a licence that names no features falls back to its plan's set, never to "everything"
-  shop.plan = 'basic'; shop.noFeatures = true;
-  await pc.call('sync.now');
-  L = pc.be.appState().licence;
-  assert.deepEqual(L.features, { billing: true, customers: true, faces: true });
+  assert.equal(pc.be.appState().licence.state, 'readonly');
   await srv.close();
 });
 

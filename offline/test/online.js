@@ -385,27 +385,19 @@ async function main() {
   await p.waitForSelector('#camGrid', { timeout: 30000 });
   must(/Subscription: 20 days left/.test(await p.getAttribute('#syncPill', 'title')), 'the pill shows the subscription days from the server licence');
 
-  step('a basic-plan shop cannot open standard or pro features');
+  step('one subscription: every section is there, whatever plan name the server writes');
   await p.click('#nav [data-tab=settings]');
   await p.waitForSelector('[data-st=account]');
   const tabs = () => p.$$eval('[data-st]', (els) => els.map((e) => e.dataset.st));
   let tl = await tabs();
-  must(tl.includes('products') && !tl.includes('suppliers'), 'basic: Products is offered on every plan; Suppliers (inventory) is not');
+  must(['account', 'about', 'shop', 'products', 'suppliers', 'cameras', 'recognition', 'privacy', 'staff', 'sms', 'printer', 'backup', 'activity'].every((x) => tl.includes(x)), 'Settings has every section, Products and Suppliers included: ' + tl.join(', '));
   await p.click('[data-st=account]'); await p.waitForSelector('#acLogout');
-  must(/Basic/.test(await text('#v-settings')), 'the Account section shows the Basic plan');
+  must(!/Basic|Standard|Pro\b|Plan/.test(await text('#v-settings')) && /Valid until|Subscription/.test(await text('#v-settings')), 'the Account section shows the subscription date and no plan name');
   await shot(p, 'online-14-about');
-  shop.plan = 'standard';
-  await syncNow();
-  await p.waitForFunction(() => window.fl.call('app.state').then((s) => s.licence.features.inventory === true), null, { timeout: 10000 });
-  must(!(await state()).licence.features.analytics, 'standard: inventory opens, analytics stays locked');
-  shop.plan = 'pro';
-  await syncNow();
-  await p.waitForFunction(() => window.fl.call('app.state').then((s) => s.licence.features.analytics === true && s.licence.features.multiCam === true), null, { timeout: 10000 });
-  ok('pro: everything is unlocked');
-  shop.plan = 'basic';
-  await syncNow();
-  await p.waitForFunction(() => window.fl.call('app.state').then((s) => s.licence.features.inventory === undefined && s.licence.features.analytics === undefined), null, { timeout: 10000 });
-  ok('back on basic at the next check-in: inventory and analytics are locked again');
+  must(Object.keys((await state()).licence.features).sort().join() === 'analytics,billing,customers,faces,inventory,multiCam,profit', 'the shop (marked "basic" on the server) has every feature');
+  shop.plan = 'pro'; await syncNow();
+  shop.plan = 'basic'; await syncNow();
+  must(Object.keys((await state()).licence.features).length === 7, 'a plan change on the server changes nothing in the app');
 
   step('customer and sale, then the network log');
   await p.evaluate(async () => {

@@ -3619,7 +3619,7 @@
         <div>${t('about_account')}</div><div>${line(fmtPhone(acc.phone))}</div>
         <div>${t('acc_extra')}</div><div>${acc.extraPhone ? `<a href="tel:${esc(acc.extraPhone)}">${esc(acc.extraPhone)}</a>` : '—'}</div>
         <div>${t('acc_address')}</div><div>${acc.address ? esc(acc.address) : '—'}</div>
-        <div>${t('about_plan')}</div><div><b>${t('plan_' + (L.tierName || 'basic'))}</b></div>
+        ${L.onePlan ? '' : `<div>${t('about_plan')}</div><div><b>${t('plan_' + (L.tierName || 'basic'))}</b></div>`}
         <div>${t('about_valid')}</div><div><b>${L.validUntil ? date(L.validUntil) : '—'}</b> ${L.daysLeft != null && L.state === 'active' ? '(' + t('lic_days', { n: L.daysLeft }) + ')' : ''}</div>
       </div>
       <p class="muted"><small>${t('acc_login_note', { n: `<a href="tel:${SUPPORT_TEL}"><b>${SUPPORT_SHOWN}</b></a>` })}</small></p>
@@ -3646,7 +3646,7 @@
       const date = (ms) => fmtDate(ms, { day: 'numeric', month: 'long', year: 'numeric' });
       const checked = s.state === 'syncing' ? t('sync_syncing') : s.lastOk ? t('checkin_ok', { ago: ago(s.lastOk) }) : t('checkin_never');
       body.innerHTML = `<h2>${t('set_about')}</h2><div class="kv">
-        <div>${t('about_plan')}</div><div><b>${t('plan_' + (L.tierName || 'basic'))}</b></div>
+        ${L.onePlan ? '' : `<div>${t('about_plan')}</div><div><b>${t('plan_' + (L.tierName || 'basic'))}</b></div>`}
         <div>${t('about_valid')}</div><div><b>${L.validUntil ? date(L.validUntil) : '—'}</b> ${L.daysLeft != null && L.state === 'active' ? '(' + t('lic_days', { n: L.daysLeft }) + ')' : ''}</div>
         <div>${t('about_checkin')}</div><div id="abChecked">${esc(checked)}${s.error && s.state !== 'ok' && s.state !== 'syncing' ? `<br><small class="err">${esc(s.state === 'offline' ? t('checkin_offline') : s.error)}</small>` : ''}</div>
         <div>${t('about_version', { v: '' })}</div><div>${esc(a.version)}</div></div>

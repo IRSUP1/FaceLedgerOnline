@@ -52,7 +52,9 @@ The licence server is already live and is **not** part of this repository:
 - **Licence rules:** 7 days of grace after `validUntil`, then read-only; read-only after 30 days
   without a check-in (warning 5 days before); read-only when suspended. Setting the device's date back
   does not stretch a licence.
-- **Plans:** `basic`, `standard`, `pro`. The licence's `features` decide what the screens offer.
+- **One subscription:** every shop with a valid licence gets every feature; the plan name the server
+  writes on the licence is ignored and not shown (`ONE_SUBSCRIPTION` in `desktop/src/main/backend.js`).
+  Expiry, grace and read-only work as before.
 - **Account section** (Settings → Account): shows the shop name, owner name, login number, extra contact,
   address, plan and subscription. The owner can edit the shop name, owner name, address and extra contact,
   and change the password (enter the current one, then the new one). These profile fields are kept on the
@@ -64,7 +66,6 @@ The licence server is already live and is **not** part of this repository:
 - **Cash sale** (Counter and Customers screens): a sale with no customer, for a buyer who pays on the spot.
   It is always paid in full (the screen shows the change to give back), counts in the day's money, reports
   and stock, and never creates a customer or a due. "Today's cash sales" lists them to reprint or cancel.
-- **Products** (Settings → Products) is on every plan; Suppliers needs a plan with `inventory`.
 - **Product camera** (New sale → Camera): tells packaged goods apart by their look, no barcode needed. The
   shop shows the camera its own products (while selling, or Products → Show to camera); the app proposes
   the product and one tap adds it. A 6 MB picture network inside the app does this on the phone; no

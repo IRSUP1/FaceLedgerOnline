@@ -123,15 +123,18 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     if (!p) throw Object.assign(new Error('Enter a valid mobile number.'), { code: 'bad_phone' });
     return p;
   }
-  // What the plan unlocks. The screens hide what `features` does not list, so it must always be sent:
-  // without it everything would be unlocked. A licence that names no features gets its plan's standard
-  // set, and an unknown plan gets the basic one.
+  // FaceLedger Online has ONE subscription: every shop with a valid licence gets every feature, whatever
+  // plan name the server writes on the licence. (The expiry / read-only rules do not depend on this.)
+  // To sell plans again, set ONE_SUBSCRIPTION to false: the screens then hide what `features` does not list.
+  const ONE_SUBSCRIPTION = true;
+  const ALL_FEATURES = OfflineKey.FEATURES.pro;
   function planOf(p) {
     const name = p && Object.prototype.hasOwnProperty.call(OfflineKey.FEATURES, p.plan) ? p.plan : 'basic';
-    const f = p && p.features && typeof p.features === 'object' && !Array.isArray(p.features) ? p.features : OfflineKey.FEATURES[name];
+    const f = ONE_SUBSCRIPTION ? ALL_FEATURES
+      : p && p.features && typeof p.features === 'object' && !Array.isArray(p.features) ? p.features : OfflineKey.FEATURES[name];
     const features = {};
     for (const k of Object.keys(f)) if (f[k] === true) features[k] = true;
-    return { plan: name, tierName: name, features };
+    return { plan: name, tierName: name, features, onePlan: ONE_SUBSCRIPTION };
   }
 
   function localSettings() {
