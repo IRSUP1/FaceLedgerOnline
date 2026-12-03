@@ -2448,6 +2448,7 @@
   let dlgClose = null;
   function openDialog({ html, onSubmit, onOpen, onClose, wide, sheet, noFocus }) {
     if (dlg.open) { dlg.classList.remove('closing'); dlg.close(); }
+    if (sheetAnims) { sheetAnims.forEach((a) => a.cancel()); sheetAnims = null; }
     dlg.className = (wide ? 'wide' : '') + (sheet ? ' sheet' : '') + (sheet === 'morph' ? ' morph' : '');
     if (S.dockRO) { S.dockRO.disconnect(); S.dockRO = null; }
     if (sheet === 'morph') { // the sheet grows out of the + button: remember where that button sits
@@ -2477,8 +2478,16 @@
       } finally { if (btn) btn.disabled = false; }
     });
     dlg.showModal();
+    if (sheet) sheetOpenAnim(sheet === 'morph' ? 'morph' : 'up');
     if (PHONE) backGuard();
     $$('[data-close]', f).forEach((b) => (b.onclick = () => closeDialog()));
+    const sx = f.querySelector('.sheet-x');
+    if (sx) { // the ×/+ button reacts on touch-down; a tap while closing turns the sheet around
+      let downAt = 0;
+      const act = () => (dlg.classList.contains('closing') ? reopenSheet() : closeDialog());
+      sx.addEventListener('pointerdown', (e) => { if (e.button > 0) return; downAt = Date.now(); act(); });
+      sx.onclick = (e) => { e.preventDefault(); if (Date.now() - downAt < 800) return; act(); }; // keyboard / no pointer
+    }
     const dock = f.querySelector('.sell-dock');
     if (dock && window.ResizeObserver) { // the list's bottom padding follows the dock's real height
       const put = () => dlg.style.setProperty('--dock-h', Math.ceil(dock.getBoundingClientRect().height) + 'px');
@@ -2489,15 +2498,86 @@
     if (first) setTimeout(() => { if (!f.contains(document.activeElement)) first.focus(); }, 30);
     if (noFocus) setTimeout(() => { const a = document.activeElement; if (a && f.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.blur(); }, 0);
   }
+  // ---- sheet motion (Web Animations). Open: the + button's circle grows into the sheet (unchanged).
+  // Close: the same element along the same path back into the button, the × turning back to + and the
+  // scrim fading on the same clock. Every change of direction starts from where the sheet is right now,
+  // so a tap mid-way turns it around without a jump. ----
+  let sheetAnims = null, sheetKind = null;
+  // close: ease-in that moves from the very first frame; turning around mid-way: a soft ease-out
+  const SHEET_OPEN_EASE = 'cubic-bezier(.22,1,.36,1)', SHEET_CLOSE_EASE = 'cubic-bezier(.38,.14,1,1)', SHEET_TURN_EASE = 'cubic-bezier(.3,.3,.4,1)';
+  const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function sheetEnds(kind, open) {
+    if (kind === 'morph') {
+      const fb = parseFloat(dlg.style.getPropertyValue('--fab-b')) || 22;
+      return open ? { clip: 'inset(0px 0px 0px 0px round 22px 22px 0px 0px)', rot: 45, bd: 1 }
+        : { clip: `inset(calc(100% - ${fb + 54}px) calc(50% - 27px) ${fb}px calc(50% - 27px) round 27px 27px 27px 27px)`, rot: 0, bd: 0 };
+    }
+    return open ? { tr: 'translateY(0px)', bd: 1 } : { tr: 'translateY(100%)', bd: 0 };
+  }
+  function sheetNow() { // the sheet's current shape, × angle and scrim, as painted
+    const cs = getComputedStyle(dlg), x = dlg.querySelector('.sheet-x');
+    let rot = 45;
+    if (x) { const m = getComputedStyle(x).transform.match(/matrix\(([^,]+),\s*([^,]+)/); if (m) rot = Math.atan2(+m[2], +m[1]) * 180 / Math.PI; }
+    let bd = 1; try { bd = +getComputedStyle(dlg, '::backdrop').opacity; } catch (e) { /* no backdrop styles */ }
+    return { clip: cs.clipPath && cs.clipPath !== 'none' ? cs.clipPath : null, tr: cs.transform && cs.transform !== 'none' ? cs.transform : 'translateY(0px)', rot, bd: Number.isFinite(bd) ? Math.min(1, Math.max(0, bd)) : 1 };
+  }
+  function sheetRun(kind, from, to, ms, easing) {
+    const opts = { duration: reduceMotion() ? 1 : Math.max(1, Math.round(ms)), easing, fill: 'both' };
+    const list = [];
+    try {
+      if (kind === 'morph') {
+        list.push(dlg.animate([{ clipPath: from.clip || to.clip }, { clipPath: to.clip }], opts));
+        const x = dlg.querySelector('.sheet-x');
+        if (x) list.push(x.animate([{ transform: `translateX(-50%) rotate(${from.rot}deg)` }, { transform: `translateX(-50%) rotate(${to.rot}deg)` }], opts));
+      } else {
+        list.push(dlg.animate([{ transform: from.tr }, { transform: to.tr }], opts));
+      }
+      try { list.push(dlg.animate([{ opacity: from.bd }, { opacity: to.bd }], { ...opts, pseudoElement: '::backdrop' })); } catch (e) { /* older WebView */ }
+    } catch (e) { list.forEach((a) => a.cancel()); return null; }
+    return list;
+  }
+  function sheetOpenAnim(kind) {
+    sheetKind = kind;
+    sheetAnims = sheetRun(kind, sheetEnds(kind, false), sheetEnds(kind, true), kind === 'morph' ? 300 : 240, SHEET_OPEN_EASE);
+  }
+  function finishSheetClose() {
+    const anims = sheetAnims; sheetAnims = null;
+    dlg.classList.remove('sheet', 'morph', 'closing');
+    dlg.close();                                   // reset only after the last frame…
+    if (anims) anims.forEach((a) => a.cancel());   // …then drop the animations (nothing is painted between)
+  }
+  /** A tap on the button while the sheet is closing: turn around and grow back from where it is. */
+  function reopenSheet() {
+    if (!sheetAnims || !dlg.classList.contains('closing')) return;
+    const now = sheetNow();
+    sheetAnims.forEach((a) => a.cancel());
+    dlg.classList.remove('closing');
+    sheetAnims = sheetRun(sheetKind, now, sheetEnds(sheetKind, true), Math.max(170, (sheetKind === 'morph' ? 300 : 240) * (1 - now.bd)), SHEET_TURN_EASE);
+  }
   function closeDialog() {
     if (!dlg.open) return;
-    if (dlg.classList.contains('sheet') && !dlg.classList.contains('closing')) {
+    if (dlg.classList.contains('sheet') && sheetAnims) {
+      if (dlg.classList.contains('closing')) return;
+      const now = sheetNow();                  // starts on this same tap, from where the sheet is now
+      sheetAnims.forEach((a) => a.cancel());
       dlg.classList.add('closing');
-      setTimeout(() => { if (dlg.open) { dlg.classList.remove('sheet', 'morph', 'closing'); dlg.close(); } }, dlg.classList.contains('morph') ? 270 : 200);
+      const a = document.activeElement; if (a && dlg.contains(a) && a.blur) a.blur();
+      const anims = sheetRun(sheetKind, now, sheetEnds(sheetKind, false), (sheetKind === 'morph' ? 280 : 220) * Math.max(0.35, now.bd), SHEET_CLOSE_EASE);
+      if (!anims) { finishSheetClose(); return; }
+      sheetAnims = anims;
+      // close one frame later, so the last frame (sheet = the button, scrim clear) is always painted first
+      anims[0].onfinish = () => requestAnimationFrame(() => { if (sheetAnims === anims && dlg.classList.contains('closing')) finishSheetClose(); });
       return;
     }
     dlg.close();
   }
+  // Escape / the system back gesture on the dialog itself, and a tap on the scrim: the same animated close
+  dlg.addEventListener('cancel', (e) => { if (sheetAnims) { e.preventDefault(); closeDialog(); } });
+  dlg.addEventListener('pointerdown', (e) => {
+    if (e.target !== dlg || !sheetAnims || dlg.classList.contains('closing')) return;
+    const r = dlg.getBoundingClientRect();
+    if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) closeDialog();
+  });
   dlg.addEventListener('close', () => { const c = dlgClose; dlgClose = null; if (c) c(); });
   const foot = (label = t('save')) => `<div class="err"></div><div class="dlg-foot"><button type="button" data-close>${t('cancel')}</button><button class="primary" type="submit">${label}</button></div>`;
   const fail = (msg) => { const e = new Error(msg); throw e; };

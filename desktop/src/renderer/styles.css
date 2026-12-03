@@ -2158,3 +2158,10 @@ html.phone .topbar #syncPill span{max-width:none;overflow:visible}
 html.phone .topbar #crumbPage{min-width:0;overflow:hidden;text-overflow:ellipsis}
 html.phone .topbar .crumbs{flex:0 1 auto;min-width:0;max-width:none}
 .qb-foot .qb-cap,.qb-save .qb-cap{display:block;text-align:center;align-self:center;width:100%}
+
+/* ============ b032: sheets are moved by Web Animations (open = forwards, close = the same, backwards) ============ */
+dialog#dlg.sheet,dialog#dlg.sheet.morph,dialog#dlg.sheet.closing,dialog#dlg.sheet.morph.closing{animation:none!important}
+dialog#dlg.sheet::backdrop{animation:none!important}
+dialog#dlg.sheet .sheet-x,dialog#dlg.sheet.closing .sheet-x,dialog#dlg.sheet:not(.closing) .sheet-x{animation:none!important}
+dialog#dlg.sheet.closing form{pointer-events:none}
+dialog#dlg.sheet.closing .sheet-x{pointer-events:auto}
