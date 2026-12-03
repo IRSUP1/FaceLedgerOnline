@@ -82,8 +82,9 @@ const FAKE = () => {
 
     // ---- New sale search list
     await page.click('#detail-customers [data-act=sale]'); await page.waitForSelector('#scan');
-    await page.fill('#scan', 's'); await page.waitForSelector('#scanSug .psug-row');
-    const sg = await page.evaluate(() => [...document.querySelectorAll('#scanSug .psug-row[data-id]')].map((r) => { const ph = r.querySelector('.pph'), im = r.querySelector('img[data-pphoto]'); const e = ph || im; const b = e.getBoundingClientRect(); return [r.querySelector('.psug-name').textContent.trim().slice(0, 6), ph ? ph.textContent : 'img', Math.round(b.width), Math.round(b.height)]; }));
+    await page.fill('#scan', 's'); await page.waitForSelector('#pickArea .rs');
+    await page.waitForFunction(() => [...document.querySelectorAll('#pickArea .rs img[data-pphoto]')].every((i) => i.getAttribute('src')), null, { timeout: 5000 }).catch(() => {});
+    const sg = await page.evaluate(() => [...document.querySelectorAll('#pickArea .rs[data-id]')].map((r) => { const ph = r.querySelector('.pph'), im = r.querySelector('img[data-pphoto]'); const e = ph || im; const b = e.getBoundingClientRect(); return [r.querySelector('.rs-nm').textContent.trim().slice(0, 6), ph ? ph.textContent : 'img', Math.round(b.width), Math.round(b.height)]; }));
     if (!sg.some((x) => /Soap/.test(x[0]) && x[1] === 'S' && x[2] === 40 && x[3] === 40) || !sg.some((x) => /Chips/.test(x[0]) && x[1] === 'img' && x[2] === 40)) throw new Error('New sale search list: ' + JSON.stringify(sg));
     await sleep(500); await page.screenshot({ path: path.join(OUT, 'pp-search.png') });
     await page.click('#dlg [data-close]'); await sleep(300);

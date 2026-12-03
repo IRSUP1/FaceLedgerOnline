@@ -57,115 +57,97 @@ async function main() {
   });
   await p.waitForSelector('.home', { timeout: 60000 }); // setup logs the owner straight in — no reload needed
 
-  const openSale = async () => { await p.click('#nav [data-sell]'); await p.waitForSelector('#dlg[open] #rows .it'); };
-  const rowCount = () => p.$$eval('#rows .it', (r) => r.length);
-  const qtyVal = (i) => p.$eval(`#rows .it:nth-child(${i}) .qt`, (e) => e.value);
-  const lineTotals = () => p.$$eval('#rows .it .lt', (b) => b.map((x) => x.textContent.trim()));
+  const openSale = async () => { await p.click('#nav [data-sell]'); await p.waitForSelector('#dlg[open] #scan'); };
+  const rowCount = () => p.$$eval('#rows .ci', (r) => r.length);
+  const qtyVal = (i) => p.$eval(`#rows .ci:nth-child(${i}) .ci-qty`, (e) => e.textContent);
+  const lineTotals = () => p.$$eval('#rows .ci .ci-lt', (b) => b.map((x) => x.textContent.trim()));
+  const addBySearch = async (q, name) => { await p.fill('#scan', q); await p.waitForSelector('#pickArea .rs'); await p.evaluate((n) => { const r = [...document.querySelectorAll('#pickArea .rs')].find((x) => x.textContent.includes(n)); r.querySelector('.rs-add').click(); }, name); };
 
-  // the quantity input is genuinely on screen and wide enough to read — the bug was it hiding behind the unit
+  // every quantity is on screen, readable and not covered; every line has a thumbnail or a letter tile
   const qtyVisible = async (label) => {
     const bad = await p.evaluate(() => {
       const out = [];
-      for (const r of document.querySelectorAll('#rows .it')) {
-        r.scrollIntoView({ block: 'center' }); // the sheet scrolls; bring this card into view before checking
-        const qt = r.querySelector('.qt'), box = qt.getBoundingClientRect();
-        if (box.width < 40 || box.height < 24) out.push('qty box ' + Math.round(box.width) + '×' + Math.round(box.height));
-        // the number must not be covered by something OUTSIDE its own card (the old bug: hidden behind the unit)
+      for (const r of document.querySelectorAll('#rows .ci')) {
+        r.scrollIntoView({ block: 'center' });
+        const qt = r.querySelector('.ci-qty'), box = qt.getBoundingClientRect();
+        if (box.width < 28 || box.height < 30) out.push('qty ' + Math.round(box.width) + '×' + Math.round(box.height));
         const el = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-        if (el !== qt && !r.contains(el)) out.push('qty covered by ' + (el && (el.className || el.tagName)));
-        const th = r.querySelector('.it-th'), img = th.querySelector('img[src]'), tile = th.querySelector('.pph');
+        if (el !== qt && !qt.contains(el)) out.push('qty covered by ' + (el && (el.className || el.tagName)));
+        const th = r.querySelector('.ci-th'), img = th.querySelector('img[src]'), tile = th.querySelector('.pph');
         if (!img && !(tile && tile.textContent.trim())) out.push('empty thumbnail');
       }
       return out;
     });
-    must(bad.length === 0, `${label}: every quantity number is visible and every line has a thumbnail or letter tile${bad.length ? ' — ' + bad.join(' | ') : ''}`);
+    must(bad.length === 0, `${label}: every quantity is visible and every line has a thumbnail or letter tile${bad.length ? ' — ' + bad.join(' | ') : ''}`);
   };
   const fits = async (label) => {
     const bad = await p.evaluate(() => {
       const w = innerWidth, out = [];
-      for (const el of document.querySelectorAll('#dlg[open] .it *, #dlg[open] .qsp, #dlg[open] .psug-row')) {
+      for (const el of document.querySelectorAll('#dlg[open] .ci *, #dlg[open] .qp, #dlg[open] .rs, #dlg[open] .sell-top *')) {
         const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue;
         if (r.right > w + 1 || r.left < -1) out.push((el.className || el.tagName) + ' ' + Math.round(r.left) + '..' + Math.round(r.right));
       }
       return out.slice(0, 4);
     });
-    must(bad.length === 0, `${label}: nothing in a card is cut off at 390px${bad.length ? ' — ' + bad.join(' | ') : ''}`);
+    must(bad.length === 0, `${label}: nothing in the cart is cut off at 390px${bad.length ? ' — ' + bad.join(' | ') : ''}`);
   };
 
   for (const [lang, theme] of [['en', 'light'], ['en', 'dark'], ['bn', 'light'], ['bn', 'dark']]) {
-    step(`line-item cards — ${lang}, ${theme}`);
+    step(`cart rows — ${lang}, ${theme}`);
     await p.evaluate(async (l) => { await window.fl.call('local.set', { lang: l }); window.I18N.setLang(l); }, lang);
     await p.evaluate((t) => { if (t === 'dark') document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme; }, theme);
     await p.waitForTimeout(100);
     await openSale();
 
-    // add three products: one by its button, two by search — several cards stacked
-    await p.click('#dlg #qsToggle');
-    await p.waitForSelector('.qsgrid .qsp');
-    await p.evaluate(() => { const b = [...document.querySelectorAll('.qsgrid .qsp')].find((x) => x.textContent.includes('Taza Tea 200g')); if (b) b.click(); });
-    const pickSug = (txt) => p.evaluate((t) => { const r = [...document.querySelectorAll('#scanSug .psug-row')].find((x) => x.textContent.includes(t)); if (r) r.click(); }, txt);
-    await p.fill('#scan', 'Loose'); await p.waitForSelector('#scanSug .psug-row'); await pickSug('Loose Rice');
-    await p.fill('#scan', 'Lux'); await p.waitForSelector('#scanSug .psug-row'); await pickSug('Lux Soap');
-    must(await rowCount() === 3, 'three item cards stacked');
-
-    // the tea product has a photo -> its card shows the image; the others a letter tile
-    must(await p.$eval('#rows .it:nth-child(1) .it-th img', (e) => !!e.getAttribute('src')).catch(() => false), 'a product with a photo shows its thumbnail in the card');
-    must(await p.$eval('#rows .it:nth-child(3) .it-th .pph', (e) => e.textContent.trim().length > 0).catch(() => false), 'a product without a photo shows a first-letter tile (never empty)');
-
-    // the qty labels carry the friendly unit name, localized
-    const lab1 = await p.textContent('#rows .it:nth-child(1) .it-lab');
-    const lab2 = await p.textContent('#rows .it:nth-child(2) .it-lab');
-    must(/piece|পিস/.test(lab1) && /kg|কেজি/.test(lab2), `the quantity label shows "Qty · <unit>" (${lab1.trim()}, ${lab2.trim()})`);
-
+    // three products: one from the quick picks, two by search
+    await p.waitForSelector('.qp');
+    await p.evaluate(() => { const b = [...document.querySelectorAll('.qp')].find((x) => x.textContent.includes('Taza Tea 200g')); b.click(); });
+    await addBySearch('Loose', 'Loose Rice');
+    await addBySearch('Lux', 'Lux Soap');
+    await p.fill('#scan', '');
+    must(await rowCount() === 3, 'three compact cart rows');
+    must(await p.$eval('#rows .ci:nth-child(1) .ci-th img', (e) => !!e.getAttribute('src')).catch(() => false), 'a product with a photo shows its thumbnail');
+    must(await p.$eval('#rows .ci:nth-child(3) .ci-th .pph', (e) => e.textContent.trim().length > 0).catch(() => false), 'a product without a photo shows a first-letter tile (never empty)');
+    const each1 = await p.textContent('#rows .ci:nth-child(1) .ci-each'), each2 = await p.textContent('#rows .ci:nth-child(2) .ci-each');
+    must(/piece|পিস/.test(each1) && /kg|কেজি/.test(each2), `the price line shows "৳X each /<unit>" (${each1.trim()} | ${each2.trim()})`);
     await qtyVisible(`${lang}/${theme}`);
     await fits(`${lang}/${theme}`);
 
-    // the stepper: + raises the quantity (shown), − never goes below 1
-    await p.click('#rows .it:nth-child(1) .plus');
-    await p.waitForTimeout(50);
-    const q1 = await qtyVal(1);
-    must(/^[2২]$/.test(q1.trim()), `+ raised the quantity 1 → 2 and it is shown (${q1})`);
-    for (let i = 0; i < 4; i++) await p.click('#rows .it:nth-child(1) .minus');
-    must(/^[1১]$/.test((await qtyVal(1)).trim()), '− stops at 1, never below');
-
-    // tapping the number lets you type a decimal quantity for a kg item
-    await p.click('#rows .it:nth-child(2) .qt');
-    await p.fill('#rows .it:nth-child(2) .qt', '1.5');
-    await p.waitForTimeout(50);
-
-    // line totals are right and shown with ৳ on each card: tea 1×120, rice 1.5×60=90, soap 1×45
+    // −/+ : + raises it; − at 1 takes the line off (Undo puts it back)
+    await p.click('#rows .ci:nth-child(1) .plus');
+    must(/^[2২]$/.test((await qtyVal(1)).trim()), `+ raised the quantity 1 → 2 (${await qtyVal(1)})`);
+    await p.click('#rows .ci:nth-child(1) .minus');
+    must(/^[1১]$/.test((await qtyVal(1)).trim()), '− back to 1');
+    // a decimal quantity for a kg item: tap the number, type it
+    await p.click('#rows .ci:nth-child(2) .ci-qty');
+    await p.fill('#rows .ci:nth-child(2) .ci-edit', lang === 'bn' ? '১.৫' : '1.5'); await p.press('#rows .ci:nth-child(2) .ci-edit', 'Enter');
     const lts = await lineTotals();
-    const num = (s) => Number(require('../../desktop/src/shared/money').bnToAsciiDigits(s).replace(/[^\d.]/g, ''));
-    must(lts.every((x) => /[৳]/.test(x)) && num(lts[0]) === 120 && num(lts[1]) === 90 && num(lts[2]) === 45, `each card shows the right line total (${lts.join(', ')})`);
-    const tot = await p.textContent('#sTotal');
-    must(num(tot) === 255, `items total adds up across the cards (${tot.trim()})`);
-
-    if (lang === 'bn') must(/[০-৯]/.test(lts[0]) && /^[১]$/.test((await qtyVal(1)).trim()), 'Bangla mode shows Bangla digits in the quantity (stepper) and line totals');
-
+    const num = (x) => Number(require('../../desktop/src/shared/money').bnToAsciiDigits(x).replace(/[^\d.]/g, ''));
+    must(lts.every((x) => /[৳]/.test(x)) && num(lts[0]) === 120 && num(lts[1]) === 90 && num(lts[2]) === 45, `each row shows the right line total (${lts.join(', ')})`);
+    must(num(await p.textContent('#sTotal')) === 255, 'the total adds up (৳255)');
+    if (lang === 'bn') must(/[০-৯]/.test(lts[0]) && /^[১]$/.test((await qtyVal(1)).trim()), 'Bangla digits in the quantity and line totals');
     await shot(`items-${lang}-${theme}`);
-    // save works end to end
     await p.click('#dlg button[type=submit]');
     await p.waitForFunction(() => !document.querySelector('#dlg[open]'), null, { timeout: 10000 });
-    ok('the sale saved from the new cards');
+    ok('the sale saved from the cart');
   }
 
-  // a real customer sale (baki) uses the same cards and still adds to due
-  step('a customer sale on baki uses the same cards');
+  step('a customer sale on baki uses the same cart');
   await p.evaluate(async () => { await window.fl.call('local.set', { lang: 'en' }); window.I18N.setLang('en'); delete document.documentElement.dataset.theme; });
   await p.waitForTimeout(100);
   await p.evaluate(() => window.__fl.showCustomer(window.__cid));
   await p.click('#detail-counter [data-act=sale]');
-  await p.waitForSelector('#dlg[open] #rows .it .stepper');
-  await p.fill('#rows .nm', 'Loose Rice'); await p.dispatchEvent('#rows .nm', 'change');
-  await p.click('#rows .it:nth-child(1) .plus');
+  await p.waitForSelector('#dlg[open] #scan');
+  await addBySearch('Loose', 'Loose Rice');
+  await p.click('#rows .ci:nth-child(1) .plus');
   await p.fill('#dlg input[name=paid]', '0');
   await p.click('#dlg button[type=submit]');
   await p.waitForFunction(() => !document.querySelector('#dlg[open]'), null, { timeout: 10000 });
   const due = await p.evaluate(async () => (await window.fl.call('svc.listCustomers'))[0].due);
-  must(due === 12000, 'baki sale from the cards added 2 × ৳60 = ৳120 to due');
+  must(due === 12000, 'baki sale from the cart added 2 × ৳60 = ৳120 to due');
 
   must(errs.length === 0, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   await browser.close(); await srv.close();
-  console.log('\nALL SALE-ITEM CARD CHECKS PASSED');
+  console.log('\nALL SALE-ITEM CART CHECKS PASSED');
 }
 main().catch((e) => { console.error('\n' + (e.stack || e)); process.exit(1); });

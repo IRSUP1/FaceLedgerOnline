@@ -2868,45 +2868,52 @@
     let cur = c && c.id !== CASH_ID ? c : null; // the chosen customer (null = a cash sale)
     let cash = !cur;                             // current mode; the Cash / Baki toggle flips it
     const catOf = (name) => (S.catalog || []).find((x) => x.name.toLowerCase() === String(name).trim().toLowerCase());
-    const priceOf = (name) => { const p = S.products.find((x) => x.name.toLowerCase() === String(name).trim().toLowerCase()); return p ? p.price : null; };
+    const byPid = (id) => (id && (S.catalog || []).find((x) => x.id === id)) || null;
     const roundTo = Math.min(50000, Math.max(0, Number((S.settings.counter || {}).roundTo) || 0));
     const roundNet = (net) => (roundTo > 0 ? Math.round(net / roundTo) * roundTo : net);
-    // each line item is a card: thumbnail + name on top, a big quantity stepper and unit price below, line total at the foot
-    const row = (it = {}) => `<div class="it" data-pid="${esc(it.product_id || '')}">
-      <div class="it-top"><span class="it-th">${letterTile(it.name, 'th40')}</span>
-        <input class="nm" placeholder="${t('item')}" autocomplete="off" value="${esc(it.name || '')}">
-        <button type="button" class="x rm" title="${t('remove')}" aria-label="${t('remove')}">✕</button></div>
-      <div class="it-mid">
-        <div class="it-col"><span class="it-lab">${t('qty')}<span class="un">${it.unit ? ' · ' + esc(unitText(it.unit)) : ''}</span></span>
-          <span class="stepper"><button type="button" class="stp minus" tabindex="-1" aria-label="−">−</button><input class="qt" inputmode="decimal" value="${esc(locDigits(it.qty || 1))}" aria-label="${t('qty')}"><button type="button" class="stp plus" tabindex="-1" aria-label="+">+</button></span></div>
-        <div class="it-col"><span class="it-lab">${t('unit_price')}</span>
-          <span class="prwrap"><span class="cur">৳</span><input class="pr" inputmode="decimal" placeholder="0" value="${it.price != null ? esc(locDigits(M.toInputString(it.price))) : ''}" aria-label="${t('unit_price')}"></span></div></div>
-      <div class="it-bot"><span class="it-lab">${t('line_total')}</span><b class="lt">—</b></div></div>`;
+    const camOk = CAN_CAM_SCAN && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+    const qtyText = (q) => locDigits(Number(Number(q).toFixed(3)));
+
+    // ---- the cart: one line per product (the bill). Items come from search, quick picks or the camera ----
+    let cart = [], seq = 0;
+    const mkLine = (it) => {
+      const id = it.productId || it.product_id || '';
+      const p = byPid(id) || catOf(it.name || '');
+      const price = it.price != null && Number.isFinite(Number(it.price)) ? Number(it.price) : (p && p.price) || 0;
+      return { k: ++seq, pid: (p && p.id) || id, name: String(it.name || (p && p.name) || '').trim(), qty: Number(it.qty) > 0 ? Number(it.qty) : 1, price, unit: (p && p.unit) || it.unit || '', oneOff: !!it.oneOff };
+    };
+    if (prefill && prefill.length) cart = prefill.filter((x) => x && String(x.name || '').trim()).map(mkLine);
+    let picks = { top: [], stock: {} };
+
     openDialog({
-      sheet: 'morph',
+      sheet: 'morph', noFocus: true,
       html: `<div class="sell-body">
         <div class="sheet-head"><h2>${t('sell_title')}</h2><span class="sheet-count" id="sellCount">${t('n_items', { n: digits(0) })}</span></div>
-        <div class="sell-search"><input id="scan" placeholder="${t(CAN_CAM_SCAN ? 'scan_or_search_phone' : 'scan_or_search')}" autocomplete="off" inputmode="search"></div>
-        <div class="sell-chips">${CAN_CAM_SCAN ? `<button type="button" class="chip" id="scanChip">${ICON.scan}${t('scan_short')}</button>` : ''}${CAN_SEE() ? `<button type="button" class="chip" id="seeCam">${ICON.eye}${t('see_short')}</button>` : ''}<button type="button" class="chip" id="qsToggle">${t('pick_product')}</button></div>
-        <div id="scanSug" class="psug hidden"></div>
-        <div id="qsGrid" class="qsgrid hidden"></div>
-        <div class="sale-cust${cash ? ' hidden' : ''}" id="saleCust"></div>
-        <div class="items"><div id="rows">${(prefill && prefill.length ? prefill : [{}]).map(row).join('')}</div></div>
-        <button type="button" class="add-item" id="addRow">${t('add_item')}</button>
-        <div class="sell-more">
-          <label>${t('discount')}<input name="discount" inputmode="decimal" placeholder="0" autocomplete="off"></label>
-          <div class="sumrow" id="discRow" style="display:none"><span>${t('discount')}</span><b id="sDisc">${fmt(0)}</b></div>
-          <div class="sumrow" id="roundRow" style="display:none"><span>${t('round_off')}</span><b id="sRound">${fmt(0)}</b></div>
-          <label><span id="paidLab">${t(cash ? 'cash_received' : 'paid_now')}</span><input name="paid" inputmode="decimal"></label>
-          <div class="paidbtns${cash ? ' hidden' : ''}"><button type="button" id="pFull">${t('full')}</button><button type="button" id="pNone">${t('none')}</button></div>
-          <div class="sumrow"><span id="sDueL">${t(cash ? 'change_to_give' : 'remaining_baki')}</span><b id="sDue" class="${cash ? '' : 'plus'}">${fmt(0)}</b></div>
-          <div id="sExtra" class="extra-note hidden"></div>
-          <div id="creditWarn" style="color:var(--warn);font-size:13.5px"></div>
-          <label>${t('note')}<input name="note" autocomplete="off"></label>
-          <label class="check"><input type="checkbox" name="print" ${S.app.local.printer.autoPrint ? 'checked' : ''}> ${t('print_receipt')}</label>
+        <div class="sell-stick">
+          <div class="sell-top"><div class="sbox"><svg class="sbox-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="scan" placeholder="${t('sell_search')}" autocomplete="off" autocorrect="off" spellcheck="false" inputmode="search" enterkeyhint="search" aria-label="${t('sell_search')}"><button type="button" class="sclear hidden" id="scanClear" aria-label="${t('clear')}">✕</button></div>${camOk ? `<button type="button" class="camb" id="camBtn" aria-pressed="false" aria-label="${t('sell_cam')}">${ICON.camera}</button>` : ''}</div>
+          <div id="sellCam" class="sell-cam hidden"></div>
+          <div id="camSug" class="cam-sug hidden"></div>
         </div>
-        <div class="err"></div>
+        <div id="pickArea" class="pick-area"></div>
+        <div class="cart-wrap" id="cartWrap">
+          <div class="sale-cust${cash ? ' hidden' : ''}" id="saleCust"></div>
+          <div id="rows" class="cart"></div>
+          <div class="sell-more">
+            <label>${t('discount')}<input name="discount" inputmode="decimal" placeholder="0" autocomplete="off"></label>
+            <div class="sumrow" id="discRow" style="display:none"><span>${t('discount')}</span><b id="sDisc">${fmt(0)}</b></div>
+            <div class="sumrow" id="roundRow" style="display:none"><span>${t('round_off')}</span><b id="sRound">${fmt(0)}</b></div>
+            <label><span id="paidLab">${t(cash ? 'cash_received' : 'paid_now')}</span><input name="paid" inputmode="decimal"></label>
+            <div class="paidbtns${cash ? ' hidden' : ''}"><button type="button" id="pFull">${t('full')}</button><button type="button" id="pNone">${t('none')}</button></div>
+            <div class="sumrow"><span id="sDueL">${t(cash ? 'change_to_give' : 'remaining_baki')}</span><b id="sDue" class="${cash ? '' : 'plus'}">${fmt(0)}</b></div>
+            <div id="sExtra" class="extra-note hidden"></div>
+            <div id="creditWarn" style="color:var(--warn);font-size:13.5px"></div>
+            <label>${t('note')}<input name="note" autocomplete="off"></label>
+            <label class="check"><input type="checkbox" name="print" ${S.app.local.printer.autoPrint ? 'checked' : ''}> ${t('print_receipt')}</label>
+          </div>
+          <div class="err"></div>
+        </div>
       </div>
+      <div id="sellBar" class="sell-bar hidden" role="status" aria-live="polite"></div>
       <div class="sell-dock">
         <div class="seg sale-mode" id="saleMode"><button type="button" data-m="cash" class="${cash ? 'on' : ''}">${t('cash')}</button><button type="button" data-m="baki" class="${cash ? '' : 'on'}">${t('baki')}</button></div>
         <div class="dock-hint">${t('dock_hint')}</div>
@@ -2919,7 +2926,9 @@
       onOpen(f) {
         let paidTouched = false;
         let paidFull = cur ? true : false; // baki defaults to unpaid (due = the full bill); cash fills in full
-        // ---- Cash / Baki toggle, the customer strip and the pick-a-customer search ----
+        const dlgEl = f.closest('dialog');
+        const live = () => f.isConnected && dlgEl && dlgEl.open && !dlgEl.classList.contains('closing');
+        // ---- Cash / Baki toggle, the customer strip and the pick-a-customer search (as before) ----
         const paidLab = $('#paidLab'), dueL = $('#sDueL'), pbtns = f.querySelector('.paidbtns'), custBox = $('#saleCust'), modeSeg = $('#saleMode');
         const renderCust = () => {
           if (cash) { custBox.classList.add('hidden'); custBox.innerHTML = ''; return; }
@@ -2959,16 +2968,127 @@
           $('#sDue').classList.toggle('plus', !cash);
           const tot = $('#sTotal'); if (tot) { tot.classList.toggle('amt-cash', cash); tot.classList.toggle('amt-baki', !cash); }
           if (pbtns) pbtns.classList.toggle('hidden', cash);
-          // cash fills the full amount; baki defaults to unpaid (the whole bill is owed). Quick Baki means
-          // a customer is never required here — the Save step offers the no-name path.
           if (was !== cash && !paidTouched) paidFull = cash;
           renderCust();
           recalc();
         }
         modeSeg.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => setMode(b.dataset.m)));
         renderCust();
+
+        // ---- the bar above the dock: "✓ Added … · Undo" and "Removed … · Undo" ----
+        const bar = $('#sellBar');
+        let barTimer = null;
+        const hideBar = () => { clearTimeout(barTimer); bar.classList.add('hidden'); bar.innerHTML = ''; };
+        const showBar = (html, kind, onUndo, ms = 2500) => {
+          clearTimeout(barTimer);
+          // with the camera on, the bar sits at the foot of the viewfinder, where the dokani is looking
+          const host = cam && camBox.querySelector('video') ? camBox : f;
+          if (bar.parentNode !== host) host.appendChild(bar);
+          bar.className = 'sell-bar ' + kind;
+          bar.innerHTML = `<span class="sb-msg">${html}</span>${onUndo ? `<button type="button" class="sb-undo">${t('undo')}</button>` : ''}`;
+          if (onUndo) bar.querySelector('.sb-undo').onclick = () => { hideBar(); onUndo(); };
+          barTimer = setTimeout(hideBar, ms);
+        };
+
+        // ---- the cart ----
+        const rows = $('#rows');
+        const lineTotal = (l) => M.lineTotal(l.qty, l.price);
+        const inCart = (pid) => cart.reduce((s, l) => s + (l.pid === pid ? l.qty : 0), 0);
+        const rowHtml = (l) => {
+          const p = byPid(l.pid);
+          return `<div class="ci" data-k="${l.k}"><div class="ci-in">
+            <span class="ci-th">${prodPic(p, l.name, 'qs th40')}</span>
+            <div class="ci-mid"><b class="ci-nm">${esc(l.name)}</b><button type="button" class="ci-each${l.oneOff ? ' changed' : ''}">${t('each_price', { price: fmt(l.price) })}${l.unit ? `<small> /${esc(unitText(l.unit))}</small>` : ''}</button></div>
+            <span class="ci-step"><button type="button" class="stp minus" aria-label="−">−</button><button type="button" class="ci-qty" aria-label="${t('qty')}">${qtyText(l.qty)}</button><button type="button" class="stp plus" aria-label="+">+</button></span>
+            <b class="ci-lt">${fmt(lineTotal(l))}</b></div></div>`;
+        };
+        const drawCart = () => { rows.innerHTML = cart.map(rowHtml).join(''); loadProdPhotos(rows); };
+        const rowEl = (k) => rows.querySelector(`.ci[data-k="${k}"]`);
+        const refreshRow = (l) => { const r = rowEl(l.k); if (!r) return drawCart(); r.querySelector('.ci-qty').textContent = qtyText(l.qty); r.querySelector('.ci-lt').textContent = fmt(lineTotal(l)); const e = r.querySelector('.ci-each'); e.firstChild.textContent = t('each_price', { price: fmt(l.price) }); e.classList.toggle('changed', l.oneOff); };
+        const flash = (l, scroll = true) => {
+          const r = rowEl(l.k); if (!r) return;
+          r.classList.remove('hl'); void r.offsetWidth; r.classList.add('hl');
+          setTimeout(() => r.classList.remove('hl'), 1000);
+          // bring it into view inside the cart, which scrolls on its own (search, picks and the camera stay put)
+          if (scroll) { const wrap = $('#cartWrap'); const rr = r.getBoundingClientRect(), wr = wrap.getBoundingClientRect(); const pad = parseFloat(getComputedStyle(wrap).paddingBottom) || 0;
+            if (rr.bottom > wr.bottom - pad) wrap.scrollTo({ top: wrap.scrollTop + rr.bottom - (wr.bottom - pad) + 8, behavior: 'smooth' });
+            else if (rr.top < wr.top) wrap.scrollTo({ top: wrap.scrollTop - (wr.top - rr.top) - 8, behavior: 'smooth' }); }
+        };
+        const afterChange = () => { recalc(); badges(); };
+        /** Add a product (+1, or +qty). Returns the line, so the camera can undo just this add. */
+        const addProduct = (p, qty = 1) => {
+          let l = cart.find((x) => x.pid === p.id && !x.oneOff) || cart.find((x) => x.pid === p.id);
+          if (l) { l.qty = Number((l.qty + qty).toFixed(3)); refreshRow(l); }
+          else { l = mkLine({ productId: p.id, name: p.name, price: p.price, qty }); cart.push(l); rows.insertAdjacentHTML('beforeend', rowHtml(l)); loadProdPhotos(rowEl(l.k)); }
+          afterChange(); flash(l);
+          return l;
+        };
+        const addFree = (name, price) => { const l = mkLine({ name, price, qty: 1 }); cart.push(l); rows.insertAdjacentHTML('beforeend', rowHtml(l)); afterChange(); flash(l); return l; };
+        const removeLine = (l, withUndo = true) => {
+          const i = cart.indexOf(l); if (i < 0) return;
+          cart.splice(i, 1);
+          const r = rowEl(l.k); if (r) r.remove();
+          afterChange();
+          if (withUndo) showBar(esc(t('item_removed', { name: l.name })), 'gray', () => { cart.splice(Math.min(i, cart.length), 0, l); drawCart(); afterChange(); flash(l); }, 3500);
+        };
+        const undoAdd = (l, qty) => { if (!cart.includes(l)) return; if (l.qty - qty <= 0.0005) removeLine(l, false); else { l.qty = Number((l.qty - qty).toFixed(3)); refreshRow(l); afterChange(); } };
+        const lineOf = (el) => { const r = el.closest('.ci'); return r ? cart.find((x) => String(x.k) === r.dataset.k) : null; };
+        // −/+ (− at 1 takes the line off, with Undo); tap the quantity or the price to type it
+        rows.addEventListener('click', (e) => {
+          const l = lineOf(e.target); if (!l || Date.now() - swipedAt < 400) return;
+          if (e.target.closest('.plus')) { l.qty = Number((l.qty + 1).toFixed(3)); refreshRow(l); afterChange(); flash(l, false); }
+          else if (e.target.closest('.minus')) { if (l.qty <= 1) removeLine(l); else { l.qty = Number((l.qty - 1).toFixed(3)); refreshRow(l); afterChange(); } }
+          else if (e.target.closest('.ci-qty')) editCell(l, 'qty');
+          else if (e.target.closest('.ci-each')) editCell(l, 'price');
+        });
+        // a small box in place of the number: numeric keypad, Enter / leaving the box keeps it
+        const editCell = (l, what) => {
+          const r = rowEl(l.k); if (!r || r.querySelector('.ci-edit')) return;
+          const host = r.querySelector(what === 'qty' ? '.ci-qty' : '.ci-each');
+          const box = document.createElement('input');
+          box.className = 'ci-edit ' + what; box.inputMode = 'decimal'; box.autocomplete = 'off'; box.enterKeyHint = 'done';
+          box.value = what === 'qty' ? qtyText(l.qty) : locDigits(M.toInputString(l.price));
+          box.setAttribute('aria-label', what === 'qty' ? t('qty') : t('price_this_sale'));
+          host.replaceWith(box); box.focus(); box.select();
+          let done = false;
+          const commit = (keep) => {
+            if (done) return; done = true;
+            if (keep) {
+              if (what === 'qty') { const q = M.toQty(box.value); if (q > 0) l.qty = Number(q.toFixed(3)); }
+              else { const pr = M.toPaisa(box.value); if (!Number.isNaN(pr) && pr >= 0) { const p = byPid(l.pid); l.price = pr; l.oneOff = !!p && pr !== (p.price || 0); } }
+            }
+            box.replaceWith(host); refreshRow(l); afterChange();
+          };
+          box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commit(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); commit(false); } });
+          box.addEventListener('blur', () => commit(true));
+        };
+        // swipe a line to the left to take it off (with Undo)
+        let sw = null, swipedAt = 0;
+        rows.addEventListener('pointerdown', (e) => {
+          const r = e.target.closest('.ci'); if (!r || e.target.closest('input') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+          sw = { r, x: e.clientX, y: e.clientY, dx: 0, on: false, id: e.pointerId };
+        });
+        rows.addEventListener('pointermove', (e) => {
+          if (!sw || e.pointerId !== sw.id) return;
+          const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+          if (!sw.on) { if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; } if (dx < -12 && Math.abs(dx) > Math.abs(dy) * 1.4) { sw.on = true; sw.r.classList.add('swiping'); try { sw.r.setPointerCapture(e.pointerId); } catch (er) { /* fine */ } } else return; }
+          sw.dx = Math.min(0, dx);
+          sw.r.querySelector('.ci-in').style.transform = `translateX(${sw.dx}px)`;
+        });
+        const endSwipe = () => {
+          if (!sw) return; const s = sw; sw = null;
+          if (!s.on) return;
+          const inner = s.r.querySelector('.ci-in'), w = s.r.getBoundingClientRect().width;
+          inner.style.transition = 'transform .16s ease-out, opacity .16s ease-out';
+          if (s.dx < -Math.min(110, w * 0.3)) { inner.style.transform = `translateX(${-w}px)`; inner.style.opacity = '0'; const l = lineOf(s.r); setTimeout(() => l && removeLine(l), 160); }
+          else { inner.style.transform = ''; setTimeout(() => { s.r.classList.remove('swiping'); inner.style.transition = ''; }, 170); }
+          swipedAt = Date.now(); // the swipe is not a tap
+        };
+        rows.addEventListener('pointerup', endSwipe);
+        rows.addEventListener('pointercancel', () => { if (sw && sw.on) sw.r.querySelector('.ci-in').style.transform = ''; if (sw) sw.r.classList.remove('swiping'); sw = null; });
+
         $('#holdBill').onclick = () => {
-          const its = $$('#rows .it', f).map((r) => ({ name: r.querySelector('.nm').value.trim(), qty: M.toQty(r.querySelector('.qt').value), price: M.toPaisa(r.querySelector('.pr').value), productId: r.dataset.pid || undefined })).filter((i) => i.name && !Number.isNaN(i.qty) && !Number.isNaN(i.price));
+          const its = cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, productId: l.pid || undefined }));
           if (!its.length) { toast(t('need_item'), 'bad'); return; }
           const held = heldBills();
           const hc = cur ? { id: cur.id, name: cur.name, phone: cur.phone, credit_limit: cur.credit_limit } : cashCustomer();
@@ -2977,41 +3097,17 @@
           closeDialog();
           toast(t('bill_held'));
         };
-        const items = () => $$('#rows .it', f).map((r) => ({ name: r.querySelector('.nm').value.trim(), qty: M.toQty(r.querySelector('.qt').value), price: M.toPaisa(r.querySelector('.pr').value), el: r }));
-        // the product behind a line (by its id, else by an exact name match), for the unit label and the thumbnail
-        const setPic = (r) => {
-          const nm = r.querySelector('.nm').value.trim();
-          const p = prodOf({ product_id: r.dataset.pid, name: nm });
-          const th = r.querySelector('.it-th');
-          const show = (src) => { th.innerHTML = src ? `<img class="pimg th40" src="${esc(src)}" alt="">` : letterTile(nm || (p && p.name), 'th40'); };
-          const cached = p && p.pv && S.prodPhotos.get(p.id);
-          show(cached ? cached.photo : '');
-          if (p && p.pv && !cached) fl.call('svc.productPhotos', { ids: [p.id] }).then((res) => {
-            const v = res[p.id]; if (!v) return; S.prodPhotos.set(p.id, v);
-            const now = prodOf({ product_id: r.dataset.pid, name: r.querySelector('.nm').value.trim() });
-            if (now && now.id === p.id) show(v.photo);
-          }).catch(() => {});
-        };
-        const setUnit = (r) => { const p = catOf(r.querySelector('.nm').value); const u = p && p.unit ? p.unit : ''; r.querySelector('.un').textContent = u ? ' · ' + unitText(u) : ''; if (p) r.dataset.pid = p.id; setPic(r); };
-        // the quantity stepper: never below 1, keeps up to 3 decimals for kg-type units, shown in the shop's digits
-        const bumpQty = (r, d) => { const q = r.querySelector('.qt'); let n = M.toQty(q.value); if (!(n > 0)) n = 1; n = Math.max(1, Number((n + d).toFixed(3))); q.value = locDigits(n); recalc(); };
         const recalc = () => {
-          let gross = 0;
-          const cnt = $('#sellCount'); if (cnt) cnt.textContent = t('n_items', { n: digits(items().filter((x) => x.name && !Number.isNaN(x.qty)).length) });
-          for (const it of items()) {
-            const ok = it.name && !Number.isNaN(it.qty) && !Number.isNaN(it.price);
-            const lt = ok ? M.lineTotal(it.qty, it.price) : 0;
-            it.el.querySelector('.lt').textContent = ok ? fmt(lt) : '—';
-            gross += lt;
-          }
+          const cnt = $('#sellCount'); if (cnt) cnt.textContent = t(cart.length === 1 ? 'n_items_1' : 'n_items', { n: digits(cart.length) });
+          const gross = cart.reduce((s, l) => s + lineTotal(l), 0);
           const disc = Math.min(gross, M.toPaisa(f.discount.value) || 0);
           const net = Math.max(0, gross - disc);
-          $('#discRow').style.display = disc > 0 ? '' : 'none'; // the discount line shows only once a discount is typed
+          $('#discRow').style.display = disc > 0 ? '' : 'none';
           $('#sDisc').textContent = '−' + fmt(disc);
           const total = roundNet(net);
           $('#roundRow').style.display = total !== net ? '' : 'none';
           $('#sRound').textContent = (total - net > 0 ? '+' : '') + fmt(total - net, false);
-          if (cash) { // the box is "cash received" (may stay empty): show the change to hand back
+          if (cash) {
             const got = M.toPaisa(f.paid.value) || 0;
             f.paid.placeholder = total ? M.toInputString(total) : '';
             $('#sTotal').textContent = fmt(total);
@@ -3023,7 +3119,6 @@
           const paid = M.toPaisa(f.paid.value) || 0;
           $('#sTotal').textContent = fmt(total);
           $('#sDue').textContent = fmt(Math.max(0, total - paid));
-          // more than the bill: clears an old due first; the rest is change to give later
           const extra = total > 0 && paid > total && can('payment.create') ? paid - total : 0;
           const old = Math.max(0, ((S.detail && S.detail.customer && S.detail.customer.id === c.id) ? S.detail.due : (S.byId.get(c.id) || {}).due) || 0), toOld = Math.min(extra, old), owe = extra - toOld;
           $('#sExtra').classList.toggle('hidden', !extra);
@@ -3033,173 +3128,265 @@
           const projected = curDue + Math.max(0, total - paid);
           $('#creditWarn').textContent = limit > 0 && projected > limit ? t('credit_warn', { due: fmt(projected), limit: fmt(limit) }) : '';
         };
-        const wire = (r) => {
-          const nm = r.querySelector('.nm'), pr = r.querySelector('.pr');
-          nm.addEventListener('change', () => { const p = priceOf(nm.value); if (p != null && !pr.value) pr.value = locDigits(M.toInputString(p)); setUnit(r); recalc(); });
-          pr.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#addRow').click(); } });
-          r.querySelector('.minus').onclick = () => bumpQty(r, -1);
-          r.querySelector('.plus').onclick = () => bumpQty(r, 1);
-          r.querySelector('.rm').onclick = () => { if ($$('#rows .it', f).length > 1) r.remove(); else { nm.value = ''; pr.value = ''; r.dataset.pid = ''; setUnit(r); } recalc(); };
+
+        // ---- search box, quick picks and results ----
+        const scan = $('#scan'), clearBtn = $('#scanClear'), area = $('#pickArea');
+        const active = () => (S.catalog || []).filter((p) => p.active !== 0);
+        const stockOf = (p) => (Object.prototype.hasOwnProperty.call(picks.stock, p.id) ? Number(picks.stock[p.id]) : null);
+        const stockTag = (p) => {
+          const s = stockOf(p); if (s == null) return '';
+          const low = (p.reorder || 0) > 0 && s * 1000 <= p.reorder;
+          return `<span class="stk ${s <= 0 ? 'out' : low ? 'low' : 'ok'}">${t('stock_n', { n: locDigits(Number(s.toFixed(3))) })}</span>`;
         };
-        $$('#rows .it', f).forEach(wire);
-        // add a catalogue product as a line (or bump its qty if already on the bill)
-        const addProduct = (p) => {
-          const existing = $$('#rows .it', f).find((r) => r.dataset.pid === p.id && r.querySelector('.nm').value.trim().toLowerCase() === p.name.toLowerCase());
-          if (existing) { const q = existing.querySelector('.qt'); q.value = locDigits((M.toQty(q.value) || 0) + 1); }
-          else {
-            let r = $$('#rows .it', f).find((x) => !x.querySelector('.nm').value.trim());
-            if (!r) { $('#rows').insertAdjacentHTML('beforeend', row()); r = $('#rows').lastElementChild; wire(r); }
-            r.dataset.pid = p.id; r.querySelector('.nm').value = p.name; r.querySelector('.qt').value = locDigits(1);
-            r.querySelector('.pr').value = p.price != null ? locDigits(M.toInputString(p.price)) : ''; setUnit(r);
-          }
-          recalc();
+        const qBadge = (pid) => { const q = inCart(pid); return `<i class="inq${q ? '' : ' hidden'}">${q ? '×' + qtyText(q) : ''}</i>`; };
+        const find = (q) => {
+          const out = searchProducts(q, 5), ascii = M.bnToAsciiDigits(q);
+          if (ascii !== q) for (const p of searchProducts(ascii, 5)) if (!out.includes(p)) out.push(p);
+          return out.slice(0, 5);
         };
-        // quick-sell grid
-        const grid = $('#qsGrid'), scan = $('#scan');
-        const drawGrid = (q = '') => {
-          const list = q ? searchProducts(q, 60) : (S.catalog || []).filter((p) => p.active !== 0);
-          grid.innerHTML = list.length ? list.slice(0, 60).map((p) => `<button type="button" class="qsp has-img" data-id="${esc(p.id)}">${prodPic(p, p.name, 'qs')}<span class="qsp-nm">${esc(p.name)}</span><small>${p.price != null ? fmt(p.price, false) : ''}${p.unit ? ' /' + esc(p.unit) : ''}</small></button>`).join('')
-            : `<div class="muted" style="padding:8px">${t(q ? 'sug_none' : 'no_products_yet')}</div>`;
-          loadProdPhotos(grid);
-          grid.querySelectorAll('.qsp').forEach((b) => (b.onclick = () => { const p = (S.catalog || []).find((x) => x.id === b.dataset.id); if (p) { addProduct(p); scan.value = ''; drawGrid(); scan.focus(); } }));
+        const pickList = () => {
+          const all = active();
+          const top = picks.top.map(byPid).filter((p) => p && p.active !== 0);
+          for (const p of all) { if (top.length >= 6) break; if (!top.includes(p)) top.push(p); }
+          return top.slice(0, 6);
         };
-        // matching products as you type, with pictures: under the search box, and under the item being typed
-        const sug = $('#scanSug');
-        const rowSug = document.createElement('div'); rowSug.className = 'psug hidden';
-        let sugFor = null; // the item row the lower list belongs to
-        const hideSug = (el) => { el.classList.add('hidden'); el.innerHTML = ''; };
-        const fillRow = (r, p) => {
-          r.dataset.pid = p.id; r.querySelector('.nm').value = p.name;
-          if (!M.toQty(r.querySelector('.qt').value)) r.querySelector('.qt').value = locDigits(1);
-          r.querySelector('.pr').value = p.price != null ? locDigits(M.toInputString(p.price)) : ''; setUnit(r); recalc();
-        };
-        const drawSug = (el, q, withNew) => {
-          const list = searchProducts(q);
-          if (!normTxt(q)) { hideSug(el); return list; }
-          el.innerHTML = list.map((p) => sugRow(p, q)).join('')
-            + (!list.length ? `<div class="psug-none">${t('sug_none')}</div>` : '')
-            + (withNew && !list.some((p) => normTxt(p.name) === normTxt(q)) ? `<button type="button" class="psug-row psug-new" data-new="1">＋ ${t('sug_add_as_item', { name: esc(q.trim()) })}</button>` : '');
-          el.classList.remove('hidden');
-          loadProdPhotos(el);
-          return list;
-        };
-        // (a tap must not take the keyboard away from the box before it counts)
-        for (const el of [sug, rowSug]) el.addEventListener('pointerdown', (e) => { if (e.target.closest('.psug-row')) e.preventDefault(); });
-        sug.addEventListener('click', (e) => {
-          const b = e.target.closest('.psug-row'); if (!b) return;
-          if (b.dataset.new) {
-            let r = $$('#rows .it', f).find((x) => !x.querySelector('.nm').value.trim());
-            if (!r) { $('#rows').insertAdjacentHTML('beforeend', row()); r = $('#rows').lastElementChild; wire(r); }
-            r.dataset.pid = ''; r.querySelector('.nm').value = scan.value.trim(); setUnit(r); recalc();
-            scan.value = ''; hideSug(sug); r.querySelector('.pr').focus();
+        let newOpen = false; // the "add as new item" price box is open
+        const draw = () => {
+          clearBtn.classList.toggle('hidden', !scan.value);
+          if (newOpen && $('#nwBox')) return; // the "new item" box stays until it is saved or cancelled
+          newOpen = false;
+          const q = scan.value.trim();
+          if (camOn && !q) { area.innerHTML = ''; area.className = 'pick-area'; return; }
+          if (!q) {
+            const list = pickList();
+            area.className = 'pick-area picks';
+            area.innerHTML = list.length ? `<div class="qp-grid">${list.map((p) => `<button type="button" class="qp" data-id="${esc(p.id)}">${prodPic(p, p.name, 'qs qp-img')}<span class="qp-nm">${esc(p.name)}</span><span class="qp-pr">${fmt(p.price || 0)}</span>${qBadge(p.id)}</button>`).join('')}</div>`
+              : `<div class="qp-hint">${t('sell_pick_hint')}</div>`;
+            loadProdPhotos(area);
             return;
           }
-          const p = (S.catalog || []).find((x) => x.id === b.dataset.id);
-          if (p) { addProduct(p); scan.value = ''; hideSug(sug); scan.focus(); }
-        });
-        rowSug.addEventListener('click', (e) => {
-          const b = e.target.closest('.psug-row'); if (!b || !sugFor) return;
-          const p = (S.catalog || []).find((x) => x.id === b.dataset.id);
-          if (p) { const r = sugFor; fillRow(r, p); hideSug(rowSug); r.querySelector('.qt').focus(); r.querySelector('.qt').select(); }
-        });
-        $('#rows').addEventListener('input', (e) => {
-          if (!e.target.classList.contains('nm')) return;
-          const r = e.target.closest('.it');
-          sugFor = r; r.after(rowSug);
-          if (drawSug(rowSug, e.target.value, false).length === 0) hideSug(rowSug);
-        });
-        $('#rows').addEventListener('focusout', (e) => { if (e.target.classList.contains('nm')) setTimeout(() => { if (document.activeElement !== e.target) hideSug(rowSug); }, 200); });
-        $('#rows').addEventListener('keydown', (e) => {
-          if (e.key !== 'Enter' || !e.target.classList.contains('nm')) return;
-          e.preventDefault();
-          const r = e.target.closest('.it'), top = searchProducts(e.target.value, 1)[0];
-          if (top && !rowSug.classList.contains('hidden')) fillRow(r, top);
-          hideSug(rowSug); r.querySelector('.qt').focus(); r.querySelector('.qt').select();
-        });
-        // "Products" shows the whole catalogue to tap from. Typing always shows the matching products with
-        // their pictures under the box (whether or not the catalogue is open); clearing the box brings the
-        // catalogue back if it was open.
-        let gridOpen = false;
-        $('#qsToggle').onclick = () => {
-          gridOpen = grid.classList.contains('hidden');
-          grid.classList.toggle('hidden', !gridOpen);
-          $('#qsToggle').classList.toggle('on', gridOpen);
-          if (gridOpen) { scan.value = ''; hideSug(sug); drawGrid(); } else drawSug(sug, scan.value, true);
+          const list = find(q);
+          area.className = 'pick-area results';
+          area.innerHTML = list.map((p) => `<div class="rs" data-id="${esc(p.id)}" role="button" tabindex="0">${prodPic(p, p.name, 'qs th40')}<span class="rs-mid"><span class="rs-nm">${markMatch(p.name, q)}</span><span class="rs-sub"><b>${fmt(p.price || 0)}</b>${p.unit ? `<small>/${esc(unitText(p.unit))}</small>` : ''}${stockTag(p)}</span></span>${qBadge(p.id)}<button type="button" class="rs-add" aria-label="${t('sell_add')}">+</button></div>`).join('')
+            + `<button type="button" class="rs-new" id="rsNew">${esc(t('sell_not_in_list', { name: q }))}</button>`;
+          loadProdPhotos(area);
         };
-        scan.addEventListener('input', () => {
-          if (scan.value.trim()) { grid.classList.add('hidden'); drawSug(sug, scan.value, true); }
-          else { hideSug(sug); if (gridOpen) { grid.classList.remove('hidden'); drawGrid(); } }
+        const badges = () => area.querySelectorAll('[data-id]').forEach((b) => { const i = b.querySelector('.inq'); if (!i) return; const q = inCart(b.dataset.id); i.textContent = q ? '×' + qtyText(q) : ''; i.classList.toggle('hidden', !q); });
+        const pulse = (el) => { el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); };
+        // (a tap must not take the keyboard away from the search box)
+        area.addEventListener('pointerdown', (e) => { if (e.target.closest('.rs,.rs-new') && document.activeElement === scan) e.preventDefault(); });
+        area.addEventListener('click', (e) => {
+          const tile = e.target.closest('.qp,.rs');
+          if (tile) { const p = byPid(tile.dataset.id); if (p) { addProduct(p); pulse(tile); } return; }
+          if (e.target.closest('#rsNew')) openNew(scan.value.trim());
         });
-        // the product list may have changed since it was last read (another phone, a restore): read it again
-        fl.call('svc.listProducts').then((list) => { S.catalog = list; if (scan.isConnected && scan.value.trim() && grid.classList.contains('hidden')) drawSug(sug, scan.value, true); }).catch(() => {});
-        scan.addEventListener('focus', () => { if (grid.classList.contains('hidden') && scan.value.trim()) drawSug(sug, scan.value, true); });
-        // a code from a handheld scanner (types it + Enter) or from the phone camera
+        area.addEventListener('keydown', (e) => { const r = e.target.closest('.rs'); if (r && e.key === 'Enter') { e.preventDefault(); r.click(); } });
+        // "Not in list? Add … as new item": a small price box right here, then into the bill and into Products
+        const openNew = (name, code) => {
+          if (!name && !code) return;
+          newOpen = true;
+          area.className = 'pick-area results';
+          area.innerHTML = `<div class="nw" id="nwBox"><div class="nw-h">${code ? `<b>${t('cam_new_code')}</b><span class="mono">${esc(code)}</span>` : `<b>${esc(name)}</b>`}</div>
+            <div class="nw-row">${code ? `<input id="nwName" placeholder="${t('product_name')}" autocomplete="off" enterkeyhint="next" value="${esc(name || '')}">` : ''}<span class="prwrap"><span class="cur">৳</span><input id="nwPrice" inputmode="decimal" placeholder="${t('price')}" autocomplete="off" enterkeyhint="done" aria-label="${t('price')}"></span><button type="button" class="nw-ok" id="nwOk">${t('sell_add')}</button></div>
+            <div class="err" id="nwErr"></div><button type="button" class="linkish nw-no" id="nwNo">${t('cancel')}</button></div>`;
+          const nm = $('#nwName'), pr = $('#nwPrice'), er = $('#nwErr');
+          const save = async () => {
+            const nmv = nm ? nm.value.trim() : name;
+            if (!nmv) { er.textContent = t('name_required'); nm && nm.focus(); return; }
+            const price = pr.value.trim() ? M.toPaisa(pr.value) : 0;
+            if (Number.isNaN(price) || price < 0) { er.textContent = t('bad_number'); pr.focus(); return; }
+            let p = null;
+            if (can('product.manage')) {
+              try { const r = await call('svc.saveProduct', code ? { name: nmv, price, barcode: code } : { name: nmv, price }, { quiet: true }); S.catalog = await fl.call('svc.listProducts'); p = byPid(r && r.id) || catOf(nmv); }
+              catch (e2) { er.textContent = e2.message || String(e2); return; }
+            }
+            if (!live()) return;
+            if (p) addProduct(p); else addFree(nmv, price);
+            if (cam && p) { cam.last = { pid: p.id, at: Date.now(), seen: Date.now(), gone: false }; cam.unknown = null; showBar(`✓ ${esc(t('cam_added', { name: p.name, price: fmt(p.price || 0) }))}`, 'ok', null); }
+            newOpen = false; scan.value = ''; draw();
+            if (camOn) { camSugClear(); } else scan.focus();
+          };
+          $('#nwOk').onclick = save;
+          $('#nwNo').onclick = () => { newOpen = false; draw(); if (!camOn) scan.focus(); };
+          pr.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+          if (nm) nm.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pr.focus(); } });
+          (nm && !nm.value ? nm : pr).focus();
+        };
+        scan.addEventListener('input', () => { newOpen = false; draw(); });
+        clearBtn.addEventListener('pointerdown', (e) => e.preventDefault());
+        clearBtn.onclick = () => { scan.value = ''; newOpen = false; draw(); scan.focus(); };
+        // a code from a handheld scanner (types it + Enter), or Enter on a name
         const bare = (x) => String(x || '').replace(/^0+/, '');
-        const lookupCode = async (v) => {
-          let p = (S.catalog || []).find((x) => x.barcode && (x.barcode === v || (bare(v) && bare(x.barcode) === bare(v))))
-            || (S.catalog || []).find((x) => x.name.toLowerCase() === v.toLowerCase());
-          if (!p) { try { p = await call('svc.findByBarcode', { code: v }, { quiet: true }); } catch (err) {} }
-          if (p) { addProduct(p); scan.value = ''; hideNew(); if (!grid.classList.contains('hidden')) drawGrid(); scan.focus(); return; }
-          // an unknown barcode: add the product right here (name + price once; next time it is found)
-          const looksLikeCode = /^[0-9A-Za-z-]{4,}$/.test(v) && /\d/.test(v);
-          if (can('product.manage') && looksLikeCode) showNew(v);
-          else { scan.value = v; toast(t(can('product.manage') ? 'no_match_scan' : 'no_match_scan_staff')); scan.focus(); }
-        };
-        // the small "new product" form: only on the page while it is needed
-        const showNew = (code) => {
-          hideNew();
-          grid.insertAdjacentHTML('afterend', `<div id="qsNew" class="qsnew" data-code="${esc(code)}">
-            <div class="qsnew-h"><b>${t('new_code_title')}</b><span class="mono">${esc(code)}</span></div>
-            <div class="grid2"><label>${t('product_name')}<input id="qsNewName" autocomplete="off"></label><label>${t('price')}<input id="qsNewPrice" inputmode="decimal" placeholder="0"></label></div>
-            <div class="err" id="qsNewErr"></div>
-            <div class="row-btns"><button type="button" class="ghost" id="qsNewNo">${t('not_now')}</button><button type="button" class="qs-save" id="qsNewSave">${t('save_and_add')}</button></div>
-          </div>`);
-          scan.value = '';
-          $('#qsNewSave').onclick = saveNew;
-          $('#qsNewNo').onclick = () => { hideNew(); scan.focus(); };
-          for (const id of ['#qsNewName', '#qsNewPrice']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (id === '#qsNewName') $('#qsNewPrice').focus(); else saveNew(); } });
-          $('#qsNewName').focus();
-          $('#qsNew').scrollIntoView({ block: 'nearest' });
-        };
-        const hideNew = () => { const box = $('#qsNew'); if (box) box.remove(); };
-        const saveNew = async () => {
-          const box = $('#qsNew'), name = $('#qsNewName').value.trim(), pv = $('#qsNewPrice').value.trim();
-          if (!name) { $('#qsNewErr').textContent = t('name_required'); $('#qsNewName').focus(); return; }
-          const price = pv ? M.toPaisa(pv) : 0;
-          if (Number.isNaN(price)) { $('#qsNewErr').textContent = t('bad_number'); $('#qsNewPrice').focus(); return; }
-          try {
-            await call('svc.saveProduct', { name, price, barcode: box.dataset.code });
-            S.catalog = await fl.call('svc.listProducts');
-            const p = S.catalog.find((x) => x.barcode === box.dataset.code);
-            if (p) addProduct(p);
-            hideNew(); toast(t('product_saved_added', { name })); scan.focus();
-          } catch (e) { $('#qsNewErr').textContent = e.message || String(e); }
-        };
-
-        scan.addEventListener('keydown', (e) => {
+        const byCode = (v) => (S.catalog || []).find((x) => x.barcode && (x.barcode === v || (bare(v) && bare(x.barcode) === bare(v))));
+        const looksLikeCode = (v) => /^[0-9A-Za-z-]{4,}$/.test(v) && /\d/.test(v);
+        scan.addEventListener('keydown', async (e) => {
           if (e.key !== 'Enter') return;
           e.preventDefault();
-          const v = scan.value.trim(); if (!v) return;
-          // a barcode or a full name: as before. Otherwise Enter takes the first product in the list.
-          const exact = (S.catalog || []).some((x) => (x.barcode && (x.barcode === v || (bare(v) && bare(x.barcode) === bare(v)))) || x.name.toLowerCase() === v.toLowerCase());
-          const top = exact || /^\d{6,}$/.test(v) ? null : searchProducts(v, 1)[0];
-          if (top) { addProduct(top); scan.value = ''; hideSug(sug); if (!grid.classList.contains('hidden')) drawGrid(); return; }
-          hideSug(sug); lookupCode(v);
+          const v = M.bnToAsciiDigits(scan.value.trim()); if (!v) return;
+          let p = byCode(v) || catOf(v);
+          if (!p && /^\d{6,}$/.test(v)) { try { p = await call('svc.findByBarcode', { code: v }, { quiet: true }); } catch (er) { /* not found */ } }
+          if (!p && !/^\d{6,}$/.test(v)) p = find(scan.value.trim())[0];
+          if (p) { addProduct(p); scan.value = ''; draw(); return; }
+          if (looksLikeCode(v) && can('product.manage')) { scan.value = ''; openNew('', v); }
         });
-        const scChip = $('#scanChip');
-        if (scChip) scChip.onclick = async () => { const code = await camScan(); if (code) lookupCode(code); };
-        // the product camera: no barcode needed, the camera knows the pack by its look
-        const see = $('#seeCam');
-        // start the picture network now when the shop uses it, so the camera opens without a wait
-        if (see && (S.catalog || []).some((x) => x.lk)) EYE.start().catch(() => {});
-        if (see) see.onclick = async () => {
-          const p = await seeProduct();
-          if (!p) return;
-          addProduct(p); scan.value = ''; hideNew(); hideSug(sug);
-          if (!grid.classList.contains('hidden')) drawGrid();
+
+        // ---- the camera, inside the sheet: barcodes and product photos, one after another ----
+        const camBox = $('#sellCam'), camSug = $('#camSug'), camBtn = $('#camBtn');
+        let camOn = false, cam = null;
+        const camSugClear = () => { camSug.classList.add('hidden'); camSug.innerHTML = ''; if (cam) cam.unsure = null; };
+        const beep = () => {
+          try { if (navigator.vibrate) navigator.vibrate(35); } catch (e) { /* no vibration */ }
+          try { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; const ac = S.beepCtx || (S.beepCtx = new A()); const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 1320; g.gain.setValueAtTime(0.0001, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.06, ac.currentTime + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.09); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.1); } catch (e) { /* no sound */ }
         };
-        f.addEventListener('input', (e) => { if (e.target.name === 'paid') paidTouched = true; if (e.target.classList && e.target.classList.contains('nm')) setUnit(e.target.closest('.it')); recalc(); });
-        $('#addRow').onclick = () => { $('#rows').insertAdjacentHTML('beforeend', row()); const r = $('#rows').lastElementChild; wire(r); r.querySelector('.nm').focus(); };
+        /** The camera saw p (by its code or its look): add 1, unless it is the same thing still in view. */
+        const camAdd = (p, how) => {
+          const now = Date.now(), last = cam.last;
+          if (last && last.pid === p.id && (now - last.at < 1500 || !last.gone)) { last.seen = now; return; }
+          const l = addProduct(p);
+          cam.last = { pid: p.id, at: now, seen: now, gone: false };
+          beep(); camSugClear();
+          showBar(`✓ ${esc(t('cam_added', { name: p.name, price: fmt(p.price || 0) }))}`, 'ok', () => undoAdd(l, 1));
+          if (how === 'look' && cam.look && (p.lk || 0) < 4) fl.call('svc.learnProductLook', { id: p.id, look: cam.look }).catch(() => {});
+        };
+        const camChips = (list) => {
+          if (!list.length) { camSugClear(); return; }
+          cam.unsure = list.map((p) => p.id).join(',');
+          camSug.classList.remove('hidden');
+          camSug.innerHTML = `<div class="cs-q">${t('cam_not_sure')}</div><div class="cs-chips">${list.map((p) => `<button type="button" class="cs-chip" data-id="${esc(p.id)}">${prodPic(p, p.name, 'qs')}<span>${esc(p.name)}</span><b>${fmt(p.price || 0)}</b></button>`).join('')}</div>`;
+          loadProdPhotos(camSug);
+          camSug.querySelectorAll('.cs-chip').forEach((b) => (b.onclick = () => {
+            const p = byPid(b.dataset.id); if (!p || !cam) return;
+            const look = cam.look;
+            cam.last = null; camAdd(p, 'chip');
+            if (look) fl.call('svc.learnProductLook', { id: p.id, look }).catch(() => {});
+          }));
+        };
+        const stopCam = () => {
+          if (!cam) return; const c0 = cam; cam = null; camOn = false;
+          c0.stop = true; clearTimeout(c0.timer);
+          if (c0.stream) c0.stream.getTracks().forEach((tr) => tr.stop());
+          if (bar.parentNode === camBox) { hideBar(); f.appendChild(bar); }
+          camBox.classList.add('hidden'); camBox.innerHTML = ''; camSugClear();
+          if (camBtn) { camBtn.classList.remove('on'); camBtn.setAttribute('aria-pressed', 'false'); }
+          S.scanPause = false; applyCameras();
+          if (live()) draw();
+        };
+        const startCam = async () => {
+          if (cam) return;
+          camOn = true; newOpen = false;
+          const c0 = cam = { stop: false, last: null, feats: [], look: null, unsure: null, timer: null, stream: null };
+          if (document.activeElement === scan) scan.blur();
+          camBtn.classList.add('on'); camBtn.setAttribute('aria-pressed', 'true');
+          camBox.classList.remove('hidden');
+          camBox.innerHTML = `<video playsinline muted></video><div class="sc-frame"></div><div class="sc-busy">${t('see_starting')}</div><div class="sc-hint">${t('cam_hint')}</div><button type="button" class="sc-done">${t('done')}</button>`;
+          camBox.querySelector('.sc-done').onclick = stopCam;
+          draw();
+          S.scanPause = true; applyCameras(); // the Home face camera lets go of the phone camera meanwhile
+          const video = camBox.querySelector('video');
+          const fake = window.__flProductFrame !== undefined || window.__flSellCode !== undefined; // (tests)
+          try {
+            if (!fake) {
+              c0.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+              if (c0.stop) { c0.stream.getTracks().forEach((tr) => tr.stop()); return; }
+              video.srcObject = c0.stream; await video.play();
+            }
+          } catch (e) { if (cam === c0) { stopCam(); toast(t('scan_no_camera'), 'bad'); } return; }
+          if (c0.stop) return;
+          // barcodes: the phone's own reader, else ZXing on a picture of the video
+          let det = null, reader = null, cv = null, cx = null;
+          if ('BarcodeDetector' in window) { try { let fm; try { fm = await window.BarcodeDetector.getSupportedFormats(); } catch (e) { fm = undefined; } det = new window.BarcodeDetector(fm && fm.length ? { formats: fm } : undefined); } catch (e) { det = null; } }
+          if (!det && window.ZXing) { const Z = window.ZXing, F = Z.BarcodeFormat, h = new Map(); h.set(Z.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.CODE_93, F.ITF, F.CODABAR, F.QR_CODE, F.DATA_MATRIX]); reader = new Z.MultiFormatReader(); reader.setHints(h); cv = document.createElement('canvas'); cx = cv.getContext('2d', { willReadFrequently: true }); }
+          // product photos: the shop's own looks (only when some products were shown to the camera)
+          let ix = null, m = null;
+          if (CAN_SEE() && (S.catalog || []).some((x) => x.lk)) {
+            try { await EYE.start(); m = EYE.matcher; ix = m.index((await fl.call('svc.productLooks')).filter((x) => byPid(x.id) && byPid(x.id).active !== 0)); } catch (e) { ix = null; }
+          }
+          if (c0.stop) return;
+          const busy = camBox.querySelector('.sc-busy'); if (busy) busy.remove();
+          const readCode = async () => {
+            if (window.__flSellCode !== undefined) return window.__flSellCode || '';
+            if (!video.videoWidth) return '';
+            try {
+              if (det) { const r = await det.detect(video); return r && r[0] && r[0].rawValue ? String(r[0].rawValue).trim() : ''; }
+              if (reader) { const Z = window.ZXing, k = Math.min(1, 960 / video.videoWidth); cv.width = Math.round(video.videoWidth * k); cv.height = Math.round(video.videoHeight * k); cx.drawImage(video, 0, 0, cv.width, cv.height); const res = reader.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)))); return res && res.getText() ? String(res.getText()).trim() : ''; }
+            } catch (e) { /* nothing readable in this picture */ }
+            return '';
+          };
+          const square = () => { // the part of the picture inside the square, 224 px (what the network looks at)
+            const cvs = document.createElement('canvas'); cvs.width = cvs.height = 224;
+            const g = cvs.getContext('2d');
+            if (window.__flProductFrame) { g.drawImage(window.__flProductFrame, 0, 0, 224, 224); return cvs; }
+            if (!video.videoWidth) return null;
+            const box = video.getBoundingClientRect(), fr = camBox.querySelector('.sc-frame').getBoundingClientRect();
+            const k = Math.max(box.width / video.videoWidth, box.height / video.videoHeight), ox = (box.width - video.videoWidth * k) / 2, oy = (box.height - video.videoHeight * k) / 2;
+            g.drawImage(video, (fr.left - box.left - ox) / k, (fr.top - box.top - oy) / k, fr.width / k, fr.height / k, 0, 0, 224, 224);
+            return cvs;
+          };
+          const pendingCode = new Set(); // unknown codes being looked up / asked about
+          const tick = async () => {
+            if (c0.stop || cam !== c0) return;
+            if (!live()) { stopCam(); return; }
+            const now = Date.now();
+            let seen = null;
+            try {
+              const raw = await readCode();
+              const code = raw ? M.bnToAsciiDigits(raw) : '';
+              if (code) {
+                let p = byCode(code);
+                if (!p && c0.unknown !== code && !pendingCode.has(code)) {
+                  pendingCode.add(code);
+                  try { p = await call('svc.findByBarcode', { code }, { quiet: true }); } catch (e) { p = null; }
+                  pendingCode.delete(code);
+                  if (p) { if (!byPid(p.id)) { try { S.catalog = await fl.call('svc.listProducts'); } catch (e) { /* keep the old list */ } } p = byPid(p.id) || p; }
+                  else if (!c0.stop) { // a code the shop does not know yet: name + price, right here
+                    c0.unknown = code; beep(); camSugClear();
+                    if (can('product.manage')) openNew('', code); else showBar(esc(t('no_match_scan_staff')), 'gray', null, 2500);
+                  }
+                }
+                if (p) { seen = p.id; camAdd(p, 'code'); } else seen = 'code:' + code;
+              } else if (ix && !ix.empty) {
+                const fr = square();
+                if (fr) {
+                  const feat = await EYE.look(fr);
+                  if (c0.stop) return;
+                  if (c0.feats.length && m.alike(c0.feats[c0.feats.length - 1], feat) < 0.7) c0.feats = []; // something else came into view
+                  c0.feats.push(feat); if (c0.feats.length > 3) c0.feats.shift();
+                  const avg = PM.average(c0.feats), r = ix.match(avg, 3);
+                  const list = (r.list || []).map((x) => byPid(x.id)).filter(Boolean).slice(0, 3);
+                  camBox.dataset.decision = r.decision || 'none'; // (tests read this)
+                  // on the bill by itself only when it is very clearly that product (stricter than the matcher's
+                  // "sure", which was made for a tap to confirm); a likely-but-not-certain match asks instead
+                  const d1 = r.list[0] ? r.list[0].d : Infinity, alone = (r.list || []).length === 1;
+                  const auto = r.decision === 'sure' && list[0] && (alone ? d1 <= 85 : d1 <= 110 && r.ratio <= 0.55);
+                  if (auto && (c0.feats.length >= 2 || EYE.ms > 1500)) { c0.look = m.encode(avg); seen = list[0].id; camAdd(list[0], 'look'); }
+                  else if (r.decision !== 'none' && list.length && c0.feats.length >= 3) { c0.look = m.encode(avg); seen = 'maybe'; if (cam && cam.unsure !== list.map((p) => p.id).join(',')) camChips(list); }
+                }
+              }
+            } catch (e) { /* keep watching */ }
+            // what was added stays "in view" until the camera sees something else (or nothing) for a moment
+            if (c0.last && seen !== c0.last.pid && now - c0.last.seen > 450) c0.last.gone = true;
+            if (c0.last && seen === c0.last.pid) c0.last.seen = now;
+            c0.timer = setTimeout(tick, 120);
+          };
+          tick();
+        };
+        if (camBtn) camBtn.onclick = () => (cam ? stopCam() : startCam());
+        // the camera stops as soon as the sheet starts closing, and never outlives it
+        if (dlgEl) {
+          dlgEl.addEventListener('close', stopCam, { once: true });
+          const mo = new MutationObserver(() => { if (!live()) { stopCam(); if (!f.isConnected || !dlgEl.open) mo.disconnect(); } });
+          mo.observe(dlgEl, { attributes: true, attributeFilter: ['class', 'open'] });
+        }
+        // start the picture network now when the shop uses it, so the camera finds things without a wait
+        if (camOk && CAN_SEE() && (S.catalog || []).some((x) => x.lk)) EYE.start().catch(() => {});
+
+        // the product list may have changed since it was last read (another phone, a restore): read it again,
+        // with the shop's most-sold products and the stock
+        Promise.all([fl.call('svc.listProducts').catch(() => null), fl.call('svc.sellPicks', { days: 30, limit: 6 }).catch(() => null)]).then(([list, pk]) => {
+          if (list) S.catalog = list; if (pk) picks = pk;
+          if (f.isConnected && !newOpen) draw();
+        });
+        f.addEventListener('input', (e) => { if (e.target.name === 'paid') paidTouched = true; if (['discount', 'paid'].includes(e.target.name)) recalc(); });
         $('#pFull').onclick = () => { paidTouched = false; paidFull = true; recalc(); };
         $('#pNone').onclick = () => { paidTouched = false; paidFull = false; recalc(); };
         if (preset) {
@@ -3208,15 +3395,13 @@
           if (preset.note) f.note.value = preset.note;
           if (preset.paid != null && !(cash && !preset.paid)) { paidTouched = true; f.paid.value = M.toInputString(preset.paid); }
         }
-        $$('#rows .it', f).forEach(setUnit);
-        recalc();
-        const firstEmpty = $$('#rows .nm', f).find((x) => !x.value) || $$('#rows .qt', f)[0];
-        setTimeout(() => { if (!f.contains(document.activeElement)) firstEmpty.focus(); }, 40); // never steal focus from a field the user already started typing in
+        drawCart(); draw(); recalc();
+        window.__flSell = { cart: () => cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, pid: l.pid, oneOff: l.oneOff })), camOn: () => !!cam }; // (tests)
       },
       async onSubmit(f) {
-        const its = $$('#rows .it', f).map((r) => ({ name: r.querySelector('.nm').value.trim(), qty: M.toQty(r.querySelector('.qt').value), price: M.toPaisa(r.querySelector('.pr').value), productId: r.dataset.pid || undefined })).filter((i) => i.name);
+        const its = cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, productId: l.pid || undefined, oneOff: l.oneOff || undefined }));
         if (!its.length) fail(t('need_item'));
-        if (its.some((i) => Number.isNaN(i.qty) || Number.isNaN(i.price) || i.price < 0)) fail(t('bad_number'));
+        if (its.some((i) => Number.isNaN(i.qty) || !(i.qty > 0) || Number.isNaN(i.price) || i.price < 0)) fail(t('bad_number'));
         const gross = M.sumItems(its);
         const discount = f.discount.value.trim() === '' ? 0 : M.toPaisa(f.discount.value);
         if (Number.isNaN(discount) || discount < 0) fail(t('bad_number'));

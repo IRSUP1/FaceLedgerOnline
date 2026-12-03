@@ -695,6 +695,7 @@ class Service {
       const unit = str(it.unit || (p && p.unit) || '', 16);
       const line = { name, qty: Number(it.qty), price: Number(it.price), cost, product_id: pid };
       if (unit) line.unit = unit;
+      if (it.oneOff) Object.defineProperty(line, 'oneOff', { value: true }); // (not stored: the price was changed for this sale only)
       return line;
     }).filter(Boolean);
     const gross = money.sumItems(clean);
@@ -716,7 +717,7 @@ class Service {
       this.save('entries', entry);
       for (const it of clean) { // learn the last-sold price without wiping managed cost/unit/barcode
         const ex = this.db.getRow('products', it.product_id);
-        this.save('products', { ...(ex || {}), id: it.product_id, name: it.name, price: it.price, active: ex && ex.active != null ? ex.active : 1 });
+        this.save('products', { ...(ex || {}), id: it.product_id, name: it.name, price: it.oneOff && ex ? ex.price : it.price, active: ex && ex.active != null ? ex.active : 1 });
         this.stockMove(it.product_id, -toQtyMilli(it.qty), 'sale', entry.id); // goods leave stock
       }
       this.audit('sale.create', entry.id, { customerId, total, paid: entry.paid, discount: disc, roundoff });
@@ -866,6 +867,31 @@ class Service {
     return this.db.all(`SELECT id, name, price, cost, unit, barcode, category, active, reorder, expiry,
       CASE WHEN looks IS NULL OR looks = '' OR looks = '[]' THEN 0 ELSE LENGTH(looks) - LENGTH(REPLACE(looks, ',', '')) + 1 END AS lk,
       CASE WHEN photo IS NOT NULL AND photo != '' THEN updated_at ELSE 0 END AS pv FROM products WHERE deleted = 0${where} ORDER BY category, name`);
+  }
+  /**
+   * What the Sell sheet needs beside the product list: the shop's most-sold products of the last `days`
+   * days (ids, most sold first), and the stock of products whose stock is kept (bought in or counted at
+   * least once; a product only ever sold has no stock to show).
+   */
+  sellPicks({ days = 30, limit = 6 } = {}) {
+    this.session.require('customer.view');
+    const since = Date.now() - Math.max(1, Math.min(365, Number(days) || 30)) * 86400000;
+    const voided = new Set(this.db.all("SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL").map((r) => r.ref_id));
+    const sold = new Map();
+    for (const r of this.db.all("SELECT id, items FROM entries WHERE type = 'sale' AND deleted = 0 AND created_at >= ?", since)) {
+      if (voided.has(r.id)) continue;
+      let items; try { items = typeof r.items === 'string' ? JSON.parse(r.items) : r.items; } catch (e) { continue; }
+      for (const it of Array.isArray(items) ? items : []) {
+        if (!it || !it.product_id) continue;
+        const q = Number(it.qty); if (!(q > 0)) continue;
+        const k = sold.get(it.product_id) || { q: 0, n: 0 }; k.q += q; k.n += 1; sold.set(it.product_id, k);
+      }
+    }
+    const live = new Set(this.db.all('SELECT id FROM products WHERE deleted = 0 AND (active IS NULL OR active = 1)').map((r) => r.id));
+    const top = [...sold.entries()].filter(([id]) => live.has(id)).sort((a, b) => b[1].n - a[1].n || b[1].q - a[1].q).slice(0, Math.max(1, Math.min(24, Number(limit) || 6))).map(([id]) => id);
+    const stock = {};
+    for (const r of this.db.all("SELECT product_id, SUM(qty) m FROM stock_moves WHERE deleted = 0 AND product_id IN (SELECT DISTINCT product_id FROM stock_moves WHERE deleted = 0 AND kind IN ('purchase', 'adjust')) GROUP BY product_id")) stock[r.product_id] = fromQtyMilli(r.m);
+    return { top, stock };
   }
   /** Product pictures, fetched apart from the list (they are big). */
   productPhotos({ ids }) {
