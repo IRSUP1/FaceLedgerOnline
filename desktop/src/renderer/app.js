@@ -76,7 +76,7 @@
     el.className = 'toast' + (kind ? ' ' + kind : '');
     el.textContent = msg;
     $('#toasts').appendChild(el);
-    setTimeout(() => el.remove(), kind === 'bad' ? 5000 : 2800);
+    setTimeout(() => el.remove(), kind === 'bad' ? 5000 : 3000);
   }
   async function call(name, args, { quiet } = {}) {
     try { return await fl.call(name, args); }
@@ -95,10 +95,36 @@
     return ph ? `<img class="${cls}" src="${esc(ph)}" alt="">` : `<span class="${cls}">${esc(initials(c && c.name))}</span>`;
   };
   async function refreshState() { S.app = await fl.call('app.state'); I18N.setLang(S.app.local.lang); applyTheme(); route(); }
+  // ---------- on-screen keyboard: <html class="kb-open"> while it is up (sheets hide their dock then) ----------
+  (function watchKeyboard() {
+    const vv = window.visualViewport, h = () => Math.round(vv ? vv.height : window.innerHeight);
+    const typing = (el) => !!el && ((/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(checkbox|radio|button|submit|range|color|file)$/i.test(el.type || '')) || el.isContentEditable);
+    let base = h();
+    const check = () => {
+      const ed = typing(document.activeElement);
+      if (!ed) base = h(); // keyboard down: remember the full height
+      const open = ed && base - h() > 120;
+      if (open === document.documentElement.classList.contains('kb-open')) return;
+      document.documentElement.classList.toggle('kb-open', open);
+      if (open) setTimeout(() => { const a = document.activeElement, box = a && a.closest && a.closest('.it, .qb-quick, label'); if (box) box.scrollIntoView({ block: 'nearest' }); }, 60);
+    };
+    if (vv) vv.addEventListener('resize', check);
+    window.addEventListener('resize', check);
+    document.addEventListener('focusin', () => setTimeout(check, 80));
+    document.addEventListener('focusout', () => setTimeout(check, 80));
+  })();
+
   function applyTheme() {
     const pref = (S.app && S.app.local && S.app.local.theme) || 'light';
     const dark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    if (NATIVE) { // Android: paint the window behind the page in the same colour (no black before the page draws)
+      try {
+        const c = getComputedStyle(document.body || document.documentElement).backgroundColor.match(/\d+/g) || [245, 245, 245];
+        const hex = '#' + c.slice(0, 3).map((v) => (+v).toString(16).padStart(2, '0')).join('');
+        if (hex !== S.nativeBg) { S.nativeBg = hex; fl.call('device.setBackground', { color: hex }).catch(() => {}); }
+      } catch (e) { /* not the Android app */ }
+    }
   }
   if (window.matchMedia) { try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme()); } catch (e) {} }
 
@@ -685,7 +711,7 @@
     const staff = await fl.call('auth.staff').catch(() => []);
     let selected = staff.length === 1 ? staff[0].id : null;
     const draw = () => {
-      const pad = pinPad(async (pin) => { await fl.call('auth.login', { staffId: selected, pin }); await refreshState(); });
+      const pad = pinPad(async (pin) => { await fl.call('auth.login', { staffId: selected, pin }); const cd = $('#root .center'); if (cd) cd.classList.add('opening'); await refreshState(); });
       $('#root').innerHTML = `<div class="center"><div class="card">
         <div class="brand-big">Face<span>Ledger</span> <small class="muted" style="font-size:14px;font-weight:500">${esc((S.app.shop || {}).name || '')}</small></div>
         <h1>${t('login_title')}</h1>
@@ -727,6 +753,10 @@
     $('#syncPill').onclick = () => { S.settingsTab = 'about'; S.settingsOpen = true; setTab('settings'); };
     $('#menuToggle').onclick = () => $('#sidebar').classList.toggle('open');
     $('#scrim').onclick = () => $('#sidebar').classList.remove('open');
+    if (PHONE && window.ResizeObserver) { // toasts sit just above the nav bar (and the raised + button)
+      const sb = $('#sidebar'), put = () => document.documentElement.style.setProperty('--nav-h', Math.ceil(sb.getBoundingClientRect().height + 22) + 'px');
+      new ResizeObserver(put).observe(sb); put();
+    }
     buildCounter(); updateTodayStrip();
     buildCustomers();
     updateChrome();
@@ -753,6 +783,7 @@
       ? navBtn(tabs[0]) + navBtn(tabs[1]) + sellFab + tabs.slice(2).map(navBtn).join('')
       : sellFab + tabs.map(navBtn).join('');
     $$('#nav [data-tab]').forEach((b) => (b.onclick = () => {
+      const tl = $('#toasts'); if (tl) tl.innerHTML = ''; // a message belongs to the screen it was shown on
       if (b.dataset.tab === 'settings') S.settingsOpen = false; // phones: start from the list of settings
       setTab(b.dataset.tab); $('#sidebar').classList.remove('open');
     }));
@@ -787,6 +818,7 @@
     const cp = $('#crumbPage'); if (cp) cp.textContent = text;
     const cb = $('#crumbBack'); if (cb) { cb.classList.toggle('hidden', !back); cb.onclick = back || null; }
     const cr = cp && cp.parentElement; if (cr) cr.classList.toggle('has-back', !!back);
+    const tb = cr && cr.closest('.topbar'); if (tb) tb.classList.toggle('sub', !!back); // the trial chip steps aside on sub-pages
   }
   function setTab(tab) {
     if (tab === 'reports' && !can('reports.view')) tab = 'counter';
@@ -1310,14 +1342,21 @@
     $$('[data-auto-resume]', el).forEach((b) => (b.onclick = async () => { await call('backup.auto.resume'); await refreshBackup(); }));
     $$('[data-auto-setup]', el).forEach((b) => (b.onclick = async () => { try { await fl.call('backup.auto.choose'); await refreshBackup(); if (S.backup.auto.folder) toast(t('auto_done', { folder: S.backup.auto.folder })); } catch (e) { if (e && e.name !== 'AbortError' && !/abort/i.test(e.message || '')) toast(e.message, 'bad'); } }));
   }
+  /** Unlock accepted: the lock screen turns into the app background with a small spinner (never black). */
+  function lockOpening() { const ls = $('#lockLayer .lockscreen'); if (ls) ls.classList.add('opening'); }
+  const afterPaint = (fn) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fn, 0)));
   function renderLock() {
     const layer = $('#lockLayer');
     if (!layer) return;
     if (!S.app.locked) {
       if (layer.innerHTML) {
-        layer.innerHTML = ''; if (vision && vision.ready) vision.start();
-        // what could not be read behind the lock (products with their photos, settings) is read now
-        if (!S.catalogOk || !S.settingsOk) Promise.all([S.catalogOk ? null : reloadProducts(), S.settingsOk ? null : reloadSettings()]).then(() => { if (S.current) renderDetail(); });
+        layer.innerHTML = '';
+        // Home shows first; the camera and the reading of what waited behind the lock come right after
+        afterPaint(() => {
+          if (vision && vision.ready && !homeCamOff()) vision.start();
+          // what could not be read behind the lock (products with their photos, settings) is read now
+          if (!S.catalogOk || !S.settingsOk) Promise.all([S.catalogOk ? null : reloadProducts(), S.settingsOk ? null : reloadSettings()]).then(() => { if (S.current) renderDetail(); });
+        });
         setTimeout(callReturned, 400); // a "you called…" question that waited behind the lock
         if (S.pendingOpen) { const id = S.pendingOpen; S.pendingOpen = null; setTab('counter'); showCustomer(id, false, false); }
       }
@@ -1325,7 +1364,7 @@
     }
     if (layer.innerHTML) return;
     if (vision && !keepWatching()) vision.stop(); // the phone app keeps watching behind the lock
-    const pad = pinPad(async (pin) => { await fl.call('auth.unlock', { pin }); await refreshState(); });
+    const pad = pinPad(async (pin) => { await fl.call('auth.unlock', { pin }); lockOpening(); await refreshState(); });
     const me = S.app.me;
     layer.innerHTML = `<div class="lockscreen"><div class="card">
       <div class="lock-head"><span class="av lock-av">${esc(initials(me.name))}</span><div><b>${esc(me.name)}</b><small>${t('role_' + me.role)} · ${t('locked_title')}</small></div></div>
@@ -1363,7 +1402,7 @@
     bioBusy = true;
     try {
       const r = await fl.call('bio.unlock', bioTexts());
-      if (r.result === 'ok') { await refreshState(); return; }
+      if (r.result === 'ok') { lockOpening(); await refreshState(); return; }
       if (r.result === 'background') bioAutoFor = 0; // the sheet was never shown: ask when the app is in front again
       await drawBioBox();
     } catch (e) { /* the PIN pad is still there */ } finally { bioBusy = false; }
@@ -1852,19 +1891,26 @@
 
   const todayRange = () => { const d0 = new Date(); d0.setHours(0, 0, 0, 0); return [d0.getTime(), d0.getTime() + DAY]; };
   async function updateTodayStrip() { await Promise.all([renderTodaySum(), renderTodayTx()]); }
+  /** Today's sales card + tiles. With no figures yet (T = null) the same card with grey placeholders,
+   *  so Home does not jump when the numbers arrive. */
+  function todaySumHtml(T) {
+    const sk = (w) => `<i class="skel" style="width:${w}"></i>`;
+    const m = (p) => (!T ? sk('4.5ch') : amountsHidden() ? '•••' : fmt(p));
+    return `<div class="ts-hero"><span>${t('todays_sales')}</span><b>${!T ? sk('6ch') : m(T.billed)}</b><small>${!T ? sk('7ch') : t('sales_n', { n: fmtNum(T.sales) })}</small></div>
+        <div class="ts-tiles">
+          <div class="ts-tile good"><span>${t('cash_in')}</span><b>${T ? m(T.cashFromSales + T.payments) : m()}</b></div>
+          <div class="ts-tile bad"><span>${t('baki_given')}</span><b>${T ? m(T.credit) : m()}</b></div>
+          <div class="ts-tile good"><span>${t('collected')}</span><b>${T ? m(T.payments) : m()}</b></div>
+        </div>`;
+  }
   async function renderTodaySum() {
     const el = $('#todaySum'); if (!el) return;
+    if (!el.innerHTML) el.innerHTML = todaySumHtml(null);
     try {
       const [from, to] = todayRange();
       const r = await fl.call('svc.report', { from, to });
-      const T = r.totals, m = (p) => (amountsHidden() ? '•••' : fmt(p));
-      el.innerHTML = `<div class="ts-hero"><span>${t('todays_sales')}</span><b>${m(T.billed)}</b><small>${t('sales_n', { n: fmtNum(T.sales) })}</small></div>
-        <div class="ts-tiles">
-          <div class="ts-tile good"><span>${t('cash_in')}</span><b>${m(T.cashFromSales + T.payments)}</b></div>
-          <div class="ts-tile bad"><span>${t('baki_given')}</span><b>${m(T.credit)}</b></div>
-          <div class="ts-tile good"><span>${t('collected')}</span><b>${m(T.payments)}</b></div>
-        </div>`;
-    } catch (e) { el.innerHTML = ''; }
+      el.innerHTML = todaySumHtml(r.totals);
+    } catch (e) { /* keep the placeholders */ }
   }
   function txRow(x) {
     const c = x.customerId && !x.cash ? S.byId.get(x.customerId) : null;
@@ -1912,7 +1958,7 @@
         const draw = () => {
           const q = inp.value.trim().toLowerCase();
           const found = (q ? (S.customers || []).filter((c) => c.name.toLowerCase().includes(q) || (c.phone || '').includes(q)) : owing).slice(0, 40);
-          list.innerHTML = found.map((c) => `<button type="button" class="sc-item" data-cid="${esc(c.id)}">${avatar(c, 'av sm')}<span class="sc-nm">${esc(c.name)}</span>${c.due > 0 ? `<span class="plus">${fmtDue(c.due)}</span>` : ''}</button>`).join('') || `<div class="empty sm">${t(owing.length ? 'no_matches' : 'no_dues_anyone')}</div>`;
+          list.innerHTML = found.map((c) => `<button type="button" class="sc-item" data-cid="${esc(c.id)}">${c.quick && !c.name ? `<span class="av sm anon">${ICON_USER}</span>` : avatar(c, 'av sm')}<span class="sc-nm">${esc(c.name || [t('quick_baki'), (c.notes || '').trim()].filter(Boolean).join(' · '))}</span>${c.due > 0 ? `<span class="plus">${fmtDue(c.due)}</span>` : ''}</button>`).join('') || `<div class="empty sm">${t(owing.length ? 'no_matches' : 'no_dues_anyone')}</div>`;
           list.querySelectorAll('[data-cid]').forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.cid); closeDialog(); if (c) paymentDialog(c, c.due); }));
         };
         inp.addEventListener('input', draw); draw();
@@ -1977,13 +2023,13 @@
           </div>
         </section>
         <div class="reco-card hidden" id="recoCard"></div>
-        <section class="today-sum" id="todaySum"></section>
+        <section class="today-sum" id="todaySum">${todaySumHtml(null)}</section>
         <div class="home-actions">
           ${can('payment.create') ? `<button type="button" class="big outline" id="homeReceive">${t('receive_baki')}</button>` : ''}
         </div>
         <section class="panel today-entries" style="display:flex;flex-direction:column;flex:1;min-height:0">
           <div class="panel-h"><h3>${t('todays_entries')}</h3><span style="flex:1"></span><button class="ghost" id="hideAmtBtn" style="font-size:13px"></button><button type="button" class="linkish" id="seeAllTx">${t('see_all')}</button></div>
-          <div class="tx-list" id="todayTx"></div>
+          <div class="tx-list" id="todayTx">${[0, 1, 2].map(() => `<div class="txr skel-row"><span class="av sm skel-av"></span><div class="txr-m"><b><i class="skel" style="width:9ch"></i></b><small><i class="skel" style="width:6ch"></i></small></div><div class="txr-r"><span class="txr-amt"><i class="skel" style="width:4ch"></i></span></div></div>`).join('')}</div>
         </section>
       </div>
       <aside class="panel detail" id="detail-counter"></aside>
@@ -2400,9 +2446,10 @@
   const dlg = $('#dlg');
   let dlgForm = $('#dlgForm');
   let dlgClose = null;
-  function openDialog({ html, onSubmit, onOpen, onClose, wide, sheet }) {
+  function openDialog({ html, onSubmit, onOpen, onClose, wide, sheet, noFocus }) {
     if (dlg.open) { dlg.classList.remove('closing'); dlg.close(); }
     dlg.className = (wide ? 'wide' : '') + (sheet ? ' sheet' : '') + (sheet === 'morph' ? ' morph' : '');
+    if (S.dockRO) { S.dockRO.disconnect(); S.dockRO = null; }
     if (sheet === 'morph') { // the sheet grows out of the + button: remember where that button sits
       const fab = $('#nav .sellfab .ni'), r = fab && fab.getBoundingClientRect();
       let fb = r && r.width ? Math.round(window.innerHeight - r.bottom) : 22;
@@ -2432,9 +2479,15 @@
     dlg.showModal();
     if (PHONE) backGuard();
     $$('[data-close]', f).forEach((b) => (b.onclick = () => closeDialog()));
+    const dock = f.querySelector('.sell-dock');
+    if (dock && window.ResizeObserver) { // the list's bottom padding follows the dock's real height
+      const put = () => dlg.style.setProperty('--dock-h', Math.ceil(dock.getBoundingClientRect().height) + 'px');
+      S.dockRO = new ResizeObserver(put); S.dockRO.observe(dock); put();
+    }
     if (onOpen) onOpen(f);
-    const first = f.querySelector('[autofocus]') || f.querySelector('input:not([type=hidden]):not([type=checkbox]):not([readonly]),select,textarea');
+    const first = f.querySelector('[autofocus]') || (noFocus ? null : f.querySelector('input:not([type=hidden]):not([type=checkbox]):not([readonly]),select,textarea'));
     if (first) setTimeout(() => { if (!f.contains(document.activeElement)) first.focus(); }, 30);
+    if (noFocus) setTimeout(() => { const a = document.activeElement; if (a && f.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.blur(); }, 0);
   }
   function closeDialog() {
     if (!dlg.open) return;
@@ -3121,8 +3174,8 @@
       closeDialog(); await reloadCustomers(); afterSave();
     };
     openDialog({
-      sheet: PHONE,
-      html: `<div class="qb-head"><span class="qb-lab">${t('baki_amount')}</span><div class="qb-amt">${fmt(due)}</div></div>
+      sheet: PHONE, noFocus: true,
+      html: `<span class="focus-sink" tabindex="-1" autofocus></span><div class="qb-head"><span class="qb-lab">${t('baki_amount')}</span><div class="qb-amt">${fmt(due)}</div></div>
         <div class="qb-quick"><div class="qb-quick-h"><b>${t('quick_baki_title')}</b><small>${t('quick_baki_sub')}</small></div>
           <label>${t('tag_optional')}<input name="tag" autocomplete="off" maxlength="60" placeholder="${t('tag_ph')}"></label>
           <label>${t('phone_optional')}<input name="phone" inputmode="tel" autocomplete="off" placeholder="01XXXXXXXXX"></label></div>
@@ -3791,7 +3844,7 @@
     const ag = rep.dueAging;
     const aging = [['aging_0', 'd0', 'n0'], ['aging_30', 'd30', 'n30'], ['aging_60', 'd60', 'n60'], ['aging_90', 'd90', 'n90']];
     el.innerHTML = `<div class="khata">
-      <div class="kh-hero"><div class="kh-hero-l"><span>${t('total_baki')}</span><b>${amountsHidden() ? '•••' : fmt(total)}</b></div><div class="kh-hero-n">${t('n_customers_owe', { n: fmtNum(owing) })}</div></div>
+      <div class="kh-hero"><div class="kh-hero-l"><span>${t('total_baki')}</span><b>${amountsHidden() ? '•••' : fmt(total)}</b></div><div class="kh-hero-n">${(() => { const q = quickList.length, n = owing - q; return n && q ? `${t(n === 1 ? 'n_customers_1' : 'n_customers', { n: fmtNum(n) })} · ${t('n_quick_baki', { n: fmtNum(q) })}` : q ? t('n_quick_baki', { n: fmtNum(q) }) : t('n_customers_owe', { n: fmtNum(n) }); })()}</div></div>
       <div class="kh-tools">
         <input id="khSearch" placeholder="${t('search_customer')}" autocomplete="off" inputmode="search" value="${esc(S.khata.q)}">
         <div class="kh-tools-row"><select id="khSort"><option value="due">${t('highest_due')}</option><option value="name">${t('sort_name')}</option><option value="recent">${t('sort_recent')}</option></select>

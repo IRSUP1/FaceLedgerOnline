@@ -158,6 +158,23 @@ public class FLDevicePlugin extends Plugin {
         try { return getContext().getPackageManager().canRequestPackageInstalls(); } catch (Exception e) { return false; }
     }
 
+    /**
+     * Paint the window and the WebView in the app's own background colour (light or dark theme), so
+     * any moment before the page draws (start-up, coming back from the fingerprint sheet, after unlock)
+     * shows the app background, never black. Remembered for the next start (see MainActivity).
+     */
+    @PluginMethod
+    public void setBackground(PluginCall call) {
+        final int col;
+        try { col = android.graphics.Color.parseColor(call.getString("color", "#F5F5F5")); }
+        catch (Exception e) { call.reject("bad colour"); return; }
+        getContext().getSharedPreferences(MainActivity.UI_PREFS, Context.MODE_PRIVATE).edit().putInt(MainActivity.BG_KEY, col).apply();
+        getActivity().runOnUiThread(() -> {
+            MainActivity.paintBackground(getActivity(), getBridge() != null ? getBridge().getWebView() : null, col);
+            call.resolve();
+        });
+    }
+
     /** The installed build number (Android versionCode) and whether this app may install updates. */
     @PluginMethod
     public void appBuild(PluginCall call) {

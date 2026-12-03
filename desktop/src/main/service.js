@@ -1167,7 +1167,7 @@ class Service {
       customers: custs.length,
       withDue, dueTotal, aging,
       activeCustomers30: this.db.get('SELECT COUNT(DISTINCT customer_id) n FROM visits WHERE deleted = 0 AND at >= ?', D30).n,
-      newCustomers30: this.db.get('SELECT COUNT(*) n FROM customers WHERE deleted = 0 AND created_at >= ?', D30).n,
+      newCustomers30: this.db.get("SELECT COUNT(*) n FROM customers WHERE deleted = 0 AND COALESCE(quick, 0) = 0 AND COALESCE(name, '') != '' AND created_at >= ?", D30).n,
       sales30: { n: sales30.n, billed: sales30.billed, collected: sales30.paid },
       payments30: { n: pay30.n, amount: pay30.s },
       visits30: this.db.get('SELECT COUNT(*) n FROM visits WHERE deleted = 0 AND at >= ?', D30).n,
@@ -1188,6 +1188,9 @@ class Service {
     custNames[CASH_SALE_ID] = 'Cash sale';
     const t = { sales: 0, billed: 0, cashFromSales: 0, credit: 0, payments: 0, paymentCount: 0, adjustments: 0, returns: 0, refunds: 0, changeBack: 0, discounts: 0, roundoff: 0, cogs: 0, costedRevenue: 0, costedDiscount: 0, voidedCount: 0 };
     const items = new Map(), byStaff = new Map(), byDay = new Map();
+    // a line's cost counts only while its product still has a cost price: a cost that was later cleared
+    // in Products is "no cost price" to the shop, so it must not show as a (zero) profit
+    const prodCost = new Map(this.db.all('SELECT id, cost FROM products WHERE deleted = 0').map((r) => [r.id, Number(r.cost) || 0]));
     const dayKey = (ts) => new Date(ts + 6 * 3600e3).toISOString().slice(0, 10); // Bangladesh date
     for (const e of rows) {
       if (voided.has(e.id)) { t.voidedCount++; continue; }
@@ -1203,7 +1206,8 @@ class Service {
         for (const it of e.items || []) {
           const k = it.name.trim();
           const cur = items.get(k) || { name: k, qty: 0, amount: 0, cost: 0, costed: 0, unit: it.unit || '' };
-          const lineAmt = Math.round(it.qty * it.price), lineCost = Math.round(it.qty * (it.cost || 0));
+          const known = (it.cost || 0) > 0 && (!it.product_id || (prodCost.get(it.product_id) || 0) > 0);
+          const lineAmt = Math.round(it.qty * it.price), lineCost = known ? Math.round(it.qty * it.cost) : 0;
           cur.qty += it.qty; cur.amount += lineAmt; cur.cost += lineCost;
           gross += lineAmt;
           if (lineCost > 0) { cur.costed += lineAmt; costed += lineAmt; }
@@ -1246,7 +1250,7 @@ class Service {
       outstanding: customers.reduce((s, c) => s + Math.max(0, c.due), 0),
       debtors: customers.filter((c) => c.due > 0).sort((a, b) => b.due - a.due).slice(0, 50).map((c) => ({ id: c.id, name: c.name, phone: c.phone, due: c.due, lastVisit: c.last_visit, lastTx: c.last_tx, lastPayment: lastPay[c.id] || null })),
       dueAging: aging,
-      newCustomers: customers.filter((c) => c.created_at >= from && c.created_at < to).length,
+      newCustomers: customers.filter((c) => !c.quick && c.name && c.created_at >= from && c.created_at < to).length, // a quick baki is not a customer yet
       visitors: visitors.n, visits: visitors.v,
       items: [...items.values()].map((i) => ({ ...i, profit: i.costed - i.cost })).sort((a, b) => b.amount - a.amount).slice(0, 30),
       staff: [...byStaff.values()].sort((a, b) => b.billed - a.billed).map((s) => ({ ...s, photo: (this.db.get('SELECT photo FROM staff WHERE id = ?', s.id || '') || {}).photo || null })),

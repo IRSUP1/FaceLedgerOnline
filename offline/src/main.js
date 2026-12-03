@@ -393,6 +393,8 @@ function platformHandlers() {
     'rec.open': ({ uri }) => cams.rec('recordingOpen', { uri: String(uri) }),
     'rec.share': ({ uri, name }) => cams.rec('recordingShare', { uri: String(uri), name: String(name || '') }),
     'rec.delete': ({ uri }) => { backend.sess.require('cameras.manage'); return cams.rec('recordingDelete', { uri: String(uri) }); },
+    // Android app: the window and WebView behind the page in the app's own background colour (never black)
+    'device.setBackground': ({ color }) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'setBackground', { color: String(color || '#F5F5F5') }).then(() => true) : false; },
     'device.status': () => bg.status(),
     'device.openSettings': ({ what }) => bg.openSettings(String(what || 'app')),
     'device.notify': (o) => bg.notify(o || {}),

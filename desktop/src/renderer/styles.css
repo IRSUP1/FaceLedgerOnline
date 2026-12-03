@@ -2122,3 +2122,39 @@ dialog#dlg.sheet.morph .it-bot{margin-top:-2px}
 .sell-dock{padding-bottom:calc(var(--fab-b,22px) + 54px + 12px)}
 html.phone .cust .actions .tiles>button,html.phone[data-theme="dark"] .cust .actions .tiles>button{white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis}
 [data-theme="dark"] .crumb-back,html.phone[data-theme="dark"] .crumb-back{background:transparent;border:none;color:#fff}
+
+/* ============ b031: fixes from the b030 recording ============ */
+/* unlock: the lock screen becomes the app background with a small spinner while Home is prepared */
+.lockscreen.opening{background:var(--bg)}
+.lockscreen.opening>*{visibility:hidden}
+.lockscreen.opening::after,.center.opening::after{content:'';position:fixed;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:3px solid color-mix(in srgb,var(--navy) 20%,transparent);border-top-color:var(--amber);animation:spin .8s linear infinite}
+.center.opening{position:relative}
+.center.opening>*{visibility:hidden}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* Home: grey placeholders of the real size until the numbers arrive */
+.skel{display:inline-block;height:.78em;border-radius:6px;background:color-mix(in srgb,var(--muted) 22%,transparent);vertical-align:middle;animation:skel 1.2s ease-in-out infinite alternate}
+.ts-hero>small .skel{height:.9em}
+.skel-av{background:color-mix(in srgb,var(--muted) 18%,transparent)!important;border:none!important}
+@keyframes skel{from{opacity:.55}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.skel{animation:none}}
+/* toasts: at the bottom, just above the nav bar */
+html.phone #toasts{top:auto;bottom:calc(var(--nav-h,78px) + 14px);width:calc(100vw - 32px)}
+/* Sell sheet: the dock sits over the list; the list's bottom padding = the dock's height + a clear gap */
+dialog#dlg.sheet.morph form{position:relative}
+dialog#dlg.sheet.morph .sell-body{flex:1 1 auto;padding-bottom:calc(var(--dock-h,220px) + 20px);scroll-padding-bottom:calc(var(--dock-h,220px) + 20px)}
+dialog#dlg.sheet.morph .sell-dock{position:absolute;left:0;right:0;bottom:0;z-index:3}
+dialog#dlg.sheet.morph .sell-dock::before{content:'';position:absolute;left:0;right:0;top:-22px;height:22px;pointer-events:none;background:linear-gradient(to top,var(--panel),color-mix(in srgb,var(--panel) 0%,transparent))}
+/* keyboard up: hide the dock and the ×, so the item card (name, qty, price, line total) shows in full */
+html.kb-open dialog#dlg.sheet.morph .sell-dock{display:none}
+html.kb-open dialog#dlg.sheet.morph .sell-body{padding-bottom:20px;scroll-padding-bottom:20px}
+/* the other sheets (Quick baki, Add details): content-sized, inside the safe area, 16px sides, scrolls */
+dialog#dlg.sheet:not(.morph){height:auto;max-height:calc(100vh - env(safe-area-inset-top) - 10px);max-height:calc(100dvh - env(safe-area-inset-top) - 10px)}
+dialog#dlg.sheet:not(.morph) form{display:block;height:auto;max-height:inherit;overflow-y:auto;overscroll-behavior:contain;padding:18px 16px calc(16px + env(safe-area-inset-bottom))}
+.focus-sink{position:absolute;width:1px;height:1px;overflow:hidden;outline:none}
+/* phone sub-pages: the trial chip steps aside; elsewhere it never shrinks below its own text */
+html.phone .topbar.sub #syncPill{display:none}
+html.phone .topbar #syncPill{flex:none;min-width:max-content}
+html.phone .topbar #syncPill span{max-width:none;overflow:visible}
+html.phone .topbar #crumbPage{min-width:0;overflow:hidden;text-overflow:ellipsis}
+html.phone .topbar .crumbs{flex:0 1 auto;min-width:0;max-width:none}
+.qb-foot .qb-cap,.qb-save .qb-cap{display:block;text-align:center;align-self:center;width:100%}

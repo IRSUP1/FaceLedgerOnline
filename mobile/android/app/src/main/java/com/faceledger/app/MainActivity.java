@@ -14,12 +14,27 @@ import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
 
 public class MainActivity extends BridgeActivity {
+    static final String UI_PREFS = "fl_ui";
+    static final String BG_KEY = "bg";
+    static final int DEFAULT_BG = 0xFFF5F5F5; // the app's light background
+
+    /** The window behind the page and the WebView itself in the app's background colour (never black). */
+    static void paintBackground(android.app.Activity a, WebView w, int col) {
+        try {
+            a.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(col));
+            if (w != null) w.setBackgroundColor(col);
+        } catch (Exception e) { /* keep going */ }
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(FLCameraPlugin.class); // Wi-Fi / IP cameras (RTSP, MJPEG) and the Wi-Fi camera scan
         registerPlugin(FLDevicePlugin.class); // save/share files and print through Android
         registerPlugin(FLBioPlugin.class); // fingerprint unlock (Android's BiometricPrompt)
         super.onCreate(savedInstanceState);
+        // the last theme the page used (light or dark), so the first moments are never black
+        paintBackground(this, getBridge() != null ? getBridge().getWebView() : null,
+                getSharedPreferences(UI_PREFS, MODE_PRIVATE).getInt(BG_KEY, DEFAULT_BG));
         // camera pictures are served to the page as image files (FrameStore), not as text over the bridge
         getBridge().setWebViewClient(new BridgeWebViewClient(getBridge()) {
             @Override

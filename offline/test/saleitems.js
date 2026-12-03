@@ -154,7 +154,7 @@ async function main() {
   await p.evaluate(async () => { await window.fl.call('local.set', { lang: 'en' }); window.I18N.setLang('en'); delete document.documentElement.dataset.theme; });
   await p.waitForTimeout(100);
   await p.evaluate(() => window.__fl.showCustomer(window.__cid));
-  await p.click('#detail-customers [data-act=sale]');
+  await p.click('#detail-counter [data-act=sale]');
   await p.waitForSelector('#dlg[open] #rows .it .stepper');
   await p.fill('#rows .nm', 'Loose Rice'); await p.dispatchEvent('#rows .nm', 'change');
   await p.click('#rows .it:nth-child(1) .plus');
