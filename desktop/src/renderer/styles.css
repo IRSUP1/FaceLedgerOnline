@@ -1793,12 +1793,20 @@ html.phone .reco-card{order:0}
 [data-theme="dark"] .exp-add{background:var(--amber);color:var(--on-amber)}
 
 /* ============ 1.10.0: Sell sheet (morphs from the + FAB) ============ */
-@keyframes sheetGrow{from{clip-path:circle(42px at 50% 100%)}to{clip-path:circle(142% at 50% 100%)}}
+@keyframes sheetUp{from{transform:translateY(100%)}to{transform:none}}
 @keyframes sheetFade{from{opacity:0}to{opacity:1}}
+/* the morph: the amber + button itself stretches straight up into the sheet as one solid piece */
+@keyframes sheetMorph{from{clip-path:inset(calc(100% - var(--fab-b,22px) - 54px) calc(50% - 27px) var(--fab-b,22px) calc(50% - 27px) round 27px 27px 27px 27px)}to{clip-path:inset(0px 0px 0px 0px round 22px 22px 0px 0px)}}
+@keyframes morphTint{0%{opacity:1}45%{opacity:1}100%{opacity:0}}
 @keyframes xTo{from{transform:translateX(-50%) rotate(0)}to{transform:translateX(-50%) rotate(45deg)}}
-dialog#dlg.sheet{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;max-width:560px;margin:0 auto;height:94dvh;max-height:94dvh;border:none;border-radius:22px 22px 0 0;padding:0;overflow:hidden;background:var(--panel);animation:sheetGrow .3s cubic-bezier(.22,1,.36,1)}
-dialog#dlg.sheet.closing{animation:sheetGrow .22s cubic-bezier(.4,0,1,1) reverse forwards}
+dialog#dlg.sheet{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;max-width:560px;margin:0 auto;height:94dvh;max-height:94dvh;border:none;border-radius:22px 22px 0 0;padding:0;overflow:hidden;background:var(--panel);animation:sheetUp .24s cubic-bezier(.22,1,.36,1)}
+dialog#dlg.sheet.closing{animation:sheetUp .2s cubic-bezier(.4,0,1,1) reverse forwards}
+dialog#dlg.sheet.morph{animation:sheetMorph .3s cubic-bezier(.22,1,.36,1) both}
+dialog#dlg.sheet.morph.closing{animation:sheetMorph .26s cubic-bezier(.22,1,.36,1) reverse both}
+dialog#dlg.sheet.morph::after{content:'';position:absolute;inset:0;z-index:5;background:var(--amber);pointer-events:none;animation:morphTint .3s ease-out both}
+dialog#dlg.sheet.morph.closing::after{animation:morphTint .26s ease-in reverse both}
 dialog#dlg.sheet::backdrop{background:rgba(0,0,0,.45);animation:sheetFade .3s}
+@media (prefers-reduced-motion:reduce){dialog#dlg.sheet,dialog#dlg.sheet.morph,dialog#dlg.sheet.morph::after,dialog#dlg.sheet .sheet-x{animation-duration:.01s!important}}
 dialog#dlg.sheet form{display:flex;flex-direction:column;height:100%;gap:0;padding:0}
 .sell-body{flex:1;min-height:0;overflow-y:auto;padding:16px 16px 10px;display:flex;flex-direction:column;gap:12px}
 .sheet-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
@@ -1814,24 +1822,28 @@ dialog#dlg.sheet form{display:flex;flex-direction:column;height:100%;gap:0;paddi
 .add-item{width:100%;min-height:48px;border:1.5px dashed var(--line);border-radius:12px;background:transparent;color:var(--accent);font-weight:600;font-size:15px}
 .sell-more{display:flex;flex-direction:column;gap:10px}
 /* pinned bottom dock */
-.sell-dock{flex:none;position:relative;background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -8px 20px rgba(0,0,0,.08);display:flex;flex-direction:column;gap:9px;padding:12px 16px calc(94px + env(safe-area-inset-bottom))}
+.sell-dock{flex:none;position:relative;background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -8px 20px rgba(0,0,0,.08);display:flex;flex-direction:column;gap:4px;padding:8px 14px 0}
 .sell-dock .sale-mode{margin:0}
 .sell-dock .sale-mode [data-m]{font-weight:700}
 .sell-dock .sale-mode [data-m=cash].on{background:var(--navy);color:#fff}
 .sell-dock .sale-mode [data-m=baki].on{background:var(--amber);color:var(--on-amber)}
-.dock-hint{text-align:center;color:var(--muted);font-size:12.5px;margin-top:-3px}
-.dock-total{display:flex;align-items:baseline;justify-content:space-between}
-.dock-total span{color:var(--muted);font-size:14px;font-weight:600}
-.dock-total b{font-size:27px;font-variant-numeric:tabular-nums;line-height:1}
+.dock-hint{text-align:center;color:var(--muted);font-size:11.5px;line-height:1.2}
+.sell-dock .sale-mode button{min-height:38px}
+/* one row: Total on the left, the × where the + button sits, Hold and Save on the right */
+.dock-row{display:grid;grid-template-columns:minmax(0,1fr) 62px minmax(0,1fr);align-items:center;gap:6px;min-height:62px;padding-bottom:var(--fab-b,22px);box-sizing:content-box}
+.dock-total{display:flex;flex-direction:column;justify-content:center;min-width:0;gap:2px}
+.dock-total span{color:var(--muted);font-size:12px;font-weight:600;line-height:1}
+.dock-total b{font-size:21px;font-variant-numeric:tabular-nums;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dock-total b.amt-cash{color:var(--ok)}
 .dock-total b.amt-baki{color:#b5790b}
-.dock-acts{display:grid;grid-template-columns:1fr 1.6fr;gap:8px}
-.dock-acts button{min-height:50px;border-radius:12px;font-weight:700;font-size:15px}
+.dock-acts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px;min-width:0}
+.dock-acts button{min-height:46px;border-radius:12px;font-weight:700;font-size:14.5px;padding:0 10px;white-space:nowrap}
 .dock-acts .ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
 .dock-acts .primary{background:var(--amber);color:var(--on-amber);border:none}
-.sheet-x{position:absolute;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));transform:translateX(-50%) rotate(45deg);width:54px;height:54px;border-radius:50%;border:none;background:var(--amber);color:var(--on-amber);display:flex;align-items:center;justify-content:center;box-shadow:0 6px 16px rgba(0,0,0,.3);z-index:2}
+.sheet-x{position:absolute;left:50%;bottom:var(--fab-b,22px);transform:translateX(-50%) rotate(45deg);width:54px;height:54px;border-radius:50%;border:none;background:var(--amber);color:var(--on-amber);display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 3px var(--panel),0 6px 16px rgba(0,0,0,.3);z-index:6}
 .sheet-x svg{width:26px;height:26px}
-dialog#dlg.sheet:not(.closing) .sheet-x{animation:xTo .32s cubic-bezier(.22,1,.36,1) both}
+dialog#dlg.sheet:not(.closing) .sheet-x{animation:xTo .3s cubic-bezier(.22,1,.36,1) both}
+dialog#dlg.sheet.closing .sheet-x{animation:xTo .26s cubic-bezier(.22,1,.36,1) reverse both}
 [data-theme="dark"] .dock-total b.amt-baki{color:var(--amber)}
 [data-theme="dark"] .sell-dock .sale-mode [data-m=cash].on{background:var(--navy-2,#2b4a73);color:#fff}
 /* Khata: navy hero, Receive navy-filled, Call/Message outline, Message-all amber */
@@ -1909,3 +1921,82 @@ html.phone .view{padding-bottom:calc(40px + env(safe-area-inset-bottom))}
 html.phone .snav .snav-h{padding:14px 16px 5px;font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 html.phone .snav .snav-h:first-child{padding-top:6px}
 .snav .snav-h{padding:10px 12px 3px;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+
+/* ============ b029: fixes from the screen recording ============ */
+/* 1. bottom nav: the "Sell" label is never cut off */
+html.phone .nav{padding:5px 6px 7px}
+html.phone .nav button{height:60px}
+html.phone .nav button .nl{line-height:1.3;overflow:visible}
+html.phone .nav .sellfab{justify-content:flex-end;padding-bottom:5px;gap:2px}
+html.phone .nav .sellfab .ni{margin-top:-24px;margin-bottom:0}
+html.phone .nav .sellfab:focus,html.phone .nav .sellfab:focus-visible{outline:none}
+/* 17. More rows that need attention */
+.snav button .row-dot{flex:none;width:9px;height:9px;border-radius:50%;background:#e5484d;margin-left:auto;margin-right:8px}
+/* 6. Sell sheet: tighter list so two item cards + "Add item" fit above the dock */
+dialog#dlg.sheet.morph .sell-body{padding:12px 14px 14px;gap:9px}
+dialog#dlg.sheet.morph .sell-search #scan{min-height:44px}
+dialog#dlg.sheet.morph .sell-chips .chip{min-height:36px;padding:0 13px}
+/* 7-8. Khata actions: three equal buttons, icon + label, 6px apart */
+.kh-acts{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+.kh-acts button,.debt-row .da button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:0;padding:0 6px;font-size:14px;white-space:nowrap}
+.kh-acts button svg,.debt-row .da button svg{flex:none;width:17px;height:17px}
+.kh-acts button span{overflow:hidden;text-overflow:ellipsis}
+/* 9. quick baki: a clear dashed-outline person; the time stays on one line */
+.av.anon{border:1.5px dashed color-mix(in srgb,var(--navy) 55%,transparent);background:var(--navy-tint,#e9eef5);color:var(--navy)}
+.av.anon svg{width:60%;height:60%;stroke-width:2}
+.kq-card .av.anon{width:40px;height:40px}
+.kq-info small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-theme="dark"] .av.anon{border-color:#7f8fa3;background:transparent;color:#c9d3df}
+/* 10. Reports: sales card content inside the card's padding; a gap before the tiles */
+.rep-sales-b{padding:14px 16px 16px}
+.rep-sales-b .rep-salesbig,.rep-sales-b .split-key{padding:0}
+.rep-sales-b .split{margin:10px 0 8px}
+.rep-sales{margin-bottom:12px}
+/* 11. Top items: card padding, taller rows, column headers */
+.ri-list{padding:2px 16px 6px}
+.ri{min-height:54px;padding:9px 0}
+.ri-m .bar{height:6px;min-height:6px;border-radius:999px;overflow:hidden}
+.ri.ri-head{min-height:0;padding:8px 0 6px;font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.ri.ri-head .ri-q,.ri.ri-head .ri-a{color:var(--muted);font-weight:700;font-size:11.5px}
+/* 12. profit tile with no cost prices */
+.stat.stat-hint{text-align:left;align-items:flex-start;cursor:pointer;min-height:0;font:inherit}
+.stat.stat-hint span{color:var(--muted)}
+.stat.stat-hint em{font-style:normal;color:var(--muted);font-size:13px;font-weight:500;line-height:1.35;text-decoration:underline;text-underline-offset:3px;white-space:normal}
+.stat.stat-hint:hover{background:var(--panel)}
+/* 14. Home: Receive baki is a real outlined button */
+.home-actions .outline,html.phone .home-actions .outline{min-height:52px;background:var(--panel);border:1px solid var(--navy);color:var(--navy);border-radius:12px;font-size:16px;font-weight:700;box-shadow:none}
+.home-actions .outline:hover{background:var(--panel)}
+[data-theme="dark"] .home-actions .outline,html.phone[data-theme="dark"] .home-actions .outline{background:transparent;border-color:#8fa0b5;color:var(--ink)}
+/* 16. Today's entries header on one row */
+.today-entries .panel-h,html.phone .today-entries .panel-h{flex-wrap:nowrap;gap:6px}
+.today-entries .panel-h h3{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.today-entries .panel-h button{flex:none;white-space:nowrap;min-height:36px;width:auto}
+html.phone .sell-dock .sale-mode{padding:3px}
+html.phone .sell-dock .sale-mode button{min-height:36px;font-size:14.5px}
+.dock-row{min-height:58px}
+dialog#dlg.sheet.morph .items .it{padding:10px;gap:7px;margin-bottom:8px}
+dialog#dlg.sheet.morph .add-item{min-height:44px}
+dialog#dlg.sheet.morph .sheet-head h2{font-size:20px}
+/* the FAB's cradle is a slim halo, so it never hides the content scrolling behind it */
+html.phone .nav .sellfab::before{width:64px;height:64px;transform:translate(-50%,-60%)}
+/* quick baki card: amount + one-line time on top, the two actions on their own row */
+.kq-card{display:grid;grid-template-columns:40px minmax(0,1fr);column-gap:10px;row-gap:9px;align-items:center}
+.kq-acts{grid-column:1 / -1;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.kq-acts button{width:100%;min-height:40px}
+.kq-meta{display:flex;gap:5px;min-width:0}
+.kq-info small.kq-when{flex:none;overflow:visible;text-overflow:clip}
+.kq-info small.kq-tag{min-width:0}
+.av.anon svg,.kq-card .av.anon svg,.txr .av.anon svg{width:22px;height:22px;min-width:22px}
+.txr .av.anon{width:40px;height:40px}
+/* Reports: even 12px rhythm between cards */
+#v-reports>.panel,#v-reports>.rep-note,#v-reports>.rep-more{margin-bottom:12px}
+#v-reports>.cards{margin-bottom:12px}
+.ri-m .bar{width:100%}
+/* Today's entries header fits on one row */
+.today-entries .panel-h h3{font-size:15.5px}
+.today-entries .panel-h #hideAmtBtn{font-size:12.5px!important;padding:0 6px}
+.today-entries .panel-h .linkish{font-size:13.5px;padding:0 2px}
+.ri-m .bar{max-width:none;border-radius:999px}
+.today-entries .panel-h h3,html.phone .today-entries .panel-h h3{flex:0 1 auto}
+[data-theme="dark"] .sheet-x,html.phone[data-theme="dark"] .sheet-x,[data-theme="dark"] .sheet-x:hover{background:var(--amber);color:var(--on-amber);border:none}
+.dock-acts button{overflow:hidden;text-overflow:ellipsis}

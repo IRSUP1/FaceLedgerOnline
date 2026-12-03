@@ -68,6 +68,17 @@ async function main() {
   must(!(await p.$eval('#khList', (e) => e.textContent)).match(/lal genji/), 'the quick baki is not duplicated in the named list');
   await shot('qb-khata');
 
+  step('Home lists it as "Quick baki" with one Baki tag; the setup banner stays on Home');
+  must(!(await p.$('#setupOpen')), 'no "finish setting up" banner on Khata');
+  await p.evaluate(() => { const b = [...document.querySelectorAll('#nav button')].find((x) => x.dataset.tab === 'counter'); b && b.click(); });
+  await p.waitForFunction(() => document.querySelector('#todayTx .txr'), null, { timeout: 8000 });
+  const row = await p.$eval('#todayTx .txr', (e) => ({ title: e.querySelector('.txr-m b').textContent.trim(), tags: [...e.querySelectorAll('.txtag')].map((x) => x.className + ':' + x.textContent.trim()) }));
+  must(row.title === 'Quick baki' && row.tags.length === 1 && /baki/.test(row.tags[0]), 'the entry is titled "Quick baki" and tagged Baki only: ' + JSON.stringify(row));
+  const strip = await p.$eval('#setupOpen .ring', (e) => e.textContent.trim()).catch(() => '0');
+  const openSteps = await p.$$eval('#detail-counter .gs-step:not(.done)', (e) => e.length);
+  must(String(openSteps) === strip || (strip === '0' && openSteps === 0), `the banner count (${strip}) matches the Welcome card's open steps (${openSteps})`);
+  await toKhata();
+
   step('a quick baki can be given a name (moves to Named customers)');
   await p.evaluate((id) => { window.__qid = id; }, qb.id);
   await p.evaluate(async () => { await window.fl.call('svc.updateCustomer', { id: window.__qid, name: 'Rickshaw Rahim' }); });

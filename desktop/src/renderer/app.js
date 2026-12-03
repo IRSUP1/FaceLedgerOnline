@@ -791,6 +791,7 @@
     if (tab === 'khata') renderKhata();
     if (tab === 'customers') { renderCustomerList(); renderDetail(); }
     if (PHONE) { const v = $('#v-' + tab); if (v) v.scrollTop = 0; backGuard(); }
+    if (S.app) renderBanners();
   }
 
   // ---------- Android back button / browser back: close what is open instead of leaving the app ----------
@@ -1197,12 +1198,38 @@
     }
     return out;
   }
+  // ONE list of open setup steps — the Welcome card, the Home banner, the "Finish setting up" sheet and
+  // the red dot on More all read it, so their counts can never disagree.
+  function setupSteps() {
+    const out = [];
+    if (!S.hideGettingStarted) {
+      const hasShop = !!(S.settings && S.settings.shop && S.settings.shop.name);
+      const hasCam = ((S.app.local && S.app.local.cameras) || []).some((c) => c.enabled);
+      const hasCust = S.customers.length > 0;
+      if (!hasShop || !hasCam || !hasCust) out.push(
+        { id: 'shop', done: hasShop, title: t('gs_shop'), sub: t('gs_shop_s'), btn: t('gs_open'), row: can('settings.manage') ? 'shop' : '' },
+        { id: 'cameras', done: hasCam, title: t('gs_camera'), sub: t(PHONE ? 'gs_camera_s_phone' : 'gs_camera_s'), btn: t('gs_open'), row: can('cameras.manage') ? 'cameras' : '' },
+        { id: 'first', done: hasCust, title: t('gs_first'), sub: t('gs_first_s'), btn: '', row: '' });
+    }
+    return out.concat(setupTasks().map((x) => ({ ...x, task: true, row: x.id })));
+  }
+  const attnSeen = () => { try { return JSON.parse(localStorage.getItem('fl.attnSeen') || '[]'); } catch (e) { return []; } };
+  /** More-menu rows that need attention and have not been opened yet (the red dots). */
+  function attnRows() {
+    if (!S.app || !S.app.permissions || S.app.locked) return [];
+    const seen = attnSeen(), have = new Set(settingsTabs().map(([k]) => k));
+    return [...new Set(setupSteps().filter((x) => !x.done && x.row && have.has(x.row) && !seen.includes(x.row)).map((x) => x.row))];
+  }
+  function attnOpened(row) {
+    const seen = attnSeen(); if (seen.includes(row)) return;
+    try { localStorage.setItem('fl.attnSeen', JSON.stringify(seen.concat(row).slice(-20))); } catch (e) { /* storage off */ }
+  }
   function setupSheet() {
     const draw = () => {
-      const tasks = setupTasks(), left = tasks.filter((x) => !x.done).length;
+      const tasks = setupSteps(), left = tasks.filter((x) => !x.done).length;
       return `<h2>${t('fin_title')}</h2><p class="muted" style="margin-top:-4px">${left ? t(left === 1 ? 'fin_left_1' : 'fin_left', { n: left }) : t('fin_all_done')}</p>
         <div class="setup-list">${tasks.map((x) => `<div class="bg-row ${x.done ? 'ok' : ''}"><span class="bg-ic">${x.done ? '✓' : '!'}</span><div class="b"><b>${x.title}</b><small>${x.sub}</small></div>
-          ${x.done ? `<span class="chip clear">${t('bg_ok')}</span>` : `<button type="button" class="primary" data-task="${x.id}">${x.btn}</button>`}</div>`).join('')}</div>
+          ${x.done ? `<span class="chip clear">${t('bg_ok')}</span>` : x.task ? `<button type="button" class="primary" data-task="${x.id}">${x.btn}</button>` : x.row ? `<button type="button" class="primary" data-row="${x.row}">${x.btn}</button>` : ''}</div>`).join('')}</div>
         <div class="dlg-foot">${left ? `<button type="button" id="setupLater">${t('fin_later')}</button>` : ''}<button type="button" data-close>${t('close')}</button></div>`;
     };
     openDialog({
@@ -1212,13 +1239,14 @@
           const l = $('#setupLater');
           if (l) l.onclick = () => { try { localStorage.setItem('fl.setupSnooze', String(Date.now() + 3 * DAY)); } catch (e) { /* storage off */ } closeDialog(); renderBanners(); };
           $$('#dlg [data-close]').forEach((b) => (b.onclick = () => closeDialog()));
+          $$('#dlg [data-row]').forEach((b) => (b.onclick = () => { closeDialog(); S.settingsTab = b.dataset.row; S.settingsOpen = true; attnOpened(b.dataset.row); setTab('settings'); }));
           $$('#dlg [data-task]').forEach((b) => (b.onclick = async () => {
             if (b.dataset.task === 'background') { closeDialog(); S.settingsTab = 'background'; S.settingsOpen = true; setTab('settings'); return; }
             try {
               await fl.call('backup.auto.choose'); await refreshBackup();
               if (S.backup.auto.folder) toast(t('auto_done', { folder: S.backup.auto.folder }));
             } catch (e) { if (e && e.name !== 'AbortError' && !/abort/i.test(e.message || '')) toast(e.message, 'bad'); }
-            if (!setupTasks().some((x) => !x.done)) { closeDialog(); renderBanners(); return; } // all done
+            if (!setupSteps().some((x) => !x.done)) { closeDialog(); renderBanners(); return; } // all done
             const f = $('#dlg form') || $('#dlg'); if (f && $('#dlg').open) { f.innerHTML = draw(); wire(); }
           }));
         };
@@ -1254,12 +1282,16 @@
     if (S.newUpdate) out.push(['info', `${t('update_title')} <button id="updNow">${t('update_now')}</button>`]);
     if (S.update) out.push(['info', `${t('update_ready', { v: S.update.version })} <button id="updBtn">${t('restart_update')}</button>`]);
     // one-time setup tasks: one small line, not a banner each (real problems above stay banners)
-    const tasks = setupTasks(), left = tasks.filter((x) => !x.done).length;
-    const nb = $('#nav [data-tab=settings]'); if (nb) nb.classList.toggle('dot', left > 0);
+    const left = S.app.permissions && !S.app.locked ? setupSteps().filter((x) => !x.done).length : 0;
+    // the red dot on More always has a matching dot on a row inside, and clears once that row is opened
+    const nb = $('#nav [data-tab=settings]'); if (nb) nb.classList.toggle('dot', attnRows().length > 0);
     let snoozed = 0; try { snoozed = +localStorage.getItem('fl.setupSnooze') || 0; } catch (e) { /* storage off */ }
-    const strip = left && Date.now() > snoozed
+    const strip = left && S.tab === 'counter' && Date.now() > snoozed // Home only
       ? `<button type="button" class="setup-strip" id="setupOpen"><span class="ring">${digits(left)}</span><span class="tx">${t(left === 1 ? 'fin_left_1' : 'fin_left', { n: left })}</span><span class="chev">›</span></button>` : '';
     el.innerHTML = out.map(([k, h]) => `<div class="banner ${k}">${h}</div>`).join('') + strip;
+    // the Welcome card lists the same steps: redraw it if its open count has drifted from the banner's
+    const gsCard = $('#detail-counter .gs');
+    if (gsCard && !S.current && !S.detail && gsCard.querySelectorAll('.gs-step:not(.done)').length !== left) renderDetail();
     const so = $('#setupOpen'); if (so) so.onclick = setupSheet;
     const ub = $('#updBtn'); if (ub) ub.onclick = () => fl.call('app.installUpdate');
     const un = $('#updNow'); if (un) un.onclick = () => { const u = S.newUpdate; if (u && !($('#dlg') && $('#dlg').open)) updateDialog(u.rel, u.info, u.cur); };
@@ -1396,6 +1428,8 @@
       const list = await fl.call('svc.listCustomers');
       S.customers = list; S.byId = new Map(list.map((c) => [c.id, c]));
       renderArrivals(); renderCustomerList(); updateTodayStrip();
+      if (!S.current && !S.detail) renderDetail(); // the Welcome card and the setup banner read the same list:
+      if (S.app) renderBanners();                   // keep both current so their counts always match
       // the backup reminder depends on how many customers there are: keep it current
       if (OFFLINE && S.backup && S.backup.customers !== list.length) fl.call('backup.status').then((b) => { S.backup = b; renderBanners(); }).catch(() => {});
     } catch (e) {}
@@ -1409,7 +1443,7 @@
     try { S.stock = await fl.call('svc.stockLevels'); } catch (e) { S.stock = S.stock || {}; }
     if (S.tab === 'settings' && (S.settingsTab === 'products' || S.settingsTab === 'suppliers')) renderSettings();
   }
-  async function reloadSettings() { try { S.settings = await fl.call('svc.getSettings'); S.settingsOk = true; } catch (e) { S.settingsOk = false; } }
+  async function reloadSettings() { try { S.settings = await fl.call('svc.getSettings'); S.settingsOk = true; } catch (e) { S.settingsOk = false; } if (S.app && !S.app.locked) { if (!S.current && !S.detail) renderDetail(); renderBanners(); } }
   async function reloadDetail() {
     if (!S.current) { S.detail = null; renderDetail(); return; }
     if (!S.catalogOk && S.app && !S.app.locked) await reloadProducts(); // the product list (and which products have photos) before the page is drawn
@@ -1817,14 +1851,20 @@
     } catch (e) { el.innerHTML = ''; }
   }
   function txRow(x) {
-    const c = x.customerId ? S.byId.get(x.customerId) : null;
-    const who = x.cash ? t('cash') : (x.customer || t('cash'));
-    const pic = x.cash ? `<span class="av sm cash-av">${t('cash').slice(0, 2)}</span>` : avatar(c || { name: x.customer }, 'av sm');
-    const tag = x.type === 'payment' ? `<span class="txtag paid">+${t('receive')}</span>`
-      : x.cash ? `<span class="txtag cash">${t('cash')}</span>`
-      : (x.total - (x.paid || 0) > 0 ? `<span class="txtag baki">${t('baki')}</span>` : `<span class="txtag paid">${t('paid_word')}</span>`);
-    const det = x.type === 'payment' ? t('payment_received') : (x.items && x.items.length ? x.items.slice(0, 2).join(', ') + (x.items.length > 2 ? '…' : '') : t('tx_sale'));
-    const amt = x.type === 'payment' ? x.amount : x.total;
+    const c = x.customerId && !x.cash ? S.byId.get(x.customerId) : null;
+    const name = x.cash ? '' : ((c && c.name) || x.customer || '');
+    const items = x.items || [];
+    // title: the customer's name; with no customer, the first item; a nameless credit is a "Quick baki"
+    const isPay = x.type === 'payment';
+    const fromItem = !name && x.cash && items.length > 0;
+    const who = name || (fromItem ? items[0] : x.cash ? t('cash_sale') : t('quick_baki'));
+    const pic = x.cash ? `<span class="av sm cash-av">${t('cash').slice(0, 2)}</span>` : name ? avatar(c || { name }, 'av sm') : `<span class="av sm anon">${ICON_USER}</span>`;
+    // exactly one tag, matching how it was saved: Cash (green) or Baki (red)
+    const owes = !x.cash && (x.total || 0) - (x.paid || 0) > 0;
+    const tag = isPay ? `<span class="txtag paid">+${t('receive')}</span>` : owes ? `<span class="txtag baki">${t('baki')}</span>` : `<span class="txtag cash">${t('cash')}</span>`;
+    const rest = fromItem ? items.slice(1) : items;
+    const det = isPay ? t('payment_received') : (rest.length ? rest.slice(0, 2).join(', ') + (rest.length > 2 ? '…' : '') : fmtTime(x.at));
+    const amt = isPay ? x.amount : x.total;
     return `<div class="txr${x.voided ? ' voided' : ''}" ${x.customerId && !x.cash ? `data-open="${esc(x.customerId)}"` : `data-txprint="${esc(x.id)}"`}>
       ${pic}<div class="txr-m"><b>${esc(who)}</b><small class="muted">${esc(det)}</small></div>
       <div class="txr-r"><span class="txr-amt">${amountsHidden() ? '•••' : fmt(amt)}</span>${tag}</div></div>`;
@@ -1836,7 +1876,7 @@
       const r = await fl.call('svc.report', { from, to });
       const list = r.transactions.slice().reverse();
       el.innerHTML = list.length ? list.map(txRow).join('') : `<div class="empty"><span class="ico">🧾</span>${t('no_entries_today')}</div>`;
-      $$('[data-open]', el).forEach((b) => (b.onclick = () => showCustomer(b.dataset.open, false, false)));
+      $$('[data-open]', el).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.open); if (c && c.quick) { if ($('#dlg').open) closeDialog(); quickDetails(c); } else showCustomer(b.dataset.open, false, false); }));
       $$('[data-txprint]', el).forEach((b) => (b.onclick = () => { if (can('receipt.print')) printEntry(b.dataset.txprint); }));
     } catch (e) { el.innerHTML = ''; }
   }
@@ -1998,16 +2038,12 @@
     const g2 = $('#v-customers .split'); if (g2) g2.classList.toggle('has-cur', cur && (!PHONE || !!S.custOpen));
   }
   function counterIdleHtml() {
-    const hasShop = !!(S.settings && S.settings.shop && S.settings.shop.name);
-    const hasCam = (S.app.local.cameras || []).some((c) => c.enabled);
-    const hasCust = S.customers.length > 0;
-    if (!S.hideGettingStarted && (!hasShop || !hasCam || !hasCust)) {
-      const step = (done, n, title, sub, goto) => `<div class="gs-step ${done ? 'done' : ''}"><div class="gs-num">${done ? '✓' : digits(n)}</div>
-        <div class="b"><b>${title}</b><small>${sub}</small></div>${done ? `<span class="chip clear">${t('gs_done_lbl')}</span>` : goto ? `<button data-goto="${goto}">${t('gs_open')}</button>` : ''}</div>`;
+    const steps = setupSteps();
+    if (!S.hideGettingStarted && steps.some((x) => !x.done && !x.task)) {
+      const step = (x, n) => `<div class="gs-step ${x.done ? 'done' : ''}"><div class="gs-num">${x.done ? '✓' : digits(n)}</div>
+        <div class="b"><b>${x.title}</b><small>${x.sub}</small></div>${x.done ? `<span class="chip clear">${t('gs_done_lbl')}</span>` : x.task ? `<button data-setup-open>${t('gs_open')}</button>` : x.row ? `<button data-goto="${x.row}">${t('gs_open')}</button>` : ''}</div>`;
       return `<div class="gs"><div style="text-align:center"><span class="ico">${ICON_FACE}</span><h2>${t('gs_title')}</h2><p class="sub">${t('gs_sub')}</p></div>
-        ${step(hasShop, 1, t('gs_shop'), t('gs_shop_s'), can('settings.manage') ? 'shop' : '')}
-        ${step(hasCam, 2, t('gs_camera'), t(PHONE ? 'gs_camera_s_phone' : 'gs_camera_s'), can('cameras.manage') ? 'cameras' : '')}
-        ${step(hasCust, 3, t('gs_first'), t('gs_first_s'), '')}
+        ${steps.map((x, i) => step(x, i + 1)).join('')}
         <div class="gs-hide"><button data-gs-dismiss>${t('gs_hide')}</button></div></div>`;
     }
     return `<div class="empty"><span class="ico">${ICON_FACE}</span><b>${t('waiting')}</b><br>${t('waiting_hint')}</div>`;
@@ -2163,8 +2199,9 @@
   // one listener for all customer actions
   document.addEventListener('click', (e) => {
     const goto = e.target.closest('[data-goto]');
-    if (goto) { S.settingsTab = goto.dataset.goto; S.settingsOpen = true; setTab('settings'); return; }
-    if (e.target.closest('[data-gs-dismiss]')) { S.hideGettingStarted = true; renderDetail(); return; }
+    if (goto) { S.settingsTab = goto.dataset.goto; S.settingsOpen = true; attnOpened(goto.dataset.goto); setTab('settings'); return; }
+    if (e.target.closest('[data-setup-open]')) { setupSheet(); return; }
+    if (e.target.closest('[data-gs-dismiss]')) { S.hideGettingStarted = true; renderDetail(); renderBanners(); return; }
     const open = e.target.closest('[data-open]');
     if (open) { if (S.tab === 'reports') setTab('customers'); showCustomer(open.dataset.open, false, false); return; }
     const menuOpen = $('.menu.open');
@@ -2339,7 +2376,13 @@
   let dlgClose = null;
   function openDialog({ html, onSubmit, onOpen, onClose, wide, sheet }) {
     if (dlg.open) { dlg.classList.remove('closing'); dlg.close(); }
-    dlg.className = (wide ? 'wide' : '') + (sheet ? ' sheet' : '');
+    dlg.className = (wide ? 'wide' : '') + (sheet ? ' sheet' : '') + (sheet === 'morph' ? ' morph' : '');
+    if (sheet === 'morph') { // the sheet grows out of the + button: remember where that button sits
+      const fab = $('#nav .sellfab .ni'), r = fab && fab.getBoundingClientRect();
+      let fb = r && r.width ? Math.round(window.innerHeight - r.bottom) : 22;
+      if (!(fb >= 6 && fb <= 72)) fb = 22; // the button is off-screen or hidden: use the usual spot
+      dlg.style.setProperty('--fab-b', fb + 'px');
+    }
     // a fresh form each time, so listeners from an earlier dialog never leak into this one
     const f = document.createElement('form');
     f.id = 'dlgForm'; f.method = 'dialog'; f.noValidate = true;
@@ -2371,7 +2414,7 @@
     if (!dlg.open) return;
     if (dlg.classList.contains('sheet') && !dlg.classList.contains('closing')) {
       dlg.classList.add('closing');
-      setTimeout(() => { if (dlg.open) { dlg.classList.remove('sheet', 'closing'); dlg.close(); } }, 230);
+      setTimeout(() => { if (dlg.open) { dlg.classList.remove('sheet', 'morph', 'closing'); dlg.close(); } }, dlg.classList.contains('morph') ? 270 : 200);
       return;
     }
     dlg.close();
@@ -2681,7 +2724,7 @@
           <span class="prwrap"><span class="cur">৳</span><input class="pr" inputmode="decimal" placeholder="0" value="${it.price != null ? esc(locDigits(M.toInputString(it.price))) : ''}" aria-label="${t('unit_price')}"></span></div></div>
       <div class="it-bot"><span class="it-lab">${t('line_total')}</span><b class="lt">—</b></div></div>`;
     openDialog({
-      sheet: true,
+      sheet: 'morph',
       html: `<div class="sell-body">
         <div class="sheet-head"><h2>${t('sell_title')}</h2><span class="sheet-count" id="sellCount">${t('n_items', { n: digits(0) })}</span></div>
         <div class="sell-search"><input id="scan" placeholder="${t(CAN_CAM_SCAN ? 'scan_or_search_phone' : 'scan_or_search')}" autocomplete="off" inputmode="search"></div>
@@ -2708,8 +2751,11 @@
       <div class="sell-dock">
         <div class="seg sale-mode" id="saleMode"><button type="button" data-m="cash" class="${cash ? 'on' : ''}">${t('cash')}</button><button type="button" data-m="baki" class="${cash ? '' : 'on'}">${t('baki')}</button></div>
         <div class="dock-hint">${t('dock_hint')}</div>
-        <div class="dock-total"><span>${t('total')}</span><b id="sTotal" class="${cash ? 'amt-cash' : 'amt-baki'}">${fmt(0)}</b></div>
-        <div class="dock-acts"><button type="button" class="ghost" id="holdBill">${t('hold')}</button><button class="primary" type="submit">${t('save')}</button></div>
+        <div class="dock-row">
+          <div class="dock-total"><span>${t('total')}</span><b id="sTotal" class="${cash ? 'amt-cash' : 'amt-baki'}">${fmt(0)}</b></div>
+          <span class="dock-gap"></span>
+          <div class="dock-acts"><button type="button" class="ghost" id="holdBill">${t('hold')}</button><button class="primary" type="submit">${t('save_short')}</button></div>
+        </div>
         <button type="button" class="sheet-x" data-close aria-label="${t('cancel')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
       </div>`,
       onOpen(f) {
@@ -3749,7 +3795,7 @@
       const tag = (c.notes || '').trim();
       return `<div class="kq-card" data-qdetail="${esc(c.id)}">
         <span class="av sm anon">${ICON_USER}</span>
-        <div class="kq-info"><b class="kq-amt">${fmtDue(c.due)}</b><small class="muted">${esc(shortWhen(c.created_at))}${tag ? ' · ' + esc(tag) : ''}</small></div>
+        <div class="kq-info"><b class="kq-amt">${fmtDue(c.due)}</b><span class="kq-meta"><small class="muted kq-when">${esc(shortWhen(c.created_at))}</small>${tag ? `<small class="muted kq-tag">· ${esc(tag)}</small>` : ''}</span></div>
         <div class="kq-acts">${can('payment.create') ? `<button type="button" class="dpay" data-qpay="${esc(c.id)}">${t('receive')}</button>` : ''}<button type="button" class="kq-name" data-qname="${esc(c.id)}">${t('add_name_short')}</button></div></div>`;
     }
     const drawList = () => {
@@ -3761,7 +3807,7 @@
       box.innerHTML = list.length ? list.map((c) => `<div class="kh-card" data-open="${esc(c.id)}">${avatar(c, 'av sm')}
         <div class="kh-info"><b>${esc(c.name)}</b><small class="muted">${lastPay[c.id] ? t('last_paid', { ago: ago(lastPay[c.id]) }) : t('never_paid')}</small>${dueTags(c)}</div>
         <strong class="plus">${fmtDue(c.due)}</strong>
-        <div class="kh-acts">${can('payment.create') ? `<button type="button" class="dpay" data-rpay="${esc(c.id)}">${t('receive')}</button>` : ''}<button type="button" class="dcall" data-rcall="${esc(c.id)}">${li(P_PHONE)}<span>${t('call_word')}</span></button><button type="button" class="dmsg" data-rsms="${esc(c.id)}">${li(P_MSG)}<span>${t('message_word')}</span></button></div></div>`).join('')
+        <div class="kh-acts">${can('payment.create') ? `<button type="button" class="dpay" data-rpay="${esc(c.id)}">${li('<path d="M12 3v11M7.5 9.5 12 14l4.500-4.500M5 20h14"/>')}<span>${t('receive')}</span></button>` : ''}<button type="button" class="dcall" data-rcall="${esc(c.id)}">${li(P_PHONE)}<span>${t('call_word')}</span></button><button type="button" class="dmsg" data-rsms="${esc(c.id)}">${li(P_MSG)}<span>${t('message_word')}</span></button></div></div>`).join('')
         : `<div class="empty"><span class="ico">${ICON_USER}</span>${t(S.khata.q || S.khata.min ? 'no_matches' : 'khata_none')}</div>`;
       $$('[data-open]', box).forEach((b) => (b.onclick = () => showCustomer(b.dataset.open, false, false)));
       $$('[data-rpay]', box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.rpay); if (c) paymentDialog(c, c.due); }));
@@ -3855,21 +3901,22 @@
         ${S.rep.preset === 'custom' ? `<div class="rep-custom"><input type="date" id="rFrom" value="${toDateInput(from)}"> – <input type="date" id="rTo" value="${toDateInput(to - DAY)}"></div>` : ''}
         <div class="rep-actions"><button id="rShare">${t('share')}</button><button id="rPrint">${t('rep_print')}</button><button id="rCsv">CSV</button></div></div>
       <section class="panel rep-sales"><div class="panel-h"><h3>${t('rep_billed')} · ${t('rep_' + S.rep.preset)}</h3></div>
-        <div class="rep-salesbig">${m(T.billed)}<small>${t('rep_sales_n', { n: fmtNum(T.sales) })}</small></div>
+        <div class="rep-sales-b"><div class="rep-salesbig">${m(T.billed)}<small>${t('rep_sales_n', { n: fmtNum(T.sales) })}</small></div>
         <div class="split"><i class="good" style="width:${Math.round((cashPart / splitTotal) * 100)}%"></i><i class="bad" style="width:${Math.round((creditPart / splitTotal) * 100)}%"></i></div>
-        <div class="split-key"><span><b class="kdot good"></b>${t('cash_word')} ${m(cashPart, false)}</span><span><b class="kdot bad"></b>${t('baki')} ${m(creditPart, false)}</span></div></section>
+        <div class="split-key"><span><b class="kdot good"></b>${t('cash_word')} ${m(cashPart, false)}</span><span><b class="kdot bad"></b>${t('baki')} ${m(creditPart, false)}</span></div></div></section>
       <div class="cards">
         <div class="stat good"><span>${t('rep_collected')}</span><b>${m(T.collected)}</b></div>
         <div class="stat bad"><span>${t('total_due_now')}</span><b>${m(rep.outstanding)}</b></div>
         <div class="stat good"><span>${t('due_received')}</span><b>${m(T.payments)}</b></div>
         <div class="stat bad"><span>${t('sold_on_credit')}</span><b>${m(T.credit)}</b></div>
-        ${T.cogs > 0 && hasFeature('profit') ? `<div class="stat good"><span>${t('rep_profit')}</span><b>${m(T.profit)}</b><small>${T.costedRevenue ? digits(Math.round((T.profit / T.costedRevenue) * 100)) + '%' : ''}${T.uncostedRevenue > 0 ? `${T.costedRevenue ? ' · ' : ''}${t('rep_profit_note')}` : ''}</small></div>` : ''}
+        ${!hasFeature('profit') ? '' : T.cogs > 0 && T.costedRevenue > 0 ? `<div class="stat good"><span>${t('rep_profit')}</span><b>${m(T.profit)}</b><small>${digits(Math.round((T.profit / T.costedRevenue) * 100)) + '%'}${T.uncostedRevenue > 0 ? ` · ${t('rep_profit_note')}` : ''}</small></div>`
+          : `<button type="button" class="stat stat-hint" id="repAddCost"><span>${t('rep_profit')}</span><em>${t('add_cost_profit')}</em></button>`}
         <div class="stat"><span>${t('customers_recognised')}</span><b>${fmtNum(rep.visitors)}</b><small>${t('rep_new')}: ${fmtNum(rep.newCustomers)}</small></div>
       </div>
       ${T.voidedCount ? `<p class="muted"><small>${t('rep_voided', { n: T.voidedCount })}</small></p>` : ''}
       ${chart}
-      <section class="panel"><div class="panel-h"><h3>${t('rep_items')}</h3></div>${!rep.items.length ? none : `<div class="ri-list">${rep.items.map((i) => `<div class="ri"><span class="ri-th">${prodPic(prodOf(i), i.name, 'ri-pic')}</span><div class="ri-m"><b>${esc(i.name)}</b><div class="bar"><i style="width:${(i.amount / maxItem) * 100}%"></i></div></div><span class="ri-q">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</span><span class="ri-a">${fmt(i.amount, false)}</span></div>`).join('')}</div>`}</section>
-      <section class="panel"><div class="panel-h"><h3>${t('rep_expenses')}</h3>${can('payment.create') ? `<button class="exp-add" id="addExp">+ ${t('add_expense')}</button>` : ''}</div><div class="scroll">${rep.expenses.length ? `<table><tbody>${rep.expenses.map((x) => `<tr><td>${esc(x.category || '—')}<br><small class="muted">${esc([x.note, x.staff].filter(Boolean).join(' · '))}</small></td><td><small class="muted">${fmtDate(x.at)}</small></td><td class="num">${fmt(x.amount, false)}</td>${can('entry.void') ? `<td><button class="x" data-delexp="${esc(x.id)}" title="${t('cancel_entry')}">✕</button></td>` : ''}</tr>`).join('')}</tbody></table>` : `<div class="empty"><span class="ico">🧾</span>${t('no_expenses')}</div>`}</div></section>
+      <section class="panel"><div class="panel-h"><h3>${t('rep_items')}</h3></div>${!rep.items.length ? none : `<div class="ri-list"><div class="ri ri-head"><span></span><span></span><span class="ri-q">${t('th_qty')}</span><span class="ri-a">${t('th_sales')}</span></div>${rep.items.map((i) => `<div class="ri"><span class="ri-th">${prodPic(prodOf(i), i.name, 'ri-pic')}</span><div class="ri-m"><b>${esc(i.name)}</b><div class="bar"><i style="width:${(i.amount / maxItem) * 100}%"></i></div></div><span class="ri-q">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</span><span class="ri-a">${fmt(i.amount, false)}</span></div>`).join('')}</div>`}</section>
+      <section class="panel"><div class="panel-h"><h3>${t('rep_expenses')}</h3>${can('payment.create') ? `<button class="exp-add" id="addExp">+ ${t('add_expense')}</button>` : ''}</div>${rep.expenses.length ? `<div class="scroll"><table><tbody>${rep.expenses.map((x) => `<tr><td>${esc(x.category || '—')}<br><small class="muted">${esc([x.note, x.staff].filter(Boolean).join(' · '))}</small></td><td><small class="muted">${fmtDate(x.at)}</small></td><td class="num">${fmt(x.amount, false)}</td>${can('entry.void') ? `<td><button class="x" data-delexp="${esc(x.id)}" title="${t('cancel_entry')}">✕</button></td>` : ''}</tr>`).join('')}</tbody></table></div>` : `<div class="rep-none">${t('no_expenses')}</div>`}</section>
       <button type="button" class="rep-note" id="goKhata"><span>${t('rep_khata_note')}</span><i>›</i></button>
       <details class="rep-more"><summary>${t('more_details')}</summary><div class="rep-grid">
         ${T.cogs > 0 && hasFeature('profit') ? `<section class="panel"><div class="panel-h"><h3>${t('rep_profit_by_product')}</h3></div><div class="scroll"><table><thead><tr><th>${t('product')}</th><th class="num">${t('rep_sold')}</th><th class="num">${t('rep_revenue')}</th><th class="num">${t('rep_profit')}</th></tr></thead><tbody>${[...rep.items].filter((i) => i.cost > 0).sort((a, b) => b.profit - a.profit).slice(0, 20).map((i) => `<tr><td>${esc(i.name)}</td><td class="num">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</td><td class="num">${fmt(i.amount, false)}</td><td class="num" style="color:${i.profit >= 0 ? 'var(--ok)' : 'var(--ink)'};font-weight:600">${fmt(i.profit, false)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
@@ -3902,6 +3949,7 @@
       </div></details>`;
     if (stock) $$('[data-prod]', el).forEach((r) => (r.onclick = () => { const p = stock.items.find((x) => x.id === r.dataset.prod); if (p && can('product.manage')) productDialog(p); }));
     const ae = $('#addExp'); if (ae) ae.onclick = expenseDialog;
+    const rc = $('#repAddCost'); if (rc) rc.onclick = () => { if (!can('product.manage')) return; S.settingsTab = 'products'; S.settingsOpen = true; setTab('settings'); };
     $$('[data-open]', el).forEach((b) => (b.onclick = () => showCustomer(b.dataset.open, false, false)));
     $$('[data-delexp]', el).forEach((b) => (b.onclick = async () => { if (confirm(t('exp_delete_confirm'))) { await call('svc.deleteExpense', { id: b.dataset.delexp }); renderReports(); } }));
     $$('[data-p]', el).forEach((b) => (b.onclick = () => { S.rep.preset = b.dataset.p; renderReports(); }));
@@ -3955,14 +4003,15 @@
     const bioPage = S.settingsTab === 'fingerprint' && S.bio && S.bio.supported;
     if (!bioPage && !tabs.find((x) => x[0] === S.settingsTab)) S.settingsTab = 'about';
     const label = Object.fromEntries(tabs.map(([k, l]) => [k, l]));
-    const btn = (k) => `<button data-st="${k}" class="${k === S.settingsTab ? 'on' : ''}"><span class="si">${SET_ICON[k] || SET_ICON.about}</span><span class="sl">${t(label[k])}</span></button>`;
+    const attn = attnRows();
+    const btn = (k) => `<button data-st="${k}" class="${k === S.settingsTab ? 'on' : ''}"><span class="si">${SET_ICON[k] || SET_ICON.about}</span><span class="sl">${t(label[k])}</span>${attn.includes(k) ? `<i class="row-dot" aria-label="${t('needs_attention')}"></i>` : ''}</button>`;
     const GROUPS = [['set_grp_shop', ['shop', 'products', 'suppliers', 'sms']], ['set_grp_people', ['customers', 'staff']],
       ['set_grp_devices', ['cameras', 'recognition', 'background', 'recordings', 'printer']], ['set_grp_data', ['about', 'account', 'privacy', 'backup', 'activity']]];
     const grouped = new Set(GROUPS.flatMap(([, ks]) => ks));
     const navHtml = GROUPS.map(([gl, ks]) => { const present = ks.filter((k) => label[k]); return present.length ? `<div class="snav-h">${t(gl)}</div>${present.map(btn).join('')}` : ''; }).join('')
       + tabs.filter(([k]) => !grouped.has(k)).map(([k]) => btn(k)).join('');
     $('#v-settings').innerHTML = `<div class="settings ${S.settingsOpen ? 'open' : ''}"><nav class="panel snav">${navHtml}</nav><section class="panel sbody" id="sbody"></section></div>`;
-    $$('[data-st]').forEach((b) => (b.onclick = () => { if (b.dataset.st === 'customers') { S.custOpen = false; setTab('customers'); return; } S.settingsTab = b.dataset.st; S.settingsOpen = true; renderSettings(); backGuard(); }));
+    $$('[data-st]').forEach((b) => (b.onclick = () => { if (attnRows().includes(b.dataset.st)) { attnOpened(b.dataset.st); renderBanners(); } if (b.dataset.st === 'customers') { S.custOpen = false; setTab('customers'); return; } S.settingsTab = b.dataset.st; S.settingsOpen = true; renderSettings(); backGuard(); }));
     const body = $('#sbody');
     if (PHONE) {
       const bar = document.createElement('button');
