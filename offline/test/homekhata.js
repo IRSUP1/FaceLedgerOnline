@@ -61,7 +61,7 @@ async function main() {
   must(/120/.test(await p.textContent('.ts-hero')) && /1 sales/.test(await p.textContent('.ts-hero')), 'Today’s sales ৳240 · 1 sales');
   const tiles = await p.$$eval('.ts-tile', (ts) => ts.map((t) => t.querySelector('span').textContent + '=' + t.querySelector('b').textContent));
   must(tiles.join() === 'Cash in=৳ 120,Baki given=৳ 0,Collected=৳ 0', 'three tiles: Cash in / Baki given / Collected — ' + tiles.join(' '));
-  must(!!(await p.$('#homeSell')) && !!(await p.$('#homeReceive')), 'New sale + Receive baki actions');
+  must(!(await p.$('#homeSell')) && !!(await p.$('#homeReceive')) && !!(await p.$('#nav .sellfab[data-sell]')), 'Receive baki action (New sale lives in the centre Sell FAB)');
   must((await p.$$eval('#todayTx .txr', (r) => r.length)) === 1 && !!(await p.$('#todayTx .txtag.cash')), 'Today’s entries shows the cash sale, tagged Cash');
   must(await p.$eval('#camDrawer', (e) => !e.classList.contains('on')) && /Camera is off/.test(await p.textContent('#cdTitle')), 'the camera starts off, with the "Camera is off" drawer closed');
   await fits('Home', '.home *');

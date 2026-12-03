@@ -1919,12 +1919,10 @@
             </div>
             <button type="button" class="cd-foot" id="cdFoot"><i>⌃</i> ${t('pull_up_off')}</button>
           </div>
-          <div class="cd-hint" id="cdHint"><i>⌄</i> ${t('pull_down')}</div>
         </section>
         <div class="reco-card hidden" id="recoCard"></div>
         <section class="today-sum" id="todaySum"></section>
         <div class="home-actions">
-          ${can('sale.create') ? `<button type="button" class="primary big" id="homeSell"><span class="ni">${NAV_ICONS.sell}</span>${t('new_sale')}</button>` : ''}
           ${can('payment.create') ? `<button type="button" class="big outline" id="homeReceive">${t('receive_baki')}</button>` : ''}
         </div>
         <section class="panel today-entries" style="display:flex;flex-direction:column;flex:1;min-height:0">
@@ -1937,7 +1935,6 @@
     // the camera drawer (notification-shade style): drag the handle to open/close, or tap the switch
     attachCamDrag($('#cdHandle'));
     $('#cdSwitch').onclick = (e) => { e.stopPropagation(); setHomeCam(homeCamOff()); };
-    $('#cdHint').onclick = () => setHomeCam(true);
     $('#cdFoot').onclick = () => setHomeCam(false);
     const hs = $('#homeSell'); if (hs) hs.onclick = () => startSell();
     const hr = $('#homeReceive'); if (hr) hr.onclick = receiveBakiDialog;
@@ -2687,7 +2684,7 @@
       sheet: true,
       html: `<div class="sell-body">
         <div class="sheet-head"><h2>${t('sell_title')}</h2><span class="sheet-count" id="sellCount">${t('n_items', { n: digits(0) })}</span></div>
-        <div class="sell-search"><input id="scan" placeholder="${t(CAN_CAM_SCAN ? 'scan_or_search_phone' : 'scan_or_search')}" autocomplete="off" inputmode="search">${CAN_CAM_SCAN ? `<button type="button" class="sell-scan" id="scanCam">${ICON.scan}<span>${t('scan_short')}</span></button>` : ''}</div>
+        <div class="sell-search"><input id="scan" placeholder="${t(CAN_CAM_SCAN ? 'scan_or_search_phone' : 'scan_or_search')}" autocomplete="off" inputmode="search"></div>
         <div class="sell-chips">${CAN_CAM_SCAN ? `<button type="button" class="chip" id="scanChip">${ICON.scan}${t('scan_short')}</button>` : ''}${CAN_SEE() ? `<button type="button" class="chip" id="seeCam">${ICON.eye}${t('see_short')}</button>` : ''}<button type="button" class="chip" id="qsToggle">${t('pick_product')}</button></div>
         <div id="scanSug" class="psug hidden"></div>
         <div id="qsGrid" class="qsgrid hidden"></div>
@@ -2695,7 +2692,7 @@
         <div class="items"><div id="rows">${(prefill && prefill.length ? prefill : [{}]).map(row).join('')}</div></div>
         <button type="button" class="add-item" id="addRow">${t('add_item')}</button>
         <div class="sell-more">
-          <div class="grid2"><label>${t('discount')}<input name="discount" inputmode="decimal" placeholder="0" autocomplete="off"></label><label>${t('method')}${methodSelect()}</label></div>
+          <label>${t('discount')}<input name="discount" inputmode="decimal" placeholder="0" autocomplete="off"></label>
           <div class="sumrow"><span>${t('items_total')}</span><b id="sGross">${fmt(0)}</b></div>
           <div class="sumrow" id="roundRow" style="display:none"><span>${t('round_off')}</span><b id="sRound">${fmt(0)}</b></div>
           <label><span id="paidLab">${t(cash ? 'cash_received' : 'paid_now')}</span><input name="paid" inputmode="decimal"></label>
@@ -2712,7 +2709,7 @@
         <div class="seg sale-mode" id="saleMode"><button type="button" data-m="cash" class="${cash ? 'on' : ''}">${t('cash')}</button><button type="button" data-m="baki" class="${cash ? '' : 'on'}">${t('baki')}</button></div>
         <div class="dock-hint">${t('dock_hint')}</div>
         <div class="dock-total"><span>${t('total')}</span><b id="sTotal" class="${cash ? 'amt-cash' : 'amt-baki'}">${fmt(0)}</b></div>
-        <div class="dock-acts"><button type="button" class="ghost" data-close>${t('cancel')}</button><button type="button" class="ghost" id="holdBill">${t('hold')}</button><button class="primary" type="submit">${t('save')}</button></div>
+        <div class="dock-acts"><button type="button" class="ghost" id="holdBill">${t('hold')}</button><button class="primary" type="submit">${t('save')}</button></div>
         <button type="button" class="sheet-x" data-close aria-label="${t('cancel')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
       </div>`,
       onOpen(f) {
@@ -2771,7 +2768,7 @@
           if (!its.length) { toast(t('need_item'), 'bad'); return; }
           const held = heldBills();
           const hc = cur ? { id: cur.id, name: cur.name, phone: cur.phone, credit_limit: cur.credit_limit } : cashCustomer();
-          held.unshift({ id: 'h' + Date.now(), customer: hc, items: its, discount: M.toPaisa(f.discount.value) || 0, paid: M.toPaisa(f.paid.value) || 0, method: f.method.value, note: f.note.value, at: Date.now() });
+          held.unshift({ id: 'h' + Date.now(), customer: hc, items: its, discount: M.toPaisa(f.discount.value) || 0, paid: M.toPaisa(f.paid.value) || 0, method: f.method ? f.method.value : '', note: f.note.value, at: Date.now() });
           setHeld(held);
           closeDialog();
           toast(t('bill_held'));
@@ -2984,9 +2981,8 @@
           if (top) { addProduct(top); scan.value = ''; hideSug(sug); if (!grid.classList.contains('hidden')) drawGrid(); return; }
           hideSug(sug); lookupCode(v);
         });
-        const sc = $('#scanCam');
-        if (sc) sc.onclick = async () => { const code = await camScan(); if (code) lookupCode(code); };
-        const scChip = $('#scanChip'); if (scChip) scChip.onclick = () => $('#scanCam') && $('#scanCam').click();
+        const scChip = $('#scanChip');
+        if (scChip) scChip.onclick = async () => { const code = await camScan(); if (code) lookupCode(code); };
         // the product camera: no barcode needed, the camera knows the pack by its look
         const see = $('#seeCam');
         // start the picture network now when the shop uses it, so the camera opens without a wait
@@ -3003,7 +2999,7 @@
         $('#pNone').onclick = () => { paidTouched = false; paidFull = false; recalc(); };
         if (preset) {
           if (preset.discount) f.discount.value = M.toInputString(preset.discount);
-          if (preset.method) f.method.value = preset.method;
+          if (preset.method && f.method) f.method.value = preset.method;
           if (preset.note) f.note.value = preset.note;
           if (preset.paid != null && !(cash && !preset.paid)) { paidTouched = true; f.paid.value = M.toInputString(preset.paid); }
         }
@@ -3024,7 +3020,7 @@
           const got = f.paid.value.trim() === '' ? total : M.toPaisa(f.paid.value);
           if (Number.isNaN(got) || got < 0) fail(t('bad_number'));
           if (got < total) fail(t('cash_short'));
-          const cr = await call('svc.createSale', { customerId: CASH_ID, items: its, paid: total, discount, note: f.note.value, method: f.method.value }, { quiet: true });
+          const cr = await call('svc.createSale', { customerId: CASH_ID, items: its, paid: total, discount, note: f.note.value, method: f.method ? f.method.value : '' }, { quiet: true });
           toast(got > total ? t('cash_saved_change', { amount: fmt(got - total) }) : t('sale_saved'));
           if (f.print.checked) printEntry(cr.id);
           return;
@@ -3032,10 +3028,10 @@
         const paid = f.paid.value.trim() === '' ? 0 : M.toPaisa(f.paid.value);
         if (Number.isNaN(paid) || paid < 0 || (paid > total && !can('payment.create'))) fail(t('bad_number'));
         if (!cur) { // no customer chosen: save as a Quick Baki (no name / photo needed)
-          quickBakiConfirm({ items: its, paid, discount, note: f.note.value, method: f.method.value, total, due: Math.max(0, total - paid), print: f.print.checked });
+          quickBakiConfirm({ items: its, paid, discount, note: f.note.value, method: f.method ? f.method.value : '', total, due: Math.max(0, total - paid), print: f.print.checked });
           return false;
         }
-        const r = await call('svc.createSale', { customerId: cur.id, items: its, paid, discount, note: f.note.value, method: f.method.value }, { quiet: true });
+        const r = await call('svc.createSale', { customerId: cur.id, items: its, paid, discount, note: f.note.value, method: f.method ? f.method.value : '' }, { quiet: true });
         toast(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : r.due > 0 ? t('sale_saved_due', { due: fmt(r.due) }) : t('sale_saved'));
         if (f.print.checked) printEntry(r.id);
       },
@@ -3945,7 +3941,7 @@
     cameras: sIcon('<path d="M3.5 8h3.2l1.6-2.5h7.4L17.3 8h3.2v11h-17z"/><circle cx="12" cy="13.2" r="3.4"/>'),
     recognition: sIcon('<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8"/><path d="M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8"/><path d="M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16"/><path d="M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M9 10v.1"/><path d="M15 10v.1"/><path d="M9 14.5c.8.9 1.8 1.3 3 1.3s2.200-.4 3-1.300"/>'),
     privacy: sIcon('<path d="M12 3 5 5.8v5.7c0 4.300 2.900 7.500 7 9 4.100-1.500 7-4.700 7-9V5.800z"/><path d="m9.200 12 2 2 3.600-3.800"/>'),
-    staff: sIcon('<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5c.4-3.300 2.800-5.200 6-5.200s5.600 1.900 6 5.200"/><path d="M15.5 5.6a3.2 3.2 0 0 1 0 5.8"/><path d="M17.5 14.700c2 .7 3.200 2.300 3.500 4.800"/>'),
+    staff: sIcon('<circle cx="10" cy="7.3" r="3.2"/><path d="M4 19c.4-3.2 2.8-5 6-5 .5 0 1 .05 1.5.15"/><circle cx="17.3" cy="16.6" r="2.3"/><path d="M17.3 13.5v-1.1M17.3 20.7v-1.1M20.4 16.6h-1.1M15.3 16.6h-1.1M19.5 14.4l-.8.8M16 18l-.8.8M19.5 18.8l-.8-.8M16 15.2l-.8-.8"/>'),
     sms: sIcon('<path d="M4 5h16v11.5H9.500L5 20v-3.500H4z"/><path d="M8 9.500h8"/><path d="M8 12.700h5"/>'),
     printer: sIcon('<path d="M7 8.500V4h10v4.500"/><path d="M4 8.500h16v8h-3"/><path d="M7 16.500H4"/><path d="M7 13.500h10V20H7z"/>'),
     backup: sIcon('<path d="M7 18.500a4.300 4.300 0 0 1-.6-8.500 5.800 5.800 0 0 1 11.200 1.300 3.700 3.700 0 0 1-.4 7.200"/><path d="M12 19.500v-7"/><path d="m9 15 3-3 3 3"/>'),
@@ -3958,7 +3954,14 @@
     if (NATIVE) await refreshBio();
     const bioPage = S.settingsTab === 'fingerprint' && S.bio && S.bio.supported;
     if (!bioPage && !tabs.find((x) => x[0] === S.settingsTab)) S.settingsTab = 'about';
-    $('#v-settings').innerHTML = `<div class="settings ${S.settingsOpen ? 'open' : ''}"><nav class="panel snav">${tabs.map(([k, l]) => `<button data-st="${k}" class="${k === S.settingsTab ? 'on' : ''}"><span class="si">${SET_ICON[k] || SET_ICON.about}</span><span class="sl">${t(l)}</span></button>`).join('')}</nav><section class="panel sbody" id="sbody"></section></div>`;
+    const label = Object.fromEntries(tabs.map(([k, l]) => [k, l]));
+    const btn = (k) => `<button data-st="${k}" class="${k === S.settingsTab ? 'on' : ''}"><span class="si">${SET_ICON[k] || SET_ICON.about}</span><span class="sl">${t(label[k])}</span></button>`;
+    const GROUPS = [['set_grp_shop', ['shop', 'products', 'suppliers', 'sms']], ['set_grp_people', ['customers', 'staff']],
+      ['set_grp_devices', ['cameras', 'recognition', 'background', 'recordings', 'printer']], ['set_grp_data', ['about', 'account', 'privacy', 'backup', 'activity']]];
+    const grouped = new Set(GROUPS.flatMap(([, ks]) => ks));
+    const navHtml = GROUPS.map(([gl, ks]) => { const present = ks.filter((k) => label[k]); return present.length ? `<div class="snav-h">${t(gl)}</div>${present.map(btn).join('')}` : ''; }).join('')
+      + tabs.filter(([k]) => !grouped.has(k)).map(([k]) => btn(k)).join('');
+    $('#v-settings').innerHTML = `<div class="settings ${S.settingsOpen ? 'open' : ''}"><nav class="panel snav">${navHtml}</nav><section class="panel sbody" id="sbody"></section></div>`;
     $$('[data-st]').forEach((b) => (b.onclick = () => { if (b.dataset.st === 'customers') { S.custOpen = false; setTab('customers'); return; } S.settingsTab = b.dataset.st; S.settingsOpen = true; renderSettings(); backGuard(); }));
     const body = $('#sbody');
     if (PHONE) {

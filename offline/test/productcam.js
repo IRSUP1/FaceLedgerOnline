@@ -122,7 +122,7 @@ async function main() {
   await p.waitForSelector('#dlg[open] #rows .it');
   must((await p.textContent('#dlg h2')).trim() === 'Sell' && !!(await p.$('#saleMode [data-m=cash].on')), 'the Sell button opens in Cash mode (no customer)');
   must(await p.$eval('.paidbtns', (e) => e.classList.contains('hidden')) && /Cash received/.test(await p.textContent('#paidLab')) && (await p.textContent('#sDueL')) === 'Change to give back', 'Cash mode: "Cash received (optional)" and "Change to give back"');
-  must(!!(await p.$('#seeCam')) && !!(await p.$('#scanCam')), 'Scan and Camera work in a cash sale too');
+  must(!!(await p.$('#seeCam')) && !!(await p.$('#scanChip')), 'Scan and Camera chips work in a cash sale too');
   await p.fill('#rows .nm', 'Salt 1kg'); await p.dispatchEvent('#rows .nm', 'change');
   await p.fill('#rows .qt', '2');
   await p.waitForFunction(() => /80/.test(document.querySelector('#sTotal').textContent));
@@ -176,7 +176,7 @@ async function main() {
   await p.evaluate(() => window.__fl.showCustomer(window.__cid));
   await p.click('#detail-counter [data-act=sale]');
   await p.waitForSelector('#seeCam');
-  must((await p.textContent('#seeCam')).trim() === 'Camera' && !!(await p.$('#scanCam')), 'a Camera button next to Scan');
+  must((await p.textContent('#seeCam')).trim() === 'Camera' && !!(await p.$('#scanChip')), 'a Camera chip next to Scan');
   await fits('sale bar'); await shot('pcam-01-sale-bar');
   await p.evaluate(() => window.__pack('tea', 0));
   await p.click('#seeCam');

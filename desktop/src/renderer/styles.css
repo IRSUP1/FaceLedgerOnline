@@ -772,7 +772,12 @@ html.phone .dlg-foot{flex-wrap:wrap}
 html.phone .dlg-foot > span:empty{display:none}
 html.phone .dlg-foot button,html.phone .dlg-foot .left{flex:1 1 auto;min-width:max-content;max-width:100%;margin:0}
 /* narrow phones: the trial/status badge shows just its dot, so page titles fit (details: Settings > About) */
-@media (max-width:400px){ html.phone .topbar .pill span{display:none} html.phone .topbar .pill{padding:4px 12px} }
+@media (max-width:400px){ html.phone .topbar .pill span{display:inline-block;max-width:74px} html.phone .topbar .pill{padding:4px 10px;font-size:12.5px} }
+/* the status pill reads as an indicator, not a plain button: softer fill, a ring in its state colour */
+html.phone .topbar .pill{background:color-mix(in srgb,#fff 12%,transparent);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+html.phone .topbar .pill.ok{box-shadow:inset 0 0 0 1px rgba(60,207,145,.5)}
+html.phone .topbar .pill.syncing{box-shadow:inset 0 0 0 1px rgba(245,176,65,.55)}
+html.phone .topbar .pill.offline,html.phone .topbar .pill.error,html.phone .topbar .pill.revoked{box-shadow:inset 0 0 0 1px rgba(255,107,94,.55)}
 html.phone .dlg-foot > div{display:contents}
 html.phone .dlg-foot a.btnlink{flex:1 1 auto;min-width:max-content;max-width:100%;min-height:48px;display:inline-flex;align-items:center;justify-content:center}
 
@@ -1670,7 +1675,7 @@ html.phone .nav .sellfab:hover,html.phone .nav .sellfab.on:hover,html.phone .nav
 .ts-tile b{font-size:17px;font-variant-numeric:tabular-nums}
 .ts-tile.good b{color:var(--ok)}.ts-tile.bad b{color:var(--due)}
 /* home actions */
-.home-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.home-actions{display:grid;grid-template-columns:1fr;gap:10px}
 .home-actions button{min-height:52px;font-size:16px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:14px}
 .home-actions .ni{display:inline-flex;width:20px;height:20px}.home-actions .ni svg{width:20px;height:20px}
 .home-actions .outline{background:transparent;border:1.5px solid var(--line);color:var(--ink)}
@@ -1809,7 +1814,7 @@ dialog#dlg.sheet form{display:flex;flex-direction:column;height:100%;gap:0;paddi
 .add-item{width:100%;min-height:48px;border:1.5px dashed var(--line);border-radius:12px;background:transparent;color:var(--accent);font-weight:600;font-size:15px}
 .sell-more{display:flex;flex-direction:column;gap:10px}
 /* pinned bottom dock */
-.sell-dock{flex:none;position:relative;background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -8px 20px rgba(0,0,0,.08);display:flex;flex-direction:column;gap:9px;padding:12px 16px calc(78px + env(safe-area-inset-bottom))}
+.sell-dock{flex:none;position:relative;background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -8px 20px rgba(0,0,0,.08);display:flex;flex-direction:column;gap:9px;padding:12px 16px calc(94px + env(safe-area-inset-bottom))}
 .sell-dock .sale-mode{margin:0}
 .sell-dock .sale-mode [data-m]{font-weight:700}
 .sell-dock .sale-mode [data-m=cash].on{background:var(--navy);color:#fff}
@@ -1820,11 +1825,11 @@ dialog#dlg.sheet form{display:flex;flex-direction:column;height:100%;gap:0;paddi
 .dock-total b{font-size:27px;font-variant-numeric:tabular-nums;line-height:1}
 .dock-total b.amt-cash{color:var(--ok)}
 .dock-total b.amt-baki{color:#b5790b}
-.dock-acts{display:grid;grid-template-columns:1fr 1fr 1.5fr;gap:8px}
+.dock-acts{display:grid;grid-template-columns:1fr 1.6fr;gap:8px}
 .dock-acts button{min-height:50px;border-radius:12px;font-weight:700;font-size:15px}
 .dock-acts .ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
 .dock-acts .primary{background:var(--amber);color:var(--on-amber);border:none}
-.sheet-x{position:absolute;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%) rotate(45deg);width:56px;height:56px;border-radius:50%;border:none;background:var(--amber);color:var(--on-amber);display:flex;align-items:center;justify-content:center;box-shadow:0 6px 16px rgba(0,0,0,.3);z-index:2}
+.sheet-x{position:absolute;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));transform:translateX(-50%) rotate(45deg);width:54px;height:54px;border-radius:50%;border:none;background:var(--amber);color:var(--on-amber);display:flex;align-items:center;justify-content:center;box-shadow:0 6px 16px rgba(0,0,0,.3);z-index:2}
 .sheet-x svg{width:26px;height:26px}
 dialog#dlg.sheet:not(.closing) .sheet-x{animation:xTo .32s cubic-bezier(.22,1,.36,1) both}
 [data-theme="dark"] .dock-total b.amt-baki{color:var(--amber)}
@@ -1895,3 +1900,12 @@ dialog#dlg.sheet:not(.closing) .sheet-x{animation:xTo .32s cubic-bezier(.22,1,.3
 .pc-row{display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);text-align:left}
 .pc-row .pc-nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pc-row em{font-style:normal;color:var(--due);font-weight:700;font-variant-numeric:tabular-nums}
+
+/* ============ b028: UI tidy-ups ============ */
+/* every scrollable screen clears the nav bar + the raised Sell FAB (and the safe-area) */
+html.phone .view{padding-bottom:calc(40px + env(safe-area-inset-bottom))}
+@media (max-width:400px){ html.phone .view{padding-bottom:calc(40px + env(safe-area-inset-bottom))} }
+/* grouped More menu: small section headers */
+html.phone .snav .snav-h{padding:14px 16px 5px;font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+html.phone .snav .snav-h:first-child{padding-top:6px}
+.snav .snav-h{padding:10px 12px 3px;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
