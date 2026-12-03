@@ -2304,9 +2304,9 @@
   const dlg = $('#dlg');
   let dlgForm = $('#dlgForm');
   let dlgClose = null;
-  function openDialog({ html, onSubmit, onOpen, onClose, wide }) {
-    if (dlg.open) closeDialog();
-    dlg.className = wide ? 'wide' : '';
+  function openDialog({ html, onSubmit, onOpen, onClose, wide, sheet }) {
+    if (dlg.open) { dlg.classList.remove('closing'); dlg.close(); }
+    dlg.className = (wide ? 'wide' : '') + (sheet ? ' sheet' : '');
     // a fresh form each time, so listeners from an earlier dialog never leak into this one
     const f = document.createElement('form');
     f.id = 'dlgForm'; f.method = 'dialog'; f.noValidate = true;
@@ -2334,7 +2334,15 @@
     const first = f.querySelector('[autofocus]') || f.querySelector('input:not([type=hidden]):not([type=checkbox]):not([readonly]),select,textarea');
     if (first) setTimeout(() => { if (!f.contains(document.activeElement)) first.focus(); }, 30);
   }
-  function closeDialog() { if (dlg.open) dlg.close(); }
+  function closeDialog() {
+    if (!dlg.open) return;
+    if (dlg.classList.contains('sheet') && !dlg.classList.contains('closing')) {
+      dlg.classList.add('closing');
+      setTimeout(() => { if (dlg.open) { dlg.classList.remove('sheet', 'closing'); dlg.close(); } }, 230);
+      return;
+    }
+    dlg.close();
+  }
   dlg.addEventListener('close', () => { const c = dlgClose; dlgClose = null; if (c) c(); });
   const foot = (label = t('save')) => `<div class="err"></div><div class="dlg-foot"><button type="button" data-close>${t('cancel')}</button><button class="primary" type="submit">${label}</button></div>`;
   const fail = (msg) => { const e = new Error(msg); throw e; };
@@ -2638,29 +2646,37 @@
           <span class="prwrap"><span class="cur">৳</span><input class="pr" inputmode="decimal" placeholder="0" value="${it.price != null ? esc(locDigits(M.toInputString(it.price))) : ''}" aria-label="${t('unit_price')}"></span></div></div>
       <div class="it-bot"><span class="it-lab">${t('line_total')}</span><b class="lt">—</b></div></div>`;
     openDialog({
-      wide: true,
-      html: `<h2>${t('sell_title')}</h2>
-        <div class="seg sale-mode" id="saleMode"><button type="button" data-m="cash" class="${cash ? 'on' : ''}">${t('cash')}</button><button type="button" data-m="baki" class="${cash ? '' : 'on'}">${t('baki')}</button></div>
-        <div class="sale-cust${cash ? ' hidden' : ''}" id="saleCust"></div>
-        <div class="qsbar"><input id="scan" placeholder="${t(CAN_CAM_SCAN ? 'scan_or_search_phone' : 'scan_or_search')}" autocomplete="off" inputmode="search">${camScanBtn('scanCam')}${seeBtn('seeCam')}<button type="button" id="qsToggle" class="ghost">${t('pick_product')}</button></div>
+      sheet: true,
+      html: `<div class="sell-body">
+        <div class="sheet-head"><h2>${t('sell_title')}</h2><span class="sheet-count" id="sellCount">${t('n_items', { n: digits(0) })}</span></div>
+        <div class="sell-search"><input id="scan" placeholder="${t(CAN_CAM_SCAN ? 'scan_or_search_phone' : 'scan_or_search')}" autocomplete="off" inputmode="search">${CAN_CAM_SCAN ? `<button type="button" class="sell-scan" id="scanCam">${ICON.scan}<span>${t('scan_short')}</span></button>` : ''}</div>
+        <div class="sell-chips">${CAN_CAM_SCAN ? `<button type="button" class="chip" id="scanChip">${ICON.scan}${t('scan_short')}</button>` : ''}${CAN_SEE() ? `<button type="button" class="chip" id="seeCam">${ICON.eye}${t('see_short')}</button>` : ''}<button type="button" class="chip" id="qsToggle">${t('pick_product')}</button></div>
         <div id="scanSug" class="psug hidden"></div>
         <div id="qsGrid" class="qsgrid hidden"></div>
-
-        <div class="items">
-        <div id="rows">${(prefill && prefill.length ? prefill : [{}]).map(row).join('')}</div></div>
-        <div><button type="button" id="addRow">${t('add_item')}</button></div>
-        <div class="sumrow"><span>${t('items_total')}</span><b id="sGross">${fmt(0)}</b></div>
-        <div class="grid2"><label>${t('discount')}<input name="discount" inputmode="decimal" placeholder="0" autocomplete="off"></label><label>${t('method')}${methodSelect()}</label></div>
-        <div class="sumrow" id="roundRow" style="display:none"><span>${t('round_off')}</span><b id="sRound">${fmt(0)}</b></div>
-        <div class="sumrow"><span><b>${t('total')}</b></span><b id="sTotal">${fmt(0)}</b></div>
-        <label><span id="paidLab">${t(cash ? 'cash_received' : 'paid_now')}</span><input name="paid" inputmode="decimal"></label>
-        <div class="paidbtns${cash ? ' hidden' : ''}"><button type="button" id="pFull">${t('full')}</button><button type="button" id="pNone">${t('none')}</button></div>
-        <div class="sumrow"><span id="sDueL">${t(cash ? 'change_to_give' : 'remaining_baki')}</span><b id="sDue" class="${cash ? '' : 'plus'}">${fmt(0)}</b></div>
-        <div id="sExtra" class="extra-note hidden"></div>
-        <div id="creditWarn" style="color:var(--warn);font-size:13.5px"></div>
-        <label>${t('note')}<input name="note" autocomplete="off"></label>
-        <label class="check"><input type="checkbox" name="print" ${S.app.local.printer.autoPrint ? 'checked' : ''}> ${t('print_receipt')}</label>
-        <div class="err"></div><div class="dlg-foot"><button type="button" data-close>${t('cancel')}</button><div><button type="button" class="ghost" id="holdBill">${t('hold')}</button><button class="primary" type="submit">${t('save')}</button></div></div>`,
+        <div class="sale-cust${cash ? ' hidden' : ''}" id="saleCust"></div>
+        <div class="items"><div id="rows">${(prefill && prefill.length ? prefill : [{}]).map(row).join('')}</div></div>
+        <button type="button" class="add-item" id="addRow">${t('add_item')}</button>
+        <div class="sell-more">
+          <div class="grid2"><label>${t('discount')}<input name="discount" inputmode="decimal" placeholder="0" autocomplete="off"></label><label>${t('method')}${methodSelect()}</label></div>
+          <div class="sumrow"><span>${t('items_total')}</span><b id="sGross">${fmt(0)}</b></div>
+          <div class="sumrow" id="roundRow" style="display:none"><span>${t('round_off')}</span><b id="sRound">${fmt(0)}</b></div>
+          <label><span id="paidLab">${t(cash ? 'cash_received' : 'paid_now')}</span><input name="paid" inputmode="decimal"></label>
+          <div class="paidbtns${cash ? ' hidden' : ''}"><button type="button" id="pFull">${t('full')}</button><button type="button" id="pNone">${t('none')}</button></div>
+          <div class="sumrow"><span id="sDueL">${t(cash ? 'change_to_give' : 'remaining_baki')}</span><b id="sDue" class="${cash ? '' : 'plus'}">${fmt(0)}</b></div>
+          <div id="sExtra" class="extra-note hidden"></div>
+          <div id="creditWarn" style="color:var(--warn);font-size:13.5px"></div>
+          <label>${t('note')}<input name="note" autocomplete="off"></label>
+          <label class="check"><input type="checkbox" name="print" ${S.app.local.printer.autoPrint ? 'checked' : ''}> ${t('print_receipt')}</label>
+        </div>
+        <div class="err"></div>
+      </div>
+      <div class="sell-dock">
+        <div class="seg sale-mode" id="saleMode"><button type="button" data-m="cash" class="${cash ? 'on' : ''}">${t('cash')}</button><button type="button" data-m="baki" class="${cash ? '' : 'on'}">${t('baki')}</button></div>
+        <div class="dock-hint">${t('dock_hint')}</div>
+        <div class="dock-total"><span>${t('total')}</span><b id="sTotal" class="${cash ? 'amt-cash' : 'amt-baki'}">${fmt(0)}</b></div>
+        <div class="dock-acts"><button type="button" class="ghost" data-close>${t('cancel')}</button><button type="button" class="ghost" id="holdBill">${t('hold')}</button><button class="primary" type="submit">${t('save')}</button></div>
+        <button type="button" class="sheet-x" data-close aria-label="${t('cancel')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+      </div>`,
       onOpen(f) {
         let paidTouched = false;
         // ---- Cash / Baki toggle, the customer strip and the pick-a-customer search ----
@@ -2696,6 +2712,7 @@
           paidLab.textContent = t(cash ? 'cash_received' : 'paid_now');
           dueL.textContent = t(cash ? 'change_to_give' : 'remaining_baki');
           $('#sDue').classList.toggle('plus', !cash);
+          const tot = $('#sTotal'); if (tot) { tot.classList.toggle('amt-cash', cash); tot.classList.toggle('amt-baki', !cash); }
           if (pbtns) pbtns.classList.toggle('hidden', cash);
           if (!cash && !cur) openPicker(); else renderCust();
           recalc();
@@ -2732,6 +2749,7 @@
         const bumpQty = (r, d) => { const q = r.querySelector('.qt'); let n = M.toQty(q.value); if (!(n > 0)) n = 1; n = Math.max(1, Number((n + d).toFixed(3))); q.value = locDigits(n); recalc(); };
         const recalc = () => {
           let gross = 0;
+          const cnt = $('#sellCount'); if (cnt) cnt.textContent = t('n_items', { n: digits(items().filter((x) => x.name && !Number.isNaN(x.qty)).length) });
           for (const it of items()) {
             const ok = it.name && !Number.isNaN(it.qty) && !Number.isNaN(it.price);
             const lt = ok ? M.lineTotal(it.qty, it.price) : 0;
@@ -2921,6 +2939,7 @@
         });
         const sc = $('#scanCam');
         if (sc) sc.onclick = async () => { const code = await camScan(); if (code) lookupCode(code); };
+        const scChip = $('#scanChip'); if (scChip) scChip.onclick = () => $('#scanCam') && $('#scanCam').click();
         // the product camera: no barcode needed, the camera knows the pack by its look
         const see = $('#seeCam');
         // start the picture network now when the shop uses it, so the camera opens without a wait

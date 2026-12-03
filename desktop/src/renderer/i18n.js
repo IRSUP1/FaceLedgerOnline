@@ -251,7 +251,7 @@
     scan_camera: 'Scan a barcode with the camera', scan_short: 'Scan', scan_or_search_phone: 'Search or scan',
     // navigation + Home + Khata + reorganised Reports (1.9.0)
     nav_home: 'Home', nav_khata: 'Khata', nav_sell: 'Sell', nav_more: 'More',
-    sell_title: 'Sell', cash: 'Cash', baki: 'Baki', not_him: 'Not him?', search_customer: 'Search customer',
+    sell_title: 'Sell', cash: 'Cash', baki: 'Baki', not_him: 'Not him?', search_customer: 'Search customer', n_items: '{n} items', dock_hint: '↑ choose Cash or Baki here',
     add_customer_named: 'Add “{name}” as a customer', no_customers_yet: 'No customers yet.', need_customer: 'Choose a customer for a baki sale.',
     remaining_baki: 'Remaining baki', no_dues_anyone: 'Nobody owes anything.',
     swipe_up_off: 'Swipe up to turn off', cam_is_off: 'Camera is off', pull_down_reco: 'Pull down to turn on recognition', baki_now: 'Baki now {amount}',
@@ -605,7 +605,7 @@
     scan_camera: 'ক্যামেরা দিয়ে বারকোড স্ক্যান করুন', scan_short: 'স্ক্যান', scan_or_search_phone: 'খুঁজুন বা স্ক্যান',
     // navigation + Home + Khata + reorganised Reports (1.9.0)
     nav_home: 'হোম', nav_khata: 'খাতা', nav_sell: 'বিক্রি', nav_more: 'আরও',
-    sell_title: 'বিক্রি', cash: 'নগদ', baki: 'বাকি', not_him: 'সে না?', search_customer: 'ক্রেতা খুঁজুন',
+    sell_title: 'বিক্রি', cash: 'নগদ', baki: 'বাকি', not_him: 'সে না?', search_customer: 'ক্রেতা খুঁজুন', n_items: '{n}টি পণ্য', dock_hint: '↑ নগদ না বাকি এখানে বেছে নিন',
     add_customer_named: '“{name}” নতুন ক্রেতা যোগ করুন', no_customers_yet: 'এখনো কোনো ক্রেতা নেই।', need_customer: 'বাকিতে বিক্রির জন্য একজন ক্রেতা বেছে নিন।',
     remaining_baki: 'বাকি থাকবে', no_dues_anyone: 'কারও বাকি নেই।',
     swipe_up_off: 'বন্ধ করতে উপরে সোয়াইপ', cam_is_off: 'ক্যামেরা বন্ধ', pull_down_reco: 'চালু করতে নিচে টানুন', baki_now: 'এখন বাকি {amount}',

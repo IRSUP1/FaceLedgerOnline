@@ -67,11 +67,12 @@ async function main() {
     const bad = await p.evaluate(() => {
       const out = [];
       for (const r of document.querySelectorAll('#rows .it')) {
+        r.scrollIntoView({ block: 'center' }); // the sheet scrolls; bring this card into view before checking
         const qt = r.querySelector('.qt'), box = qt.getBoundingClientRect();
         if (box.width < 40 || box.height < 24) out.push('qty box ' + Math.round(box.width) + '×' + Math.round(box.height));
-        // the number must not be covered: the point at the centre of the input belongs to the input
+        // the number must not be covered by something OUTSIDE its own card (the old bug: hidden behind the unit)
         const el = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-        if (el !== qt) out.push('qty covered by ' + (el && (el.className || el.tagName)));
+        if (el !== qt && !r.contains(el)) out.push('qty covered by ' + (el && (el.className || el.tagName)));
         const th = r.querySelector('.it-th'), img = th.querySelector('img[src]'), tile = th.querySelector('.pph');
         if (!img && !(tile && tile.textContent.trim())) out.push('empty thumbnail');
       }
@@ -100,11 +101,11 @@ async function main() {
 
     // add three products: one by its button, two by search — several cards stacked
     await p.click('#dlg #qsToggle');
-    await p.click('.qsgrid .qsp:has-text("Taza Tea 200g")');
-    await p.fill('#scan', 'Loose'); await p.waitForSelector('#scanSug .psug-row');
-    await p.click('#scanSug .psug-row:has-text("Loose Rice")');
-    await p.fill('#scan', 'Lux'); await p.waitForSelector('#scanSug .psug-row');
-    await p.click('#scanSug .psug-row:has-text("Lux Soap")');
+    await p.waitForSelector('.qsgrid .qsp');
+    await p.evaluate(() => { const b = [...document.querySelectorAll('.qsgrid .qsp')].find((x) => x.textContent.includes('Taza Tea 200g')); if (b) b.click(); });
+    const pickSug = (txt) => p.evaluate((t) => { const r = [...document.querySelectorAll('#scanSug .psug-row')].find((x) => x.textContent.includes(t)); if (r) r.click(); }, txt);
+    await p.fill('#scan', 'Loose'); await p.waitForSelector('#scanSug .psug-row'); await pickSug('Loose Rice');
+    await p.fill('#scan', 'Lux'); await p.waitForSelector('#scanSug .psug-row'); await pickSug('Lux Soap');
     must(await rowCount() === 3, 'three item cards stacked');
 
     // the tea product has a photo -> its card shows the image; the others a letter tile

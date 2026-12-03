@@ -86,7 +86,7 @@ async function main() {
   await p.click('.sc-item[data-cid]');
   await p.waitForSelector('.sc-strip');
   must(/Shirin Akter/.test(await p.textContent('.sc-strip')), 'the chosen customer shows in the strip with a "Not him?" link');
-  await fits('Sell (baki)', '#dlg .sale-mode, #dlg .sale-cust *, #dlg .qsbar *');
+  await fits('Sell (baki)', '#dlg .sale-mode, #dlg .sale-cust *, #dlg .sell-search *, #dlg .sell-chips *');
   await p.fill('#rows .nm', 'Rice 1kg'); await p.dispatchEvent('#rows .nm', 'change');
   await p.fill('#rows .qt', '3');
   await p.waitForFunction(() => /180/.test(document.querySelector('#sTotal').textContent));

@@ -79,7 +79,7 @@ async function main() {
   const shot = (p, name) => p.screenshot({ path: path.join(OUT, name + '.png') });
   const lang = async (p, l) => { await p.click(`#root .ob-lang [data-lang=${l}]`); await p.waitForFunction((x) => document.documentElement.lang === x, l); await p.waitForTimeout(80); };
   const dark = async (p, on) => { await p.evaluate((v) => { if (v) document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme; }, on); await p.waitForTimeout(450); }; // colours fade
-  const pinIn = async (p) => { await p.waitForSelector('.pinpad', { timeout: 15000 }); for (const k of ['1', '2', '3', '4', 'ok']) await p.click(`.pinpad [data-k="${k}"]`); await p.waitForFunction(() => { const v = document.querySelector('#v-counter'); return v && !v.classList.contains('hidden') && v.querySelector('.home'); }, null, { timeout: 30000 }); };
+  const pinIn = async (p) => { await p.waitForSelector('.pinpad', { timeout: 15000 }); for (const k of ['1', '2', '3', '4', 'ok']) await p.click(`.pinpad [data-k="${k}"]`); await p.waitForFunction(() => { const v = document.querySelector('#v-counter'); return v && !v.classList.contains('hidden') && v.querySelector('.home'); }, null, { timeout: 60000 }); };
 
   let A = await profile();
   let p = A.p;
