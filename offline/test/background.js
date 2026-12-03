@@ -123,7 +123,7 @@ const FAKE_CAPACITOR = () => {
     await page.fill('dialog input[name=opening]', '500');
     await page.check('dialog input[name=consent]');
     await page.click('dialog button.primary');
-    await page.waitForSelector('#detail-counter h2:has-text("Karim")', { timeout: 30000 });
+    await page.waitForSelector('#detail-customers h2:has-text("Karim")', { timeout: 30000 });
     const registeredAt = Date.now();
     ok('customer registered from the live phone camera');
     const eng = await page.evaluate(() => ({ backend: window.__fl.vision.backend, ms: window.__fl.vision.stats.lastMs }));
@@ -205,7 +205,7 @@ const FAKE_CAPACITOR = () => {
     await show();
     await page.evaluate((id) => { for (const cb of window.__native.listeners['FLDevice:open'] || []) cb({ customerId: id }); }, kid);
     for (const k of ['1', '2', '3', '4', 'ok']) await page.click(`.lockscreen [data-k="${k}"]`);
-    await page.waitForSelector('#detail-counter h2:has-text("Karim")', { timeout: 15000 });
+    await page.waitForSelector('#detail-customers h2:has-text("Karim")', { timeout: 15000 });
     ok('tapping the alert opens the customer after unlocking');
 
     // Android restarts the app: it continues as the last user, locked, and watching

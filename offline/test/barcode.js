@@ -54,10 +54,10 @@ const FAKE = () => {
     }, CODE);
     await page.waitForSelector('.home', { timeout: 30000 });
     await page.evaluate(() => window.__fl.showCustomer(window.__cid));
-    await page.waitForSelector('#detail-counter [data-act=sale]');
+    await page.waitForSelector('#detail-customers [data-act=sale]');
 
     // 1 + 2: New sale, Scan button, Google's scanner
-    await page.click('#detail-counter [data-act=sale]');
+    await page.click('#detail-customers [data-act=sale]');
     await page.waitForSelector('#scanCam');
     await page.screenshot({ path: path.join(OUT, 'bc-sale-button.png') });
     ok('New sale: a Scan button next to the box');

@@ -157,7 +157,7 @@ const FAKE = (pics) => {
       await until((w) => (window.__fl.vision.lastFaces || []).some((f) => f.id === w), who, 15000, name + ' in view');
       if (!(await tapFace(who))) throw new Error('could not tap ' + name);
       if (process.env.DBG) { await sleep(1500); console.log(name, await page.evaluate(() => { const V = window.__fl.vision; return JSON.stringify({ cur: window.__fl.S.current, tab: window.__fl.S.tab, dlg: document.getElementById('dlg').open, locked: window.__fl.S.app.locked, ages: [...V.views.values()].map((v) => v.onScreen && Date.now() - v.onScreen.at), faces: V.lastFaces }); })); }
-      await until((w) => window.__fl.S.current === w && /\S/.test(document.getElementById('detail-counter').textContent), who, 8000, name + ' opened by a tap on the face');
+      await until((w) => window.__fl.S.current === w && /\S/.test(document.getElementById('detail-customers').textContent), who, 8000, name + ' opened by a tap on the face');
     }
     // nobody known (as for a stranger): the tap opens "add customer" with this face
     await page.evaluate(() => { window.__fl.vision.setIndex([]); for (const v of window.__fl.vision.views.values()) v.tracker = new v.tracker.constructor({ window: 5, need: 3, keep: 4, forgetMs: 4000 }); });

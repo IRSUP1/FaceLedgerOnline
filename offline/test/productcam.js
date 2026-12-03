@@ -174,7 +174,7 @@ async function main() {
 
   step('new sale: nothing learned yet');
   await p.evaluate(() => window.__fl.showCustomer(window.__cid));
-  await p.click('#detail-counter [data-act=sale]');
+  await p.click('#detail-customers [data-act=sale]');
   await p.waitForSelector('#seeCam');
   must((await p.textContent('#seeCam')).trim() === 'Camera' && !!(await p.$('#scanChip')), 'a Camera chip next to Scan');
   await fits('sale bar'); await shot('pcam-01-sale-bar');
@@ -219,7 +219,7 @@ async function main() {
   await p.click('#nav [data-tab=settings]');
   await p.click('.snav [data-st=products]');
   await p.waitForSelector('#addProd', { timeout: 10000 });
-  await p.click('.prodtbl tr:has-text("Lila Soap") [data-edit]');
+  await p.click('.pcard:has-text("Lila Soap") [data-edit]');
   await p.waitForSelector('#ptTeach');
   must(/Not shown to the camera yet/.test(await p.textContent('#ptCount')) && await p.$eval('#ptForget', (b) => b.classList.contains('hidden')), 'product editor: "Product camera — Not shown to the camera yet", no Forget button');
   await fits('product editor'); await shot('pcam-04-editor');
@@ -248,7 +248,7 @@ async function main() {
   step('a sale with two known products and one the shop never showed');
   await p.click('#nav [data-tab=counter]');
   await p.evaluate(() => window.__fl.showCustomer(window.__cid));
-  await p.click('#detail-counter [data-act=sale]');
+  await p.click('#detail-customers [data-act=sale]');
   await p.waitForSelector('#seeCam');
   await p.evaluate(() => window.__pack('soap', 2));
   await p.click('#seeCam'); await answered();
@@ -298,7 +298,7 @@ async function main() {
   await p.evaluate(() => window.fl.call('local.set', { lang: 'bn' }));
   await p.waitForFunction(() => document.documentElement.lang === 'bn');
   await p.evaluate(() => window.__fl.showCustomer(window.__cid));
-  await p.click('#detail-counter [data-act=sale]');
+  await p.click('#detail-customers [data-act=sale]');
   await p.waitForSelector('#seeCam');
   must((await p.textContent('#seeCam')).trim() === 'ক্যামেরা', 'the button says ক্যামেরা');
   await p.evaluate(() => window.__pack('soap', 4));

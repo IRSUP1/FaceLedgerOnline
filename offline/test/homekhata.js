@@ -122,7 +122,7 @@ async function main() {
   await p.waitForSelector('.rep-sales');
   const chips = await p.$$eval('.rep-periods button', (b) => b.map((x) => x.textContent.trim()));
   must(chips.slice(0, 4).join() === 'Today,Yesterday,Last 7 days,This month', 'period chips: Today / Yesterday / Last 7 days / This month');
-  must(!!(await p.$('.rep-sales .split')) && /Cash/.test(await p.textContent('.split-key')) && /Baki/.test(await p.textContent('.split-key')), 'sales hero with a cash/credit split bar');
+  must(!!(await p.$('.rep-sales .rep-split')) && /Cash/.test(await p.textContent('.split-key')) && /Baki/.test(await p.textContent('.split-key')), 'sales hero with a cash/credit split bar');
   const cards = await p.$$eval('.cards .stat span', (s) => s.map((x) => x.textContent));
   must(['Cash collected', 'Total due now', 'Due received', 'Sold on credit', 'Customers recognised'].every((x) => cards.includes(x)), 'tiles: ' + cards.join(', '));
   must(!!(await p.$('.rep-note')) && /Khata/.test(await p.textContent('.rep-note')), 'a note card links to Khata');

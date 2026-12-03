@@ -185,13 +185,13 @@ const FAKE = () => {
     await page.fill('dialog[open] input[name=price]', '75');
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
     await page.click('#dlgForm .dlg-foot button.primary');
-    await page.waitForSelector('.prodtbl img.pimg[src^="data:image/jpeg"]', { timeout: 10000 });
+    await page.waitForSelector('.pcard img.pimg[src^="data:image/jpeg"]', { timeout: 10000 });
     const prod = (await svc('listProducts', {})).find((x) => x.name === 'Miniket Rice');
     const ph = (await svc('productPhotos', { ids: [prod.id] }))[prod.id];
     const dim = await page.evaluate((src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok([i.width, i.height]); i.src = src; }), ph.photo);
     if (!prod.pv || dim[0] !== 640 || dim[1] !== 480 || ph.photo.length > 200000) throw new Error('saved product photo: ' + JSON.stringify({ pv: prod.pv, dim, len: ph.photo.length }));
     // tap the picture in the product list: shown big; tap again: closed
-    await page.click('.prodtbl img.pimg');
+    await page.click('.pcard img.pimg');
     await page.waitForSelector('#zoomDlg[open] img');
     const zw = await page.evaluate(() => document.querySelector('#zoomDlg img').getBoundingClientRect().width);
     if (zw < 300) throw new Error('enlarged picture only ' + zw + ' px wide');

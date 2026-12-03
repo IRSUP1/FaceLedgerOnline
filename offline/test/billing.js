@@ -208,14 +208,14 @@ const dueText = async (p, scope) => (await p.textContent(`${scope} .due-box stro
 
   // products tab: Cola stock = 10 bought − 2 sold (Batch 3) = 8
   await p.click('[data-st=products]');
-  await p.waitForFunction(() => { const tr = [...document.querySelectorAll('#sbody .prodtbl tbody tr')].find((r) => /Cola/.test(r.textContent)); return tr && /\b8\b/.test(tr.children[1].textContent); }, null, { timeout: 8000 });
+  await p.waitForFunction(() => { const tr = [...document.querySelectorAll('#sbody .pcard')].find((r) => /Cola/.test(r.textContent)); return tr && /\b8\b/.test(tr.children[1].textContent); }, null, { timeout: 8000 });
   ok('Cola stock shows 8 (10 in − 2 sold)');
 
   // set a reorder point above stock -> low badge + stock alert
-  await p.click('#sbody .prodtbl tr:has-text("Cola") [data-edit]');
+  await p.click('#sbody .pcard:has-text("Cola") [data-edit]');
   await p.fill('dialog input[name=reorder]', '20');
   await p.click('dialog button.primary');
-  await p.waitForFunction(() => { const tr = [...document.querySelectorAll('#sbody .prodtbl tbody tr')].find((r) => /Cola/.test(r.textContent)); return tr && /low/i.test(tr.textContent); }, null, { timeout: 8000 });
+  await p.waitForFunction(() => { const tr = [...document.querySelectorAll('#sbody .pcard')].find((r) => /Cola/.test(r.textContent)); return tr && /low/i.test(tr.textContent); }, null, { timeout: 8000 });
   ok('low-stock badge shown once reorder point set');
 
   await p.click('#nav [data-tab=reports]');

@@ -76,12 +76,12 @@ const FAKE = () => {
     ok('after a cold start (locked, then PIN): photos show in History and "Usually buys" on the Customers tab');
     await page.click('#v-customers .backbtn').catch(() => {});
     await page.click('#nav [data-tab=counter]'); await page.evaluate((id) => window.__fl.showCustomer(id), karim);
-    await check('#detail-counter', 'Counter tab');
+    await check('#detail-customers', 'Counter tab');
     ok('the same on the Counter tab');
     ok('no photo, or a typed item that is not a product: a 28 px square with the first letter; the chip photo is a 28 px square');
 
     // ---- New sale search list
-    await page.click('#detail-counter [data-act=sale]'); await page.waitForSelector('#scan');
+    await page.click('#detail-customers [data-act=sale]'); await page.waitForSelector('#scan');
     await page.fill('#scan', 's'); await page.waitForSelector('#scanSug .psug-row');
     const sg = await page.evaluate(() => [...document.querySelectorAll('#scanSug .psug-row[data-id]')].map((r) => { const ph = r.querySelector('.pph'), im = r.querySelector('img[data-pphoto]'); const e = ph || im; const b = e.getBoundingClientRect(); return [r.querySelector('.psug-name').textContent.trim().slice(0, 6), ph ? ph.textContent : 'img', Math.round(b.width), Math.round(b.height)]; }));
     if (!sg.some((x) => /Soap/.test(x[0]) && x[1] === 'S' && x[2] === 40 && x[3] === 40) || !sg.some((x) => /Chips/.test(x[0]) && x[1] === 'img' && x[2] === 40)) throw new Error('New sale search list: ' + JSON.stringify(sg));

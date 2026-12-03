@@ -85,11 +85,11 @@ async function both(page, name, prep) {
     await page.fill('dialog input[name=opening]', '500').catch(() => {});
     await page.check('dialog input[name=consent]').catch(() => {});
     await page.click('dialog button.primary');
-    await page.waitForSelector('#detail-counter h2:has-text("Shirin")', { timeout: 30000 });
+    await page.waitForSelector('#detail-customers h2:has-text("Shirin")', { timeout: 30000 });
     await both(page, '05-counter-customer');
 
     // sale dialog
-    await page.click('#detail-counter [data-act=sale]');
+    await page.click('#detail-customers [data-act=sale]');
     await page.waitForSelector('#rows .it');
     await page.fill('#rows .it:nth-child(1) .nm', 'Rice 5kg');
     await page.fill('#rows .it:nth-child(1) .qt', '2');

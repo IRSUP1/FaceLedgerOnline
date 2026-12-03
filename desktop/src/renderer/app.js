@@ -47,6 +47,8 @@
     lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
     logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>',
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
+    camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.5-2h5.6l1.5 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.8" r="3.4"/></svg>',
+    image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.7"/><path d="m20.5 15.5-5-5-8.5 9"/></svg>',
     scan: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8v8M10 8v8M13 8v8M16 8v8" stroke-width="1.6"/><path d="M3 12h18" stroke="#e5484d" stroke-width="1.6"/></svg>',
   };
 
@@ -709,7 +711,7 @@
       <div class="mainarea">
         <header class="topbar">
           <button class="menu-toggle" id="menuToggle" aria-label="Menu">☰</button>
-          <div class="crumbs"><span id="crumbPage"></span></div>
+          <div class="crumbs"><button type="button" id="crumbBack" class="crumb-back hidden" aria-label="${t('back')}">${ICON.back}</button><span id="crumbPage"></span></div>
           <div class="spacer"></div>
           ${PHONE ? '<button class="pill" id="syncPill"><i></i><span></span></button>' : ''}
           <div class="userbox" id="userBox"></div>
@@ -756,7 +758,7 @@
     }));
     const sf = $('#nav [data-sell]'); if (sf) sf.onclick = () => { $('#sidebar').classList.remove('open'); startSell(); };
     const cur = tabs.find((x) => x[0] === S.tab) || tabs[0];
-    if ($('#crumbPage')) $('#crumbPage').textContent = t(cur[1]);
+    setCrumb(t(cur[1]));
     $('#userBox').innerHTML = `<button class="helpbtn" id="helpBtn" title="${t('help')}">?</button>` + (WEB ? '<button id="installTop" class="hidden">⬇ ' + t('install_app') + '</button>' : '') + (PHONE ? `<button class="iconbtn" id="lockBtn" title="${t('lock')}" aria-label="${t('lock')}">${ICON.lock}</button><button class="iconbtn" id="logoutBtn" title="${t('logout')}" aria-label="${t('logout')}">${ICON.logout}</button>`
         : `<span>${esc(a.me.name)} · <small>${t('role_' + a.me.role)}</small></span><button id="lockBtn">${t('lock')}</button><button id="logoutBtn">${t('logout')}</button>`);
     $('#helpBtn').onclick = openHelp;
@@ -780,18 +782,26 @@
     if (vision && S.camKey !== camKey()) applyCameras();
     setupIdleLock();
   }
+  /** The header title; with `back`, a back arrow before it (phone sub-pages such as More → Products). */
+  function setCrumb(text, back) {
+    const cp = $('#crumbPage'); if (cp) cp.textContent = text;
+    const cb = $('#crumbBack'); if (cb) { cb.classList.toggle('hidden', !back); cb.onclick = back || null; }
+    const cr = cp && cp.parentElement; if (cr) cr.classList.toggle('has-back', !!back);
+  }
   function setTab(tab) {
     if (tab === 'reports' && !can('reports.view')) tab = 'counter';
     S.tab = tab;
+    document.documentElement.dataset.tab = tab; // CSS keys Home-only pieces (the setup banner) on this
     for (const v of ['counter', 'khata', 'customers', 'reports', 'settings']) $('#v-' + v).classList.toggle('hidden', v !== tab);
     $$('#nav [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
-    const cp = $('#crumbPage'); if (cp) cp.textContent = t({ counter: 'nav_home', khata: 'nav_khata', customers: 'nav_customers', reports: 'nav_reports', settings: 'nav_more' }[tab]);
-    if (tab === 'reports') renderReports();
-    if (tab === 'settings') renderSettings();
-    if (tab === 'khata') renderKhata();
-    if (tab === 'customers') { renderCustomerList(); renderDetail(); }
-    if (PHONE) { const v = $('#v-' + tab); if (v) v.scrollTop = 0; backGuard(); }
-    if (S.app) renderBanners();
+    setCrumb(t({ counter: 'nav_home', khata: 'nav_khata', customers: 'nav_customers', reports: 'nav_reports', settings: 'nav_more' }[tab]));
+    try {
+      if (tab === 'reports') renderReports();
+      if (tab === 'settings') renderSettings();
+      if (tab === 'khata') renderKhata();
+      if (tab === 'customers') { renderCustomerList(); renderDetail(); }
+      if (PHONE) { const v = $('#v-' + tab); if (v) v.scrollTop = 0; backGuard(); }
+    } finally { if (S.app) renderBanners(); } // always re-draw: the setup banner belongs to Home only
   }
 
   // ---------- Android back button / browser back: close what is open instead of leaving the app ----------
@@ -1823,14 +1833,20 @@
   // the recognised-customer card over the live feed: avatar, name, baki now, and a one-tap Sell
   function showReco(c) {
     const el = $('#recoCard'); if (!el || homeCamOff()) return;
+    const dz = S.recoDismissed; if (dz && dz.id === c.id && Date.now() - dz.at < 2 * 60000) return; // dismissed: stay quiet a while
+    c = S.byId.get(c.id) || c;
     el.classList.remove('hidden');
     el.dataset.cid = c.id;
-    el.innerHTML = `${avatar(c, 'av')}<div class="rc-info"><b>${esc(c.name)}</b>${c.due > 0 ? `<span class="plus">${t('baki_now', { amount: fmtDue(c.due) })}</span>` : `<span class="muted">${t('no_dues')}</span>`}</div>
-      ${can('sale.create') ? `<button type="button" class="primary rc-sell">${t('nav_sell')}</button>` : ''}`;
-    const open = () => showCustomer(c.id, false, true);
-    el.querySelector('.rc-info').onclick = open; el.querySelector('.av').onclick = open;
-    const sell = el.querySelector('.rc-sell'); if (sell) sell.onclick = (e) => { e.stopPropagation(); startSell(c); };
-    clearTimeout(S.recoTimer); S.recoTimer = setTimeout(hideReco, 20000);
+    el.innerHTML = `<div class="rc-top">${avatar(c, 'av')}<div class="rc-info"><b>${esc(c.name || t('quick_baki'))}</b>${c.due > 0 ? `<span class="plus">${t('baki_now', { amount: fmtDue(c.due) })}</span>` : `<span class="ok-t">${t('no_dues')}</span>`}
+        <button type="button" class="linkish rc-view">${t('view_profile')}</button></div>
+        <button type="button" class="rc-x" aria-label="${t('dismiss')}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <div class="rc-acts">${can('sale.create') ? `<button type="button" class="primary rc-sell">${t('nav_sell')}</button>` : ''}${can('payment.create') ? `<button type="button" class="outline rc-recv">${t('receive')}</button>` : ''}</div>`;
+    const open = () => { hideReco(); showCustomer(c.id, false, true); };
+    el.querySelector('.rc-view').onclick = open;
+    el.querySelector('.rc-x').onclick = () => { hideReco(); S.recoDismissed = { id: c.id, at: Date.now() }; };
+    const sell = el.querySelector('.rc-sell'); if (sell) sell.onclick = () => startSell(c);
+    const rv = el.querySelector('.rc-recv'); if (rv) rv.onclick = () => paymentDialog(c, Math.max(0, c.due || 0));
+    clearTimeout(S.recoTimer); S.recoTimer = setTimeout(hideReco, 45000);
   }
   function hideReco() { const el = $('#recoCard'); if (el) { el.classList.add('hidden'); el.dataset.cid = ''; } clearTimeout(S.recoTimer); }
 
@@ -1952,7 +1968,7 @@
             <div class="cams-wrap">
               <div class="cam-grid" id="camGrid" data-n="1"></div>
               <div class="rec-bar hidden" id="recBar"></div>
-              <div class="cams-empty" id="camsEmpty"><b>${t('cam_off')}</b><span>${t(PHONE ? 'cam_off_hint_phone' : 'cam_off_hint')}</span>${can('cameras.manage') ? `<div class="row-btns">${PHONE ? `<button class="primary" id="usePhoneCam">${t('cam_use_phone')}</button>` : ''}<button id="goCams">${t(PHONE ? 'cam_add_wifi_short' : 'set_cameras')}</button>${NATIVE ? `<button id="qrPhotoCam" title="${t('cam_qr_photo')}">🖼 ${t('cam_qr_photo_short')}</button>` : ''}</div>` : ''}</div>
+              <div class="cams-empty" id="camsEmpty"><b>${t('cam_off')}</b><span>${t(PHONE ? 'cam_off_hint_phone' : 'cam_off_hint')}</span>${can('cameras.manage') ? `<div class="row-btns">${PHONE ? `<button class="primary" id="usePhoneCam">${t('cam_use_phone')}</button>` : ''}<button id="goCams">${t(PHONE ? 'cam_add_wifi_short' : 'set_cameras')}</button>${NATIVE ? `<button id="qrPhotoCam" class="ico-btn" title="${t('cam_qr_photo')}">${ICON.image}<span>${t('cam_qr_photo_short')}</span></button>` : ''}</div>` : ''}</div>
               <div class="vision-msg hidden" id="visionMsg"></div>
               <div class="unknown-bar hidden" id="unkBar"><img id="unkImg" alt=""><div class="t">${t('new_face')}</div>
                 <button class="primary" id="unkReg">${t('register')}</button><button class="ghost" id="unkDis">${t('dismiss')}</button></div>
@@ -2020,6 +2036,8 @@
   }
 
   async function showCustomer(id, live, flash) {
+    if (PHONE && live) { const rc = S.byId.get(id); if (rc && S.tab === 'counter') showReco(rc); return; } // Home: compact card only
+    if (PHONE && !live && S.tab !== 'customers') { S.custOpen = true; setTab('customers'); }                 // the customer page
     if (S.current !== id) { S.revealDetail = false; S.custView = 'account'; }
     S.current = id; S.live = !!live; S.flash = !!flash;
     if (S.tab === 'customers' && !live) S.custOpen = true;
@@ -2032,10 +2050,17 @@
   }
 
   function renderDetail() {
-    for (const el of [$('#detail-counter'), $('#detail-customers')]) if (el) { el.innerHTML = detailHtml(); loadProdPhotos(el); }
+    for (const el of [$('#detail-counter'), $('#detail-customers')]) if (el) {
+      // phones: Home shows only the setup card (or nothing) — a customer's full profile lives on its own page
+      el.innerHTML = PHONE && el.id === 'detail-counter' ? phoneHomeDetail() : detailHtml(); loadProdPhotos(el);
+    }
     const cur = !!(S.current && S.detail);
-    const g1 = $('#v-counter .counter-grid'); if (g1) g1.classList.toggle('has-cur', cur);
+    const g1 = $('#v-counter .counter-grid'); if (g1) g1.classList.toggle('has-cur', cur && !PHONE);
     const g2 = $('#v-customers .split'); if (g2) g2.classList.toggle('has-cur', cur && (!PHONE || !!S.custOpen));
+  }
+  function phoneHomeDetail() {
+    const steps = setupSteps();
+    return !S.hideGettingStarted && steps.some((x) => !x.done && !x.task) ? counterIdleHtml() : '';
   }
   function counterIdleHtml() {
     const steps = setupSteps();
@@ -2077,13 +2102,14 @@
       else if (e.type === 'payment') { det = t('tx_payment'); paid = fmt(e.amount, false); chg = -e.amount; }
       else if (e.type === 'return') { det = t('tx_return') + (e.refunded > 0 ? ` · ${t('refunded')} ${fmt(e.refunded, false)}` : ''); bill = fmt(e.amount, false); chg = -((e.amount || 0) - (e.refunded || 0)); }
       else { det = e.note === '#change-back' ? t('tx_change_back') : t('tx_adjust'); chg = e.amount; }
-      const notes = [e.method ? t('m_' + e.method) : '', noteText(e.note), e.staff].filter(Boolean).join(' · ');
+      const ml = e.method ? t('m_' + e.method) : ''; // an unknown method never shows as a raw key
+      const notes = [ml && ml !== 'm_' + e.method ? ml : '', noteText(e.note), e.staff].filter(Boolean).join(' · ');
       if (notes) det += `<br><small class="muted">${esc(notes)}</small>`;
       if (e.voided) det += ` <small class="chip warn">${t('voided')}</small>`;
       const canEdit = e.type === 'sale' && !e.voided && can('entry.void');
       const acts = (e.type === 'sale' || e.type === 'payment' ? `<button class="x" data-act="print" data-id="${esc(e.id)}" title="${t('print')}">🖨</button>` : '')
         + (canEdit ? `<button class="x" data-act="editsale" data-id="${esc(e.id)}" title="${t('edit_sale')}">✎</button>` : '')
-        + (!e.voided && can('entry.void') ? `<button class="x" data-act="void" data-id="${esc(e.id)}" title="${t('cancel_entry')}">✕</button>` : '');
+        + (!e.voided && can('entry.void') ? `<div class="menu ent-menu"><button class="x" data-act="menu" aria-label="${t('more_actions')}" title="${t('more_actions')}">⋮</button><div class="menu-list">${PHONE ? `<div class="menu-title">${esc(fmtDate(e.created_at))}</div>` : ''}<button data-act="void" data-id="${esc(e.id)}" class="danger-t">${t('void')}</button>${PHONE ? `<button data-act="menuclose" class="menu-cancel">${t('cancel')}</button>` : ''}</div></div>` : '');
       return `<tr class="${e.voided ? 'void' : ''}"><td style="white-space:nowrap">${fmtDate(e.created_at)}</td><td>${det}</td><td class="num" data-label="${t('col_bill')}">${bill}</td><td class="num" data-label="${t('col_paid')}">${paid}</td>
         <td class="num ${chg > 0 ? 'plus' : chg < 0 ? 'minus' : ''}">${chg > 0 ? '+' : chg < 0 ? '−' : ''}${fmt(Math.abs(chg), false)}</td><td class="acts" style="white-space:nowrap">${acts}</td></tr>`;
     }).join('');
@@ -2117,7 +2143,7 @@
       <div class="due-box ${due > 0 ? 'owes' : 'clear'} ${S.flash ? 'flash' : ''}" ${amountsHidden() ? `data-act="revealDue" title="${t('tap_to_show')}" style="cursor:pointer"` : ''}><span>${due > 0 ? t('amount_due') : due < 0 ? t('advance') : t('no_dues')}</span><strong>${fmtDue(Math.abs(due), S.revealDetail)}</strong></div>
       <div class="actions">
         ${can('sale.create') ? `<button class="primary big" data-act="sale" ${ro ? 'disabled' : ''}>${t('new_sale')}<kbd>S</kbd></button>` : ''}
-        ${can('payment.create') ? `<button class="big" data-act="pay">${t('receive_payment')}<kbd>P</kbd></button>` : ''}
+        ${can('payment.create') ? `<button class="big" data-act="pay">${t(PHONE ? 'receive' : 'receive_payment')}<kbd>P</kbd></button>` : ''}
         ${can('payment.create') && due < 0 ? `<button data-act="changeback" class="primary">${t('change_give_back')}</button>` : ''}
         <div class="tiles">${can('payment.create') && due > 0 ? `<button data-act="promise">${t(d.promise ? 'promise_change' : 'act_promise')}</button>` : ''}
         ${can('sms.send') && due > 0 ? `<button data-act="sms" ${ro && !OFFLINE ? 'disabled' : ''}>${OFFLINE ? t('act_remind') : t('sms_reminder')}<kbd>R</kbd></button>` : ''}
@@ -2736,7 +2762,7 @@
         <button type="button" class="add-item" id="addRow">${t('add_item')}</button>
         <div class="sell-more">
           <label>${t('discount')}<input name="discount" inputmode="decimal" placeholder="0" autocomplete="off"></label>
-          <div class="sumrow"><span>${t('items_total')}</span><b id="sGross">${fmt(0)}</b></div>
+          <div class="sumrow" id="discRow" style="display:none"><span>${t('discount')}</span><b id="sDisc">${fmt(0)}</b></div>
           <div class="sumrow" id="roundRow" style="display:none"><span>${t('round_off')}</span><b id="sRound">${fmt(0)}</b></div>
           <label><span id="paidLab">${t(cash ? 'cash_received' : 'paid_now')}</span><input name="paid" inputmode="decimal"></label>
           <div class="paidbtns${cash ? ' hidden' : ''}"><button type="button" id="pFull">${t('full')}</button><button type="button" id="pNone">${t('none')}</button></div>
@@ -2753,7 +2779,6 @@
         <div class="dock-hint">${t('dock_hint')}</div>
         <div class="dock-row">
           <div class="dock-total"><span>${t('total')}</span><b id="sTotal" class="${cash ? 'amt-cash' : 'amt-baki'}">${fmt(0)}</b></div>
-          <span class="dock-gap"></span>
           <div class="dock-acts"><button type="button" class="ghost" id="holdBill">${t('hold')}</button><button class="primary" type="submit">${t('save_short')}</button></div>
         </div>
         <button type="button" class="sheet-x" data-close aria-label="${t('cancel')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -2848,20 +2873,21 @@
           }
           const disc = Math.min(gross, M.toPaisa(f.discount.value) || 0);
           const net = Math.max(0, gross - disc);
+          $('#discRow').style.display = disc > 0 ? '' : 'none'; // the discount line shows only once a discount is typed
+          $('#sDisc').textContent = '−' + fmt(disc);
           const total = roundNet(net);
           $('#roundRow').style.display = total !== net ? '' : 'none';
           $('#sRound').textContent = (total - net > 0 ? '+' : '') + fmt(total - net, false);
           if (cash) { // the box is "cash received" (may stay empty): show the change to hand back
             const got = M.toPaisa(f.paid.value) || 0;
             f.paid.placeholder = total ? M.toInputString(total) : '';
-            $('#sGross').textContent = fmt(gross); $('#sTotal').textContent = fmt(total);
+            $('#sTotal').textContent = fmt(total);
             $('#sDue').textContent = fmt(Math.max(0, got - total));
             const er = f.querySelector('.err'); if (er && (!f.paid.value.trim() || got >= total)) er.textContent = '';
             return;
           }
           if (!paidTouched) f.paid.value = paidFull && total ? M.toInputString(total) : '';
           const paid = M.toPaisa(f.paid.value) || 0;
-          $('#sGross').textContent = fmt(gross);
           $('#sTotal').textContent = fmt(total);
           $('#sDue').textContent = fmt(Math.max(0, total - paid));
           // more than the bill: clears an old due first; the rest is change to give later
@@ -3252,7 +3278,8 @@
 
   function voidDialog(entryId) {
     openDialog({
-      html: `<h2>${t('void_title')}</h2><p class="muted">${t('void_hint')}</p><label>${t('reason')} *<input name="reason" autocomplete="off"></label>${foot(t('cancel_entry'))}`,
+      html: `<h2>${t('void_q')}</h2><p class="muted">${t('void_cant_undo')} ${t('void_hint')}</p><label>${t('reason')} *<input name="reason" autocomplete="off"></label>${foot(t('void'))}`,
+      onOpen() { const b = $('#dlg .dlg-foot button.primary'); if (b) b.classList.add('danger'); },
       async onSubmit(f) {
         if (!f.reason.value.trim()) fail(t('reason_needed'));
         await call('svc.voidEntry', { entryId, reason: f.reason.value }, { quiet: true });
@@ -3902,15 +3929,21 @@
         <div class="rep-actions"><button id="rShare">${t('share')}</button><button id="rPrint">${t('rep_print')}</button><button id="rCsv">CSV</button></div></div>
       <section class="panel rep-sales"><div class="panel-h"><h3>${t('rep_billed')} · ${t('rep_' + S.rep.preset)}</h3></div>
         <div class="rep-sales-b"><div class="rep-salesbig">${m(T.billed)}<small>${t('rep_sales_n', { n: fmtNum(T.sales) })}</small></div>
-        <div class="split"><i class="good" style="width:${Math.round((cashPart / splitTotal) * 100)}%"></i><i class="bad" style="width:${Math.round((creditPart / splitTotal) * 100)}%"></i></div>
+        <div class="rep-split"><i class="good" style="width:${Math.round((cashPart / splitTotal) * 100)}%"></i><i class="bad" style="width:${Math.round((creditPart / splitTotal) * 100)}%"></i></div>
         <div class="split-key"><span><b class="kdot good"></b>${t('cash_word')} ${m(cashPart, false)}</span><span><b class="kdot bad"></b>${t('baki')} ${m(creditPart, false)}</span></div></div></section>
       <div class="cards">
         <div class="stat good"><span>${t('rep_collected')}</span><b>${m(T.collected)}</b></div>
         <div class="stat bad"><span>${t('total_due_now')}</span><b>${m(rep.outstanding)}</b></div>
         <div class="stat good"><span>${t('due_received')}</span><b>${m(T.payments)}</b></div>
         <div class="stat bad"><span>${t('sold_on_credit')}</span><b>${m(T.credit)}</b></div>
-        ${!hasFeature('profit') ? '' : T.cogs > 0 && T.costedRevenue > 0 ? `<div class="stat good"><span>${t('rep_profit')}</span><b>${m(T.profit)}</b><small>${digits(Math.round((T.profit / T.costedRevenue) * 100)) + '%'}${T.uncostedRevenue > 0 ? ` · ${t('rep_profit_note')}` : ''}</small></div>`
-          : `<button type="button" class="stat stat-hint" id="repAddCost"><span>${t('rep_profit')}</span><em>${t('add_cost_profit')}</em></button>`}
+        ${!hasFeature('profit') || !T.sales ? '' : (() => {
+          // profit only from lines whose cost price is known; any line without one makes it partial
+          const costed = T.costedRevenue > 0, partial = costed && T.uncostedRevenue > 0;
+          const hint = `<em class="cost-hint">${t('add_cost_profit')}</em>`;
+          if (!costed) return `<button type="button" class="stat stat-hint" id="repAddCost"><span>${t('rep_profit')}</span>${hint}</button>`;
+          const col = T.profit > 0 ? 'good' : T.profit < 0 ? 'bad' : '';
+          return `<div class="stat ${partial ? 'partial' : col}"${partial ? ' id="repAddCost" role="button" tabindex="0"' : ''}><span>${t('rep_profit')}${partial ? ` <i class="pt">${t('partial')}</i>` : ''}</span><b>${m(T.profit)}</b><small>${partial ? hint : digits(Math.round((T.profit / T.costedRevenue) * 100)) + '%'}</small></div>`;
+        })()}
         <div class="stat"><span>${t('customers_recognised')}</span><b>${fmtNum(rep.visitors)}</b><small>${t('rep_new')}: ${fmtNum(rep.newCustomers)}</small></div>
       </div>
       ${T.voidedCount ? `<p class="muted"><small>${t('rep_voided', { n: T.voidedCount })}</small></p>` : ''}
@@ -3919,7 +3952,7 @@
       <section class="panel"><div class="panel-h"><h3>${t('rep_expenses')}</h3>${can('payment.create') ? `<button class="exp-add" id="addExp">+ ${t('add_expense')}</button>` : ''}</div>${rep.expenses.length ? `<div class="scroll"><table><tbody>${rep.expenses.map((x) => `<tr><td>${esc(x.category || '—')}<br><small class="muted">${esc([x.note, x.staff].filter(Boolean).join(' · '))}</small></td><td><small class="muted">${fmtDate(x.at)}</small></td><td class="num">${fmt(x.amount, false)}</td>${can('entry.void') ? `<td><button class="x" data-delexp="${esc(x.id)}" title="${t('cancel_entry')}">✕</button></td>` : ''}</tr>`).join('')}</tbody></table></div>` : `<div class="rep-none">${t('no_expenses')}</div>`}</section>
       <button type="button" class="rep-note" id="goKhata"><span>${t('rep_khata_note')}</span><i>›</i></button>
       <details class="rep-more"><summary>${t('more_details')}</summary><div class="rep-grid">
-        ${T.cogs > 0 && hasFeature('profit') ? `<section class="panel"><div class="panel-h"><h3>${t('rep_profit_by_product')}</h3></div><div class="scroll"><table><thead><tr><th>${t('product')}</th><th class="num">${t('rep_sold')}</th><th class="num">${t('rep_revenue')}</th><th class="num">${t('rep_profit')}</th></tr></thead><tbody>${[...rep.items].filter((i) => i.cost > 0).sort((a, b) => b.profit - a.profit).slice(0, 20).map((i) => `<tr><td>${esc(i.name)}</td><td class="num">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</td><td class="num">${fmt(i.amount, false)}</td><td class="num" style="color:${i.profit >= 0 ? 'var(--ok)' : 'var(--ink)'};font-weight:600">${fmt(i.profit, false)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+        ${T.sales && rep.items.length && hasFeature('profit') ? `<section class="panel"><div class="panel-h"><h3>${t('rep_profit_by_product')}</h3></div><div class="scroll"><table><thead><tr><th>${t('product')}</th><th class="num">${t('rep_sold')}</th><th class="num">${t('rep_revenue')}</th><th class="num">${t('rep_profit')}</th></tr></thead><tbody>${[...rep.items].sort((a, b) => (b.cost > 0) - (a.cost > 0) || b.profit - a.profit).slice(0, 20).map((i) => `<tr><td>${esc(i.name)}</td><td class="num">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</td><td class="num">${fmt(i.amount, false)}</td><td class="num"${i.cost > 0 ? ` style="color:${i.profit > 0 ? 'var(--ok)' : i.profit < 0 ? 'var(--due)' : 'var(--ink)'};font-weight:600"` : ' style="color:var(--muted)" title="' + t('add_cost_profit') + '"'}>${i.cost > 0 ? fmt(i.profit, false) + (i.costed < i.amount ? '*' : '') : '—'}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
         ${anal && anal.totalVisits ? (() => {
           const maxH = Math.max(1, ...anal.footfallHour), maxD = Math.max(1, ...anal.footfallDay);
           const wk = [t('dow_sun'), t('dow_mon'), t('dow_tue'), t('dow_wed'), t('dow_thu'), t('dow_fri'), t('dow_sat')];
@@ -3937,14 +3970,16 @@
           <tr><td>${t('rep_from_sales')}</td><td class="num">${fmt(rep.cash.fromSales, false)}</td></tr>
           <tr><td>${t('rep_from_dues')}</td><td class="num">${fmt(rep.cash.fromDues, false)}</td></tr>
           <tr><td><b>${t('rep_cash_in')}</b></td><td class="num"><b>${fmt(rep.cash.in, false)}</b></td></tr>
-          <tr><td>${t('rep_refunds')}</td><td class="num minus">− ${fmt(rep.cash.refunds, false)}</td></tr>
+          <tr><td>${t('rep_refunds')}</td><td class="num${rep.cash.refunds > 0 ? ' minus' : ''}">${rep.cash.refunds > 0 ? '− ' : ''}${fmt(rep.cash.refunds, false)}</td></tr>
           ${rep.cash.changeBack > 0 ? `<tr><td>${t('tx_change_back')}</td><td class="num minus">− ${fmt(rep.cash.changeBack, false)}</td></tr>` : ''}
-          <tr><td>${t('rep_expenses')}</td><td class="num minus">− ${fmt(rep.cash.expenses, false)}</td></tr>
+          <tr><td>${t('rep_expenses')}</td><td class="num${rep.cash.expenses > 0 ? ' minus' : ''}">${rep.cash.expenses > 0 ? '− ' : ''}${fmt(rep.cash.expenses, false)}</td></tr>
           <tr><td><b>${t('rep_cash_net')}</b></td><td class="num"><b>${fmt(rep.cash.net, false)}</b></td></tr>
           ${T.discounts ? `<tr><td class="muted">${t('rep_discounts')}</td><td class="num muted">${fmt(T.discounts, false)}</td></tr>` : ''}
           ${T.returns ? `<tr><td class="muted">${t('rep_returns')}</td><td class="num muted">${fmt(T.returns, false)}</td></tr>` : ''}
           ${T.roundoff ? `<tr><td class="muted">${t('rep_roundoff')}</td><td class="num muted">${(T.roundoff > 0 ? '+' : '') + fmt(T.roundoff, false)}</td></tr>` : ''}
-          ${T.cogs > 0 && hasFeature('profit') ? `<tr><td class="muted">${t('rep_cogs')}</td><td class="num muted">${fmt(T.cogs, false)}</td></tr><tr><td><b>${t('rep_profit')}</b></td><td class="num" style="color:var(--ok)"><b>${fmt(T.profit, false)}</b></td></tr>` : ''}
+          ${T.sales && hasFeature('profit') ? (T.costedRevenue > 0
+            ? `<tr><td class="muted">${t('rep_cogs')}${T.uncostedRevenue > 0 ? ` <i class="pt">${t('partial')}</i>` : ''}</td><td class="num muted">${fmt(T.cogs, false)}</td></tr><tr><td><b>${t('rep_profit')}</b>${T.uncostedRevenue > 0 ? ` <i class="pt">${t('partial')}</i>` : ''}</td><td class="num" style="color:${T.profit > 0 ? 'var(--ok)' : T.profit < 0 ? 'var(--due)' : 'var(--ink)'}"><b>${T.profit < 0 ? '−' : ''}${fmt(Math.abs(T.profit), false)}</b></td></tr>`
+            : `<tr><td class="muted">${t('rep_cogs')}</td><td class="num muted">—</td></tr><tr><td><b>${t('rep_profit')}</b></td><td class="num muted"><b>—</b></td></tr>`) : ''}
         </tbody></table></div></section>
       </div></details>`;
     if (stock) $$('[data-prod]', el).forEach((r) => (r.onclick = () => { const p = stock.items.find((x) => x.id === r.dataset.prod); if (p && can('product.manage')) productDialog(p); }));
@@ -4013,6 +4048,9 @@
     $('#v-settings').innerHTML = `<div class="settings ${S.settingsOpen ? 'open' : ''}"><nav class="panel snav">${navHtml}</nav><section class="panel sbody" id="sbody"></section></div>`;
     $$('[data-st]').forEach((b) => (b.onclick = () => { if (attnRows().includes(b.dataset.st)) { attnOpened(b.dataset.st); renderBanners(); } if (b.dataset.st === 'customers') { S.custOpen = false; setTab('customers'); return; } S.settingsTab = b.dataset.st; S.settingsOpen = true; renderSettings(); backGuard(); }));
     const body = $('#sbody');
+    // phones: an open sub-page names itself in the header, with a back arrow to the More list
+    const subTitle = label[S.settingsTab] ? t(label[S.settingsTab]) : t('set_' + S.settingsTab);
+    if (S.tab === 'settings') setCrumb(PHONE && S.settingsOpen ? subTitle : t('nav_more'), PHONE && S.settingsOpen ? () => { S.settingsOpen = false; renderSettings(); } : null);
     if (PHONE) {
       const bar = document.createElement('button');
       bar.className = 'backbtn sback';
@@ -4218,13 +4256,23 @@
     for (const p of list) { const k = p.category || t('uncategorised'); (groups.get(k) || groups.set(k, []).get(k)).push(p); }
     body.innerHTML = `<div class="prod-head"><h2>${t('set_products')}</h2><button class="primary" id="addProd">+ ${t('add_product')}</button></div>
       <p class="muted">${t('products_hint')}</p>
-      ${!list.length ? `<div class="empty">${t('no_products_yet')}</div>` : [...groups.entries()].map(([cat, ps]) => `<section class="panel"><div class="panel-h"><h3>${esc(cat)}</h3></div>
-        <div class="scroll"><table class="prodtbl"><thead><tr><th>${t('product')}</th><th class="num">${t('stock')}</th><th class="num">${t('cost')}</th><th class="num">${t('price')}</th><th class="num">${t('margin')}</th><th></th></tr></thead><tbody>
-        ${ps.map((p) => { const stk = (S.stock && S.stock[p.id]) || 0; const low = p.reorder > 0 && stk * 1000 <= p.reorder; return `<tr class="${p.active === 0 ? 'archived' : ''}" data-id="${esc(p.id)}"><td>${prodImg(p)}<b>${esc(p.name)}</b>${p.unit ? ` <small class="muted">/${esc(p.unit)}</small>` : ''}${p.barcode ? `<br><small class="muted mono">${esc(p.barcode)}</small>` : ''}${p.active === 0 ? ` <span class="chip tag">${t('archived')}</span>` : ''}</td>
-          <td class="num ${low ? 'low' : ''}">${fmtNum(stk)}${low ? ` <span class="chip owes">${t('low')}</span>` : ''}</td>
-          <td class="num">${p.cost ? fmt(p.cost, false) : '—'}</td><td class="num">${p.price ? fmt(p.price, false) : '—'}</td><td class="num">${margin(p) != null ? digits(margin(p)) + '%' : '—'}</td>
-          <td class="rowact"><button data-edit="${esc(p.id)}" class="ghost sm">${t('edit')}</button></td></tr>`; }).join('')}
-        </tbody></table></div></section>`).join('')}`;
+      ${!list.length ? `<div class="empty">${t('no_products_yet')}</div>` : [...groups.entries()].map(([cat, ps]) => `<section class="pgroup"><h3 class="pgroup-h">${esc(cat)} <span class="muted">${digits(ps.length)}</span></h3>
+        <div class="pcards">${ps.map((p) => {
+          const tracked = !!(S.stock && Object.prototype.hasOwnProperty.call(S.stock, p.id)), stk = tracked ? S.stock[p.id] : 0;
+          // stock: none or below zero = red with a tag; at or under the re-order level = amber
+          const st = !tracked ? '' : stk < 0 ? 'neg' : stk === 0 ? 'out' : p.reorder > 0 && stk * 1000 <= p.reorder ? 'low' : '';
+          const tag = st === 'neg' ? t('check_stock') : st === 'out' ? t('out_of_stock') : st === 'low' ? t('low') : '';
+          const sub = [p.unit ? unitText(p.unit) : '', p.barcode ? esc(p.barcode) : ''].filter(Boolean).join(' · ');
+          const mg = margin(p);
+          return `<div class="pcard${p.active === 0 ? ' archived' : ''}" data-id="${esc(p.id)}">
+            <div class="pc-top">${prodPic(p, p.name, 'th44')}<div class="pc-name"><b>${esc(p.name)}</b>${sub || p.active === 0 ? `<small class="muted">${sub}${p.active === 0 ? `${sub ? ' · ' : ''}${t('archived')}` : ''}</small>` : ''}</div>
+              <button type="button" data-edit="${esc(p.id)}" class="ghost sm pc-edit">${t('edit')}</button></div>
+            <div class="pc-vals">
+              <div class="pv st-${st || 'ok'}"><span>${t('stock')}</span><b>${tracked ? fmtNum(stk) : '—'}</b>${tag ? `<i class="pv-tag">${tag}</i>` : ''}</div>
+              <div class="pv"><span>${t('cost')}</span><b>${p.cost ? fmt(p.cost, false) : '—'}</b></div>
+              <div class="pv"><span>${t('price')}</span><b>${p.price ? fmt(p.price, false) : '—'}</b></div>
+              <div class="pv"><span>${t('margin')}</span><b>${mg != null ? digits(mg) + '%' : '—'}</b></div>
+            </div></div>`; }).join('')}</div></section>`).join('')}`;
     $('#addProd').onclick = () => productDialog(null);
     loadProdPhotos(body);
     body.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => productDialog(list.find((p) => p.id === b.dataset.edit))));
@@ -4290,7 +4338,7 @@
     openDialog({
       html: `<h2>${p ? t('edit_product') : t('add_product')}</h2>
         <div class="pphoto"><div class="pphoto-box" id="ppBox"><span class="pphoto-none">${t('photo_none')}</span></div>
-          <div class="pphoto-btns"><button type="button" id="ppCam">📷 ${t('photo_take')}</button><button type="button" id="ppGal">🖼 ${t('photo_gallery')}</button><button type="button" class="ghost hidden" id="ppDel">${t('photo_remove')}</button></div>
+          <div class="pphoto-btns"><button type="button" id="ppCam" class="ico-btn">${ICON.camera}<span>${t('photo_take')}</span></button><button type="button" id="ppGal" class="ico-btn">${ICON.image}<span>${t('photo_gallery')}</span></button><button type="button" class="ghost hidden" id="ppDel">${t('photo_remove')}</button></div>
           <input type="file" id="ppCamIn" accept="image/*" capture="environment" hidden><input type="file" id="ppGalIn" accept="image/*" hidden></div>
         <label>${t('product_name')}<input name="name" value="${p ? esc(p.name) : ''}" autocomplete="off"></label>
         <div class="grid2"><label>${t('cost')}<input name="cost" inputmode="decimal" placeholder="0" value="${p && p.cost ? esc(M.toInputString(p.cost)) : ''}"></label>
@@ -4803,7 +4851,7 @@
                ${pr.custom ? `<label>${t('cam_url')}<input class="curl" value="${esc(c.url || '')}" placeholder="rtsp://" autocomplete="off"></label><small class="muted">${t('cam_url_hint')}</small>`
                  : `<label>${t('cam_ip')}<div class="paidrow"><input class="cip" value="${esc(c.ip || '')}" placeholder="192.168.1.20" inputmode="decimal" autocomplete="off">${canScan ? `<button type="button" class="cscan">${t('cam_find')}</button>` : ''}</div></label>
                  ${canScan && CAN_CAM_SCAN ? `<button type="button" class="cqr">${ICON.scan}<span>${t('cam_qr')}</span></button>` : ''}
-                 ${canScan ? `<button type="button" class="cqr cqrp"><span>🖼 ${t('cam_qr_photo')}</span></button>` : ''}
+                 ${canScan ? `<button type="button" class="cqr cqrp ico-btn">${ICON.image}<span>${t('cam_qr_photo')}</span></button>` : ''}
                  ${pr.noAuth ? '' : `<div class="grid2"><label>${t('cam_user')}<input class="cuser" value="${esc(c.user != null ? c.user : pr.user)}" autocomplete="off"></label><label>${t('cam_pass')}<input class="cpass" type="password" value="${esc(c.pass || '')}" autocomplete="new-password"></label></div>`}
                  ${pr.sub ? `<label>${t('cam_res')}<select class="cres">${RES_CHOICES.map((r) => `<option value="${r}" ${resOf(c) === r ? 'selected' : ''}>${t('cam_res_' + r)}</option>`).join('')}</select></label>
                    <small class="muted"><span class="cinfo" data-id="${esc(c.id)}">${S.camInfo && S.camInfo.get(c.id) ? t('cam_res_now', { v: resText(S.camInfo.get(c.id)) }) : ''}</span>
@@ -5108,7 +5156,7 @@
     const dialog = (s) => openDialog({
       html: `<h2>${t('staff_title')}</h2>
         <div class="pphoto"><div class="pphoto-box" id="spBox"><span class="pphoto-none">${t('photo_none')}</span></div>
-          <div class="pphoto-btns"><button type="button" id="spCam">📷 ${t('photo_take')}</button><button type="button" id="spGal">🖼 ${t('photo_gallery')}</button><button type="button" class="ghost hidden" id="spDel">${t('photo_remove')}</button></div>
+          <div class="pphoto-btns"><button type="button" id="spCam" class="ico-btn">${ICON.camera}<span>${t('photo_take')}</span></button><button type="button" id="spGal" class="ico-btn">${ICON.image}<span>${t('photo_gallery')}</span></button><button type="button" class="ghost hidden" id="spDel">${t('photo_remove')}</button></div>
           <input type="file" id="spCamIn" accept="image/*" capture="user" hidden><input type="file" id="spGalIn" accept="image/*" hidden></div>
         <label>${t('staff_name')}<input name="name" value="${esc(s ? s.name : '')}"></label>
         <label>${t('role')}<select name="role"><option value="cashier">${t('role_cashier')}</option><option value="manager">${t('role_manager')}</option><option value="owner">${t('role_owner')}</option></select></label>
@@ -5220,5 +5268,5 @@
   // ---------- start ----------
   window.addEventListener('error', (e) => console.error('[ui]', e.error || e.message));
   refreshState().catch((e) => { document.body.innerHTML = '<pre>' + esc(e.stack || e.message) + '</pre>'; });
-  window.__fl = { S, visitWhen, get vision() { return vision; }, showCustomer: (id) => showCustomer(id, false, false), recognized: (id, cam) => onRecognized(id, cam, true), maybeSendStats, statsNotice, maybeCheckUpdate }; // for diagnostics/tests
+  window.__fl = { S, visitWhen, showReco: (id) => { const c = S.byId.get(id); if (c) showReco(c); }, get vision() { return vision; }, showCustomer: (id) => showCustomer(id, false, false), recognized: (id, cam) => onRecognized(id, cam, true), maybeSendStats, statsNotice, maybeCheckUpdate }; // for diagnostics/tests
 })();

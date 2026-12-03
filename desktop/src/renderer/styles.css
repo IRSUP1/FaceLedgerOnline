@@ -1742,8 +1742,8 @@ html.phone .nav .sellfab:hover,html.phone .nav .sellfab.on:hover,html.phone .nav
 .rep-sales{display:flex;flex-direction:column}
 .rep-salesbig{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:10px;padding:0 2px}
 .rep-salesbig small{font-size:13px;color:var(--muted);font-weight:500}
-.split{display:flex;height:12px;border-radius:999px;overflow:hidden;background:var(--line);margin:10px 2px 8px}
-.split i{display:block;height:100%}.split .good{background:var(--ok)}.split .bad{background:var(--due)}
+.rep-split{display:flex;height:12px;border-radius:999px;overflow:hidden;background:var(--line);margin:10px 2px 8px}
+.rep-split i{display:block;height:100%}.rep-split .good{background:var(--ok)}.rep-split .bad{background:var(--due)}
 .split-key{display:flex;gap:16px;padding:0 2px;font-size:13px;color:var(--muted)}
 .split-key .kdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
 .split-key .kdot.good{background:var(--ok)}.split-key .kdot.bad{background:var(--due)}
@@ -1797,16 +1797,13 @@ html.phone .reco-card{order:0}
 @keyframes sheetFade{from{opacity:0}to{opacity:1}}
 /* the morph: the amber + button itself stretches straight up into the sheet as one solid piece */
 @keyframes sheetMorph{from{clip-path:inset(calc(100% - var(--fab-b,22px) - 54px) calc(50% - 27px) var(--fab-b,22px) calc(50% - 27px) round 27px 27px 27px 27px)}to{clip-path:inset(0px 0px 0px 0px round 22px 22px 0px 0px)}}
-@keyframes morphTint{0%{opacity:1}45%{opacity:1}100%{opacity:0}}
 @keyframes xTo{from{transform:translateX(-50%) rotate(0)}to{transform:translateX(-50%) rotate(45deg)}}
-dialog#dlg.sheet{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;max-width:560px;margin:0 auto;height:94dvh;max-height:94dvh;border:none;border-radius:22px 22px 0 0;padding:0;overflow:hidden;background:var(--panel);animation:sheetUp .24s cubic-bezier(.22,1,.36,1)}
+dialog#dlg.sheet{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;max-width:560px;margin:0 auto;height:94vh;max-height:94vh;height:94dvh;max-height:94dvh;border:none;border-radius:22px 22px 0 0;padding:0;overflow:hidden;background:var(--panel);animation:sheetUp .24s cubic-bezier(.22,1,.36,1)}
 dialog#dlg.sheet.closing{animation:sheetUp .2s cubic-bezier(.4,0,1,1) reverse forwards}
 dialog#dlg.sheet.morph{animation:sheetMorph .3s cubic-bezier(.22,1,.36,1) both}
 dialog#dlg.sheet.morph.closing{animation:sheetMorph .26s cubic-bezier(.22,1,.36,1) reverse both}
-dialog#dlg.sheet.morph::after{content:'';position:absolute;inset:0;z-index:5;background:var(--amber);pointer-events:none;animation:morphTint .3s ease-out both}
-dialog#dlg.sheet.morph.closing::after{animation:morphTint .26s ease-in reverse both}
 dialog#dlg.sheet::backdrop{background:rgba(0,0,0,.45);animation:sheetFade .3s}
-@media (prefers-reduced-motion:reduce){dialog#dlg.sheet,dialog#dlg.sheet.morph,dialog#dlg.sheet.morph::after,dialog#dlg.sheet .sheet-x{animation-duration:.01s!important}}
+@media (prefers-reduced-motion:reduce){dialog#dlg.sheet,dialog#dlg.sheet.morph,dialog#dlg.sheet .sheet-x{animation-duration:.01s!important}}
 dialog#dlg.sheet form{display:flex;flex-direction:column;height:100%;gap:0;padding:0}
 .sell-body{flex:1;min-height:0;overflow-y:auto;padding:16px 16px 10px;display:flex;flex-direction:column;gap:12px}
 .sheet-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
@@ -1950,7 +1947,7 @@ dialog#dlg.sheet.morph .sell-chips .chip{min-height:36px;padding:0 13px}
 /* 10. Reports: sales card content inside the card's padding; a gap before the tiles */
 .rep-sales-b{padding:14px 16px 16px}
 .rep-sales-b .rep-salesbig,.rep-sales-b .split-key{padding:0}
-.rep-sales-b .split{margin:10px 0 8px}
+.rep-sales-b .rep-split{margin:10px 0 8px}
 .rep-sales{margin-bottom:12px}
 /* 11. Top items: card padding, taller rows, column headers */
 .ri-list{padding:2px 16px 6px}
@@ -2000,3 +1997,128 @@ html.phone .nav .sellfab::before{width:64px;height:64px;transform:translate(-50%
 .today-entries .panel-h h3,html.phone .today-entries .panel-h h3{flex:0 1 auto}
 [data-theme="dark"] .sheet-x,html.phone[data-theme="dark"] .sheet-x,[data-theme="dark"] .sheet-x:hover{background:var(--amber);color:var(--on-amber);border:none}
 .dock-acts button{overflow:hidden;text-overflow:ellipsis}
+
+
+/* ============ b030: fixes from the b029 recording ============ */
+/* the setup banner belongs to Home only, whatever else re-draws the banners */
+html[data-tab]:not([data-tab="counter"]) #setupOpen{display:none!important}
+/* bottom nav: every label sits on one baseline and the bar grows with the phone's text size,
+   so "Sell" is never cut off. The amber + is drawn above its label slot. */
+@media (orientation:portrait){
+  html.phone .sidebar{padding-bottom:max(env(safe-area-inset-bottom),4px)}
+  html.phone .nav{padding:6px 6px 5px;align-items:stretch}
+  html.phone .nav button{height:auto;min-height:58px;justify-content:flex-start;padding:7px 2px 5px;gap:3px}
+  html.phone .nav button .nl{line-height:1.35;padding-bottom:1px}
+  html.phone .nav .sellfab{padding-top:34px;justify-content:flex-start;gap:0}
+  html.phone .nav .sellfab .ni{position:absolute;left:50%;top:-24px;transform:translateX(-50%);margin:0;display:flex}
+  html.phone .nav .sellfab::before{top:-29px;transform:translateX(-50%)}
+}
+/* button labels never wrap: one line, ellipsis if needed */
+html.phone :is(.primary,.ghost,.outline,.dpay,.chip,.big,.linkish,.dock-acts button,.kh-acts button,.kq-acts button,.rc-acts button,.qb-more button,.qd-acts button,.paidbtns button,.dlg-foot button,.seg button){white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+html.phone button{white-space:nowrap}
+html.phone :is(.snav button,.setup-strip,.pc-row,.sc-item,.gs-step button,.txr){white-space:normal}
+/* Sell dock: mode toggle + hint, then Total | Hold · Save (Save widest), then the × alone in the + spot */
+.sell-dock{padding-bottom:calc(var(--fab-b,22px) + 54px + 12px)}
+.dock-row{display:flex;align-items:center;gap:10px;min-height:52px;padding-bottom:0}
+.dock-total{flex:0 1 auto;min-width:0}
+.dock-acts{flex:1 1 auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:8px;min-width:0;max-width:260px;margin-left:auto}
+.dock-acts button{min-height:46px;padding:0 10px}
+.sheet-x{bottom:var(--fab-b,22px)}
+/* the list always scrolls its last row clear of the dock */
+.sell-body{padding-bottom:28px;scroll-padding-bottom:28px}
+dialog#dlg.sheet.morph .sell-body{padding-bottom:28px}
+/* compact recognised-customer card (Home, only while someone is recognised) */
+.reco-card{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.reco-card .rc-top{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.reco-card .rc-top .av{width:48px;height:48px;flex:none;font-size:17px}
+.reco-card .rc-info{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;line-height:1.3}
+.reco-card .rc-info b{font-size:16.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reco-card .rc-info .plus{color:var(--due);font-weight:700}
+.reco-card .ok-t,.ok-t{color:var(--ok);font-weight:700}
+.reco-card .rc-view{padding:2px 0;min-height:30px;font-size:13.5px;color:var(--navy);text-decoration:underline;text-underline-offset:3px;background:none;border:none}
+[data-theme="dark"] .reco-card .rc-view{color:var(--ink)}
+.reco-card .rc-x{flex:none;width:36px;height:36px;min-height:36px;border-radius:10px;border:none;background:var(--soft);color:var(--muted);display:flex;align-items:center;justify-content:center;padding:0}
+.reco-card .rc-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.reco-card .rc-acts button{min-height:46px;border-radius:12px;font-weight:700;font-size:15px}
+.reco-card .rc-acts .outline{background:var(--panel);border:1px solid var(--navy);color:var(--navy)}
+[data-theme="dark"] .reco-card .rc-acts .outline{background:transparent;border-color:#8fa0b5;color:var(--ink)}
+.reco-card .rc-sell{background:var(--amber);color:var(--on-amber);border:none}
+/* history: ⋮ → Void, with a red confirm */
+.ent-menu{vertical-align:middle}
+.ent-menu>.x{font-size:18px;font-weight:700;line-height:1;width:34px}
+.menu-list .danger-t{color:var(--due);font-weight:700}
+button.primary.danger,dialog .dlg-foot button.primary.danger{background:var(--due);border-color:var(--due);color:#fff}
+/* line-icon buttons (photo: camera / gallery) */
+.ico-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.ico-btn svg{width:18px;height:18px;flex:none}
+/* header: sub-page title with a back arrow */
+.crumbs{display:flex;align-items:center;gap:4px;min-width:0}
+#crumbPage{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crumb-back{flex:none;width:38px;height:38px;min-height:38px;margin-left:-8px;padding:0;border:none;border-radius:10px;background:transparent;color:inherit;display:flex;align-items:center;justify-content:center}
+.crumb-back svg{width:22px;height:22px}
+.crumb-back:hover{background:rgba(255,255,255,.12)}
+.crumb-back.hidden{display:none}
+@media (orientation:portrait){ html.phone .sback{display:none} }
+/* Reports: profit states */
+.stat.bad b{color:var(--due)}
+.stat.partial b{color:var(--ink)}
+.stat .pt{font-style:normal;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);background:var(--soft);padding:1px 6px;border-radius:999px;margin-left:4px}
+td .pt{font-style:normal;font-size:10.5px;font-weight:700;text-transform:uppercase;color:var(--muted);background:var(--soft);padding:1px 6px;border-radius:999px;margin-left:4px}
+.stat .cost-hint{font-style:normal;color:var(--muted);font-size:12.5px;font-weight:500;text-decoration:underline;text-underline-offset:3px;white-space:normal;line-height:1.3}
+.stat.partial{cursor:pointer}
+/* More → Products: one card per product */
+.pgroup{margin:0 0 14px}
+.pgroup-h{font-size:13px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:4px 2px 8px}
+.pcards{display:flex;flex-direction:column;gap:10px}
+.pcard{border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:12px;display:flex;flex-direction:column;gap:10px}
+.pcard.archived{opacity:.6}
+.pc-top{display:flex;align-items:center;gap:10px;min-width:0}
+.pc-top .pimg.th44,.pc-top .pph.th44{width:44px;height:44px;border-radius:10px;margin:0;object-fit:cover;flex:none;font-size:17px}
+.pc-top .pph.th44{background:var(--navy-tint);color:var(--navy)}
+[data-theme="dark"] .pc-top .pph.th44{background:var(--sel-soft);color:var(--amber)}
+.pc-name{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.pc-name b{font-size:15.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pc-name small{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pc-edit{flex:none;min-height:38px;padding:0 14px;border-radius:10px}
+.pc-vals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;border-top:1px solid var(--line);padding-top:9px}
+.pv{display:flex;flex-direction:column;min-width:0;gap:2px}
+.pv span{font-size:11px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv b{font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv.st-neg b,.pv.st-out b{color:var(--due)}
+.pv.st-low b{color:var(--amber-2)}
+.pv-tag{font-style:normal;align-self:flex-start;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:999px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.pv.st-neg .pv-tag,.pv.st-out .pv-tag{background:color-mix(in srgb,var(--due) 14%,transparent);color:var(--due)}
+.pv.st-low .pv-tag{background:color-mix(in srgb,var(--amber) 22%,transparent);color:var(--amber-2)}
+.reco-card{align-items:stretch;text-align:left}
+.reco-card .rc-top{width:100%}
+.reco-card .rc-acts{width:100%}
+@media (orientation:portrait){ html.phone .settings.open .sback,html.phone .settings .sback{display:none!important} }
+.pv{overflow:visible}
+.pv-tag{max-width:none;overflow:visible;position:relative;z-index:1}
+.sell-dock{padding-bottom:calc(var(--fab-b,22px) + 54px + 18px)}
+/* header: the page title never truncates; the status pill gives way first */
+html.phone .topbar .crumbs{flex:0 1 auto;min-width:0}
+html.phone .topbar #crumbPage{flex:none;max-width:56vw}
+html.phone .topbar .crumbs.has-back #crumbPage{font-size:19px}
+html.phone .topbar .pill{flex:0 1 auto;min-width:30px}
+html.phone .topbar .pill span{min-width:0;flex:0 1 auto}
+html.phone .topbar .crumbs{flex:none;max-width:62vw;overflow:visible}
+html.phone .topbar #crumbPage{max-width:calc(62vw - 34px);overflow:hidden;text-overflow:ellipsis}
+html.phone .topbar .pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* customer page action tiles: one line each; with large phone text they fall back to two columns */
+html.phone .cust .actions .tiles{grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(max(68px,calc(4.6em + 8px)),1fr))}
+html.phone .cust .actions .tiles>button,html.phone .cust .actions>button,html.phone .cust .actions .menu>button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Sell sheet: tighter so two item cards and "+ Add item" fit above the dock on a 720×1600 phone */
+dialog#dlg.sheet{height:96vh;max-height:96vh;height:96dvh;max-height:96dvh}
+dialog#dlg.sheet.morph .sell-body{padding:8px 14px 24px;gap:8px}
+dialog#dlg.sheet.morph .sheet-head h2{font-size:19px}
+dialog#dlg.sheet.morph .sell-search #scan{min-height:42px}
+dialog#dlg.sheet.morph .sell-chips .chip{min-height:34px}
+dialog#dlg.sheet.morph .items .it{padding:8px 10px;gap:5px;margin-bottom:8px}
+dialog#dlg.sheet.morph .it-th .pimg,dialog#dlg.sheet.morph .it-th .pph{width:36px;height:36px}
+dialog#dlg.sheet.morph .it-col{gap:3px}
+dialog#dlg.sheet.morph .stepper,dialog#dlg.sheet.morph .prwrap{height:44px}
+dialog#dlg.sheet.morph .it-bot{margin-top:-2px}
+.sell-dock{padding-bottom:calc(var(--fab-b,22px) + 54px + 12px)}
+html.phone .cust .actions .tiles>button,html.phone[data-theme="dark"] .cust .actions .tiles>button{white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis}
+[data-theme="dark"] .crumb-back,html.phone[data-theme="dark"] .crumb-back{background:transparent;border:none;color:#fff}
