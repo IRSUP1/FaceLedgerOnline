@@ -29,7 +29,9 @@ const DEFAULT_SETTINGS = {
   privacy: { faceRetentionMonths: '12' },
   // Counter behaviour. highDue: warn when a recognised customer owes at least this (paisa), '0' off.
   // roundTo: round each bill's payable total to the nearest this-many paisa ('0' off, '100' = nearest ৳1).
-  counter: { highDue: '100000', roundTo: '0' },
+  // quickBakiStaleDays: a quick baki (no name/photo) still unidentified after this many days gets a
+  // gentle, non-blocking "add details?" nudge. '0' turns the nudge off; the entry is never expired.
+  counter: { highDue: '100000', roundTo: '0', quickBakiStaleDays: '7' },
 };
 
 const RETENTION_CHOICES = ['0', '6', '12', '24'];
@@ -150,7 +152,7 @@ class Service {
         SELECT v.customer_id, COUNT(*) AS n, SUM(CASE WHEN COALESCE(v.kind, 'pass') = 'pass' THEN 1 ELSE 0 END) AS passed
         FROM visits v LEFT JOIN dues p ON p.customer_id = v.customer_id
         WHERE v.deleted = 0 AND v.at > COALESCE(p.last_tx, 0) + 1800000 GROUP BY v.customer_id)
-      SELECT c.id, c.name, c.phone, c.notes, c.sms_opt_out, c.credit_limit, c.tags, c.updated_at, c.created_at,
+      SELECT c.id, c.name, c.phone, c.notes, c.sms_opt_out, c.credit_limit, c.tags, c.updated_at, c.created_at, COALESCE(c.quick, 0) AS quick,
         MAX(CASE WHEN c.descriptors IS NULL OR c.descriptors IN ('null', '[]') THEN 0 ELSE json_array_length(c.descriptors) END,
             CASE WHEN c.sface IS NULL OR c.sface IN ('null', '[]') THEN 0 ELSE json_array_length(c.sface) END) AS faces,
         CASE WHEN c.photo IS NULL OR c.photo = '' THEN 0 ELSE 1 END AS has_photo,
@@ -231,6 +233,60 @@ class Service {
     this.changed('customers', 'entries', 'visits');
     return { id };
   }
+  /**
+   * Quick Baki: log credit with no name and no photo. Makes an anonymous "quick" customer (name '',
+   * quick = 1) carrying only an optional tag (kept in notes) and phone, then records the credit against
+   * it. With items it is a normal credit sale; with only an amount it is a credit adjustment. The entry
+   * never expires and can be given a name, a photo, or linked to a saved customer later.
+   */
+  createQuickBaki({ items, paid, discount, note, method, tag, phone, amount }) {
+    const staff = this.session.require('sale.create');
+    this.requireWritable('sale');
+    const hasItems = Array.isArray(items) && items.some((it) => it && str(it.name, 120));
+    const amt = amount ? Math.round(Number(amount)) : 0;
+    if (!hasItems && !(amt > 0)) throw err('Nothing to save', 'invalid');
+    if (amt && !money.isValidPaisa(amt)) throw err('Amount is invalid', 'invalid');
+    const id = uid();
+    this.db.tx(() => {
+      this.save('customers', { id, name: '', quick: 1, phone: str(phone, 30), notes: str(tag, 500), sms_opt_out: 0 });
+      this.audit('customer.quick_create', id, { tag: str(tag, 500) || '', phone: str(phone, 30) || '' });
+    });
+    this.changed('customers');
+    let r;
+    if (hasItems) {
+      r = this.createSale({ customerId: id, items, paid, discount, note, method });
+    } else {
+      this.db.tx(() => {
+        this.save('entries', { id: uid(), customer_id: id, type: 'adjust', amount: amt, note: str(note, 300) || '#quick baki', staff_id: staff.id, device_id: this.ctx.deviceId() });
+        this.audit('quickbaki.create', id, { amount: amt });
+      });
+      this.changed('entries');
+      r = { id: null, due: amt };
+    }
+    // id = the quick customer; entryId = the sale/adjust entry (for printing a receipt)
+    return { id, entryId: r.id, due: r.due, total: r.total, changeOwed: r.changeOwed || 0 };
+  }
+  /**
+   * Add details to a quick baki by linking it to a saved customer: the quick baki's balance moves onto
+   * that customer's khata (offsetting credit notes keep the money exact), and the quick entry is retired.
+   */
+  mergeQuick({ fromId, toId }) {
+    const staff = this.session.require('customer.edit');
+    const from = this.customerOrThrow(fromId);
+    const to = this.customerOrThrow(toId);
+    if (fromId === toId) throw err('Pick a different customer', 'invalid');
+    const due = summarize(this.entriesOf(fromId)).due;
+    this.db.tx(() => {
+      if (due !== 0) {
+        this.save('entries', { id: uid(), customer_id: toId, type: 'adjust', amount: due, note: '#merged from quick baki', staff_id: staff.id, device_id: this.ctx.deviceId() });
+        this.save('entries', { id: uid(), customer_id: fromId, type: 'adjust', amount: -due, note: '#merged into ' + (to.name || toId), staff_id: staff.id, device_id: this.ctx.deviceId() });
+      }
+      this.save('customers', { ...from, deleted: 1, quick: 0, descriptors: null, sface: null, photo: '', consent_at: null });
+      this.audit('customer.merge', fromId, { toId, due });
+    });
+    this.changed('customers', 'entries');
+    return { id: toId, due };
+  }
   updateCustomer({ id, name, phone, notes, smsOptOut, creditLimit, tags }) {
     this.session.require('customer.edit');
     const c = this.customerOrThrow(id);
@@ -242,6 +298,7 @@ class Service {
       tags: str(cleanTags, 120),
     };
     if (!row.name) throw err('Name is required', 'invalid');
+    if (row.name) row.quick = 0; // giving a quick baki a name identifies it
     this.save('customers', row);
     this.audit('customer.update', id, { name: row.name, phone: row.phone });
     this.changed('customers');
@@ -297,7 +354,7 @@ class Service {
     if (!consent && !c.consent_at) throw err('Customer consent is required to save a face', 'consent');
     const all = cl.length ? pruneDescriptors([...(c.descriptors || []), ...cl], 12) : (c.descriptors || null);
     const allS = sf.length ? pruneDescriptors([...(c.sface || []), ...sf], 12) : (c.sface || null);
-    this.save('customers', { ...c, descriptors: all, sface: allS, photo: (setPhoto || !c.photo) && photo ? photo : c.photo, consent_at: c.consent_at || Date.now() });
+    this.save('customers', { ...c, descriptors: all, sface: allS, photo: (setPhoto || !c.photo) && photo ? photo : c.photo, consent_at: c.consent_at || Date.now(), quick: 0 });
     this.audit('customer.face_add', id, { samples: Math.max(cl.length, sf.length) });
     this.changed('customers');
     return { faces: Math.max((all || []).length, (allS || []).length) };

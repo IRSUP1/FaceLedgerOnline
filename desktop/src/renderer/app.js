@@ -2411,7 +2411,7 @@
     inp.click();
   }
 
-  function registerDialog(unknown, manual) {
+  function registerDialog(unknown, manual, afterCreate) {
     const hasCams = vision && vision.ready && vision.cameraCount > 0;
     const enrolling = hasCams && !manual;
     const samples = unknown ? [unknown] : [];
@@ -2454,6 +2454,7 @@
         if (link) {
           await call('svc.addFace', { id: link, ...faceFields(samples), photo, consent: true }, { quiet: true });
           toast(t('face_added'));
+          if (afterCreate) { await reloadCustomers(); reloadFaces(); return afterCreate(link); }
           showCustomer(link, false, true);
           return;
         }
@@ -2463,6 +2464,7 @@
         const r = await call('svc.createCustomer', { name: f.name.value, phone: f.phone.value, notes: f.notes.value, openingDue: opening, ...(biometric ? faceFields(samples) : {}), photo, consent: biometric && f.consent.checked }, { quiet: true });
         toast(t('registered', { name: f.name.value.trim() }));
         await reloadCustomers(); reloadFaces();
+        if (afterCreate) return afterCreate(r.id);
         showCustomer(r.id, false, true);
       },
     });
@@ -2715,11 +2717,16 @@
       </div>`,
       onOpen(f) {
         let paidTouched = false;
+        let paidFull = cur ? true : false; // baki defaults to unpaid (due = the full bill); cash fills in full
         // ---- Cash / Baki toggle, the customer strip and the pick-a-customer search ----
         const paidLab = $('#paidLab'), dueL = $('#sDueL'), pbtns = f.querySelector('.paidbtns'), custBox = $('#saleCust'), modeSeg = $('#saleMode');
         const renderCust = () => {
-          if (cash || !cur) { custBox.classList.add('hidden'); custBox.innerHTML = ''; return; }
+          if (cash) { custBox.classList.add('hidden'); custBox.innerHTML = ''; return; }
           custBox.classList.remove('hidden');
+          if (!cur) { // baki with no customer: picking one is optional (Quick Baki needs no name)
+            custBox.innerHTML = `<button type="button" class="linkish sc-add" id="scAdd">${t('pick_customer_optional')}</button>`;
+            $('#scAdd').onclick = openPicker; return;
+          }
           custBox.innerHTML = `<div class="sc-strip">${avatar(cur, 'av sm')}<div class="sc-info"><b>${esc(cur.name)}</b>${cur.due > 0 ? `<small class="plus">${t('amount_due')} ${fmt(cur.due)}</small>` : `<small class="muted">${t('no_dues')}</small>`}</div><button type="button" class="linkish" id="scChange">${t('not_him')}</button></div>`;
           $('#scChange').onclick = openPicker;
         };
@@ -2743,6 +2750,7 @@
           inp.addEventListener('input', draw); draw(); setTimeout(() => inp.focus(), 30);
         }
         function setMode(m) {
+          const was = cash;
           cash = m === 'cash';
           modeSeg.querySelectorAll('[data-m]').forEach((b) => b.classList.toggle('on', b.dataset.m === m));
           paidLab.textContent = t(cash ? 'cash_received' : 'paid_now');
@@ -2750,7 +2758,10 @@
           $('#sDue').classList.toggle('plus', !cash);
           const tot = $('#sTotal'); if (tot) { tot.classList.toggle('amt-cash', cash); tot.classList.toggle('amt-baki', !cash); }
           if (pbtns) pbtns.classList.toggle('hidden', cash);
-          if (!cash && !cur) openPicker(); else renderCust();
+          // cash fills the full amount; baki defaults to unpaid (the whole bill is owed). Quick Baki means
+          // a customer is never required here — the Save step offers the no-name path.
+          if (was !== cash && !paidTouched) paidFull = cash;
+          renderCust();
           recalc();
         }
         modeSeg.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => setMode(b.dataset.m)));
@@ -2805,7 +2816,7 @@
             const er = f.querySelector('.err'); if (er && (!f.paid.value.trim() || got >= total)) er.textContent = '';
             return;
           }
-          if (!paidTouched) f.paid.value = total ? M.toInputString(total) : '';
+          if (!paidTouched) f.paid.value = paidFull && total ? M.toInputString(total) : '';
           const paid = M.toPaisa(f.paid.value) || 0;
           $('#sGross').textContent = fmt(gross);
           $('#sTotal').textContent = fmt(total);
@@ -2988,8 +2999,8 @@
         };
         f.addEventListener('input', (e) => { if (e.target.name === 'paid') paidTouched = true; if (e.target.classList && e.target.classList.contains('nm')) setUnit(e.target.closest('.it')); recalc(); });
         $('#addRow').onclick = () => { $('#rows').insertAdjacentHTML('beforeend', row()); const r = $('#rows').lastElementChild; wire(r); r.querySelector('.nm').focus(); };
-        $('#pFull').onclick = () => { paidTouched = false; recalc(); };
-        $('#pNone').onclick = () => { paidTouched = true; f.paid.value = '0'; recalc(); };
+        $('#pFull').onclick = () => { paidTouched = false; paidFull = true; recalc(); };
+        $('#pNone').onclick = () => { paidTouched = false; paidFull = false; recalc(); };
         if (preset) {
           if (preset.discount) f.discount.value = M.toInputString(preset.discount);
           if (preset.method) f.method.value = preset.method;
@@ -3018,9 +3029,12 @@
           if (f.print.checked) printEntry(cr.id);
           return;
         }
-        if (!cur) fail(t('need_customer'));
         const paid = f.paid.value.trim() === '' ? 0 : M.toPaisa(f.paid.value);
         if (Number.isNaN(paid) || paid < 0 || (paid > total && !can('payment.create'))) fail(t('bad_number'));
+        if (!cur) { // no customer chosen: save as a Quick Baki (no name / photo needed)
+          quickBakiConfirm({ items: its, paid, discount, note: f.note.value, method: f.method.value, total, due: Math.max(0, total - paid), print: f.print.checked });
+          return false;
+        }
         const r = await call('svc.createSale', { customerId: cur.id, items: its, paid, discount, note: f.note.value, method: f.method.value }, { quiet: true });
         toast(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : r.due > 0 ? t('sale_saved_due', { due: fmt(r.due) }) : t('sale_saved'));
         if (f.print.checked) printEntry(r.id);
@@ -3028,9 +3042,95 @@
     });
   }
 
-  function paymentDialog(c, due) {
+  // Save a credit sale with no customer as a Quick Baki (no name / photo). Tag + phone are optional;
+  // "+ Name / photo" and "Pick customer" are offered but never required.
+  function quickBakiConfirm({ items, paid, discount, note, method, total, due, print }) {
+    const afterSave = () => { if (S.tab === 'khata') renderKhata(); else updateTodayStrip(); };
+    const saveTo = async (customerId) => {
+      const r = await call('svc.createSale', { customerId, items, paid, discount, note, method }, { quiet: true });
+      toast(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : r.due > 0 ? t('sale_saved_due', { due: fmt(r.due) }) : t('sale_saved'));
+      if (print) printEntry(r.id);
+      closeDialog(); await reloadCustomers(); afterSave();
+    };
     openDialog({
-      html: `<h2>${t('pay_title', { name: esc(c.name) })}</h2>
+      sheet: PHONE,
+      html: `<div class="qb-head"><span class="qb-lab">${t('baki_amount')}</span><div class="qb-amt">${fmt(due)}</div></div>
+        <div class="qb-quick"><div class="qb-quick-h"><b>${t('quick_baki_title')}</b><small>${t('quick_baki_sub')}</small></div>
+          <label>${t('tag_optional')}<input name="tag" autocomplete="off" maxlength="60" placeholder="${t('tag_ph')}"></label>
+          <label>${t('phone_optional')}<input name="phone" inputmode="tel" autocomplete="off" placeholder="01XXXXXXXXX"></label></div>
+        <div class="qb-more"><button type="button" class="ghost" id="qbName">${t('add_name_photo')}</button><button type="button" class="ghost" id="qbPick">${t('pick_customer')}</button></div>
+        <div class="dlg-foot qb-foot"><button type="button" data-close>${t('cancel')}</button><div class="qb-save"><button type="submit" class="primary big">${t('save_baki_amount', { amount: fmt(due) })}</button><small class="muted qb-cap">${t('no_name_photo')}</small></div><div class="err"></div></div>`,
+      onOpen() {
+        $('#qbName').onclick = () => registerDialog(null, true, saveTo);
+        $('#qbPick').onclick = () => pickCustomer(saveTo);
+      },
+      async onSubmit(f) {
+        const r = await call('svc.createQuickBaki', { items, paid, discount, note, method, tag: f.tag.value.trim(), phone: f.phone.value.trim() }, { quiet: true });
+        toast(r.due > 0 ? t('quick_baki_saved', { due: fmt(r.due) }) : t('sale_saved'));
+        if (print && r.entryId) printEntry(r.entryId);
+        await reloadCustomers(); afterSave();
+      },
+    });
+  }
+
+  // Add details to a quick baki later — all optional: a name/nickname, a photo (so the camera knows
+  // them next time), or link to a saved customer (merges the balance into that customer's khata).
+  function quickDetails(c) {
+    const tag = (c.notes || '').trim();
+    openDialog({
+      sheet: PHONE,
+      html: `<h2>${t('add_details')}</h2>
+        <div class="qd-sum"><span class="av sm anon">${ICON_USER}</span><div class="qd-sum-t"><b class="kq-amt">${fmtDue(c.due)}</b><small class="muted">${esc(shortWhenG(c.created_at))}${tag ? ' · ' + esc(tag) : ''}</small></div></div>
+        <label>${t('name_nickname')}<input name="name" autocomplete="off" value="${esc(c.name || tag)}" placeholder="${t('name_nickname_ph')}"></label>
+        <div class="qd-acts"><button type="button" class="ghost" id="qdPhoto">${t('take_photo_reco')}</button><button type="button" class="ghost" id="qdLink">${t('link_customer')}</button></div>
+        <div class="dlg-foot"><button type="button" data-close>${t('leave_as_quick')}</button><button type="submit" class="primary">${t('save')}</button><div class="err"></div></div>`,
+      onOpen() {
+        $('#qdPhoto').onclick = () => addFaceDialog(c);
+        $('#qdLink').onclick = () => pickCustomer(async (toId) => {
+          await call('svc.mergeQuick', { fromId: c.id, toId }, { quiet: true });
+          toast(t('merged_ok')); closeDialog(); await reloadCustomers(); if (S.tab === 'khata') renderKhata();
+        });
+      },
+      async onSubmit(f) {
+        const name = f.name.value.trim();
+        if (name) { await call('svc.updateCustomer', { id: c.id, name }, { quiet: true }); toast(t('saved')); }
+        await reloadCustomers(); if (S.tab === 'khata') renderKhata();
+      },
+    });
+  }
+
+  // A short "Today 10:14" style stamp, usable outside renderKhata.
+  function shortWhenG(ts) {
+    if (!ts) return '';
+    const d = new Date(ts), n = new Date(); const sd = d.toDateString() === n.toDateString();
+    const yy = new Date(n); yy.setDate(n.getDate() - 1); const yd = d.toDateString() === yy.toDateString();
+    return sd ? t('today') + ' ' + fmtTime(ts) : yd ? t('yesterday') + ' ' + fmtTime(ts) : fmtDay(ts) + ' ' + fmtTime(ts);
+  }
+
+  // A searchable customer picker; calls cb(id) with the chosen saved (non-quick) customer.
+  function pickCustomer(cb) {
+    const others = [...S.customers].filter((c) => !c.quick).sort((a, b) => a.name.localeCompare(b.name));
+    openDialog({
+      html: `<h2>${t('pick_customer')}</h2>
+        <input id="pcSearch" placeholder="${t('search_customer')}" autocomplete="off" inputmode="search">
+        <div class="pc-list" id="pcList"></div>
+        <div class="dlg-foot"><button type="button" data-close>${t('cancel')}</button><div class="err"></div></div>`,
+      onOpen() {
+        const draw = () => {
+          const q = $('#pcSearch').value.trim().toLowerCase();
+          const list = others.filter((c) => !q || (c.name || '').toLowerCase().includes(q) || (c.phone || '').includes(q)).slice(0, 60);
+          $('#pcList').innerHTML = list.length ? list.map((c) => `<button type="button" class="pc-row" data-pick="${esc(c.id)}">${avatar(c, 'av sm')}<span class="pc-nm">${esc(c.name)}${c.phone ? ` · ${esc(c.phone)}` : ''}</span>${c.due > 0 ? `<em class="plus">${fmtDue(c.due)}</em>` : ''}</button>`).join('') : `<div class="empty">${t('no_matches')}</div>`;
+          $$('[data-pick]', $('#pcList')).forEach((b) => (b.onclick = () => cb(b.dataset.pick)));
+        };
+        $('#pcSearch').addEventListener('input', draw); draw();
+      },
+    });
+  }
+
+  function paymentDialog(c, due) {
+    const nm = c.name || (c.quick ? ((c.notes || '').trim() || t('quick_baki')) : '');
+    openDialog({
+      html: `<h2>${t('pay_title', { name: esc(nm) })}</h2>
         <div class="sumrow"><span>${t('current_due')}</span><b class="${due > 0 ? 'plus' : 'minus'}">${fmt(due)}</b></div>
         <div class="grid2"><label>${t('amount')}<input name="amount" inputmode="decimal" value="${due > 0 ? esc(M.toInputString(due)) : ''}" autofocus></label><label>${t('method')}${methodSelect()}</label></div>
         <label>${t('note')}<input name="note" autocomplete="off"></label>
@@ -3610,8 +3710,14 @@
     // photos for the faces shown
     const need = [...new Set(rep.debtors.map((d) => d.id))].filter((id) => { const c = S.byId.get(id), ph = S.photos.get(id); return c && c.has_photo !== 0 && (!ph || ph.v !== c.updated_at); });
     if (need.length) { try { const res = await fl.call('svc.photos', { ids: need }); for (const [id, v] of Object.entries(res)) S.photos.set(id, v); } catch (e) {} }
+    if (!S.settingsOk) { try { await reloadSettings(); } catch (e) {} }
     const total = S.customers.reduce((s, c) => s + Math.max(0, c.due), 0);
     const owing = S.customers.filter((c) => c.due > 0).length;
+    const quickList = S.customers.filter((c) => c.quick && c.due > 0).sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+    const quickSum = quickList.reduce((s, c) => s + c.due, 0);
+    const staleDays = Math.max(0, parseInt((S.settings && S.settings.counter && S.settings.counter.quickBakiStaleDays), 10) || 0);
+    const staleN = staleDays ? quickList.filter((c) => Date.now() - (c.created_at || Date.now()) > staleDays * DAY).length : 0;
+    const nudgeOff = (() => { try { return localStorage.getItem('fl.quickNudgeOff') === toDateInput(Date.now()); } catch (e) { return false; } })();
     const lastPay = Object.fromEntries(rep.debtors.map((d) => [d.id, d.lastPayment]));
     const ag = rep.dueAging;
     const aging = [['aging_0', 'd0', 'n0'], ['aging_30', 'd30', 'n30'], ['aging_60', 'd60', 'n60'], ['aging_90', 'd90', 'n90']];
@@ -3623,6 +3729,12 @@
           <input id="khMin" inputmode="decimal" placeholder="${t('min_due')}" value="${S.khata.min ? M.toInputString(S.khata.min) : ''}">
           ${can('sms.send') ? `<button type="button" id="khSmsAll">${t('sms_everyone')}</button>` : ''}<button type="button" id="khCsv">CSV</button></div>
       </div>
+      ${quickList.length ? `<section class="kh-quick" id="khQuick">
+        <div class="kh-quick-h"><h3>${t('quick_baki_no_name')} <span class="kq-n">${fmtNum(quickList.length)}</span>${staleN ? `<span class="kq-badge">${fmtNum(staleN)}</span>` : ''}</h3><b class="plus">${amountsHidden() ? '•••' : fmt(quickSum)}</b></div>
+        ${staleN && !nudgeOff ? `<div class="kq-nudge" id="kqNudge"><span>${t('quick_stale_nudge', { n: fmtNum(staleN) })}</span><button type="button" class="kq-x" id="kqDismiss" aria-label="${t('dismiss')}">×</button></div>` : ''}
+        <div class="kq-list">${quickList.map(quickCard).join('')}</div>
+      </section>` : ''}
+      ${quickList.length ? `<div class="kh-sub">${t('named_customers')}</div>` : ''}
       <div class="kh-list" id="khList"></div>
       <section class="panel kh-aging"><div class="panel-h"><h3>${t('dues_by_age')}</h3></div><div class="scroll"><table><tbody>
         ${aging.map(([lbl, dk, nk]) => `<tr><td>${t(lbl)} <small class="muted">(${fmtNum(ag[nk])})</small></td><td class="num ${dk === 'd90' && ag[dk] ? 'plus' : ''}">${fmt(ag[dk], false)}</td></tr>`).join('')}
@@ -3631,10 +3743,23 @@
         ${anal.slow.map((c) => `<tr data-open="${esc(c.id)}" style="cursor:pointer"><td><div class="who">${avatar(S.byId.get(c.id) || c, 'av sm')}<span>${esc(c.name)}</span></div></td><td class="num ${c.days >= 60 ? 'minus' : ''}">${fmtNum(c.days)}</td><td class="num plus">${fmt(c.due, false)}</td></tr>`).join('')}
       </tbody></table></div></section>` : ''}
     </div>`;
+    function shortWhen(ts) {
+      if (!ts) return '';
+      const d = new Date(ts), n = new Date(); const sd = d.toDateString() === n.toDateString();
+      const yy = new Date(n); yy.setDate(n.getDate() - 1); const yd = d.toDateString() === yy.toDateString();
+      return sd ? t('today') + ' ' + fmtTime(ts) : yd ? t('yesterday') + ' ' + fmtTime(ts) : fmtDay(ts) + ' ' + fmtTime(ts);
+    }
+    function quickCard(c) {
+      const tag = (c.notes || '').trim();
+      return `<div class="kq-card" data-qdetail="${esc(c.id)}">
+        <span class="av sm anon">${ICON_USER}</span>
+        <div class="kq-info"><b class="kq-amt">${fmtDue(c.due)}</b><small class="muted">${esc(shortWhen(c.created_at))}${tag ? ' · ' + esc(tag) : ''}</small></div>
+        <div class="kq-acts">${can('payment.create') ? `<button type="button" class="dpay" data-qpay="${esc(c.id)}">${t('receive')}</button>` : ''}<button type="button" class="kq-name" data-qname="${esc(c.id)}">${t('add_name_short')}</button></div></div>`;
+    }
     const drawList = () => {
       const box = $('#khList'); if (!box) return;
       const q = S.khata.q.trim().toLowerCase();
-      let list = S.customers.filter((c) => c.due > 0 && c.due >= S.khata.min);
+      let list = S.customers.filter((c) => c.due > 0 && c.due >= S.khata.min && !c.quick);
       if (q) list = list.filter((c) => c.name.toLowerCase().includes(q) || (c.phone || '').includes(q));
       list.sort((a, b) => S.khata.sort === 'name' ? a.name.localeCompare(b.name) : S.khata.sort === 'recent' ? (b.last_visit || 0) - (a.last_visit || 0) : b.due - a.due);
       box.innerHTML = list.length ? list.map((c) => `<div class="kh-card" data-open="${esc(c.id)}">${avatar(c, 'av sm')}
@@ -3649,6 +3774,13 @@
       loadProdPhotos(box);
     };
     drawList();
+    const kq = $('#khQuick');
+    if (kq) {
+      $$('[data-qdetail]', kq).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.qdetail); if (c) quickDetails(c); }));
+      $$('[data-qname]', kq).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.qname); if (c) quickDetails(c); }));
+      $$('[data-qpay]', kq).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.qpay); if (c) paymentDialog(c, c.due); }));
+      const dz = $('#kqDismiss'); if (dz) dz.onclick = () => { try { localStorage.setItem('fl.quickNudgeOff', toDateInput(Date.now())); } catch (e) {} const n = $('#kqNudge'); if (n) n.remove(); };
+    }
     $('#khSearch').addEventListener('input', (e) => { S.khata.q = e.target.value; drawList(); });
     $('#khSort').value = S.khata.sort; $('#khSort').onchange = (e) => { S.khata.sort = e.target.value; drawList(); };
     $('#khMin').addEventListener('input', (e) => { S.khata.min = M.toPaisa(e.target.value) || 0; drawList(); });
@@ -4748,6 +4880,7 @@
       <label class="check"><input type="checkbox" name="greetDue" ${r.greetDue !== false ? 'checked' : ''}> ${t('rec_greet_due')}</label>
       ${can('settings.manage') ? `<label>${t('high_due_setting')}<input name="highdue" inputmode="decimal" value="${highDueThreshold() ? esc(M.toInputString(highDueThreshold())) : ''}" placeholder="${t('high_due_off')}"></label>` : ''}
       ${can('settings.manage') ? `<label>${t('round_off_setting')}<select name="roundto">${[['0', t('round_off_none')], ['100', t('round_nearest', { n: '৳1' })], ['500', t('round_nearest', { n: '৳5' })], ['1000', t('round_nearest', { n: '৳10' })]].map(([v, l]) => `<option value="${v}" ${String((S.settings.counter || {}).roundTo || '0') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
+      ${can('settings.manage') ? `<label>${t('quick_baki_stale_label')}<input name="qbstale" type="number" min="0" max="365" value="${esc(String((S.settings.counter || {}).quickBakiStaleDays == null ? 7 : (S.settings.counter || {}).quickBakiStaleDays))}" placeholder="7"></label>` : ''}
       ${can('settings.manage') && !(S.bio && S.bio.supported) ? `<label>${t('idle_lock')}<input name="idle" type="number" min="0" max="240" value="${S.app.local.idleLockMin || 0}"></label>` : ''}
       <div><button class="primary">${t('save')}</button></div></form>`;
     const f = $('#recForm');
@@ -4758,10 +4891,11 @@
       e.preventDefault();
       const patch = { recognition: { ...r, threshold: +f.threshold.value, mode: f.mode.value, visitGapMin: Math.max(1, +f.gap.value || 2), gapReviewed: true, passSec: Math.max(2, Math.min(600, +f.passSec.value || 10)), summaryAt: f.summaryAt.value || 'off', sound: f.sound.checked, learn: f.learn.checked, engine: f.engine ? f.engine.value : r.engine, greet: f.greet.checked, greetDue: f.greetDue.checked } };
       if (f.idle) patch.idleLockMin = Math.max(0, +f.idle.value || 0);
-      if (f.highdue || f.roundto) {
+      if (f.highdue || f.roundto || f.qbstale) {
         const value = {};
         if (f.highdue) value.highDue = String(String(f.highdue.value).trim() ? M.toPaisa(f.highdue.value) : 0);
         if (f.roundto) value.roundTo = String(f.roundto.value || '0');
+        if (f.qbstale) value.quickBakiStaleDays = String(Math.max(0, Math.min(365, parseInt(f.qbstale.value, 10) || 0)));
         try { S.settings = await call('svc.saveSettings', { key: 'counter', value }, { quiet: true }); } catch (e) {}
       }
       await saveLocal(patch);

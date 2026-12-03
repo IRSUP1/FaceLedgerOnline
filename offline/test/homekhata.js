@@ -81,8 +81,10 @@ async function main() {
   await p.waitForSelector('#dlg[open] .sale-mode');
   must(!!(await p.$('#saleMode [data-m=cash].on')) && await p.$eval('#saleCust', (e) => e.classList.contains('hidden')), 'opens in Cash mode, no customer shown');
   await p.click('#saleMode [data-m=baki]');
-  await p.waitForSelector('.sc-pick');
+  await p.waitForSelector('#scAdd'); // a customer is optional now (Quick Baki); pick one via the link
   must((await p.textContent('#paidLab')) === 'Paid now' && (await p.textContent('#sDueL')) === 'Remaining baki', 'Baki mode: "Paid now" and "Remaining baki"');
+  await p.click('#scAdd');
+  await p.waitForSelector('.sc-pick');
   await p.fill('.sc-pick #scSearch', 'Shirin'); await p.waitForSelector('.sc-item[data-cid]');
   await p.click('.sc-item[data-cid]');
   await p.waitForSelector('.sc-strip');

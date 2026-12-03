@@ -1849,3 +1849,49 @@ dialog#dlg.sheet:not(.closing) .sheet-x{animation:xTo .32s cubic-bezier(.22,1,.3
 [data-theme="dark"] .kh-acts .dpay:hover{background:var(--amber);color:var(--on-amber)}
 /* the reminder "Call" is a big navy button (spec) */
 #rmCall.rm-call,#rmCall.rm-call:hover{background:var(--navy);border-color:var(--navy);color:#fff}
+
+/* ============ 1.11.0: Quick Baki (name/photo-less credit) ============ */
+.kh-quick{margin:2px 0 0;border:1px solid var(--line);border-radius:14px;background:var(--panel);overflow:hidden}
+.kh-quick-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;border-bottom:1px solid var(--line)}
+.kh-quick-h h3{font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:8px}
+.kh-quick-h .kq-n{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--soft);color:var(--ink);font-size:12px;font-weight:700}
+.kh-quick-h .kq-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--amber);color:var(--on-amber);font-size:12px;font-weight:700}
+.kh-quick-h b.plus{font-size:16px;color:var(--amber-2);font-variant-numeric:tabular-nums}
+.kq-nudge{display:flex;align-items:center;gap:10px;padding:10px 14px;background:color-mix(in srgb,var(--amber) 14%,transparent);color:var(--ink);font-size:13px;border-bottom:1px solid var(--line)}
+.kq-nudge span{flex:1}
+.kq-nudge .kq-x{flex:none;width:30px;height:30px;border:none;background:none;color:var(--muted);font-size:20px;line-height:1;border-radius:8px}
+.kq-list{display:flex;flex-direction:column}
+.kq-card{display:flex;align-items:center;gap:10px;padding:11px 14px;border-top:1px solid var(--line);cursor:pointer}
+.kq-list .kq-card:first-child{border-top:none}
+.av.anon{display:inline-flex;align-items:center;justify-content:center;border:2px dashed var(--line);background:transparent;color:var(--muted)}
+.av.anon svg{width:62%;height:62%}
+.kq-info{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.kq-amt{font-size:17px;color:var(--amber-2);font-variant-numeric:tabular-nums}
+.kq-acts{display:flex;gap:6px;flex:none}
+.kq-acts .dpay{min-height:38px;padding:0 12px;border-radius:10px;background:var(--ok);color:#fff;border:none;font-weight:700}
+.kq-acts .kq-name{min-height:38px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);font-weight:600}
+.kh-sub{margin:10px 2px 0;font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:700}
+/* Quick Baki confirm sheet */
+.qb-head{text-align:center;padding:4px 0 10px}
+.qb-head .qb-lab{display:block;color:var(--muted);font-size:13px;font-weight:600}
+.qb-head .qb-amt{font-size:40px;font-weight:800;color:var(--due);font-variant-numeric:tabular-nums;line-height:1.1}
+.qb-quick{border:1.5px solid var(--amber);border-radius:14px;background:color-mix(in srgb,var(--amber) 8%,transparent);padding:12px;display:flex;flex-direction:column;gap:10px}
+.qb-quick-h{display:flex;flex-direction:column;gap:2px}
+.qb-quick-h b{font-size:15px}.qb-quick-h small{color:var(--muted);font-size:12.5px}
+.qb-more{display:flex;gap:8px;margin-top:12px}
+.qb-more .ghost{flex:1;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-weight:600}
+.qb-foot{flex-direction:column;align-items:stretch;gap:8px}
+.qb-foot [data-close]{order:3}
+.qb-save{display:flex;flex-direction:column;align-items:center;gap:3px}
+.qb-save .primary.big{width:100%;min-height:52px;font-size:17px}
+.qb-cap{font-size:12px}
+/* Add-details + picker */
+.qd-sum{display:flex;align-items:center;gap:10px;margin:2px 0 4px}
+.qd-sum .av.anon{width:44px;height:44px}
+.qd-sum-t{display:flex;flex-direction:column}
+.qd-acts{display:flex;gap:8px;margin-top:4px}
+.qd-acts .ghost{flex:1;min-height:46px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-weight:600}
+.pc-list{display:flex;flex-direction:column;gap:4px;max-height:48vh;overflow:auto;margin-top:4px}
+.pc-row{display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);text-align:left}
+.pc-row .pc-nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pc-row em{font-style:normal;color:var(--due);font-weight:700;font-variant-numeric:tabular-nums}

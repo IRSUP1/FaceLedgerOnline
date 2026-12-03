@@ -22,7 +22,10 @@
     customers: {
       appendOnly: false,
       columns: {
-        name: { type: 'text', max: 120, required: true },
+        // Name is optional: a "Quick Baki" customer (quick = 1) is created from a credit sale with no
+        // name or photo. The service layer still requires a name for the normal register/edit flows.
+        name: { type: 'text', max: 120, required: false },
+        quick: { type: 'int' }, // 1 = quick baki, still unidentified (no name/photo/link yet)
         phone: { type: 'text', max: 30 },
         notes: { type: 'text', max: 500 },
         photo: { type: 'text', max: 80000 }, // small JPEG data URL
