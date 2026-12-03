@@ -1617,32 +1617,47 @@ html.kb .fab,body:has(dialog[open]) .fab,body:has(#callSheet) .fab{display:none!
 .nav .sellfab{background:var(--amber);color:var(--on-amber);font-weight:700}
 .nav .sellfab .ni{color:var(--on-amber)}
 .nav .sellfab:hover{background:var(--amber-2);color:var(--on-amber)}
-html.phone .nav .sellfab{background:none;color:var(--amber-2)}
-html.phone .nav .sellfab .ni{width:54px;height:54px;border-radius:50%;background:var(--amber);color:var(--on-amber);box-shadow:0 5px 14px rgba(0,0,0,.28);margin-top:-22px;margin-bottom:1px;align-items:center;justify-content:center}
+html.phone .nav .sellfab{background:none;color:var(--amber-2);position:relative;overflow:visible}
+/* a concave scoop in the bar's top edge: a panel-coloured disc rises above the edge to cradle the FAB */
+html.phone .nav .sellfab::before{content:'';position:absolute;left:50%;top:0;width:74px;height:74px;transform:translate(-50%,-56%);border-radius:50%;background:var(--panel);z-index:0;pointer-events:none}
+html.phone .nav .sellfab .ni{position:relative;z-index:1;width:54px;height:54px;border-radius:50%;background:var(--amber);color:var(--on-amber);box-shadow:0 0 0 3px var(--panel),0 6px 16px rgba(0,0,0,.30);margin-top:-22px;margin-bottom:1px;align-items:center;justify-content:center}
 html.phone .nav .sellfab .ni svg{width:28px;height:28px}
-html.phone .nav .sellfab .nl{color:var(--amber-2);font-weight:700}
-html.phone .nav .sellfab:hover{background:none}
+html.phone .nav .sellfab .nl{position:relative;z-index:1;color:var(--amber-2);font-weight:700}
+html.phone .nav .sellfab:hover,html.phone .nav .sellfab.on:hover,html.phone .nav .sellfab.on{background:none}
 [data-theme="dark"] .nav .sellfab,html.phone[data-theme="dark"] .nav .sellfab .ni{background:var(--amber);color:var(--on-amber)}
 
 /* Home */
 .home{display:flex;flex-direction:column;gap:12px;min-height:0}
-.cam-panel{display:flex;flex-direction:column;gap:0}
-.cam-panel.collapsed{display:none}
-.cam-handle{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:34px;border:none;background:var(--soft);color:var(--muted);border-radius:0 0 12px 12px;font-size:12.5px;font-weight:600}
-.cam-handle i{display:block;width:34px;height:4px;border-radius:2px;background:var(--line);flex:none}
-.cam-slim{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
-.cam-slim.hidden{display:none}
-.cam-slim .cam-dot{width:10px;height:10px;border-radius:50%;background:var(--muted);flex:none}
-.cam-slim .cam-slim-t{display:flex;flex-direction:column;flex:1;min-width:0}
-.cam-slim .cam-slim-t b{font-size:15px}.cam-slim .cam-slim-t small{color:var(--muted);font-size:12.5px}
-.cam-slim i{font-style:normal;font-size:20px;color:var(--muted)}
-.reco-card{position:absolute;left:8px;right:8px;bottom:8px;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:14px;background:rgba(17,17,17,.82);color:#fff;backdrop-filter:blur(4px);z-index:4}
+/* ---------- camera drawer (notification-shade) ---------- */
+.cam-drawer{border:1px solid var(--line);border-radius:16px;background:var(--panel);overflow:hidden}
+.cam-drawer .cd-handle{position:relative;display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:14px 14px 12px;border:none;background:none;touch-action:none;cursor:grab}
+.cam-drawer .cd-grab{position:absolute;top:6px;left:50%;transform:translateX(-50%);width:36px;height:4px;border-radius:2px;background:var(--line)}
+.cam-drawer .cd-dot{width:10px;height:10px;border-radius:50%;background:var(--muted);flex:none;transition:background .28s ease-out}
+.cam-drawer.on .cd-dot{background:var(--ok)}
+.cam-drawer .cd-status{display:flex;flex-direction:column;flex:1;min-width:0}
+.cam-drawer .cd-title{font-size:15px}.cam-drawer .cd-sub{color:var(--muted);font-size:12.5px}
+.cam-drawer .cd-sub:empty{display:none}
+.cam-drawer .cd-switch{position:relative;flex:none;width:46px;height:28px;border-radius:999px;background:var(--line);border:none;padding:0;transition:background .28s ease-out;cursor:pointer}
+.cam-drawer.on .cd-switch{background:var(--amber)}
+.cam-drawer .cd-knob{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:left .28s ease-out}
+.cam-drawer.on .cd-knob{left:21px}
+.cam-drawer .cd-body{max-height:0;opacity:0;overflow:hidden;transition:max-height .28s ease-out,opacity .28s ease-out}
+.cam-drawer.on .cd-body{max-height:80vh;opacity:1}
+.cam-drawer.cd-dragging .cd-body{transition:none}
+.cam-drawer .cd-body .cams-wrap{margin:0 12px}
+.cam-drawer .cd-foot{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:42px;border:none;background:none;color:var(--muted);font-size:13px;font-weight:600;margin-top:4px}
+.cam-drawer .cd-foot i{font-style:normal;font-size:16px;line-height:1}
+.cam-drawer .cd-hint{display:flex;align-items:center;justify-content:center;gap:6px;color:var(--muted);font-size:12.5px;padding:0 0 11px}
+.cam-drawer .cd-hint i{font-style:normal;font-size:16px;line-height:1}
+.cam-drawer.on .cd-hint{display:none}
+/* recognised customer card, below the drawer */
+.reco-card{display:flex;align-items:center;gap:10px;margin-top:2px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
 .reco-card.hidden{display:none}
 .reco-card .av{width:44px;height:44px;flex:none}
 .reco-card .rc-info{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
 .reco-card .rc-info b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.reco-card .rc-info .plus{color:#ffb4b4;font-weight:700}.reco-card .rc-info .muted{color:#cfd6de}
-.reco-card .rc-sell{flex:none;min-height:40px;padding:0 16px;border-radius:10px}
+.reco-card .rc-info .plus{color:var(--due);font-weight:700}.reco-card .rc-info .muted{color:var(--muted)}
+.reco-card .rc-sell{flex:none;min-height:40px;padding:0 16px;border-radius:10px;background:var(--amber);color:var(--on-amber);border:none;font-weight:700}
 /* today summary */
 .today-sum{display:flex;flex-direction:column;gap:10px}
 .ts-hero{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:2px}
@@ -1744,8 +1759,8 @@ html.phone .nav .sellfab:hover{background:none}
 [data-theme="dark"] .spd-b.best i{background:var(--amber)}
 [data-theme="dark"] .txr .cash-av,[data-theme="dark"] .txtag.paid{background:var(--sel-soft);color:var(--amber)}
 [data-theme="dark"] .home-actions .outline{border-color:var(--line);color:var(--ink)}
-html.phone .cam-panel .cam-handle{order:2}
-html.phone .cam-panel .cams-empty{order:1}
+html.phone .cam-drawer{order:0}
+html.phone .reco-card{order:0}
 
 /* ---- 1.9.1: Reports polish ---- */
 /* period chips scroll with a soft fade on the right */

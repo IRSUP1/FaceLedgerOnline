@@ -1740,22 +1740,51 @@
   function setHomeCam(on) {
     S.homeCamOff = !on;
     try { localStorage.setItem(HOMECAM_KEY, on ? 'on' : 'off'); } catch (e) { /* private mode */ }
-    const panel = $('#camPanel'), slim = $('#camSlim');
-    if (panel) panel.classList.toggle('collapsed', !on);
-    if (slim) slim.classList.toggle('hidden', on);
+    const dr = $('#camDrawer');
+    if (dr) {
+      dr.classList.remove('cd-dragging'); dr.classList.toggle('on', on);
+      const sw = $('#cdSwitch'); if (sw) sw.setAttribute('aria-checked', on ? 'true' : 'false');
+      const ti = $('#cdTitle'); if (ti) ti.textContent = t(on ? 'cam_on_reco' : 'cam_is_off');
+      const sub = $('#cdSub'); if (sub) sub.textContent = on ? '' : t('pull_down_reco');
+      const h = $('#cdHandle'); if (h) h.setAttribute('aria-label', t(on ? 'pull_up_off' : 'pull_down_reco'));
+      const b = $('#cdBody'); if (b) { b.style.maxHeight = ''; b.style.opacity = ''; }
+    }
     applyCameras();
     if (on) { if (vision && vision.ready && (!S.app.locked || keepWatching())) { reloadFaces(); vision.start(); } }
     else { hideReco(); if (vision) vision.stop(); }
   }
-  // a short vertical swipe fires `cb` (dir 'up' or 'down'); taps still work via onclick
-  function swipeToggle(el, dir, cb) {
-    if (!el) return;
-    let y0 = null;
-    el.addEventListener('touchstart', (e) => { y0 = e.touches[0].clientY; }, { passive: true });
-    el.addEventListener('touchend', (e) => {
-      if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null;
-      if (dir === 'up' && dy < -45) cb(); if (dir === 'down' && dy > 45) cb();
-    }, { passive: true });
+  // drag the camera drawer open/close, following the finger, with a spring settle on release
+  function attachCamDrag(handle) {
+    if (!handle) return;
+    const drawer = () => $('#camDrawer'), body = () => $('#cdBody');
+    let y0 = null, full = 0, startOn = false, moved = false;
+    const begin = (y) => {
+      const b = body(); if (!b) return;
+      y0 = y; moved = false; startOn = !homeCamOff();
+      b.style.maxHeight = 'none'; full = b.scrollHeight || 1; b.style.maxHeight = startOn ? full + 'px' : '0px';
+      drawer().classList.add('cd-dragging');
+    };
+    const move = (y) => {
+      if (y0 == null) return; const dy = y - y0; if (Math.abs(dy) > 4) moved = true;
+      const h = Math.max(0, Math.min(full, (startOn ? full : 0) + dy));
+      const b = body(); b.style.maxHeight = h + 'px'; b.style.opacity = (h / full).toFixed(2);
+    };
+    const end = (y) => {
+      if (y0 == null) return; const dy = (y == null ? 0 : y - y0); const d = drawer();
+      y0 = null; d.classList.remove('cd-dragging');
+      const b = body(); b.style.maxHeight = ''; b.style.opacity = '';
+      if (!moved) return; // a tap, not a drag: the switch handles taps
+      setHomeCam(startOn ? !(dy < -40) : dy > 40);
+    };
+    handle.addEventListener('touchstart', (e) => begin(e.touches[0].clientY), { passive: true });
+    handle.addEventListener('touchmove', (e) => move(e.touches[0].clientY), { passive: true });
+    handle.addEventListener('touchend', (e) => end(e.changedTouches[0].clientY), { passive: true });
+    handle.addEventListener('mousedown', (e) => {
+      if (e.target.closest('#cdSwitch')) return; // let the switch handle its own click
+      begin(e.clientY);
+      const mm = (ev) => move(ev.clientY), mu = (ev) => { end(ev.clientY); window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };
+      window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
+    });
   }
   // the recognised-customer card over the live feed: avatar, name, baki now, and a one-tap Sell
   function showReco(c) {
@@ -1872,19 +1901,27 @@
     const expanded = !homeCamOff();
     $('#v-counter').innerHTML = `<div class="counter-grid">
       <div class="counter-left home">
-        <section class="cam-panel${expanded ? '' : ' collapsed'}" id="camPanel">
-          <div class="cams-wrap">
-            <div class="cam-grid" id="camGrid" data-n="1"></div>
-            <div class="rec-bar hidden" id="recBar"></div>
-            <div class="cams-empty" id="camsEmpty"><b>${t('cam_off')}</b><span>${t(PHONE ? 'cam_off_hint_phone' : 'cam_off_hint')}</span>${can('cameras.manage') ? `<div class="row-btns">${PHONE ? `<button class="primary" id="usePhoneCam">${t('cam_use_phone')}</button>` : ''}<button id="goCams">${t(PHONE ? 'cam_add_wifi_short' : 'set_cameras')}</button>${NATIVE ? `<button id="qrPhotoCam" title="${t('cam_qr_photo')}">🖼 ${t('cam_qr_photo_short')}</button>` : ''}</div>` : ''}</div>
-            <div class="vision-msg hidden" id="visionMsg"></div>
-            <div class="unknown-bar hidden" id="unkBar"><img id="unkImg" alt=""><div class="t">${t('new_face')}</div>
-              <button class="primary" id="unkReg">${t('register')}</button><button class="ghost" id="unkDis">${t('dismiss')}</button></div>
-            <div class="reco-card hidden" id="recoCard"></div>
+        <section class="cam-drawer${expanded ? ' on' : ''}" id="camDrawer">
+          <button type="button" class="cd-handle" id="cdHandle" aria-label="${t(expanded ? 'pull_up_off' : 'pull_down_reco')}">
+            <span class="cd-grab"></span>
+            <span class="cd-dot"></span>
+            <span class="cd-status"><b class="cd-title" id="cdTitle">${t(expanded ? 'cam_on_reco' : 'cam_is_off')}</b><small class="cd-sub" id="cdSub">${expanded ? '' : t('pull_down_reco')}</small></span>
+            <span class="cd-switch" id="cdSwitch" role="switch" aria-checked="${expanded ? 'true' : 'false'}"><span class="cd-knob"></span></span>
+          </button>
+          <div class="cd-body" id="cdBody">
+            <div class="cams-wrap">
+              <div class="cam-grid" id="camGrid" data-n="1"></div>
+              <div class="rec-bar hidden" id="recBar"></div>
+              <div class="cams-empty" id="camsEmpty"><b>${t('cam_off')}</b><span>${t(PHONE ? 'cam_off_hint_phone' : 'cam_off_hint')}</span>${can('cameras.manage') ? `<div class="row-btns">${PHONE ? `<button class="primary" id="usePhoneCam">${t('cam_use_phone')}</button>` : ''}<button id="goCams">${t(PHONE ? 'cam_add_wifi_short' : 'set_cameras')}</button>${NATIVE ? `<button id="qrPhotoCam" title="${t('cam_qr_photo')}">🖼 ${t('cam_qr_photo_short')}</button>` : ''}</div>` : ''}</div>
+              <div class="vision-msg hidden" id="visionMsg"></div>
+              <div class="unknown-bar hidden" id="unkBar"><img id="unkImg" alt=""><div class="t">${t('new_face')}</div>
+                <button class="primary" id="unkReg">${t('register')}</button><button class="ghost" id="unkDis">${t('dismiss')}</button></div>
+            </div>
+            <button type="button" class="cd-foot" id="cdFoot"><i>⌃</i> ${t('pull_up_off')}</button>
           </div>
-          <button type="button" class="cam-handle" id="camHandle" aria-label="${t('swipe_up_off')}"><i></i><span>${t('swipe_up_off')}</span></button>
+          <div class="cd-hint" id="cdHint"><i>⌄</i> ${t('pull_down')}</div>
         </section>
-        <button type="button" class="cam-slim${expanded ? ' hidden' : ''}" id="camSlim"><span class="cam-dot"></span><span class="cam-slim-t"><b>${t('cam_is_off')}</b><small>${t('pull_down_reco')}</small></span><i>⌄</i></button>
+        <div class="reco-card hidden" id="recoCard"></div>
         <section class="today-sum" id="todaySum"></section>
         <div class="home-actions">
           ${can('sale.create') ? `<button type="button" class="primary big" id="homeSell"><span class="ni">${NAV_ICONS.sell}</span>${t('new_sale')}</button>` : ''}
@@ -1897,12 +1934,11 @@
       </div>
       <aside class="panel detail" id="detail-counter"></aside>
     </div>`;
-    // the live camera panel: swipe up (or tap the handle) to release the camera; pull down the slim bar to turn recognition on
-    const setCam = (on) => setHomeCam(on);
-    $('#camHandle').onclick = () => setCam(false);
-    $('#camSlim').onclick = () => setCam(true);
-    swipeToggle($('#camPanel'), 'up', () => setCam(false));
-    swipeToggle($('#camSlim'), 'down', () => setCam(true));
+    // the camera drawer (notification-shade style): drag the handle to open/close, or tap the switch
+    attachCamDrag($('#cdHandle'));
+    $('#cdSwitch').onclick = (e) => { e.stopPropagation(); setHomeCam(homeCamOff()); };
+    $('#cdHint').onclick = () => setHomeCam(true);
+    $('#cdFoot').onclick = () => setHomeCam(false);
     const hs = $('#homeSell'); if (hs) hs.onclick = () => startSell();
     const hr = $('#homeReceive'); if (hr) hr.onclick = receiveBakiDialog;
     $('#seeAllTx').onclick = entriesDialog;

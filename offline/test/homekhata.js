@@ -63,16 +63,17 @@ async function main() {
   must(tiles.join() === 'Cash in=৳ 120,Baki given=৳ 0,Collected=৳ 0', 'three tiles: Cash in / Baki given / Collected — ' + tiles.join(' '));
   must(!!(await p.$('#homeSell')) && !!(await p.$('#homeReceive')), 'New sale + Receive baki actions');
   must((await p.$$eval('#todayTx .txr', (r) => r.length)) === 1 && !!(await p.$('#todayTx .txtag.cash')), 'Today’s entries shows the cash sale, tagged Cash');
-  must(await p.$eval('#camPanel', (e) => e.classList.contains('collapsed')) && !(await p.$eval('#camSlim', (e) => e.classList.contains('hidden'))), 'the camera starts collapsed, with the "Camera is off" slim bar');
+  must(await p.$eval('#camDrawer', (e) => !e.classList.contains('on')) && /Camera is off/.test(await p.textContent('#cdTitle')), 'the camera starts off, with the "Camera is off" drawer closed');
   await fits('Home', '.home *');
   await shot('hk-01-home');
 
-  step('the camera turns on when pulled down and the choice is remembered');
-  await p.click('#camSlim');
-  await p.waitForFunction(() => { const e = document.querySelector('#camPanel'); return e && !e.classList.contains('collapsed'); }, null, { timeout: 8000 });
+  step('the camera drawer turns on from the switch and the choice is remembered');
+  await p.click('#cdSwitch');
+  await p.waitForFunction(() => { const e = document.querySelector('#camDrawer'); return e && e.classList.contains('on'); }, null, { timeout: 8000 });
   must(await p.evaluate(() => localStorage.getItem('fl.homeCam') === 'on'), 'turning it on is saved per device');
-  await p.click('#camHandle');
-  await p.waitForFunction(() => document.querySelector('#camPanel').classList.contains('collapsed'));
+  must(/Camera on/.test(await p.textContent('#cdTitle')) && await p.$eval('#cdSwitch', (e) => e.getAttribute('aria-checked') === 'true'), 'the drawer shows "Camera on" with the switch on');
+  await p.click('#cdFoot');
+  await p.waitForFunction(() => !document.querySelector('#camDrawer').classList.contains('on'));
   must(await p.evaluate(() => localStorage.getItem('fl.homeCam') === 'off'), 'and turning it off again is saved');
 
   step('Sell: Cash is the default; a partly-paid Baki sale leaves the right remaining baki');
