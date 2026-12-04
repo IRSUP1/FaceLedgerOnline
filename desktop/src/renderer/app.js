@@ -3233,7 +3233,12 @@
         // ---- the camera, inside the sheet: barcodes and product photos, one after another ----
         const camBox = $('#sellCam'), camSug = $('#camSug'), camBtn = $('#camBtn');
         let camOn = false, cam = null;
-        const camSugClear = () => { camSug.classList.add('hidden'); camSug.innerHTML = ''; if (cam) cam.unsure = null; };
+        const camHint = (txt, unsure) => { const h = camBox.querySelector('.sc-hint'); if (h) { h.textContent = txt; h.classList.toggle('unsure', !!unsure); } };
+        const camSugClear = () => { camSug.classList.add('hidden'); camSug.innerHTML = ''; if (cam) { cam.unsure = null; camHint(t('cam_hint')); } };
+        // a chip cut off at the right edge: a fade + "›" says "scroll for more"
+        const chipCue = () => { const row = camSug.querySelector('.cs-chips'); if (!row) return; camSug.classList.toggle('more', row.scrollWidth - row.scrollLeft - row.clientWidth > 4); };
+        // two or three chips that nearly fit: tighter padding first, so all of them show whole
+        const chipFit = () => { const row = camSug.querySelector('.cs-chips'); if (!row) return; camSug.classList.remove('tight'); if (row.children.length <= 3 && row.scrollWidth > row.clientWidth) camSug.classList.add('tight'); chipCue(); };
         const beep = () => {
           try { if (navigator.vibrate) navigator.vibrate(35); } catch (e) { /* no vibration */ }
           try { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; const ac = S.beepCtx || (S.beepCtx = new A()); const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 1320; g.gain.setValueAtTime(0.0001, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.06, ac.currentTime + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.09); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.1); } catch (e) { /* no sound */ }
@@ -3252,8 +3257,11 @@
           if (!list.length) { camSugClear(); return; }
           cam.unsure = list.map((p) => p.id).join(',');
           camSug.classList.remove('hidden');
-          camSug.innerHTML = `<div class="cs-q">${t('cam_not_sure')}</div><div class="cs-chips">${list.map((p) => `<button type="button" class="cs-chip" data-id="${esc(p.id)}">${prodPic(p, p.name, 'qs')}<span>${esc(p.name)}</span><b>${fmt(p.price || 0)}</b></button>`).join('')}</div>`;
+          camSug.innerHTML = `<div class="cs-chips" role="group" aria-label="${t('cam_not_sure')}">${list.map((p) => `<button type="button" class="cs-chip" data-id="${esc(p.id)}">${prodPic(p, p.name, 'qs')}<span class="cs-nm">${esc(p.name)}</span><b>${fmt(p.price || 0)}</b></button>`).join('')}</div><span class="cs-more" aria-hidden="true">›</span>`;
+          camHint(t('cam_not_sure'), true);
           loadProdPhotos(camSug);
+          camSug.querySelector('.cs-chips').addEventListener('scroll', chipCue, { passive: true });
+          chipFit(); requestAnimationFrame(chipFit);
           camSug.querySelectorAll('.cs-chip').forEach((b) => (b.onclick = () => {
             const p = byPid(b.dataset.id); if (!p || !cam) return;
             const look = cam.look;
@@ -3396,7 +3404,7 @@
           if (preset.paid != null && !(cash && !preset.paid)) { paidTouched = true; f.paid.value = M.toInputString(preset.paid); }
         }
         drawCart(); draw(); recalc();
-        window.__flSell = { cart: () => cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, pid: l.pid, oneOff: l.oneOff })), camOn: () => !!cam }; // (tests)
+        window.__flSell = { cart: () => cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, pid: l.pid, oneOff: l.oneOff })), camOn: () => !!cam, chips: (names) => cam && camChips(names.map((n) => (S.catalog || []).find((x) => x.name === n)).filter(Boolean)) }; // (tests)
       },
       async onSubmit(f) {
         const its = cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, productId: l.pid || undefined, oneOff: l.oneOff || undefined }));

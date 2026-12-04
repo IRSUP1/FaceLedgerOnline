@@ -2283,3 +2283,41 @@ dialog#dlg.sheet.morph .sheet-head{flex:none}
 [data-theme="dark"] .camb{color:#fff}
 [data-theme="dark"] .camb.on{background:var(--amber);color:var(--on-amber)}
 [data-theme="dark"] .sc-done{background:#fff;color:var(--navy)}
+/* ===== b034 camera layout: nothing tappable under the dock; shorter viewfinder; crisp one-line chips ===== */
+/* the sheet's content ends 12px above the dock (the dock no longer floats over it) */
+dialog#dlg.sheet.morph .sell-body{padding-bottom:calc(var(--dock-h,220px) + 12px)!important}
+html.kb-open dialog#dlg.sheet.morph .sell-body{padding-bottom:8px!important}
+dialog#dlg.sheet.morph .sell-dock::before{content:none;display:none}
+/* the only fade left is on the scrolling cart list, at its own bottom edge */
+dialog#dlg.sheet.morph .cart-wrap{flex:1 1 0;min-height:136px;padding-bottom:16px;-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 16px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 16px),transparent)}
+html.kb-open dialog#dlg.sheet.morph .cart-wrap{min-height:0}
+/* search + camera + chips may give up height (the viewfinder shrinks first), the cart keeps two rows */
+dialog#dlg.sheet.morph .sell-stick{flex:0 1 auto;min-height:0}
+.sell-cam{height:32vh;height:32dvh;max-height:300px;min-height:150px}
+dialog#dlg.sheet.morph .sell-cam{height:auto;flex:0 1 32dvh;max-height:min(32dvh,300px);min-height:150px}
+.sc-frame{height:72%}
+.sc-hint.unsure{background:var(--amber);color:var(--on-amber)}
+/* suggestion chips: solid, full-opacity, one line, 48px; the row scrolls sideways */
+.cam-sug{position:relative;flex:none;display:block;gap:0}
+.cam-sug.hidden{display:none}
+.cs-chips{display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;padding:0;scrollbar-width:none;-ms-overflow-style:none}
+.cs-chips::-webkit-scrollbar{display:none}
+.cs-chip{flex:0 1 auto;min-width:118px;max-width:72vw;height:48px;min-height:48px;display:flex;align-items:center;gap:8px;padding:0 12px 0 5px;border-radius:999px;border:1.5px solid var(--amber);background:#fff;color:#1a2230;opacity:1;font-weight:600;font-size:14px;white-space:nowrap;box-shadow:none}
+[data-theme="dark"] .cs-chip{background:var(--panel);color:var(--ink)}
+.cs-chip .pph,.cs-chip .pimg{width:36px;height:36px;border-radius:50%;margin:0;flex:none;font-size:15px;opacity:1}
+.cs-chip .cs-nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cs-chip b{flex:none;font-weight:800;color:inherit}
+.cs-more{display:none}
+.cam-sug.more .cs-more{display:flex;position:absolute;right:0;top:0;bottom:0;width:40px;align-items:center;justify-content:flex-end;padding-right:4px;font-size:24px;font-weight:700;color:var(--navy);pointer-events:none;background:linear-gradient(to right,color-mix(in srgb,var(--panel) 0%,transparent),var(--panel) 70%)}
+[data-theme="dark"] .cam-sug.more .cs-more{color:var(--amber)}
+.ci-in{box-sizing:border-box;min-height:56px;padding:5px 8px}
+.ci-each{min-height:22px;padding:1px 0}
+dialog#dlg.sheet.morph .cart-wrap{min-height:160px}
+#rows .ci-each{min-height:26px;height:auto;padding:2px 0}
+#rows .ci-qty{min-height:38px;height:38px}
+#rows .ci-step .stp{min-height:38px;height:38px}
+.cs-chip{flex:0 0 auto;min-width:0}
+.cam-sug.tight .cs-chips{gap:6px}
+.cam-sug.tight .cs-chip{padding:0 8px 0 4px;gap:6px;font-size:13.5px}
+.cam-sug.tight .cs-chip .pph,.cam-sug.tight .cs-chip .pimg{width:34px;height:34px}
+dialog#dlg.sheet.morph .cart-wrap{padding-top:10px;-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 10px,#000 calc(100% - 16px),transparent);mask-image:linear-gradient(to bottom,transparent 0,#000 10px,#000 calc(100% - 16px),transparent)}

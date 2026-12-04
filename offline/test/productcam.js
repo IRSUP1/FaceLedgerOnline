@@ -242,7 +242,7 @@ async function main() {
   await p.evaluate(() => window.__pack('tea', 3));
   await p.waitForFunction(() => window.__flSell.cart().some((l) => l.name.startsWith('Taza')) || !document.querySelector('#camSug').classList.contains('hidden'), null, { timeout: 60000 });
   if (!(await rows()).some((x) => x.startsWith('Taza'))) {
-    must(/Not sure\? Tap the right one/.test(await p.textContent('#camSug')), 'not sure: "Not sure? Tap the right one" with likely products');
+    must((/Not sure\? Tap the right one/.test(await p.textContent('#sellCam .sc-hint')) && !!(await p.$('#camSug:not(.hidden) .cs-chip'))), 'not sure: "Not sure? Tap the right one" with likely products');
     await shot('pcam-03b-unsure');
     await p.click('#camSug .cs-chip:has-text("Taza")');
   } else ok('the tea is known well enough to be added by itself');
@@ -251,7 +251,7 @@ async function main() {
   await p.waitForTimeout(3000);
   const unknown = await camDecision();
   must((await rows()).length === 2, `a pack never shown is not added by itself (the camera says "${unknown}")`);
-  must(unknown === 'none' || /Not sure\? Tap the right one/.test(await p.textContent('#camSug')), 'when it only looks like something the shop has, it asks: "Not sure? Tap the right one"');
+  must(unknown === 'none' || (/Not sure\? Tap the right one/.test(await p.textContent('#sellCam .sc-hint')) && !!(await p.$('#camSug:not(.hidden) .cs-chip'))), 'when it only looks like something the shop has, it asks: "Not sure? Tap the right one"');
   await shot('pcam-06-unknown');
   await camClose();
   await p.waitForTimeout(300);

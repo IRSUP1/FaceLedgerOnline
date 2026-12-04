@@ -167,13 +167,13 @@ async function main() {
   must((await qtyOf('Noodles')) === 1, 'Undo after the swipe brings it back');
   await shot('sell-04-cart');
 
-  step('camera: inside the sheet (~40%), point → +1 with "✓ Added … · Undo", no double add');
+  step('camera: inside the sheet, point → +1 with "✓ Added … · Undo", no double add');
   await p.evaluate(() => { window.__flSellCode = ''; });
   await p.tap('#camBtn');
   await p.waitForSelector('#sellCam:not(.hidden) .sc-done');
   await p.waitForFunction(() => !document.querySelector('#sellCam .sc-busy'), null, { timeout: 8000 });
   const camH = await p.$eval('#sellCam', (e) => e.getBoundingClientRect().height / innerHeight);
-  must(camH > 0.33 && camH < 0.45, 'viewfinder in the sheet, ' + Math.round(camH * 100) + '% of the height');
+  must(camH > 0.18 && camH <= 0.325, 'viewfinder in the sheet (max 32%), ' + Math.round(camH * 100) + '% of the height');
   must(!(await p.$('dialog.scan-dlg')) && !(await p.$('dialog.see-dlg')), 'no separate full-screen camera');
   must(await p.evaluate(() => window.__flSell.camOn()) && (await p.$eval('#camBtn', (b) => b.classList.contains('on'))), 'the camera button shows it is on');
   const lux0 = await qtyOf('Lux soap');
@@ -196,6 +196,50 @@ async function main() {
   await p.tap('#sellBar .sb-undo');
   must(!(await qtyOf('Sugar 1kg')), 'Undo takes back just that one add');
   must((await clearOfDock('#sellCam .sc-done, #camBtn, #scan')).length === 0, 'camera controls are clear of the dock');
+
+  step('camera layout at 720×1600: shorter viewfinder, crisp chips clear of the dock, 2+ cart rows visible');
+  const layout = () => p.evaluate(() => {
+    const R = (e) => e.getBoundingClientRect(), dock = R(document.querySelector('#dlg .sell-dock'));
+    const camR = R(document.querySelector('#sellCam')), sug = document.querySelector('#camSug');
+    const rowEl = document.querySelector('#camSug .cs-chips'), rowR = rowEl ? R(rowEl).right : innerWidth;
+    const chips = [...document.querySelectorAll('#camSug .cs-chip')].map((c) => { const r = R(c), cs = getComputedStyle(c), x = Math.min(r.right - 6, innerWidth - 8), ys = [r.top + 4, r.top + r.height / 2, r.bottom - 4];
+      return { h: Math.round(r.height), bottom: r.bottom, bg: cs.backgroundColor, op: cs.opacity, lines: Math.round(c.querySelector('.cs-nm').getBoundingClientRect().height / parseFloat(getComputedStyle(c).lineHeight || 18)), covered: ys.some((y) => [r.left + r.height / 2, (r.left + Math.min(r.right, rowR)) / 2].filter((x) => x < rowR - 44).some((x) => { const e = document.elementFromPoint(x, y); return !(e && c.contains(e)); })) }; });
+    const w = document.querySelector('#cartWrap'); w.scrollTop = 0; const wr = R(w), clear = Math.min(wr.bottom - 16, dock.top);
+    const last = document.querySelector('#rows .ci:last-child'); if (last) w.scrollTop = Math.max(0, R(last).bottom - clear); // the newest row at the bottom, as after an add
+    const rows = [...document.querySelectorAll('#rows .ci')].filter((r) => { const b = R(r); return b.top >= wr.top - 1 && b.bottom <= clear + 1; }).length;
+    const ancestorsOpaque = (() => { let e = document.querySelector('#camSug'), o = 1; while (e && e !== document.body) { o *= +getComputedStyle(e).opacity; e = e.parentElement; } return o; })();
+    return { vh: innerHeight, camH: Math.round(camR.height), camFrac: camR.height / innerHeight, done: R(document.querySelector('#sellCam .sc-done')).bottom <= camR.bottom, hint: R(document.querySelector('#sellCam .sc-hint')).bottom <= camR.bottom + 1, sugShown: getComputedStyle(sug).display !== 'none', chips, gapToDock: chips.length ? Math.round(dock.top - Math.max(...chips.map((c) => c.bottom))) : null, rowsVisible: rows, more: sug.classList.contains('more'), ancestorsOpaque, dockBefore: getComputedStyle(document.querySelector('#dlg .sell-dock'), '::before').content };
+  });
+  let L0 = await layout();
+  must(L0.camFrac <= 0.325 && L0.camH >= 150, `viewfinder ${L0.camH}px = ${Math.round(L0.camFrac * 100)}% of the screen (max 32%)`);
+  must(L0.done && L0.hint, '"Done" and the hint stay inside the viewfinder');
+  must(!L0.sugShown, 'no suggestions → no suggestion row (no gap)');
+  must(L0.rowsVisible >= 2, `${L0.rowsVisible} cart rows fully visible above the dock`);
+  await p.evaluate(() => window.__flSell.chips(['Biscuit', 'Egg']));
+  let L1 = await layout();
+  must(L1.sugShown && L1.chips.length === 2 && L1.chips.every((c) => c.h === 48 && c.bg === 'rgb(255, 255, 255)' && c.op === '1' && !c.covered), 'chips: 48px, solid white, full opacity, nothing over them');
+  must(L1.ancestorsOpaque === 1 && L1.dockBefore === 'none', 'no fade or transparency on or over the chip row');
+  must(L1.gapToDock >= 12, `${L1.gapToDock}px clear between the chips and the dock`);
+  must(!L1.more, 'two short chips fit without scrolling');
+  must(L1.rowsVisible >= 2, `with chips showing, ${L1.rowsVisible} cart rows still fully visible above the dock`);
+  must(/Not sure\? Tap the right one/.test(await p.textContent('#sellCam .sc-hint')), '"Not sure? Tap the right one" shows in the viewfinder');
+  await shot('sell-05b-camera-chips');
+  await p.evaluate(() => window.__flSell.chips(['Egg', 'Red lentils', 'চা পাতা']));
+  L1 = await layout();
+  must(L1.chips.length === 3 && (L1.more || await p.$eval('#camSug .cs-chips', (r) => r.scrollWidth <= r.clientWidth)), 'three chips: all whole, or a "›" cue for the cut-off one' + (L1.more ? ' (cue shown)' : ' (all fit)'));
+  must(await p.$$eval('#camSug .cs-nm', (n) => n.every((e) => e.scrollWidth <= e.clientWidth)), 'no chip name is cut');
+  await p.evaluate(() => window.__flSell.chips(['Soybean oil 1L', 'Red lentils', 'চা পাতা']));
+  L1 = await layout();
+  must(L1.more, 'chips that cannot all fit: a "›" fade at the right edge says "scroll for more"');
+  must(L1.chips.every((c) => c.h === 48 && !c.covered), 'all chips still 48px and uncovered');
+  await shot('sell-05c-camera-chips-more');
+  await p.$eval('#camSug .cs-chips', (r) => { r.scrollLeft = r.scrollWidth; }); await p.waitForTimeout(100);
+  must(!(await layout()).more, 'scrolled to the end → the cue goes away');
+  await p.evaluate(() => { document.documentElement.dataset.theme = 'dark'; }); await p.waitForTimeout(100);
+  await shot('sell-05d-camera-chips-dark');
+  await p.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await p.tap('#camSug .cs-chip');
+  must(!(await layout()).sugShown, 'after a tap the suggestion row goes away');
 
   step('camera: an unknown barcode → "New product? Add name + price", saved with the code');
   await p.evaluate(() => { window.__flSellCode = '7770001112223'; });
