@@ -244,7 +244,7 @@ async function main() {
   step('camera: an unknown barcode → "New product? Add name + price", saved with the code');
   await p.evaluate(() => { window.__flSellCode = '7770001112223'; });
   await p.waitForSelector('#nwBox #nwName', { timeout: 4000 });
-  must(/New product\? Add name \+ price/.test(await p.textContent('#nwBox')) && /7770001112223/.test(await p.textContent('#nwBox')), 'asks for name + price, shows the code');
+  must(/New product\? Add it/.test(await p.textContent("#nwBox")) && /7770001112223/.test(await p.textContent('#nwBox')), 'asks for name + price, shows the code');
   await p.fill('#nwName', 'Mango juice'); await p.fill('#nwPrice', '30'); await p.tap('#nwOk');
   await p.waitForFunction(() => window.__flSell.cart().some((l) => l.name === 'Mango juice'));
   must(await p.evaluate(async () => (await window.fl.call('svc.listProducts')).some((x) => x.name === 'Mango juice' && x.barcode === '7770001112223')), 'saved to Products with that barcode');

@@ -1222,6 +1222,238 @@
     return out;
   }
 
+  // ---------- Scan product: one camera session fills the Add product form ----------
+  /** Ask once, with the reason, before the phone's own camera question. false = not now (fill by hand). */
+  async function cameraReason() {
+    try { if (localStorage.getItem('fl.camWhy') === '1') return true; } catch (e) { return true; }
+    const d = document.createElement('dialog');
+    d.className = 'camwhy-dlg';
+    d.innerHTML = `<div class="cw-ic">${ICON.camera}</div><h3>${t('cam_why_title')}</h3><p>${t('cam_why')}</p>
+      <div class="cw-acts"><button type="button" class="ghost cw-no">${t('not_now')}</button><button type="button" class="primary cw-ok">${t('cam_allow')}</button></div>`;
+    document.body.appendChild(d); d.showModal();
+    const ok = await new Promise((r) => { d.querySelector('.cw-ok').onclick = () => r(true); d.querySelector('.cw-no').onclick = () => r(false); d.addEventListener('cancel', (e) => { e.preventDefault(); r(false); }); });
+    d.close(); d.remove();
+    if (ok) try { localStorage.setItem('fl.camWhy', '1'); } catch (e) { /* private mode */ }
+    return ok;
+  }
+
+  /** How sharp a picture is (variance of the Laplacian on a small grey copy): picks the best photo. */
+  function sharpness(src) {
+    const w = 160, h = Math.max(1, Math.round(160 * src.height / src.width));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data, Y = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) Y[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+    let s = 0, s2 = 0, n = 0;
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x, l = 4 * Y[i] - Y[i - 1] - Y[i + 1] - Y[i - w] - Y[i + w];
+      s += l; s2 += l * l; n++;
+    }
+    return n ? s2 / n - (s / n) ** 2 : 0;
+  }
+  /** The product photo: cropped to the product (where the picture has detail), ≤ 640 px JPEG. */
+  function productPhoto(src) {
+    const w = 120, h = Math.max(1, Math.round(120 * src.height / src.width));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data, Y = (x, y) => { const i = (y * w + x) * 4; return 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; };
+    const col = new Float32Array(w), row = new Float32Array(h);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const e = Math.abs(Y(x + 1, y) - Y(x - 1, y)) + Math.abs(Y(x, y + 1) - Y(x, y - 1)); col[x] += e; row[y] += e; }
+    const span = (a) => { const mx = Math.max(...a), lim = mx * 0.22; let lo = 0, hi = a.length - 1; while (lo < hi && a[lo] < lim) lo++; while (hi > lo && a[hi] < lim) hi--; return [lo, hi]; };
+    let [x0, x1] = span(col), [y0, y1] = span(row);
+    if ((x1 - x0) * (y1 - y0) < w * h * 0.25) { x0 = 0; y0 = 0; x1 = w - 1; y1 = h - 1; } // nothing clear: keep the square
+    const k = src.width / w, m = 0.05;
+    const sx = Math.max(0, (x0 - (x1 - x0) * m) * k), sy = Math.max(0, (y0 - (y1 - y0) * m) * k);
+    const sw = Math.min(src.width - sx, (x1 - x0) * (1 + 2 * m) * k), sh = Math.min(src.height - sy, (y1 - y0) * (1 + 2 * m) * k);
+    const sc = Math.min(1, 640 / Math.max(sw, sh));
+    const o = document.createElement('canvas'); o.width = Math.max(1, Math.round(sw * sc)); o.height = Math.max(1, Math.round(sh * sc));
+    o.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, o.width, o.height);
+    for (const q of [0.82, 0.7, 0.55]) { const u = o.toDataURL('image/jpeg', q); if (u.length <= 190000) return u; }
+    return o.toDataURL('image/jpeg', 0.4);
+  }
+
+  /**
+   * The scan: photo · barcode / QR · words on the pack (name, size, MRP) · 4 views for the product camera,
+   * all at once on one camera picture, on the phone. Ends by itself when everything is found or after
+   * ~15 s; "Stop & fill the rest myself" ends it at any time and keeps what was found.
+   *   opts.mode 'teach' : only add views for the product camera ("Add more photos")
+   *   opts.editId       : the product being edited (its own barcode is not "already in your products")
+   *   opts.code         : a barcode already known (the Sell camera saw it)
+   * -> { photo, barcode, name, nameFrom, size, mrp, category, looks, cameraKnows, existing, choice } or null
+   */
+  async function scanProduct(opts = {}) {
+    const teachOnly = opts.mode === 'teach';
+    const fake = window.__flScanFrame; // (tests: a function (ms since start) -> canvas, instead of a camera)
+    if (!fake) {
+      if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { toast(t('scan_no_camera'), 'bad'); return null; }
+      if (!(await cameraReason())) return null;
+    }
+    const PS = window.FLProductScan, READ = window.FLPackReader;
+    const canSee = CAN_SEE(), canRead = !teachOnly && READ && READ.available();
+    S.scanPause = true; applyCameras();
+    const dlg = document.createElement('dialog');
+    dlg.className = 'pscan-dlg';
+    const rows = teachOnly ? ['cam'] : ['photo', 'code', 'name', 'size'].concat(canSee ? ['cam'] : []);
+    dlg.innerHTML = `<div class="ps-view"><video playsinline muted></video><div class="ps-frame"></div><div class="ps-tip"></div><div class="ps-busy">${t('see_starting')}</div></div>
+      <ul class="ps-list">${rows.map((k) => `<li data-k="${k}" class="wait"><i class="ps-ic"></i><span class="ps-tx"></span></li>`).join('')}</ul>
+      <div class="ps-dup hidden"></div>
+      <div class="ps-foot"><button type="button" class="ps-stop">${t(teachOnly ? 'done' : 'ps_stop')}</button></div>`;
+    document.body.appendChild(dlg); dlg.showModal();
+    const video = dlg.querySelector('video'), tip = dlg.querySelector('.ps-tip');
+    const R = { photo: '', barcode: opts.code || '', name: '', nameFrom: '', size: '', mrp: 0, category: '', looks: [], cameraKnows: false, existing: null, choice: null };
+    const st = { photo: 'wait', code: 'wait', name: 'wait', size: 'wait', cam: canSee || teachOnly ? 'wait' : 'off' };
+    let stream = null, open = true, done, t0 = 0, turnAt = 0, dupWait = false;
+    const result = new Promise((r) => { done = r; });
+    const row = (k, state, text) => { const li = dlg.querySelector(`.ps-list [data-k="${k}"]`); if (!li) return; st[k] = state; li.className = state; li.querySelector('.ps-tx').textContent = text; };
+    const camText = () => (R.cameraKnows ? t('ps_cam_done') : turnAt ? t('ps_cam_turn', { n: digits(Math.min(4, R.looks.length)) }) : t('ps_cam'));
+    const draw = () => {
+      row('photo', R.photo ? 'ok' : 'busy', t(R.photo ? 'ps_photo_done' : 'ps_photo'));
+      row('code', R.barcode ? (R.existing ? 'warn' : 'ok') : 'busy', R.barcode ? t('ps_code_done', { code: R.barcode }) : t('ps_code'));
+      row('name', R.name ? 'ok' : canRead || R.nameFrom ? 'busy' : 'wait', R.name ? t('ps_name_done', { name: R.name }) : t('ps_name'));
+      const sz = [R.size ? t('ps_size_val', { size: R.size }) : '', R.mrp ? t('ps_mrp_val', { price: fmt(R.mrp) }) : ''].filter(Boolean).join(' · ');
+      row('size', R.size && R.mrp ? 'ok' : sz ? 'part' : canRead ? 'busy' : 'wait', sz || t('ps_size'));
+      if (st.cam !== 'off') row('cam', R.cameraKnows ? 'ok' : turnAt ? 'busy' : 'wait', camText());
+      tip.textContent = teachOnly || turnAt ? t('ps_turn', { n: digits(Math.min(4, R.looks.length + 1)) }) : t('ps_hold');
+      tip.classList.toggle('turn', !!(teachOnly || turnAt));
+    };
+    const finish = () => { if (!done) return; const d = done; done = null; d(R); };
+    dlg.querySelector('.ps-stop').onclick = finish;
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); finish(); });
+    draw();
+    try {
+      if (!fake) {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        video.srcObject = stream; await video.play();
+      }
+    } catch (e) {
+      dlg.close(); dlg.remove(); S.scanPause = false; applyCameras();
+      toast(t(e && e.name === 'NotAllowedError' ? 'cam_denied' : 'scan_no_camera'), 'bad');
+      return null;
+    }
+    // the parts that take a while to load start now; the camera is already looking meanwhile
+    const eyeReady = canSee ? EYE.start().then(() => true).catch(() => false) : Promise.resolve(false);
+    if (canRead) READ.start();
+    const busyEl = dlg.querySelector('.ps-busy'); if (busyEl) busyEl.remove();
+    t0 = Date.now();
+
+    /** The part of the picture inside the square (≤ 900 px), and the whole picture (for barcodes). */
+    const grab = () => {
+      if (fake) { const c = fake(Date.now() - t0); if (c) { let v = dlg.querySelector('.ps-fakeview'); if (!v) { v = document.createElement('canvas'); v.className = 'ps-fakeview'; dlg.querySelector('.ps-view').prepend(v); } v.width = c.width; v.height = c.height; v.getContext('2d').drawImage(c, 0, 0); } return c ? { sq: c, full: c } : null; }
+      if (!video.videoWidth) return null;
+      const box = video.getBoundingClientRect(), fr = dlg.querySelector('.ps-frame').getBoundingClientRect();
+      const k = Math.max(box.width / video.videoWidth, box.height / video.videoHeight), ox = (box.width - video.videoWidth * k) / 2, oy = (box.height - video.videoHeight * k) / 2;
+      const sw = fr.width / k, sh = fr.height / k, side = Math.min(900, Math.round(Math.max(sw, sh)));
+      const sq = document.createElement('canvas'); sq.width = sq.height = side;
+      sq.getContext('2d').drawImage(video, (fr.left - box.left - ox) / k, (fr.top - box.top - oy) / k, sw, sh, 0, 0, side, side);
+      return { sq, full: video };
+    };
+    // barcodes: the phone's reader, else ZXing (both on the phone)
+    let det = null, reader = null, zc = null, zx = null;
+    if ('BarcodeDetector' in window) { try { det = new window.BarcodeDetector(); } catch (e) { det = null; } }
+    if (!det && window.ZXing) { const Z = window.ZXing, F = Z.BarcodeFormat, h = new Map(); h.set(Z.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.QR_CODE]); h.set(Z.DecodeHintType.TRY_HARDER, true); reader = new Z.MultiFormatReader(); reader.setHints(h); zc = document.createElement('canvas'); zx = zc.getContext('2d', { willReadFrequently: true }); }
+    const readCode = async (src) => {
+      if (window.__flScanCode !== undefined) return window.__flScanCode || '';
+      try {
+        if (det) { const r = await det.detect(src); return r && r[0] && r[0].rawValue ? String(r[0].rawValue) : ''; }
+        if (reader) {
+          const Z = window.ZXing, sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, k = Math.min(1, 1100 / sw);
+          zc.width = Math.round(sw * k); zc.height = Math.round(sh * k); zx.drawImage(src, 0, 0, zc.width, zc.height);
+          const res = reader.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(zc))));
+          return res && res.getText() ? String(res.getText()) : '';
+        }
+      } catch (e) { /* nothing readable in this picture */ }
+      return '';
+    };
+    const known = async (code) => {
+      let info = null;
+      try { info = await fl.call('svc.barcodeInfo', { code }); } catch (e) { info = null; }
+      if (!open || !info) return;
+      if (info.product && info.product.id !== opts.editId) { // never add the same pack twice
+        R.existing = info.product; dupWait = true; draw();
+        const box = dlg.querySelector('.ps-dup');
+        box.classList.remove('hidden');
+        box.innerHTML = `<b>${esc(t('already_product', { name: info.product.name }))}</b><div><button type="button" class="ghost ps-anyway">${t('add_anyway')}</button><button type="button" class="primary ps-open">${t('open_it')}</button></div>`;
+        box.querySelector('.ps-open').onclick = () => { R.choice = 'open'; finish(); };
+        box.querySelector('.ps-anyway').onclick = () => { R.choice = 'anyway'; dupWait = false; box.classList.add('hidden'); draw(); };
+      } else if (info.memory && info.memory.name) { // saved before: name / unit / category at once
+        R.name = info.memory.name; R.nameFrom = 'memory';
+        if (info.memory.unit) R.size = info.memory.unit;
+        if (info.memory.category) R.category = info.memory.category;
+        draw();
+      }
+    };
+    if (R.barcode) known(R.barcode);
+
+    // the loop: every picture feeds whatever is still being looked for
+    const reads = [], lastLines = { gray: [], light: [] }; let ocrBusy = false, ocrPass = 0, best = null, bestSharp = -1, lastFeat = null, lookBusy = false, lastLookAt = 0;
+    const lookOf = async (sq) => { const c = document.createElement('canvas'); c.width = c.height = 224; c.getContext('2d').drawImage(sq, 0, 0, 224, 224); return EYE.look(c); };
+    const addLook = async (sq, force) => {
+      if (lookBusy || R.looks.length >= 4 || !(await eyeReady)) return; // four sides are enough
+      lookBusy = true;
+      try {
+        const feat = await lookOf(sq), m = EYE.matcher; // (the matcher exists once the network has started)
+        if (force || !lastFeat || m.alike(lastFeat, feat) < 0.92) { // a new side, not the same view again
+          const next = PM.addLook(R.looks, m.encode(feat));
+          if (next.length > R.looks.length && R.looks.length < 4) { R.looks = next; lastFeat = feat; try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) { /* none */ } }
+        }
+        if (R.looks.length >= 4) R.cameraKnows = true;
+        draw();
+      } catch (e) { /* keep looking */ }
+      lookBusy = false;
+    };
+    if (teachOnly) turnAt = Date.now();
+    const tick = async () => {
+      if (!open || !done) return;
+      const now = Date.now(), el = now - t0;
+      const g = grab();
+      if (g) {
+        if (!teachOnly) {
+          // a) the photo: the sharpest front picture (until the dokani starts turning the pack)
+          if (!turnAt) { const s = sharpness(g.sq); if (s > bestSharp) { bestSharp = s; best = document.createElement('canvas'); best.width = g.sq.width; best.height = g.sq.height; best.getContext('2d').drawImage(g.sq, 0, 0); } if (el > 1200 && best && !R.photo) { R.photo = productPhoto(best); draw(); } }
+          // b) barcode / QR (a link or text in a QR is not a product code)
+          if (!R.barcode) { const code = PS.productCode(await readCode(g.full)); if (code && open) { R.barcode = code; try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) { /* none */ } draw(); known(code); } }
+          // c) the words on the pack, two ways in turn (dark letters; light letters on a coloured band)
+          if (canRead && !ocrBusy && R.nameFrom !== 'memory') {
+            ocrBusy = true;
+            const pass = ocrPass++ % 2 ? 'light' : 'gray', front = !turnAt;
+            READ.read(g.sq, pass).then((tsv) => {
+              ocrBusy = false; if (!open) return;
+              lastLines[pass] = PS.readTsv(tsv);
+              const p = PS.parsePack(PS.mergeLines(lastLines.gray, lastLines.light));
+              if (front) reads.push(p); else reads.push({ ...p, name: '' }); // the name comes from the front of the pack only
+              const mg = PS.mergeReads(reads);
+              if (mg.name && R.nameFrom !== 'memory') { R.name = mg.name; R.nameFrom = 'pack'; }
+              if (mg.size) R.size = mg.size;
+              if (mg.mrp) R.mrp = mg.mrp;
+              draw();
+            }).catch(() => { ocrBusy = false; });
+          }
+          // d) then: turn it slowly, so the product camera learns its sides
+          const frontReads = reads.filter((x) => x.name).length;
+          if (!turnAt && st.cam !== 'off' && R.photo && (el > 6000 || (R.name && frontReads >= 3 && (R.barcode || R.size || R.mrp)) || (!canRead && el > 2500))) {
+            turnAt = now; R.photo = productPhoto(best); addLook(best, true); lastLines.gray = []; lastLines.light = []; draw();
+          }
+        }
+        if (turnAt && st.cam !== 'off' && !R.cameraKnows && now - lastLookAt > 450) { lastLookAt = now; addLook(g.sq, false); }
+      }
+      const all = (teachOnly || (R.photo && R.barcode && R.name && R.size && R.mrp)) && (st.cam === 'off' || R.cameraKnows);
+      const enough = !teachOnly && R.photo && R.name && (st.cam === 'off' || R.cameraKnows) && el > 9000;
+      if (!dupWait && (all || enough || el > 15000)) { setTimeout(finish, all ? 500 : 0); return; }
+      setTimeout(tick, 140);
+    };
+    tick();
+    await result;
+    open = false;
+    if (!R.photo && best && !teachOnly) R.photo = productPhoto(best);
+    if (R.name && !R.category) R.category = PS.guessCategory(R.name, I18N.getLang() === 'bn' ? 'bn' : 'en');
+    if (stream) stream.getTracks().forEach((tr) => tr.stop());
+    dlg.close(); dlg.remove();
+    S.scanPause = false; applyCameras();
+    if (canRead) READ.rest();
+    window.__flLastScan = { ...R, photo: R.photo ? R.photo.length : 0, looks: R.looks.length }; // (tests)
+    return R;
+  }
+
   // diagnostics: time spent drawing the screen (see vision.js trace)
   const traced = (name, fn) => function (...a) { const t0 = performance.now(); try { return fn.apply(this, a); } finally { if (window.__flTraceAdd) window.__flTraceAdd(name, t0); } };
   setTimeout(() => {
@@ -3186,10 +3418,29 @@
           if (!name && !code) return;
           newOpen = true;
           area.className = 'pick-area results';
-          area.innerHTML = `<div class="nw" id="nwBox"><div class="nw-h">${code ? `<b>${t('cam_new_code')}</b><span class="mono">${esc(code)}</span>` : `<b>${esc(name)}</b>`}</div>
+          area.innerHTML = `<div class="nw" id="nwBox" data-code="${esc(code || '')}"><div class="nw-h">${code ? `<b>${t('cam_new_code')}</b><span class="mono">${esc(code)}</span>` : `<b>${esc(name)}</b>`}</div>
+            ${code && camOk ? `<button type="button" class="pscan-card sm" id="nwScan"><span class="psc-ic">${ICON.camera}</span><span class="psc-t"><b>${t('scan_it')}</b><small>${t('scan_it_sub')}</small></span></button>` : ''}
             <div class="nw-row">${code ? `<input id="nwName" placeholder="${t('product_name')}" autocomplete="off" enterkeyhint="next" value="${esc(name || '')}">` : ''}<span class="prwrap"><span class="cur">৳</span><input id="nwPrice" inputmode="decimal" placeholder="${t('price')}" autocomplete="off" enterkeyhint="done" aria-label="${t('price')}"></span><button type="button" class="nw-ok" id="nwOk">${t('sell_add')}</button></div>
             <div class="err" id="nwErr"></div><button type="button" class="linkish nw-no" id="nwNo">${t('cancel')}</button></div>`;
           const nm = $('#nwName'), pr = $('#nwPrice'), er = $('#nwErr');
+          let extra = {}; // what a scan found besides name + price (photo, unit, category, the camera's views)
+          const autoMark = (inp, on) => { const w = inp && inp.closest('.prwrap') ? inp.closest('.prwrap') : inp; if (w) w.classList.toggle('auto', on); };
+          [nm, pr].forEach((x) => x && x.addEventListener('input', () => autoMark(x, false)));
+          if ($('#nwScan')) $('#nwScan').onclick = async () => {
+            const wasCam = !!cam; if (wasCam) stopCam(); // one camera at a time
+            const R = await scanProduct({ code });
+            if (!live()) return;
+            if (R) {
+              if (R.choice === 'open' && R.existing) { const ex = byPid(R.existing.id) || R.existing; newOpen = false; addProduct(ex); draw(); }
+              else {
+                if (R.name && nm && (!nm.value.trim() || nm.classList.contains('auto'))) { nm.value = R.name; autoMark(nm, true); }
+                if (R.mrp && (!pr.value.trim() || pr.closest('.prwrap').classList.contains('auto'))) { pr.value = locDigits(M.toInputString(R.mrp)); autoMark(pr, true); }
+                extra = { photo: R.photo || undefined, unit: R.size || undefined, category: R.category || undefined, looks: R.looks && R.looks.length ? R.looks : undefined };
+                (nm && !nm.value.trim() ? nm : pr).focus();
+              }
+            }
+            if (wasCam && live()) startCam();
+          };
           const save = async () => {
             const nmv = nm ? nm.value.trim() : name;
             if (!nmv) { er.textContent = t('name_required'); nm && nm.focus(); return; }
@@ -3197,7 +3448,7 @@
             if (Number.isNaN(price) || price < 0) { er.textContent = t('bad_number'); pr.focus(); return; }
             let p = null;
             if (can('product.manage')) {
-              try { const r = await call('svc.saveProduct', code ? { name: nmv, price, barcode: code } : { name: nmv, price }, { quiet: true }); S.catalog = await fl.call('svc.listProducts'); p = byPid(r && r.id) || catOf(nmv); }
+              try { const r = await call('svc.saveProduct', code ? { name: nmv, price, barcode: code, ...extra } : { name: nmv, price }, { quiet: true }); S.catalog = await fl.call('svc.listProducts'); p = byPid(r && r.id) || catOf(nmv); }
               catch (e2) { er.textContent = e2.message || String(e2); return; }
             }
             if (!live()) return;
@@ -3281,7 +3532,8 @@
         };
         const startCam = async () => {
           if (cam) return;
-          camOn = true; newOpen = false;
+          camOn = true;
+          const nb = $('#nwBox'); if (!(nb && nb.dataset.code)) newOpen = false; // a new barcode's box (maybe just filled by a scan) stays
           const c0 = cam = { stop: false, last: null, feats: [], look: null, unsure: null, timer: null, stream: null };
           if (document.activeElement === scan) scan.blur();
           camBtn.classList.add('on'); camBtn.setAttribute('aria-pressed', 'true');
@@ -3348,7 +3600,7 @@
                   if (p) { if (!byPid(p.id)) { try { S.catalog = await fl.call('svc.listProducts'); } catch (e) { /* keep the old list */ } } p = byPid(p.id) || p; }
                   else if (!c0.stop) { // a code the shop does not know yet: name + price, right here
                     c0.unknown = code; beep(); camSugClear();
-                    if (can('product.manage')) openNew('', code); else showBar(esc(t('no_match_scan_staff')), 'gray', null, 2500);
+                    if (can('product.manage')) { const box = $('#nwBox'); if (!(newOpen && box && box.dataset.code === code)) openNew('', code); } else showBar(esc(t('no_match_scan_staff')), 'gray', null, 2500);
                   }
                 }
                 if (p) { seen = p.id; camAdd(p, 'code'); } else seen = 'code:' + code;
@@ -4599,7 +4851,7 @@
               <div class="pv"><span>${t('price')}</span><b>${p.price ? fmt(p.price, false) : '—'}</b></div>
               <div class="pv"><span>${t('margin')}</span><b>${mg != null ? digits(mg) + '%' : '—'}</b></div>
             </div></div>`; }).join('')}</div></section>`).join('')}`;
-    $('#addProd').onclick = () => productDialog(null);
+    $('#addProd').onclick = () => productDialog(null, { scan: true });
     loadProdPhotos(body);
     body.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => productDialog(list.find((p) => p.id === b.dataset.edit))));
   }
@@ -4657,64 +4909,119 @@
     if (out.length > 190000) throw new Error(t('photo_too_big'));
     return out;
   }
-  function productDialog(p) {
+  function productDialog(p, opts = {}) {
     const units = ['pcs', 'kg', 'g', 'litre', 'ml', 'dozen', 'box', 'packet', 'foot', 'metre'];
     const curStock = p ? (S.stock && S.stock[p.id]) || 0 : 0;
     const reorderQty = p && p.reorder ? p.reorder / 1000 : '';
+    const canCam = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) || !!window.__flScanFrame;
     openDialog({
       html: `<h2>${p ? t('edit_product') : t('add_product')}</h2>
-        <div class="pphoto"><div class="pphoto-box" id="ppBox"><span class="pphoto-none">${t('photo_none')}</span></div>
-          <div class="pphoto-btns"><button type="button" id="ppCam" class="ico-btn">${ICON.camera}<span>${t('photo_take')}</span></button><button type="button" id="ppGal" class="ico-btn">${ICON.image}<span>${t('photo_gallery')}</span></button><button type="button" class="ghost hidden" id="ppDel">${t('photo_remove')}</button></div>
-          <input type="file" id="ppCamIn" accept="image/*" capture="environment" hidden><input type="file" id="ppGalIn" accept="image/*" hidden></div>
-        <label>${t('product_name')}<input name="name" value="${p ? esc(p.name) : ''}" autocomplete="off"></label>
-        <div class="grid2"><label>${t('cost')}<input name="cost" inputmode="decimal" placeholder="0" value="${p && p.cost ? esc(M.toInputString(p.cost)) : ''}"></label>
-        <label>${t('price')}<input name="price" inputmode="decimal" placeholder="0" value="${p && p.price ? esc(M.toInputString(p.price)) : ''}"></label></div>
-        <div class="grid2"><label>${t('unit')}<input name="unit" list="unitList" value="${p ? esc(p.unit || '') : ''}" autocomplete="off"><datalist id="unitList">${units.map((u) => `<option value="${u}">`).join('')}</datalist></label>
-        <label>${t('category')}<input name="category" value="${p ? esc(p.category || '') : ''}" autocomplete="off"></label></div>
+        ${canCam ? `<button type="button" class="pscan-card" id="psScan"><span class="psc-ic">${ICON.camera}</span><span class="psc-t"><b>${t('scan_product')}</b><small>${t('scan_product_sub')}</small></span></button>` : ''}
+        <div class="ps-dupbar hidden" id="psDup"></div>
+        <div class="ps-found hidden" id="psFound"><span class="ps-thumb" id="ppBox"></span>
+          <div class="ps-fmeta"><b class="ps-fname" id="psFName"></b><span class="ps-knows hidden" id="psKnows">✓ ${t('cam_knows')}</span>
+            <div class="ps-links">${canCam ? `<button type="button" class="linkish" id="psRescan">${t('rescan')}</button>` : ''}${canCam && CAN_SEE() ? `<i>·</i><button type="button" class="linkish" id="psMore">${t('add_more_photos')}</button>` : ''}</div>
+            <div class="ps-links sm"><button type="button" class="linkish" id="ppGal">${t('change_photo')} · ${t('photo_gallery')}</button><button type="button" class="linkish" id="ppDel">${t('photo_remove')}</button><button type="button" class="linkish hidden" id="ptForget">${t('teach_forget')}</button></div></div></div>
+        <input type="file" id="ppGalIn" accept="image/*" hidden>
+        <div class="hand-line"><span>${t('fill_by_hand')}</span><button type="button" class="linkish hidden" id="ppGal0">${t('photo_gallery')}</button></div>
+        <label data-f="name"><span class="lab-t">${t('product_name')}</span><input name="name" value="${p ? esc(p.name) : ''}" autocomplete="off"></label>
+        <div class="grid2"><label data-f="price"><span class="lab-t">${t('price')}</span><input name="price" inputmode="decimal" placeholder="0" value="${p && p.price ? esc(M.toInputString(p.price)) : ''}"></label>
+        <label data-f="cost"><span class="lab-t">${t('cost')}</span><input name="cost" inputmode="decimal" placeholder="0" value="${p && p.cost ? esc(M.toInputString(p.cost)) : ''}"></label></div>
+        <div class="grid2"><label data-f="unit"><span class="lab-t">${t('unit')}</span><input name="unit" list="unitList" value="${p ? esc(p.unit || '') : ''}" autocomplete="off"><datalist id="unitList">${units.map((u) => `<option value="${u}">`).join('')}</datalist></label>
+        <label data-f="category"><span class="lab-t">${t('category')}</span><input name="category" value="${p ? esc(p.category || '') : ''}" autocomplete="off"></label></div>
         <div class="grid2"><label>${t('stock_on_hand')}<input name="stock" inputmode="decimal" value="${p ? esc(fmtNum(curStock)) : ''}" placeholder="0"></label>
         <label>${t('reorder_at')}<input name="reorder" inputmode="decimal" value="${esc(reorderQty)}" placeholder="0"></label></div>
-        <div class="grid2"><label>${t('barcode')}<span class="paidrow"><input name="barcode" value="${p ? esc(p.barcode || '') : ''}" autocomplete="off" placeholder="${t('barcode_hint')}">${camScanBtn('barcodeCam')}</span></label>
+        <div class="grid2"><label data-f="barcode"><span class="lab-t">${t('barcode')}</span><input name="barcode" value="${p ? esc(p.barcode || '') : ''}" autocomplete="off" placeholder="${t('barcode_hint')}"></label>
         <label>${t('expiry_date')}<input name="expiry" type="date" value="${p && p.expiry ? toDateInput(p.expiry) : ''}"></label></div>
-        ${CAN_SEE() ? `<div class="pteach"><div class="pteach-t"><b>${t('teach_title')}</b><span class="muted" id="ptCount"></span></div>
-          <div class="pphoto-btns"><button type="button" id="ptTeach">${ICON.eye} ${t('teach_btn')}</button><button type="button" class="ghost hidden" id="ptForget">${t('teach_forget')}</button></div></div>` : ''}
         ${p ? `<label class="check"><input type="checkbox" name="active" ${p.active !== 0 ? 'checked' : ''}> ${t('active_in_quicksell')}</label>` : ''}
         <div class="err"></div>
         <div class="dlg-foot">${p ? `<button type="button" class="danger ghost" id="delProd">${t('delete')}</button>` : '<span></span>'}<div><button type="button" class="ghost" data-close>${t('cancel')}</button><button class="primary">${t('save')}</button></div></div>`,
       onOpen(f) {
         // picture: undefined = unchanged, '' = removed, data URL = new
         f._photo = undefined;
-        const show = (src) => { $('#ppBox').innerHTML = src ? `<img src="${src}" alt="">` : `<span class="pphoto-none">${t('photo_none')}</span>`; $('#ppDel').classList.toggle('hidden', !src); };
-        if (p && p.pv) fl.call('svc.productPhotos', { ids: [p.id] }).then((r) => { if (r[p.id] && f._photo === undefined) show(r[p.id].photo); }).catch(() => {});
-        const picked = async (inp) => {
-          const file = inp.files && inp.files[0]; inp.value = '';
-          if (!file) return;
-          try { f._photo = await smallPicture(file); show(f._photo); } catch (e) { toast(e.message || t('photo_failed'), 'bad'); }
+        let curPhoto = '', scanned = false;
+        const found = $('#psFound');
+        const drawFound = () => {
+          const src = f._photo !== undefined ? f._photo : curPhoto;
+          $('#ppBox').innerHTML = src ? `<img src="${src}" alt="">` : `<span class="pph">${esc((f.name.value.trim()[0] || '?').toUpperCase())}</span>`;
+          $('#psFName').textContent = f.name.value.trim() || t('add_product');
+          found.classList.toggle('hidden', !(src || scanned));
+          $('#ppDel').classList.toggle('hidden', !src);
+          $('#ppGal0').classList.toggle('hidden', !!(src || scanned));
+          const n = looksNow().length;
+          $('#psKnows').classList.toggle('hidden', n < 4);
+          $('#ptForget').classList.toggle('hidden', !n);
         };
-        $('#ppCam').onclick = () => $('#ppCamIn').click();
-        $('#ppGal').onclick = () => $('#ppGalIn').click();
-        $('#ppCamIn').onchange = (e) => picked(e.target);
-        $('#ppGalIn').onchange = (e) => picked(e.target);
-        $('#ppDel').onclick = () => { f._photo = ''; show(''); };
+        if (p && p.pv) fl.call('svc.productPhotos', { ids: [p.id] }).then((r) => { if (r[p.id]) { curPhoto = r[p.id].photo || ''; drawFound(); } }).catch(() => {});
+        const gal = () => $('#ppGalIn').click();
+        $('#ppGal').onclick = gal; $('#ppGal0').onclick = gal;
+        $('#ppGalIn').onchange = async (e) => {
+          const file = e.target.files && e.target.files[0]; e.target.value = '';
+          if (!file) return;
+          try { f._photo = await smallPicture(file); auto.delete('photo'); drawFound(); } catch (er) { toast(er.message || t('photo_failed'), 'bad'); }
+        };
+        $('#ppDel').onclick = () => { f._photo = ''; drawFound(); };
         // the product camera's looks: undefined = unchanged, a list = what to keep ([] = forget)
         f._looks = undefined;
-        if ($('#ptTeach')) {
-          let stored = [];
-          const count = () => (f._looks !== undefined ? f._looks : stored).length;
-          const drawLooks = () => { const n = count(); $('#ptCount').textContent = n ? t('teach_count', { n }) : t('teach_none'); $('#ptForget').classList.toggle('hidden', !n); };
-          drawLooks();
-          if (p && p.lk) fl.call('svc.productLooks', { ids: [p.id] }).then((r) => { stored = (r[0] && r[0].looks) || []; drawLooks(); }).catch(() => {});
-          $('#ptTeach').onclick = async () => {
-            const fresh = await teachProduct(f.name.value.trim(), count());
-            if (!fresh || !fresh.length) return;
-            let all = f._looks !== undefined ? f._looks : stored;
-            for (const l of fresh) all = PM.addLook(all, l);
-            f._looks = all; drawLooks();
-          };
-          $('#ptForget').onclick = () => { if (!confirm(t('teach_forget_confirm'))) return; f._looks = []; drawLooks(); };
-        }
-        const bc = $('#barcodeCam');
-        if (bc) bc.onclick = async (e) => { e.preventDefault(); const code = await camScan(); if (code) { f.barcode.value = code; f.barcode.dispatchEvent(new Event('input', { bubbles: true })); } };
+        let stored = [];
+        const looksNow = () => (f._looks !== undefined ? f._looks : stored);
+        if (p && p.lk) fl.call('svc.productLooks', { ids: [p.id] }).then((r) => { stored = (r[0] && r[0].looks) || []; drawFound(); }).catch(() => {});
+        const addLooks = (fresh) => { let all = looksNow(); for (const l of fresh || []) all = PM.addLook(all, l); f._looks = all; };
+        $('#ptForget').onclick = () => { if (!confirm(t('teach_forget_confirm'))) return; f._looks = []; drawFound(); };
+
+        // what the scan filled: green border + "auto" until the dokani changes it
+        const auto = new Set();
+        const lab = (k) => f.querySelector(`label[data-f="${k}"]`);
+        const markAuto = (k, on) => {
+          const l = lab(k); if (!l) return;
+          if (on) auto.add(k); else auto.delete(k);
+          l.classList.toggle('auto', on);
+          let tag = l.querySelector('.auto-tag');
+          if (on && !tag) { tag = document.createElement('span'); tag.className = 'auto-tag'; tag.textContent = t('auto_tag'); l.querySelector('.lab-t').appendChild(tag); }
+          if (!on && tag) tag.remove();
+          if (k === 'price' && !on) l.querySelector('.lab-t').firstChild.textContent = t('price');
+        };
+        for (const k of ['name', 'price', 'unit', 'category', 'barcode']) f[k].addEventListener('input', () => { markAuto(k, false); if (k === 'name') drawFound(); });
+        f.cost.addEventListener('input', () => lab('cost').classList.toggle('need', !f.cost.value.trim() && scanned));
+        const fill = (k, v) => {
+          if (v == null || v === '' || v === 0) return;
+          const inp = f[k];
+          if (inp.value.trim() && !auto.has(k)) return; // never over what the dokani typed (or what the product already has)
+          inp.value = v; markAuto(k, true);
+        };
+        const dupBar = $('#psDup');
+        const apply = (R) => {
+          if (R.choice === 'open' && R.existing) {
+            const ex = (S.catalog || []).find((x) => x.id === R.existing.id) || R.existing;
+            closeDialog(); setTimeout(() => productDialog(ex), 60); return;
+          }
+          scanned = true;
+          fill('name', R.name);
+          fill('unit', R.size);
+          fill('category', R.category);
+          if (R.mrp) { const had = auto.has('price') || !f.price.value.trim(); fill('price', M.toInputString(R.mrp)); if (had) lab('price').querySelector('.lab-t').firstChild.textContent = t('price_from_mrp'); }
+          if (R.barcode && !(R.existing && R.choice === 'anyway')) fill('barcode', R.barcode);
+          dupBar.classList.toggle('hidden', !(R.existing && R.choice === 'anyway'));
+          if (R.existing && R.choice === 'anyway') dupBar.textContent = t('barcode_kept_other', { name: R.existing.name });
+          if (R.photo && (!(curPhoto || f._photo) || auto.has('photo'))) { f._photo = R.photo; auto.add('photo'); }
+          if (R.looks && R.looks.length) addLooks(R.looks);
+          if (!f.cost.value.trim()) { lab('cost').classList.add('need'); f.cost.placeholder = t('cost_type_buying'); }
+          drawFound();
+        };
+        const runScan = async () => {
+          const R = await scanProduct({ editId: p ? p.id : undefined });
+          if (R && f.isConnected) apply(R);
+        };
+        if ($('#psScan')) $('#psScan').onclick = runScan;
+        if ($('#psRescan')) $('#psRescan').onclick = runScan;
+        if ($('#psMore')) $('#psMore').onclick = async () => {
+          const R = await scanProduct({ mode: 'teach', editId: p ? p.id : undefined });
+          if (R && f.isConnected && R.looks.length) { addLooks(R.looks); drawFound(); toast(t('teach_count', { n: looksNow().length })); }
+        };
+        drawFound();
         if (p) $('#delProd').onclick = async () => { if (!confirm(t('delete_product_confirm', { name: p.name }))) return; await call('svc.deleteProduct', { id: p.id }); closeDialog(); toast(t('deleted')); };
+        if (opts.scan && $('#psScan')) setTimeout(() => { if (f.isConnected) runScan(); }, 350); // Products → +: straight to the camera
+        window.__flProdForm = { auto: () => [...auto] }; // (tests)
       },
       async onSubmit(f) {
         const name = f.name.value.trim();

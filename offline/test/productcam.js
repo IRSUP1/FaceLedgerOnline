@@ -190,36 +190,26 @@ async function main() {
   await camClose();
   await closeSheet();
 
-  step('Products: show a product to the camera');
+  step('Products: teach the camera a product ("Add more photos")');
   await p.click('#nav [data-tab=settings]');
   await p.click('.snav [data-st=products]');
   await p.waitForSelector('#addProd', { timeout: 10000 });
   await p.click('.pcard:has-text("Lila Soap") [data-edit]');
-  await p.waitForSelector('#ptTeach');
-  must(/Not shown to the camera yet/.test(await p.textContent('#ptCount')) && await p.$eval('#ptForget', (b) => b.classList.contains('hidden')), 'product editor: "Product camera — Not shown to the camera yet", no Forget button');
+  await p.waitForSelector('#dlg[open] #psScan');
+  must(!(await p.$('#ptTeach')) && await p.$eval('#ptForget', (b) => b.classList.contains('hidden')), 'product editor: one "Scan product" card (no separate camera card), no Forget yet');
   await fits('product editor'); await shot('pcam-04-editor');
-  await p.evaluate(() => window.__pack('soap', 0));
-  await p.click('#ptTeach');
-  await p.waitForSelector('dialog.see-dlg .see-shot:not([disabled])', { timeout: 60000 });
-  await p.waitForFunction(() => { const t = document.querySelector('dialog.see-dlg .see-tip'); return t && t.textContent.trim() && !document.querySelector('dialog.see-dlg .see-busy'); }, null, { timeout: 60000 });
-  must((await p.textContent('.see-q')) === 'Lila Soap' && /front of the pack/.test(await p.textContent('.see-tip')) && await p.$eval('.see-done', (b) => b.disabled), 'teach screen: the product name, "Hold the front of the pack…", Done is off until one look is taken');
-  const takeLook = async (n, why) => { await p.click('.see-shot'); await p.waitForFunction((x) => document.querySelectorAll('.see-dots i.on').length === x && !document.querySelector('.see-shot').disabled, n, { timeout: 60000 }); ok(why); };
-  await takeLook(1, 'look 1 taken');
-  must(/Now the back/.test(await p.textContent('.see-tip')), 'the tip moves on: "Now the back."');
-  await p.click('.see-shot');
-  await p.waitForFunction(() => /Same as before/.test(document.querySelector('.see-msg').textContent), null, { timeout: 60000 });
-  must((await p.$$eval('.see-dots i.on', (d) => d.length)) === 1, 'the same picture again is refused: "Same as before. Turn the pack a little."');
-  await p.evaluate(() => window.__pack('soap', 1)); await takeLook(2, 'look 2 (tilted)');
-  await p.evaluate(() => window.__pack('soap', 3)); await takeLook(3, 'look 3 (further away)');
-  must(/Good\. Add more sides, or tap Done\./.test(await p.textContent('.see-msg')) && /3 looks remembered/.test(await p.textContent('.see-dots')), 'after 3: "Good. Add more sides, or tap Done."');
-  await fits('teach screen'); await shot('pcam-05-teach');
-  await p.click('.see-done');
-  await closed();
-  must(/3 looks remembered/.test(await p.textContent('#ptCount')) && !(await p.$eval('#ptForget', (b) => b.classList.contains('hidden'))), 'back in the editor: "3 looks remembered" and a Forget button');
+  // the "camera": the soap, held at a few angles one after another
+  await p.evaluate(() => { window.__flScanFrame = (ms) => window.__pack('soap', [0, 1, 3, 0][Math.floor(ms / 700) % 4]); });
+  await p.click('#psRescan').catch(() => {}); // (no photo yet: Rescan is not shown; "Scan product" does the same)
+  if (!(await p.$('dialog.pscan-dlg'))) await p.click('#psScan');
+  await p.waitForSelector('dialog.pscan-dlg');
+  await p.waitForFunction(() => !document.querySelector('dialog.pscan-dlg'), null, { timeout: 60000 });
+  await p.evaluate(() => { delete window.__flScanFrame; });
+  must(!(await p.$eval('#ptForget', (b) => b.classList.contains('hidden'))), 'after the scan: the looks are kept for Save (Forget is offered)');
   must((await products())['Lila Soap'] === 0, 'nothing is stored until Save');
   await p.click('#dlg button.primary');
-  await p.waitForFunction(async () => (await window.fl.call('svc.listProducts')).find((x) => x.name === 'Lila Soap').lk === 3, null, { timeout: 10000 });
-  ok('Save -> 3 looks stored with the product');
+  await p.waitForFunction(async () => (await window.fl.call('svc.listProducts')).find((x) => x.name === 'Lila Soap').lk >= 3, null, { timeout: 10000 });
+  ok('Save -> looks stored with the product (' + (await products())['Lila Soap'] + ')');
 
   step('a sale: the camera adds what it knows, asks when unsure');
   await p.evaluate(async () => { // the tea was shown to the camera too (two looks)

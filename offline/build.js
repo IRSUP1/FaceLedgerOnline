@@ -118,9 +118,14 @@ async function main() {
     script(read(path.join(fa, 'dist', 'face-api.js'))).replace('<script>', '<script id="fl-faceapi">'),
     // barcode reading on the camera picture, for phones without Google's scanner (works offline)
     script(read(path.join(NM, '@zxing', 'library', 'umd', 'index.min.js'))),
-    ...(await Promise.all(['money.js', 'matcher.js', 'phone.js', 'productmatch.js'].map(async (f) => script(await minify(read(path.join(DESK, 'shared', f))))))),
+    // reading the words on a pack (Scan product): Tesseract's engine + its English and Bangla models, run on the
+    // device in a worker. Kept as inert data here (not run at start-up), read only when a scan starts.
+    `<script type="text/plain" id="fl-ocr-core">${read(path.join(NM, 'tesseract.js-core', 'tesseract-core-simd-lstm.wasm.js')).replace(/<\/script/gi, '<\\/script')}</script>`,
+    `<script type="application/octet-stream" id="fl-ocr-eng">${b64(path.join(NM, '@tesseract.js-data', 'eng', '4.0.0_best_int', 'eng.traineddata.gz'))}</script>`,
+    `<script type="application/octet-stream" id="fl-ocr-ben">${b64(path.join(NM, '@tesseract.js-data', 'ben', '4.0.0_best_int', 'ben.traineddata.gz'))}</script>`,
+    ...(await Promise.all(['money.js', 'matcher.js', 'phone.js', 'productmatch.js', 'productscan.js'].map(async (f) => script(await minify(read(path.join(DESK, 'shared', f))))))),
     script(engine),
-    ...(await Promise.all(['i18n.js', 'vision.js', 'producteye.js', 'receipt.js', 'app.js'].map(async (f) => script(await minify(read(path.join(DESK, 'renderer', f)).replace('__WA_LOGO_DATA__', waLogoData())))))),
+    ...(await Promise.all(['i18n.js', 'vision.js', 'producteye.js', 'packreader.js', 'receipt.js', 'app.js'].map(async (f) => script(await minify(read(path.join(DESK, 'renderer', f)).replace('__WA_LOGO_DATA__', waLogoData())))))),
     '</body>',
     '</html>',
   ].join('\n');

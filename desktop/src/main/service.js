@@ -947,9 +947,12 @@ class Service {
       const clash = this.db.get('SELECT id FROM products WHERE barcode = ? AND deleted = 0 AND id != ?', bc, pid);
       if (clash) throw err('That barcode is already used by another product', 'invalid');
     }
-    const ex = this.db.getRow('products', pid);
+    const old = this.db.getRow('products', pid);
+    // adding a product again after it was deleted (same name = same id): a fresh product, not the old one
+    const revive = !!(old && old.deleted && !id);
+    const ex = revive ? null : old;
     const row = {
-      ...(ex || {}), id: pid, name,
+      ...(ex || {}), id: pid, name, ...(revive ? { deleted: 0, created_at: old.created_at } : {}),
       price: price !== undefined ? Math.max(0, Number(price) || 0) : (ex ? ex.price : 0),
       cost: cost !== undefined ? Math.max(0, Number(cost) || 0) : (ex ? ex.cost : 0),
       unit: unit !== undefined ? str(unit, 16) : (ex ? ex.unit : ''),
@@ -964,8 +967,36 @@ class Service {
     };
     this.save('products', row);
     this.audit('product.save', pid, { name: row.name });
+    if (row.barcode) this.rememberBarcode(row.barcode, row);
     this.changed('products');
     return { id: pid };
+  }
+  /** Every barcode the shop saves: its name / unit / category, so a scan of the same pack fills them at once. */
+  rememberBarcode(code, p) {
+    const key = String(code || '').trim(); if (!key || key.length > 40) return;
+    const cur = this.db.getRow('settings', 'barcode_memory'), mem = { ...((cur && cur.value) || {}) };
+    mem[key] = { name: str(p.name, 120), unit: str(p.unit || '', 20), category: str(p.category || '', 60), at: Date.now() };
+    const keys = Object.keys(mem);
+    if (keys.length > 3000) keys.sort((a, b) => (mem[a].at || 0) - (mem[b].at || 0)).slice(0, keys.length - 3000).forEach((k) => delete mem[k]);
+    this.save('settings', { id: 'barcode_memory', created_at: cur ? cur.created_at : Date.now(), value: mem });
+  }
+  /**
+   * A scanned code: is it one of this shop's products already (don't add it twice), or a pack the shop
+   * saved before (fill its name / unit / category)? Leading zeros don't matter (UPC-A read as EAN-13).
+   */
+  barcodeInfo({ code }) {
+    this.session.require('customer.view');
+    const c = String(code || '').trim(); if (!c) return { product: null, memory: null };
+    const bare = c.replace(/^0+/, '') || c;
+    const same = (b) => b && (b === c || (b.replace(/^0+/, '') || b) === bare);
+    const rows = this.db.all("SELECT id, name, price, unit, category, barcode, deleted, active FROM products WHERE barcode IS NOT NULL AND barcode != ''").filter((r) => same(r.barcode));
+    const live = rows.find((r) => !r.deleted);
+    if (live) return { product: { id: live.id, name: live.name, price: live.price, unit: live.unit || '', category: live.category || '', barcode: live.barcode }, memory: null };
+    const cur = this.db.getRow('settings', 'barcode_memory'), mem = (cur && cur.value) || {};
+    const k = Object.keys(mem).find((x) => same(x));
+    if (k) return { product: null, memory: { name: mem[k].name || '', unit: mem[k].unit || '', category: mem[k].category || '' } };
+    const gone = rows[0]; // a deleted product still remembers what it was
+    return { product: null, memory: gone ? { name: gone.name, unit: gone.unit || '', category: gone.category || '' } : null };
   }
   archiveProduct({ id, active }) {
     this.session.require('product.manage');
