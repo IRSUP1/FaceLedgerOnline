@@ -279,6 +279,18 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
         return it ? { name_en: str(it.name_en, 120), name_bn: str(it.name_bn, 120), unit: str(it.size, 20), price: Math.max(0, Math.round(Number(it.mrp) || 0)), category: str(it.category, 40), confirmations: Number(it.confirmations) || 0 } : null;
       } catch (e) { return null; }
     },
+    // the usual prices of starter-list products (most-confirmed MRP by English name + size); {} when unknown or offline
+    'catalog.prices': async ({ items } = {}) => {
+      sess.require('customer.view');
+      const list = (Array.isArray(items) ? items : []).slice(0, 400).map((x) => ({ en: str(x && x.en, 120), size: str(x && x.size, 20) })).filter((x) => x.en);
+      if (!syncClient || !catalogOn() || !list.length) return {};
+      try {
+        const r = await Promise.race([syncClient.request('/api/v1/catalog/prices', { items: list }), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 5000))]);
+        const out = {};
+        for (const [k, v] of Object.entries((r && r.prices) || {})) { const m = Math.round(Number(v && v.mrp) || 0); if (m > 0) out[k] = m; }
+        return out;
+      } catch (e) { return {}; }
+    },
     'catalog.share': async (x = {}) => {
       sess.require('product.manage');
       const code = String(x.barcode || '').trim();
@@ -416,7 +428,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     'deleteCustomer', 'recordVisit', 'learnFace', 'moveFace', 'setPromise', 'clearPromise', 'giveChange', 'logReminder', 'logCall', 'daySummary', 'correctRecognition', 'logRecording', 'deleteVisits', 'visitCount', 'createSale', 'createQuickBaki', 'mergeQuick', 'cashSales', 'createReturn', 'createPayment', 'adjustDue', 'voidEntry', 'getEntry', 'products', 'getSettings', 'saveSettings',
     'listProducts', 'sellPicks', 'barcodeInfo', 'productLooks', 'learnProductLook', 'findByBarcode', 'saveProduct', 'archiveProduct', 'deleteProduct',
     'stockLevels', 'adjustStock', 'stockReport', 'listSuppliers', 'getSupplier', 'saveSupplier', 'deleteSupplier', 'createPurchase', 'paySupplier', 'voidPurchase', 'editPurchase', 'reorderList', 'markOrdered',
-    'dayCash', 'closeDay', 'reopenDay', 'dayClosings', 'todayNumbers', 'checkLimit', 'homeToday', 'logEvent',
+    'dayCash', 'closeDay', 'reopenDay', 'dayClosings', 'todayNumbers', 'checkLimit', 'homeToday', 'logEvent', 'findDuplicate', 'addProducts', 'needsList', 'needsAdd', 'needsRemove',
     'customerStatement', 'exportData', 'analytics',
     'addExpense', 'deleteExpense', 'listExpenses', 'smsPreview', 'sendSms', 'smsBulkTargets', 'report', 'auditLog', 'usageStats'];
   for (const m of svcCalls) handlers['svc.' + m] = (a) => svc[m](a || {});

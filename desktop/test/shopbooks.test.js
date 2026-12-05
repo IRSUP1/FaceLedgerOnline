@@ -172,3 +172,22 @@ test('reorder list: low items by supplier, suggestion from 14 days of sales, pac
   svc.createPurchase({ supplierId: sup, items: [{ name: 'Salt', qty: 1, cost: 3800, productId: salt.id }], paid: 0 }); // received: shows again if still low
   assert.ok(svc.reorderList().groups.flatMap((x) => x.items).find((x) => x.id === salt.id));
 });
+
+test('adding products: name + price only, duplicates found by either name or barcode, needs-name list', () => {
+  const { svc } = shop();
+  const r = svc.addProducts({ items: [{ nameEn: 'Teer Soybean Oil 1 L', nameBn: 'তীর সয়াবিন তেল ১ লিটার', price: 19000 }, { nameBn: 'আদা', price: 22000, unit: 'kg', loose: true }, { nameEn: 'No price', price: 0 }, { nameEn: 'teer soybean oil 1 l', price: 1 }] });
+  assert.equal(r.added.length, 2);
+  assert.deepEqual(r.skipped.map((x) => x.why), ['invalid', 'exists']);
+  assert.equal(svc.findDuplicate({ names: ['তীর সয়াবিন তেল ১ লিটার'] }).name, 'Teer Soybean Oil 1 L');
+  svc.saveProduct({ nameEn: 'Lux', price: 6500, barcode: '0123456789012' });
+  assert.equal(svc.findDuplicate({ names: ['x'], barcode: '123456789012' }).name, 'Lux');
+  assert.equal(svc.findDuplicate({ names: ['Nothing'] }), null);
+  const a = svc.needsAdd({ barcode: '8941100519999' });
+  assert.equal(svc.needsAdd({ barcode: '8941100519999' }).dup, true);
+  assert.equal(svc.needsList().length, 1);
+  svc.needsRemove({ id: a.id });
+  assert.equal(svc.needsList().length, 0);
+  // a product without cost or stock still sells
+  const p = svc.listProducts().find((x) => x.name_bn === 'আদা');
+  assert.equal(svc.createSale({ customerId: 'cash-sale', items: [{ name: p.name, productId: p.id, qty: 0.25, price: p.price }], paid: 5500 }).total, 5500);
+});

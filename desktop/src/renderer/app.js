@@ -2937,7 +2937,7 @@
   let dlgForm = $('#dlgForm');
   let dlgClose = null;
   function openDialog({ html, onSubmit, onOpen, onClose, wide, sheet, noFocus }) {
-    if (dlg.open) { dlg.classList.remove('closing'); dlg.close(); }
+    if (dlg.open) { const c = dlgClose; dlgClose = null; dlg.classList.remove('closing'); dlg.close(); if (c) { try { c(); } catch (e) { /* the old dialog's clean-up */ } } }
     if (sheetAnims) { sheetAnims.forEach((a) => a.cancel()); sheetAnims = null; }
     dlg.className = (wide ? 'wide' : '') + (sheet ? ' sheet' : '') + (sheet === 'morph' ? ' morph' : '');
     if (S.dockRO) { S.dockRO.disconnect(); S.dockRO = null; }
@@ -3073,7 +3073,8 @@
     const r = dlg.getBoundingClientRect();
     if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) closeDialog();
   });
-  dlg.addEventListener('close', () => { const c = dlgClose; dlgClose = null; if (c) c(); });
+  // (a close queued while another dialog already opened in its place belongs to the old one: its clean-up ran then)
+  dlg.addEventListener('close', () => { if (dlg.open) return; const c = dlgClose; dlgClose = null; if (c) c(); });
   const foot = (label = t('save')) => `<div class="err"></div><div class="dlg-foot"><button type="button" data-close>${t('cancel')}</button><button class="primary" type="submit">${label}</button></div>`;
   const fail = (msg) => { const e = new Error(msg); throw e; };
 
@@ -3750,13 +3751,17 @@
             const nmv = nm ? nm.value.trim() : name;
             if (!nmv) { er.textContent = t('name_required'); nm && nm.focus(); return; }
             const price = pr.value.trim() ? M.toPaisa(pr.value) : 0;
-            if (Number.isNaN(price) || price < 0) { er.textContent = t('bad_number'); pr.focus(); return; }
+            if (Number.isNaN(price) || !(price > 0)) { er.textContent = t('qa_need_price'); pr.focus(); return; }
             let p = null;
             if (can('product.manage')) {
+              const dn = 'nameEn' in extra ? [extra.nameEn, extra.nameBn, nmv] : [nmv];
+              const dc = await dupCheck($('#nwBox'), dn, code || '');
+              if (dc.open) { const ex = byPid(dc.open.id) || localizeProducts([{ ...dc.open }])[0]; newOpen = false; addProduct(ex); scan.value = ''; draw(); return; }
               // both names from a scan; the one typed here replaces the name of its own script
               const named = (() => { if (!('nameEn' in extra)) return { name: nmv }; const x = { nameEn: extra.nameEn, nameBn: extra.nameBn }; if (/[\u0980-\u09FF]/.test(nmv)) x.nameBn = nmv; else x.nameEn = nmv; return x; })();
               const { nameEn: _e, nameBn: _b, ...rest } = extra;
-              try { const r = await call('svc.saveProduct', code ? { ...named, price, barcode: code, ...rest } : { name: nmv, price }, { quiet: true });
+              const xid = dc.anyway ? { id: 'p_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) } : {}; // a second product with the same name
+              try { const r = await call('svc.saveProduct', code ? { ...named, price, barcode: code, ...rest, ...xid } : { name: nmv, price, ...xid }, { quiet: true });
                 if (code) { const nn = named.name ? (/[\u0980-\u09FF]/.test(named.name) ? { nameBn: named.name } : { nameEn: named.name }) : named; fl.call('catalog.share', { barcode: code, ...nn, size: rest.unit, mrp: price, category: rest.category }).catch(() => {}); } S.catalog = await listProductsL(); p = byPid(r && r.id) || catOf(nmv); }
               catch (e2) { er.textContent = e2.message || String(e2); return; }
             }
@@ -5318,6 +5323,14 @@
   function renderHomeTip() {
     const host = $('#homeTip'); if (!host) return;
     host.innerHTML = '';
+    // a brand-new shop with no products: the fastest way in first
+    if (can('product.manage')) {
+      listProductsL({ includeArchived: true }).then((l) => {
+        if (l.length || host.innerHTML) return;
+        host.innerHTML = `<div class="home-tip prod-tip"><span class="ht-ic">${SET_ICON.products}</span><button type="button" class="ht-t" id="htProd"><b>${t('tip_products')}</b><small>${t('tip_products_sub')}</small></button></div>`;
+        $('#htProd').onclick = () => starterDialog();
+      }).catch(() => {});
+    }
     if (!NATIVE || !can('backup.manage')) return;
     fl.call('drive.status').then((d) => {
       if (!d || d.connected || !d.tipDue) return;
@@ -5410,7 +5423,9 @@
     const margin = (p) => (p.price > 0 && p.cost > 0 ? Math.round(((p.price - p.cost) / p.price) * 100) : null);
     const groups = new Map();
     for (const p of list) { const k = p.category || t('uncategorised'); (groups.get(k) || groups.set(k, []).get(k)).push(p); }
+    let needsN = 0; try { needsN = (await fl.call('svc.needsList')).length; } catch (e) { needsN = 0; }
     body.innerHTML = `<div class="prod-head"><h2>${t('set_products')}</h2><button class="primary" id="addProd">+ ${t('add_product')}</button></div>
+      ${needsN ? `<button type="button" class="needs-chip" id="needsBtn">${t('needs_name_n', { n: digits(needsN) })} ›</button>` : ''}
       ${list.length ? '' : `<p class="muted">${t('products_hint')}</p>`}
       ${list.length ? `<div class="sbox psearch"><svg class="sbox-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="pSearch" placeholder="${t('search_products')}" autocomplete="off" inputmode="search" aria-label="${t('search_products')}"></div>` : ''}
       ${!list.length ? `<div class="empty">${t('no_products_yet')}</div>` : [...groups.entries()].map(([cat, ps]) => `<section class="pgroup"><h3 class="pgroup-h">${esc(cat)} <span class="muted">${digits(ps.length)}</span></h3>
@@ -5430,7 +5445,8 @@
               <div class="pv"><span>${t('price')}</span><b>${p.price ? fmt(p.price, false) : '—'}</b></div>
               <div class="pv"><span>${t('margin')}</span><b>${mg != null ? digits(mg) + '%' : '—'}</b></div>
             </div></div>`; }).join('')}</div></section>`).join('')}`;
-    $('#addProd').onclick = () => productDialog(null, { scan: true });
+    $('#addProd').onclick = () => addProductsChooser();
+    const nb = $('#needsBtn'); if (nb) nb.onclick = needsNameDialog;
     // search either name (Banglish too), the barcode or the category
     if ($('#pSearch')) $('#pSearch').addEventListener('input', (e) => {
       const q = e.target.value.trim(), dq = M.bnToAsciiDigits(q);
@@ -5654,6 +5670,383 @@
         toast(t('saved'));
       },
     });
+  }
+
+  // ================= b040: adding products — only name + price needed =================
+  const ADD_UNITS = ['pcs', 'kg', 'g', 'L', 'ml', 'packet', 'dozen'];
+  const isBn = (s) => /[ঀ-৿]/.test(String(s || ''));
+  const STARTER = window.FLStarter || { CATS: {}, LIST: [] };
+  /** "a clear object filling the square": print, edges and colour — a floor or a wall is plain. */
+  function isPackPicture(cv) {
+    try {
+      const n = 64, c = document.createElement('canvas'); c.width = c.height = n;
+      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(cv, 0, 0, n, n);
+      const d = g.getImageData(0, 0, n, n).data, L = new Float32Array(n * n);
+      let sum = 0, sum2 = 0;
+      for (let i = 0; i < n * n; i++) { const y = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]; L[i] = y; sum += y; sum2 += y * y; }
+      let grad = 0;
+      for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) { const i = y * n + x; grad += Math.abs(L[i + 1] - L[i - 1]) + Math.abs(L[i + n] - L[i - n]); }
+      grad /= (n - 2) * (n - 2); const sd = Math.sqrt(Math.max(0, sum2 / (n * n) - (sum / (n * n)) ** 2));
+      window.__flObj = { grad: +grad.toFixed(1), sd: +sd.toFixed(1) }; // (tests)
+      return grad >= 14 && sd >= 28;
+    } catch (e) { return true; }
+  }
+  /** "Already in your products: X" — Open it / Add anyway. Resolves 'open' | 'anyway' | null (cancelled). */
+  async function dupCheck(host, names, barcode) {
+    let dup = null;
+    try { dup = await fl.call('svc.findDuplicate', { names, barcode }); } catch (e) { dup = null; }
+    if (!dup) return { go: true };
+    return new Promise((resolve) => {
+      const box = document.createElement('div');
+      box.className = 'dup-box';
+      box.innerHTML = `<span>${esc(t('already_have', { name: pname(localizeProducts([{ ...dup }])[0]) }))}</span><div class="dup-acts"><button type="button" class="outline" data-d="open">${t('open_it')}</button><button type="button" data-d="anyway">${t('add_anyway')}</button></div>`;
+      const old = host.querySelector('.dup-box'); if (old) old.remove();
+      host.prepend(box);
+      box.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { box.remove(); resolve(b.dataset.d === 'open' ? { open: dup } : { go: true, anyway: true }); }));
+    });
+  }
+
+  // ---- 1) the chooser ----
+  window.__flNewProduct = () => productDialog(null, { scan: true }); // the one-pack scan with the full form (also from Type name + price)
+  function addProductsChooser() {
+    let last = ''; try { last = localStorage.getItem('fl.addWay') || ''; } catch (e) { /* none */ }
+    const card = (k, icon, cls) => `<button type="button" class="ach ${cls || ''}${last === k ? ' last' : ''}" data-way="${k}"><span class="ach-ic">${icon}</span><span class="ach-t"><b>${t('ach_' + k)}</b><small>${t('ach_' + k + '_sub')}</small></span>${last === k ? `<i class="ach-last">${t('ach_last')}</i>` : ''}</button>`;
+    openDialog({
+      sheet: 'up',
+      html: `<div class="sheet-body ach-sheet"><h2>${t('ach_title')}</h2><div class="muted">${t('ach_sub')}</div>
+        ${card('scan', ICON.camera, 'amber-card')}
+        ${card('type', li('<path d="M4 7h16M4 12h10M4 17h7"/><path d="m15 15 2 2 4-4"/>', 26))}
+        ${card('pick', li('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>', 26))}
+        <p class="muted ach-note">${t('ach_note')}</p>
+        <div class="dlg-foot"><span></span><button type="button" data-close>${t('cancel')}</button></div></div>`,
+      onOpen() {
+        $$('[data-way]').forEach((b) => (b.onclick = () => {
+          const w = b.dataset.way; try { localStorage.setItem('fl.addWay', w); } catch (e) { /* storage off */ }
+          if (w === 'scan') scanManyDialog(); else if (w === 'type') quickAddDialog(); else starterDialog();
+        }));
+      },
+    });
+  }
+
+  // ---- 2) type name + price ----
+  function quickAddDialog(opts = {}) {
+    let unit = 'pcs', added = [], customUnit = '';
+    try { unit = localStorage.getItem('fl.addUnit') || 'pcs'; } catch (e) { /* none */ }
+    if (!ADD_UNITS.includes(unit)) { customUnit = unit; }
+    const BN_U = { g: 'গ্রাম', L: 'লিটার', ml: 'মিলি', packet: 'প্যাকেট', dozen: 'ডজন' };
+    const uLabel = (u) => (I18N.getLang() === 'bn' && BN_U[u] ? BN_U[u] : unitText(u));
+    const unitChips = () => ADD_UNITS.map((u) => `<button type="button" data-u="${u}" class="${u === unit ? 'on' : ''}">${esc(uLabel(u))}</button>`).join('') + `<button type="button" data-u="+" class="${customUnit && unit === customUnit ? 'on' : ''}">${customUnit && unit === customUnit ? esc(customUnit) : '+ ' + t('qa_custom')}</button>`;
+    openDialog({
+      sheet: 'up', noFocus: true,
+      html: `<div class="sheet-body qa-body"><div class="qa-h"><h2>${t('qa_title')}</h2><span class="qa-count hidden" id="qaCount"></span></div>
+        <div id="qaHost"></div>
+        <label class="qa-name"><span class="lab-t">${t('qa_name')}</span><input name="nm" autocomplete="off" autocapitalize="words" enterkeyhint="next" value="${esc(opts.name || '')}"></label>
+        <button type="button" class="linkish qa-hint hidden" id="qaHint"></button>
+        <label class="qa-other hidden" id="qaOther"><span class="lab-t" id="qaOtherL"></span><input name="other" autocomplete="off"></label>
+        <div class="qa-row"><label class="qa-price"><span class="lab-t">${t('price')}</span><span class="prwrap"><span class="cur">৳</span><input name="price" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="0"></span></label>
+          <div class="qa-unit"><span class="lab-t">${t('unit')}</span><div class="unit-chips" id="qaUnits">${unitChips()}</div></div></div>
+        <button type="button" class="more-tgl" id="qaMoreT">${t('more_details')} <span>▸</span></button>
+        <div class="qa-more hidden" id="qaMore">
+          <div class="grid2"><label>${t('cost')}<input name="cost" inputmode="decimal" placeholder="${t('optional')}"></label><label>${t('stock_on_hand')}<input name="stock" inputmode="decimal" placeholder="${t('optional')}"></label></div>
+          <div class="grid2"><label>${t('reorder_at')}<input name="reorder" inputmode="decimal" placeholder="${t('optional')}"></label><label>${t('barcode')}<input name="barcode" autocomplete="off" placeholder="${t('optional')}"></label></div>
+          <div class="grid2"><label>${t('category')}<input name="category" autocomplete="off" list="qaCats"><datalist id="qaCats">${(PS_CATS()).map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label><label>${t('expiry_date')}<input name="expiry" type="date"></label></div>
+          <label>${t('supplier')}<select name="supplier"><option value="">${t('no_supplier')}</option></select></label>
+          <label class="check sw-row"><input type="checkbox" name="loose"><span><b>${t('sold_loose')}</b><small class="muted">${t('sold_loose_hint')}</small></span></label>
+          <div class="qa-photo"><span class="ps-thumb" id="qaPh"></span><button type="button" class="linkish" id="qaCam">${t('change_photo')}</button><button type="button" class="linkish" id="qaGal">${t('photo_gallery')}</button>
+            <input type="file" id="qaCamIn" accept="image/*" capture="environment" hidden><input type="file" id="qaGalIn" accept="image/*" hidden></div>
+        </div>
+        <div class="err" id="qaErr"></div>
+        <div class="qa-btns"><button type="button" class="primary big" id="qaNext">${t('qa_save_next')} ↵</button><button type="button" class="outline big" id="qaClose">${t('qa_save_close')}</button></div>
+        <button type="button" class="linkish qa-scan" id="qaScan">${ICON.camera}<span>${t('qa_scan_pack')}</span></button>
+        <div class="qa-just hidden" id="qaJust"><div class="flab">${t('qa_just')}</div><div id="qaJustL"></div></div>
+        <div class="dlg-foot"><span></span><button type="button" data-close>${t('close')}</button></div></div>`,
+      onOpen(f) {
+        const nm = f.nm, other = f.other, price = f.price, err = $('#qaErr');
+        let photo = '', otherOpen = false;
+        const nameScript = () => (isBn(nm.value) ? 'bn' : 'en');
+        const hint = () => {
+          const h = $('#qaHint'), v = nm.value.trim();
+          h.classList.toggle('hidden', !v || otherOpen);
+          if (v) h.innerHTML = t(nameScript() === 'bn' ? 'qa_hint_bn' : 'qa_hint_en');
+          $('#qaOtherL').textContent = t(nameScript() === 'bn' ? 'name_en' : 'name_bn');
+        };
+        nm.addEventListener('input', () => { hint(); err.textContent = ''; const d = $('#qaHost .dup-box'); if (d) d.remove(); });
+        $('#qaHint').onclick = () => { otherOpen = true; $('#qaOther').classList.remove('hidden'); hint(); other.focus(); };
+        $('#qaUnits').addEventListener('click', (e) => {
+          const b = e.target.closest('[data-u]'); if (!b) return;
+          if (b.dataset.u === '+') { const v = (prompt(t('qa_custom_unit'), customUnit) || '').trim().slice(0, 16); if (!v) return; customUnit = v; unit = v; }
+          else unit = b.dataset.u;
+          try { localStorage.setItem('fl.addUnit', unit); } catch (er) { /* none */ }
+          $('#qaUnits').innerHTML = unitChips();
+        });
+        $('#qaScan').onclick = () => { closeDialog(); setTimeout(() => productDialog(null, { scan: true }), 80); };
+        $('#qaMoreT').onclick = () => { const m = $('#qaMore'); m.classList.toggle('hidden'); $('#qaMoreT span').textContent = m.classList.contains('hidden') ? '▸' : '▾'; };
+        fl.call('svc.listSuppliers').then((ss) => { f.supplier.innerHTML = `<option value="">${t('no_supplier')}</option>` + ss.filter((x) => x.active !== 0).map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join(''); }).catch(() => {});
+        const setPhoto = async (file) => { if (!file) return; try { photo = await smallPicture(file); $('#qaPh').innerHTML = `<img src="${photo}" alt="">`; } catch (e) { toast(e.message || t('photo_failed'), 'bad'); } };
+        $('#qaCam').onclick = () => $('#qaCamIn').click(); $('#qaGal').onclick = () => $('#qaGalIn').click();
+        $('#qaCamIn').onchange = (e) => { setPhoto(e.target.files[0]); e.target.value = ''; };
+        $('#qaGalIn').onchange = (e) => { setPhoto(e.target.files[0]); e.target.value = ''; };
+        const drawJust = () => {
+          $('#qaCount').classList.toggle('hidden', !added.length); $('#qaCount').textContent = t('qa_n_added', { n: digits(added.length) });
+          $('#qaJust').classList.toggle('hidden', !added.length);
+          $('#qaJustL').innerHTML = added.slice(-5).reverse().map((a) => `<button type="button" class="qa-j" data-pid="${esc(a.id)}"><b>${esc(a.name)}</b><span>${fmt(a.price)}${a.unit ? ' /' + esc(unitText(a.unit)) : ''}</span><i>✎</i></button>`).join('');
+        };
+        $('#qaJustL').addEventListener('click', async (e) => {
+          const b = e.target.closest('[data-pid]'); if (!b) return;
+          S.catalog = await listProductsL().catch(() => S.catalog);
+          const p = (S.catalog || []).find((x) => x.id === b.dataset.pid); if (p) productDialog(p);
+        });
+        let busy = false;
+        const save = async (close) => {
+          if (busy) return; busy = true;
+          try {
+            const name = nm.value.trim(), o = otherOpen ? other.value.trim() : '';
+            const pr = M.toPaisa(price.value);
+            if (!name) { err.textContent = t('qa_need_name'); nm.focus(); return; }
+            if (!(pr > 0)) { err.textContent = t('qa_need_price'); price.focus(); return; }
+            const nameEn = isBn(name) ? o : name, nameBn = isBn(name) ? name : o;
+            const d = await dupCheck($('#qaHost'), [nameEn, nameBn], f.barcode.value.trim());
+            if (d.open) { const p = localizeProducts([{ ...d.open }])[0]; closeDialog(); setTimeout(() => productDialog((S.catalog || []).find((x) => x.id === p.id) || p), 80); return; }
+            if (!d.go) return;
+            const payload = { nameEn, nameBn, price: pr, unit, cost: f.cost.value.trim() ? M.toPaisa(f.cost.value) : undefined,
+              reorder: f.reorder.value.trim() ? M.toQty(f.reorder.value) : undefined, barcode: f.barcode.value.trim() || undefined, category: f.category.value.trim() || PS_GUESS(nameEn, nameBn) || undefined,
+              expiry: f.expiry.value ? new Date(f.expiry.value + 'T00:00:00').getTime() : undefined, supplierId: f.supplier.value || undefined, loose: f.loose.checked || undefined, photo: photo || undefined };
+            if (d.anyway) payload.id = 'p_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); // a second product with the same name
+            const r = await fl.call('svc.saveProduct', payload);
+            if (f.stock.value.trim()) { try { await fl.call('svc.adjustStock', { productId: r.id, qty: M.toQty(f.stock.value), note: t('stock_edit') }); } catch (e) { /* stock later */ } }
+            added.push({ id: r.id, name, price: pr, unit });
+            window.__flQuickAdded = added.length; // (tests)
+            if (close) { toast(t('qa_saved_n', { n: digits(added.length) })); closeDialog(); refreshProductsPage(); return; }
+            // ready for the next one: the form is cleared, the name box keeps the focus (and the keyboard)
+            for (const k of ['nm', 'other', 'price', 'cost', 'stock', 'reorder', 'barcode', 'category', 'expiry']) f[k].value = '';
+            f.loose.checked = false; f.supplier.value = ''; photo = ''; $('#qaPh').innerHTML = '';
+            otherOpen = false; $('#qaOther').classList.add('hidden'); hint(); err.textContent = '';
+            nm.focus(); drawJust();
+            showSaved(name);
+          } catch (e) { err.textContent = e.message || String(e); } finally { busy = false; }
+        };
+        const showSaved = (name) => { const h = $('#qaHost'); h.innerHTML = `<div class="qa-ok">✓ ${esc(t('qa_saved_one', { name }))}</div>`; clearTimeout(h._t); h._t = setTimeout(() => { if (h.querySelector('.qa-ok')) h.innerHTML = ''; }, 1800); };
+        // the buttons must not take the focus (and the keyboard) away from the form
+        for (const id of ['#qaNext', '#qaClose']) $(id).addEventListener('pointerdown', (e) => e.preventDefault());
+        $('#qaNext').onclick = () => save(false); $('#qaClose').onclick = () => save(true);
+        nm.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!price.value.trim()) price.focus(); else save(false); } });
+        price.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(false); } });
+        other.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); price.focus(); } });
+        hint(); nm.focus(); setTimeout(() => { if (document.activeElement !== nm && !f.contains(document.activeElement)) nm.focus(); }, 60);
+      },
+      onClose() { refreshProductsPage(); },
+    });
+  }
+  const PS_CATS = () => [...new Set(((window.FLProductScan && window.FLProductScan.CATEGORIES) || []).map((c) => (I18N.getLang() === 'bn' ? c.bn : c.en)))];
+  const PS_GUESS = (en, bn) => { try { return window.FLProductScan.guessCategory(en, bn, I18N.getLang() === 'bn' ? 'bn' : 'en'); } catch (e) { return ''; } };
+  const refreshProductsPage = () => { listProductsL().then((l) => { S.catalog = l; }).catch(() => {}); if (S.tab === 'settings' && S.settingsTab === 'products') renderSettings(); renderHomeTip(); };
+
+  // ---- 3) pick common products ----
+  async function starterDialog() {
+    let mine = []; try { mine = await listProductsL({ includeArchived: true }); } catch (e) { mine = []; }
+    const have = new Set(mine.flatMap((p) => [p.name_en, p.name_bn, p.name_key].filter(Boolean).map((x) => String(x).toLowerCase())));
+    const rows = STARTER.LIST.map((x) => ({ ...x, keys: TM.keysOf(x.en, x.bn), on: false, price: '', usual: 0, added: have.has(x.en.toLowerCase()) || have.has(x.bn.toLowerCase()) }));
+    const chips = [['all', t('sp_all')], ...[...new Set(STARTER.LIST.map((x) => x.cat))].map((k) => [k, (STARTER.CATS[k] || {}).chip ? STARTER.CATS[k].chip[I18N.getLang() === 'bn' ? 1 : 0] : k])];
+    let cat = 'all', q = '';
+    const bnL = I18N.getLang() === 'bn';
+    openDialog({
+      sheet: 'up', noFocus: true,
+      html: `<div class="sheet-body sp-body"><h2>${t('sp_title')}</h2>
+        <div class="sbox"><svg class="sbox-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="spQ" placeholder="${t('sp_search')}" autocomplete="off" inputmode="search"></div>
+        <div class="sp-chips" id="spChips">${chips.map(([k, l]) => `<button type="button" data-c="${k}" class="${k === 'all' ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
+        <div class="sp-list" id="spList"></div>
+        <div class="err" id="spErr"></div>
+        <div class="dlg-foot sp-foot"><button type="button" data-close>${t('cancel')}</button><button type="button" class="primary" id="spAdd" disabled>${t('sp_add_n', { n: digits(0) })}</button></div></div>`,
+      onOpen(f) {
+        const list = $('#spList');
+        const rowHtml = (r) => `<div class="sp-row${r.on ? ' on' : ''}${r.added ? ' added' : ''}" data-i="${r.id}">
+          <label class="sp-ck">${r.added ? `<span class="sp-added">✓</span>` : `<input type="checkbox" ${r.on ? 'checked' : ''} aria-label="${esc(r.en)}">`}</label>
+          <span class="sp-nm"><b>${esc(bnL ? r.bn : r.en)}</b><small>${esc(bnL ? r.en : r.bn)}${r.loose ? ` · ${t('sp_per', { u: unitText(r.unit) })}` : ''}</small></span>
+          ${r.added ? `<span class="sp-have">${t('sp_added')}</span>` : `<span class="sp-pr"><span class="prwrap"><span class="cur">৳</span><input class="spp" inputmode="decimal" placeholder="${t('price')}" value="${r.price ? esc(locDigits(r.price)) : ''}"></span>${r.usual ? `<small class="sp-usual">${t('sp_usual')}</small>` : ''}</span>`}</div>`;
+        const shown = () => rows.filter((r) => (cat === 'all' || r.cat === cat) && (!q || TM.score(q, r.keys) > 0));
+        const draw = () => { const l = shown(); list.innerHTML = l.length ? l.map(rowHtml).join('') : `<div class="empty">${t('no_matches')}</div>`; };
+        const count = () => { const n = rows.filter((r) => r.on).length; const b = $('#spAdd'); b.textContent = t('sp_add_n', { n: digits(n) }); b.disabled = !n; window.__flStarterOn = n; };
+        const byId = (id) => rows.find((r) => r.id === id);
+        list.addEventListener('change', (e) => { const row = e.target.closest('.sp-row'); if (!row || e.target.type !== 'checkbox') return; const r = byId(row.dataset.i); r.on = e.target.checked; row.classList.toggle('on', r.on); if (r.on && !r.price) { const inp = row.querySelector('.spp'); if (inp) inp.focus(); } count(); });
+        list.addEventListener('input', (e) => { if (!e.target.classList.contains('spp')) return; const row = e.target.closest('.sp-row'), r = byId(row.dataset.i); r.price = e.target.value; r.usual = 0; const u = row.querySelector('.sp-usual'); if (u) u.remove(); row.classList.remove('miss'); if (r.price && !r.on) { r.on = true; row.classList.add('on'); row.querySelector('input[type=checkbox]').checked = true; count(); } });
+        // a tap on the name ticks it too
+        list.addEventListener('click', (e) => { const nmEl = e.target.closest('.sp-nm'); if (!nmEl) return; const cb = nmEl.closest('.sp-row').querySelector('input[type=checkbox]'); if (cb) { cb.checked = !cb.checked; cb.dispatchEvent(new Event('change', { bubbles: true })); } });
+        $('#spQ').addEventListener('input', (e) => { q = e.target.value.trim(); draw(); });
+        $('#spChips').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (!b) return; cat = b.dataset.c; $$('#spChips button').forEach((x) => x.classList.toggle('on', x === b)); draw(); });
+        draw(); count();
+        // the usual prices from the shared FaceLedger catalog (what shops confirmed); never invented
+        fl.call('catalog.prices', { items: rows.filter((r) => !r.added).map((r) => ({ en: r.base, size: r.size })) }).then((pr) => {
+          let n = 0;
+          for (const r of rows) { const m = pr && pr[r.base.toLowerCase() + '|' + r.size.toLowerCase()]; if (m && !r.price) { r.price = M.toInputString(m); r.usual = m; n++; } }
+          if (n && f.isConnected) draw();
+        }).catch(() => {});
+        $('#spAdd').onclick = async () => {
+          const pick = rows.filter((r) => r.on);
+          const miss = pick.filter((r) => !(M.toPaisa(r.price) > 0));
+          if (miss.length) {
+            $('#spErr').textContent = t('sp_need_price', { n: digits(miss.length) });
+            cat = 'all'; q = ''; $('#spQ').value = ''; $$('#spChips button').forEach((x) => x.classList.toggle('on', x.dataset.c === 'all')); draw();
+            for (const r of miss) { const el = list.querySelector(`.sp-row[data-i="${r.id}"]`); if (el) el.classList.add('miss'); }
+            const first = list.querySelector('.sp-row.miss'); if (first) { first.scrollIntoView({ block: 'center' }); const i = first.querySelector('.spp'); if (i) i.focus(); }
+            return;
+          }
+          const items = pick.map((r) => ({ nameEn: r.en, nameBn: r.bn, price: M.toPaisa(r.price), unit: r.unit, loose: r.loose, category: (STARTER.CATS[r.cat] || {})[bnL ? 'bn' : 'en'] }));
+          $('#spAdd').disabled = true;
+          try {
+            const res = await call('svc.addProducts', { items }, { quiet: true });
+            closeDialog();
+            toast(t('sp_done', { n: digits(res.added.length) }));
+            refreshProductsPage();
+          } catch (e) { $('#spErr').textContent = e.message; $('#spAdd').disabled = false; }
+        };
+      },
+    });
+  }
+
+  // ---- 4) scan many in a row ----
+  function codeReader() {
+    let det = null, reader = null, cv = null, cx = null;
+    if ('BarcodeDetector' in window) { try { det = new window.BarcodeDetector(); } catch (e) { det = null; } }
+    if (!det && window.ZXing) { const Z = window.ZXing, F = Z.BarcodeFormat, h = new Map(); h.set(Z.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.QR_CODE]); reader = new Z.MultiFormatReader(); reader.setHints(h); cv = document.createElement('canvas'); cx = cv.getContext('2d', { willReadFrequently: true }); }
+    return async (video) => {
+      if (window.__flAddCode !== undefined) { const v = typeof window.__flAddCode === 'function' ? window.__flAddCode() : window.__flAddCode; return v || ''; }
+      if (!video.videoWidth) return '';
+      try {
+        if (det) { const r = await det.detect(video); return r && r[0] && r[0].rawValue ? String(r[0].rawValue).trim() : ''; }
+        if (reader) { const Z = window.ZXing, k = Math.min(1, 960 / video.videoWidth); cv.width = Math.round(video.videoWidth * k); cv.height = Math.round(video.videoHeight * k); cx.drawImage(video, 0, 0, cv.width, cv.height); const res = reader.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)))); return res && res.getText() ? String(res.getText()).trim() : ''; }
+      } catch (e) { /* nothing readable */ }
+      return '';
+    };
+  }
+  async function scanManyDialog(o = {}) {
+    if (!o.noCamera && !(await cameraReason())) return;
+    let stream = null, stop = false, timer = null, last = { code: '', at: 0 };
+    const added = [];
+    let needs = []; try { needs = await fl.call('svc.needsList'); } catch (e) { needs = []; }
+    const frames = new Map(); // needs-name id -> the full picture (read only when tapped)
+    openDialog({
+      sheet: 'up', noFocus: true,
+      html: `<div class="sheet-body sm-body"><div class="smh"><h2>${t('sm_title')}</h2><button type="button" class="primary sm-done" id="smDone">${t('done')}</button></div>
+        <div class="sm-cam${o.noCamera ? ' hidden' : ''}"><video playsinline muted poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" disablepictureinpicture></video><div class="sm-frame"></div><div class="sm-hint">${t('sm_hint')}</div></div>
+        <div class="sell-bar hidden" id="smBar"></div>
+        <div class="sm-count" id="smCount"></div>
+        <button type="button" class="outline sm-shot${o.noCamera ? ' hidden' : ''}" id="smShot">${ICON.camera}<span>${t('sm_no_code')}</span></button>
+        <div class="sm-list" id="smList"></div></div>`,
+      onOpen(f) {
+        const video = f.querySelector('video'), bar = $('#smBar'), read = codeReader();
+        let barT = null;
+        const showBar = (html, kind, undo) => { clearTimeout(barT); bar.className = 'sell-bar ' + kind; bar.innerHTML = `<span class="sb-msg">${html}</span>${undo ? `<button type="button" class="sb-undo">${t('undo')}</button>` : ''}`; if (undo) bar.querySelector('.sb-undo').onclick = () => { bar.classList.add('hidden'); undo(); }; barT = setTimeout(() => bar.classList.add('hidden'), 3000); };
+        const draw = () => {
+          $('#smCount').innerHTML = `<span class="ok">${t('sm_added', { n: digits(added.length) })}</span> · <span class="need">${t('sm_needs', { n: digits(needs.length) })}</span>`;
+          $('#smList').innerHTML = needs.map((x) => `<button type="button" class="smr need" data-n="${esc(x.id)}">${x.photo ? `<img src="${x.photo}" alt="">` : '<span class="pph">?</span>'}<span><b>${esc(x.nameEn || x.nameBn || t('sm_needs_name'))}</b><small class="mono">${esc(x.barcode || t('sm_no_code_short'))}</small></span><i>›</i></button>`).join('')
+            + added.slice().reverse().map((x) => `<div class="smr ok"><span class="pph">✓</span><span><b>${esc(x.name)}</b><small>${fmt(x.price)} · ${t('sm_found')}</small></span></div>`).join('');
+          window.__flScanMany = { added: added.length, needs: needs.length }; // (tests)
+        };
+        const grab = () => { if (window.__flScanFrame) { const c = window.__flScanFrame(); if (c) return c; } if (!video.videoWidth) return null; const c = document.createElement('canvas'); const side = Math.min(video.videoWidth, video.videoHeight); c.width = c.height = Math.min(720, side); c.getContext('2d').drawImage(video, (video.videoWidth - side) / 2, (video.videoHeight - side) / 2, side, side, 0, 0, c.width, c.height); return c; };
+        const buzz = () => { try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) { /* none */ } };
+        const toNeeds = async (code, extra = {}) => {
+          const pic = grab(), ok = pic && isPackPicture(pic); // never a photo with no product in it
+          const r = await fl.call('svc.needsAdd', { barcode: code, photo: ok ? productPhoto(pic) : '', ...extra });
+          if (!r.dup) { needs = await fl.call('svc.needsList'); if (ok) frames.set(r.id, pic); }
+          showBar(esc(t('sm_need_bar', { code: code || '—' })), 'gray'); draw();
+        };
+        const onCode = async (raw) => {
+          const code = M.bnToAsciiDigits(raw);
+          if (code === last.code && Date.now() - last.at < 2000) return; // the same pack still in view
+          last = { code, at: Date.now() };
+          let info = null; try { info = await fl.call('svc.barcodeInfo', { code }); } catch (e) { info = null; }
+          if (info && info.product) { const p = localizeProducts([{ ...info.product }])[0]; showBar(esc(t('already_have', { name: p.name })), 'gray'); return; }
+          let k = info && info.memory;
+          if (!k || !(k.name_en || k.name_bn || k.name)) { try { k = await fl.call('catalog.lookup', { code }); } catch (e) { k = null; } }
+          if (k && (k.name_en || k.name_bn || k.name) && k.price > 0) {
+            const en = k.name_en || (!isBn(k.name) ? k.name : ''), bn = k.name_bn || (isBn(k.name) ? k.name : '');
+            const pic = grab(), ph = pic && isPackPicture(pic) ? productPhoto(pic) : undefined;
+            const res = await call('svc.addProducts', { items: [{ nameEn: en, nameBn: bn, price: k.price, unit: k.unit || 'pcs', category: k.category, barcode: code, photo: ph }] }, { quiet: true });
+            if (!res.added.length) { showBar(esc(t('already_have', { name: en || bn })), 'gray'); return; }
+            const item = { id: res.added[0], name: I18N.getLang() === 'bn' ? bn || en : en || bn, price: k.price };
+            added.push(item); buzz(); draw();
+            showBar(`✓ ${esc(t('sm_found_bar', { name: item.name, price: fmt(k.price) }))}`, 'ok', async () => { await fl.call('svc.deleteProduct', { id: item.id }); added.splice(added.indexOf(item), 1); draw(); });
+          } else await toNeeds(code, k ? { nameEn: k.name_en || '', nameBn: k.name_bn || '', unit: k.unit || '', category: k.category || '' } : {});
+        };
+        const tick = async () => {
+          if (stop) return;
+          try { const c = await read(video); if (c && !stop) await onCode(c); } catch (e) { /* keep going */ }
+          timer = setTimeout(tick, 150);
+        };
+        if (!o.noCamera) (async () => {
+          try {
+            if (!window.__flScanFrame && window.__flAddCode === undefined) { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); if (stop) { stream.getTracks().forEach((x) => x.stop()); return; } video.srcObject = stream; await video.play(); }
+          } catch (e) { toast(t('scan_no_camera'), 'bad'); }
+          S.scanPause = true; applyCameras(); tick();
+        })();
+        $('#smShot').onclick = async () => { const pic = grab(); if (!pic || !isPackPicture(pic)) { showBar(esc(t('ps_no_pack')), 'gray'); return; } await toNeeds(''); };
+        $('#smList').addEventListener('click', (e) => { const b = e.target.closest('[data-n]'); if (b) needsForm(b.dataset.n); });
+        const needsForm = (id) => {
+          const x = needs.find((n) => n.id === id); if (!x) return;
+          const host = document.createElement('div'); host.className = 'lim-wrap';
+          host.innerHTML = `<div class="lim-sheet nf"><h3>${t('nf_title')}</h3><div class="nf-top">${x.photo ? `<img src="${x.photo}" alt="">` : ''}<small class="mono">${esc(x.barcode || '')}</small></div>
+            <div class="nf-chips" id="nfChips">${frames.get(id) || x.photo ? `<span class="muted">${t('nf_reading')}</span>` : ''}</div>
+            <label><span class="lab-t">${t('qa_name')}</span><input id="nfName" autocomplete="off" value="${esc(x.nameEn || x.nameBn || '')}"></label>
+            <label><span class="lab-t">${t('price')}</span><span class="prwrap"><span class="cur">৳</span><input id="nfPrice" inputmode="decimal" placeholder="0"></span></label>
+            <div class="err" id="nfErr"></div>
+            <button type="button" class="primary big" id="nfSave">${t('nf_save_next')}</button><button type="button" class="linkish" id="nfLater">${t('nf_later')}</button></div>`;
+          f.appendChild(host);
+          const close = () => host.remove();
+          host.querySelector('#nfLater').onclick = close;
+          host.addEventListener('click', (e) => { if (e.target === host) close(); });
+          // the pack reader runs now (only for the item tapped), so scanning stays fast
+          (async () => {
+            const READ = window.FLPackReader, PS = window.FLProductScan;
+            const chipsEl = host.querySelector('#nfChips');
+            if (!READ || !READ.available() || !(frames.get(id) || x.photo)) { chipsEl.innerHTML = ''; return; }
+            let cv = frames.get(id);
+            if (!cv) { const img = new Image(); img.src = x.photo; await img.decode().catch(() => {}); cv = document.createElement('canvas'); cv.width = img.naturalWidth || 1; cv.height = img.naturalHeight || 1; cv.getContext('2d').drawImage(img, 0, 0); }
+            let lines = [];
+            try { lines = (await READ.lines(cv, 'eng')).concat(await READ.lines(cv, 'ben')); } catch (e) { lines = []; }
+            if (!host.isConnected) return;
+            const c = PS.candidates(lines);
+            const chips = [...(c.en || []), ...(c.bn || [])].slice(0, 8);
+            chipsEl.innerHTML = chips.length ? chips.map((ch) => `<button type="button" class="nf-chip">${esc(ch.text)}</button>`).join('') : `<span class="muted">${t('nf_none')}</span>`;
+            chipsEl.querySelectorAll('.nf-chip').forEach((b) => (b.onclick = () => { const i = host.querySelector('#nfName'); i.value = (i.value.trim() ? i.value.trim() + ' ' : '') + b.textContent; b.classList.add('on'); }));
+            if (READ.rest) READ.rest();
+          })();
+          host.querySelector('#nfSave').onclick = async () => {
+            const name = host.querySelector('#nfName').value.trim(), pr = M.toPaisa(host.querySelector('#nfPrice').value);
+            if (!name) { host.querySelector('#nfErr').textContent = t('qa_need_name'); return; }
+            if (!(pr > 0)) { host.querySelector('#nfErr').textContent = t('qa_need_price'); return; }
+            const en = isBn(name) ? x.nameEn : name, bn = isBn(name) ? name : x.nameBn;
+            try {
+              const res = await call('svc.addProducts', { items: [{ nameEn: en, nameBn: bn, price: pr, unit: x.unit || 'pcs', category: x.category || PS_GUESS(en, bn), barcode: x.barcode || undefined, photo: x.photo || undefined }] }, { quiet: true });
+              if (!res.added.length) { host.querySelector('#nfErr').textContent = t('already_have', { name }); return; }
+              if (x.barcode) fl.call('catalog.share', { barcode: x.barcode, nameEn: en, nameBn: bn, size: x.unit, mrp: pr, category: x.category }).catch(() => {});
+              await fl.call('svc.needsRemove', { id }); frames.delete(id);
+              needs = await fl.call('svc.needsList'); added.push({ id: res.added[0], name, price: pr }); draw(); close();
+              if (needs.length) needsForm(needs[0].id); // next one
+            } catch (e) { host.querySelector('#nfErr').textContent = e.message; }
+          };
+          setTimeout(() => host.querySelector(x.nameEn || x.nameBn ? '#nfPrice' : '#nfName').focus(), 50);
+        };
+        f._needsForm = needsForm;
+        $('#smDone').onclick = () => {
+          if (!needs.length) { closeDialog(); return; }
+          const host = document.createElement('div'); host.className = 'lim-wrap';
+          host.innerHTML = `<div class="lim-sheet"><h3>${t('sm_left_q', { n: digits(needs.length) })}</h3><button type="button" class="primary big" id="smNow">${t('sm_finish_now')}</button><button type="button" class="outline big" id="smLater">${t('sm_later')}</button></div>`;
+          f.appendChild(host);
+          host.querySelector('#smNow').onclick = () => { host.remove(); needsForm(needs[0].id); };
+          host.querySelector('#smLater').onclick = () => { host.remove(); closeDialog(); };
+        };
+        draw();
+        window.__flScanManyNeeds = (id) => needsForm(id || (needs[0] && needs[0].id)); // (tests)
+      },
+      onClose() { stop = true; clearTimeout(timer); if (stream) stream.getTracks().forEach((x) => x.stop()); S.scanPause = false; applyCameras(); refreshProductsPage(); },
+    });
+  }
+  /** Products → "Needs name": the packs scanned with an unknown barcode, named one by one. */
+  async function needsNameDialog() {
+    let needs = []; try { needs = await fl.call('svc.needsList'); } catch (e) { needs = []; }
+    if (!needs.length) return;
+    await scanManyDialog({ noCamera: true });
+    setTimeout(() => window.__flScanManyNeeds && window.__flScanManyNeeds(), 300);
   }
 
   // ---------- sell by taka (loose goods) ----------

@@ -123,7 +123,7 @@ async function main() {
     `<script type="text/plain" id="fl-ocr-core">${read(path.join(NM, 'tesseract.js-core', 'tesseract-core-simd-lstm.wasm.js')).replace(/<\/script/gi, '<\\/script')}</script>`,
     `<script type="application/octet-stream" id="fl-ocr-eng">${b64(path.join(NM, '@tesseract.js-data', 'eng', '4.0.0_best_int', 'eng.traineddata.gz'))}</script>`,
     `<script type="application/octet-stream" id="fl-ocr-ben">${b64(path.join(NM, '@tesseract.js-data', 'ben', '4.0.0_best_int', 'ben.traineddata.gz'))}</script>`,
-    ...(await Promise.all(['money.js', 'matcher.js', 'phone.js', 'productmatch.js', 'productscan.js', 'textmatch.js'].map(async (f) => script(await minify(read(path.join(DESK, 'shared', f))))))),
+    ...(await Promise.all(['money.js', 'matcher.js', 'phone.js', 'productmatch.js', 'productscan.js', 'textmatch.js', 'starter.js'].map(async (f) => script(await minify(read(path.join(DESK, 'shared', f))))))),
     script(engine),
     ...(await Promise.all(['i18n.js', 'vision.js', 'producteye.js', 'packreader.js', 'receipt.js', 'app.js'].map(async (f) => script(await minify(read(path.join(DESK, 'renderer', f)).replace('__WA_LOGO_DATA__', waLogoData())))))),
     '</body>',

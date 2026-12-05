@@ -66,7 +66,7 @@ async function main() {
 
   step('the one-time camera question (real camera path), the form with two names, hand-fill without the camera');
   await openProducts();
-  await p.click('#addProd');
+  await p.evaluate(() => window.__flNewProduct());
   await p.waitForSelector('dialog.camwhy-dlg', { timeout: 5000 });
   must(/take the product's photo, read its barcode and the words on the pack/.test(await p.textContent('dialog.camwhy-dlg')), 'Products → + asks once, with the reason, before the camera opens');
   await p.click('dialog.camwhy-dlg .cw-no');
@@ -102,7 +102,7 @@ async function main() {
     await p.evaluate((k) => window.usePack(k), key);
     const want = await p.evaluate((k) => window.PACKS10[k].want, key);
     const t0 = Date.now();
-    await p.click('#addProd');
+    await p.evaluate(() => window.__flNewProduct());
     await p.waitForSelector('dialog.pscan-dlg');
     if (key === 'teer') { await p.waitForTimeout(700); await shot('ps2-01-front'); }
     await p.waitForSelector('.ps-review:not(.hidden)', { timeout: 150000 }); // no auto-stop: it waits for "Use these"
@@ -186,7 +186,7 @@ async function main() {
   await openProducts();
   await p.evaluate(async () => { const x = (await window.fl.call('svc.listProducts')).find((y) => y.name_en === 'Fresh Atta'); await window.fl.call('svc.deleteProduct', { id: x.id }); });
   await p.evaluate(() => { window.usePack('atta'); window.__flScanFrame = () => window.packSide('atta', 'back', 720); window.__stillAsked = false; window.__flScanStill = () => { window.__stillAsked = true; return null; }; });
-  await p.click('#addProd');
+  await p.evaluate(() => window.__flNewProduct());
   await nextUntilReview();
   must(/From a pack you saved before/.test(await p.textContent('.ps-review')) && !(await p.evaluate(() => window.__stillAsked)), 'known barcode: filled from memory, nothing read from photos');
   must(await p.$eval('.ps-review [data-r="bn"] .rv-chip.on', (b) => b.dataset.v === 'ফ্রেশ আটা') && await p.$eval('.ps-review [data-r="mrp"] .rv-chip.on', (b) => b.dataset.v === '13000'), 'both names, size and MRP offered (the dokani still confirms)');
@@ -197,7 +197,7 @@ async function main() {
   step('shared catalog: a barcode other shops know → filled at once; sharing sends only product info');
   srv.catalog.set('8941100511992', new Map([['other', { barcode: '8941100511992', name_en: 'Fresh Super Salt', name_bn: 'ফ্রেশ সুপার লবণ', size: '1 kg', mrp: 4000, category: 'Sugar & salt' }]]));
   await p.evaluate(() => { window.PACKS10.salt.code = '8941100511992'; window.usePack('salt'); window.__flScanFrame = () => window.packSide('salt', 'back', 720); window.__flScanStill = () => null; });
-  await p.click('#addProd');
+  await p.evaluate(() => window.__flNewProduct());
   await nextUntilReview();
   must(/From the FaceLedger catalog/.test(await p.textContent('.ps-review')) && await p.$eval('.ps-review [data-r="en"] .rv-chip.on', (b) => b.dataset.v === 'Fresh Super Salt'), 'from the catalog: "Fresh Super Salt / ফ্রেশ সুপার লবণ"');
   await shot('ps2-05-catalog');

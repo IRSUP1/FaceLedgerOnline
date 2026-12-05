@@ -134,6 +134,21 @@ async function startMockServer({ now = () => Date.now() } = {}) {
         const votes = [...((catalog.get(String((body && body.barcode) || '')) || new Map()).values())];
         return send(res, 200, { item: votes.length ? { ...votes[votes.length - 1], confirmations: votes.length } : null });
       }
+      if (path === '/api/v1/catalog/prices' && req.method === 'POST') { // as the real server: most-confirmed MRP by English name + size
+        const d = deviceOf(req);
+        if (!d || d.revoked) return fail(res, 401, 'device_revoked', 'This device was removed from the shop account.');
+        const prices = {};
+        for (const x of (body && body.items) || []) {
+          const en = String(x.en || '').toLowerCase(), size = String(x.size || '').toLowerCase(), tally = new Map();
+          for (const votes of catalog.values()) for (const v of votes.values()) {
+            const n = String(v.name_en || '').toLowerCase(), s = String(v.size || '').toLowerCase();
+            if (v.mrp > 0 && ((n === en && (!size || s === size)) || n === en + ' ' + size)) tally.set(v.mrp, (tally.get(v.mrp) || 0) + 1);
+          }
+          let best = null; for (const [m, c] of tally) if (!best || c > best[1]) best = [m, c];
+          if (best) prices[en + '|' + size] = { mrp: best[0], confirmations: best[1] };
+        }
+        return send(res, 200, { prices });
+      }
       if (path === '/api/v1/profile' && req.method === 'POST') {
         if (noProfile) return fail(res, 404, 'not_supported', 'Not available on this server');
         const d = deviceOf(req);

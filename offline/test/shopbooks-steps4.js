@@ -91,7 +91,7 @@ module.exports = async function (T) {
 
   step('Scan product: nothing on screen (a floor) → no photo, still "Show the FRONT of the pack"');
   await p.evaluate(() => { const floor = () => { const c = document.createElement('canvas'); c.width = c.height = 720; const g = c.getContext('2d'); const gr = g.createLinearGradient(0, 0, 720, 720); gr.addColorStop(0, '#9a8b76'); gr.addColorStop(1, '#7d6e5a'); g.fillStyle = gr; g.fillRect(0, 0, 720, 720); g.strokeStyle = 'rgba(60,50,40,.35)'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 400); g.lineTo(720, 380); g.stroke(); return c; }; window.__flScanFrame = floor; window.__flScanStill = () => floor(); window.__flLastReject = 0; });
-  await more('products'); await p.click('#addProd'); // Products → + goes straight to the camera
+  await more('products'); await p.evaluate(() => window.__flNewProduct()); // Products → + goes straight to the camera
   await p.waitForSelector('dialog.pscan-dlg, dialog.camwhy-dlg', { timeout: 8000 });
   if (await p.$('dialog.camwhy-dlg')) await p.click('dialog.camwhy-dlg .cw-ok');
   await p.waitForSelector('dialog.pscan-dlg .ps-tip', { timeout: 15000 });

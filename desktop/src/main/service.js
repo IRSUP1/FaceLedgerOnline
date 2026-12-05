@@ -1051,6 +1051,55 @@ class Service {
     this.changed('products');
     return { id: pid };
   }
+  /** Is this name (either language, any case) or barcode already one of the shop's products? → that product, else null. */
+  findDuplicate({ names, barcode } = {}) {
+    this.session.require('customer.view');
+    const want = new Set((Array.isArray(names) ? names : [names]).map((n) => str(n, 120).toLowerCase()).filter(Boolean));
+    const bc = str(barcode, 40), bare = bc.replace(/^0+/, '');
+    for (const p of this.db.all("SELECT id, name, name_en, name_bn, price, unit, barcode FROM products WHERE deleted = 0")) {
+      if ([p.name, p.name_en, p.name_bn].some((n) => n && want.has(String(n).toLowerCase()))) return p;
+      if (bc && p.barcode && (p.barcode === bc || (bare && p.barcode.replace(/^0+/, '') === bare))) return p;
+    }
+    return null;
+  }
+  /**
+   * Many products in one go (the starter list, a scan session): each needs a name and a price; the rest is
+   * optional. Products that already exist (same name or barcode) are skipped, never doubled.
+   */
+  addProducts({ items } = {}) {
+    this.session.require('product.manage');
+    const added = [], skipped = [];
+    this.db.tx(() => {
+      for (const it of (Array.isArray(items) ? items : []).slice(0, 500)) {
+        const en = str(it.nameEn, 120), bn = str(it.nameBn, 120), price = Math.round(Number(it.price) || 0);
+        if (!(en || bn) || !(price > 0)) { skipped.push({ name: en || bn, why: 'invalid' }); continue; }
+        const dup = this.findDuplicate({ names: [en, bn], barcode: it.barcode });
+        if (dup) { skipped.push({ name: en || bn, why: 'exists', id: dup.id }); continue; }
+        const r = this.saveProduct({ nameEn: en, nameBn: bn, price, unit: it.unit, category: it.category, barcode: it.barcode, loose: it.loose, photo: it.photo });
+        added.push(r.id);
+      }
+    });
+    return { added, skipped };
+  }
+  // ---------- "Needs name": packs scanned with an unknown barcode, kept on this phone until named ----------
+  needsList() { this.session.require('customer.view'); return this.db.kvGet('needs_name', []) || []; }
+  needsAdd({ barcode, photo, nameEn, nameBn, unit, category }) {
+    this.session.require('product.manage');
+    const list = this.db.kvGet('needs_name', []) || [];
+    const bc = str(barcode, 40);
+    if (bc && list.some((x) => x.barcode === bc)) return { id: list.find((x) => x.barcode === bc).id, dup: true };
+    const ph = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(photo || '')) && String(photo).length <= 200000 ? String(photo) : '';
+    const row = { id: uid(), barcode: bc, photo: ph, nameEn: str(nameEn, 120), nameBn: str(nameBn, 120), unit: str(unit, 16), category: str(category, 40), at: Date.now() };
+    list.push(row); this.db.kvSet('needs_name', list.slice(-200));
+    this.changed('products');
+    return { id: row.id };
+  }
+  needsRemove({ id }) {
+    this.session.require('product.manage');
+    this.db.kvSet('needs_name', (this.db.kvGet('needs_name', []) || []).filter((x) => x.id !== id));
+    this.changed('products');
+    return { ok: true };
+  }
   /** Every barcode the shop saves: its name / unit / category, so a scan of the same pack fills them at once. */
   rememberBarcode(code, p) {
     const key = String(code || '').trim(); if (!key || key.length > 40) return;
