@@ -2618,3 +2618,7 @@ html.phone .ro-two button{white-space:normal;overflow:visible;line-height:1.2;pa
 .ro-m b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .drive-box p{white-space:normal;overflow-wrap:anywhere}
 .ci.taka .ci-step{display:none}
+dialog#dlg.sheet form#dlgForm:has(>.sheet-body){display:flex;flex-direction:column;height:100%;padding:0;gap:0}
+.bl-c{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bl-row .prwrap{width:100%;min-width:0}
+.bl-row .prwrap .sfx{display:none}

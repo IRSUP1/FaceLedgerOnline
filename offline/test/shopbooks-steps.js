@@ -36,6 +36,9 @@ module.exports = async function (T) {
   step('Buy on credit: quick pick + search, qty, buying price, due date, paid now by cash');
   await p.click('#buyCr'); await dlgOpen(); await p.waitForTimeout(300);
   await shot('sb-02-buy-empty');
+  if (process.env.METRICS) console.log('METRICS', JSON.stringify(await p.evaluate(() => { const d = document.querySelector('#dlg'), f = d.querySelector('form'), b = d.querySelector('.sheet-body'), ft = b && b.querySelector('.dlg-foot'); const r = (e) => e && e.getBoundingClientRect(); return { dlg: [d.className, r(d).top, r(d).height, getComputedStyle(d).overflow], form: [r(f).height, getComputedStyle(f).display, getComputedStyle(f).height], body: b && [r(b).height, b.scrollHeight, getComputedStyle(b).overflowY, getComputedStyle(b).flex], foot: ft && [r(ft).top, r(ft).bottom, getComputedStyle(ft).position], vh: innerHeight }; })));
+  const m0 = await p.evaluate(() => { const b = document.querySelector('#dlg .sheet-body'), ft = b.querySelector('.dlg-foot'); return { body: b.getBoundingClientRect().height, foot: ft.getBoundingClientRect().bottom, vh: innerHeight }; });
+  must(m0.foot <= m0.vh + 1 && m0.body < m0.vh, 'the sheet scrolls inside, with Save always in view: ' + JSON.stringify(m0));
   const salt0 = await stock('ACI Salt 1kg').catch(() => 0);
   await p.click('#bPick .qp >> text=ACI Salt 1kg');
   await p.fill('#bLines .bl:nth-child(1) .bq', '20'); await p.fill('#bLines .bl:nth-child(1) .bc', '38');
