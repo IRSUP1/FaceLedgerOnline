@@ -333,11 +333,11 @@ test('inventory & suppliers: stock moves, supplier ledger, low-stock, expiry', (
   be.svc.voidPurchase({ purchaseId: pur.id, reason: 'returned' });
   assert.equal(be.svc.stockLevels()[rice], 2);
 
-  // a cashier can sell but cannot stock-in or edit suppliers
+  // a Helper (cashier) can sell and buy stock, but cannot edit suppliers
   be.svc.saveStaff({ name: 'Rina', role: 'cashier', pin: '5555' });
   const rina = be.svc.staffForLogin().find((s) => s.name === 'Rina');
   be.svc.logout(); be.svc.login({ staffId: rina.id, pin: '5555' });
-  assert.throws(() => be.svc.createPurchase({ supplierId: sup, items: [{ name: 'Rice', qty: 1, cost: 5000 }], paid: 0 }), /allowed/);
+  be.svc.createPurchase({ supplierId: sup, items: [{ name: 'Rice', qty: 1, cost: 5000 }], paid: 0 }); // (b037: a Helper may buy stock on credit)
   assert.throws(() => be.svc.saveSupplier({ name: 'X' }), /allowed/);
 });
 

@@ -95,6 +95,17 @@ module.exports = async function (T) {
   must(/৳\s?50/.test(line.lt) && line.eq === '= 278 ml', 'chip ৳50 → = 278 ml');
   await p.fill('#rows .ci-taka', '33'); await p.waitForTimeout(100);
   must((await p.textContent('#rows .ci-lt')).includes('33'), 'typed ৳33: the line is exactly ৳33');
+  // b041: "oil 20" again adds ৳20 to the same line, not a second line
+  await p.fill('#scan', 'oil 20'); await p.waitForTimeout(250); await p.click('#pickArea .rs-taka'); await p.fill('#scan', ''); await p.waitForTimeout(150);
+  must((await p.$$('#rows .ci')).length === 1 && (await p.textContent('#rows .ci-lt')).includes('53'), 'oil 20 again: one line, ৳53');
+  // b041: a new price on a by-taka line keeps the taka and changes the amount
+  if (await p.$('#rows .ci-each')) {
+    await p.click('#rows .ci-each'); await p.fill('#rows .ci-edit.price', '200'); await p.press('#rows .ci-edit.price', 'Enter'); await p.waitForTimeout(150);
+    const q = await p.evaluate(() => window.__flSell.cart()[0].qty);
+    must(Math.abs(q - 0.265) < 0.0006 && (await p.textContent('#rows .ci-lt')).includes('53'), 'price ৳200/L: still ৳53, now 265 ml (' + q + ')');
+    await p.click('#rows .ci-each'); await p.fill('#rows .ci-edit.price', '180'); await p.press('#rows .ci-edit.price', 'Enter'); await p.waitForTimeout(150);
+  } else console.log('  (no price cell on a by-taka line)');
+  await p.fill('#rows .ci-taka', '33'); await p.waitForTimeout(100);
   await p.fill('#scan', 'salt'); await p.waitForTimeout(150); await p.click('#pickArea .rs'); await p.fill('#scan', '');
   await p.click('#dlg .sell-meth [data-m=nagad]');
   await shot('sb-05-sell-taka-en');

@@ -1946,7 +1946,7 @@
       const jobs = [];
       if (['customers', 'entries', 'visits', 'sms'].some((x) => tb.has(x))) jobs.push(reloadCustomers());
       if (tb.has('customers')) jobs.push(reloadFaces());
-      if (tb.has('products') || tb.has('stock_moves')) jobs.push(reloadProducts());
+      if (tb.has('products') || tb.has('stock_moves')) { jobs.push(reloadProducts()); refreshReorderBadge(); } // the More badge follows the stock
       if (['suppliers', 'purchases'].some((x) => tb.has(x)) && S.tab === 'settings' && S.settingsTab === 'suppliers') jobs.push(Promise.resolve().then(renderSettings));
       if (tb.has('settings')) jobs.push(reloadSettings());
       await Promise.all(jobs);
@@ -3544,6 +3544,8 @@
           // a loose product sold by taka last time starts in taka mode, with the amount used last
           const mem = p.loose ? looseMem(p.id) : null;
           if (!taka && mem && mem.mode === 'taka' && p.price > 0 && qty === 1) taka = mem.taka || 2000;
+          const tl = taka ? cart.find((x) => x.pid === p.id && x.taka > 0 && !x.oneOff) : null;
+          if (tl) { setTaka(tl, tl.taka + taka, true); flash(tl); return tl; }
           let l = taka ? null : cart.find((x) => x.pid === p.id && !x.oneOff && !x.taka) || cart.find((x) => x.pid === p.id && !x.taka);
           if (l) { l.qty = Number((l.qty + qty).toFixed(3)); refreshRow(l); }
           else { l = mkLine({ productId: p.id, name: p.name, price: p.price, qty, taka }); cart.push(l); rows.insertAdjacentHTML('beforeend', rowHtml(l)); loadProdPhotos(rowEl(l.k)); }
@@ -3588,7 +3590,10 @@
               if (what === 'qty') { const q = M.toQty(box.value); if (q > 0) l.qty = Number(q.toFixed(3)); }
               else { const pr = M.toPaisa(box.value); if (!Number.isNaN(pr) && pr >= 0) { const p = byPid(l.pid); l.price = pr; l.oneOff = !!p && pr !== (p.price || 0); } }
             }
-            box.replaceWith(host); refreshRow(l); afterChange();
+            box.replaceWith(host);
+            // sold by taka: the taka stays, the quantity follows the new price (no price: back to a quantity)
+            if (l.taka > 0) { if (l.price > 0) l.qty = l.taka / l.price; else { l.taka = 0; l.qty = 1; } redrawRow(l); } else refreshRow(l);
+            afterChange();
           };
           box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commit(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); commit(false); } });
           box.addEventListener('blur', () => commit(true));
@@ -5307,15 +5312,15 @@
       e.preventDefault(); const f = e.target;
       const v = { on: f.on.checked, time: /^\d{2}:\d{2}$/.test(f.time.value) ? f.time.value : '22:00' };
       S.app.local = await fl.call('local.set', { summary: v });
-      await scheduleSummary();
+      await scheduleSummary(true);
       toast(t('saved'));
     };
   }
-  async function scheduleSummary() {
+  async function scheduleSummary(ask) {
     if (!NATIVE) return;
     const v = { on: true, time: '22:00', ...(S.app.local.summary || {}) };
     const [h, m] = v.time.split(':').map(Number);
-    try { await fl.call('device.scheduleSummary', { on: !!v.on, hour: h, minute: m, channel: t('ns_channel') }); } catch (e) { /* older app */ }
+    try { await fl.call('device.scheduleSummary', { on: !!v.on, hour: h, minute: m, channel: t('ns_channel'), ask: !!ask }); } catch (e) { /* older app */ }
     pushDaySnapshot();
   }
 
@@ -5325,7 +5330,7 @@
     host.innerHTML = '';
     // a brand-new shop with no products: the fastest way in first
     if (can('product.manage')) {
-      listProductsL({ includeArchived: true }).then((l) => {
+      (S.catalogOk && S.catalog && S.catalog.length ? Promise.resolve(S.catalog) : fl.call('svc.listProducts', { includeArchived: true })).then((l) => {
         if (l.length || host.innerHTML) return;
         host.innerHTML = `<div class="home-tip prod-tip"><span class="ht-ic">${SET_ICON.products}</span><button type="button" class="ht-t" id="htProd"><b>${t('tip_products')}</b><small>${t('tip_products_sub')}</small></button></div>`;
         $('#htProd').onclick = () => starterDialog();
@@ -5813,6 +5818,7 @@
               expiry: f.expiry.value ? new Date(f.expiry.value + 'T00:00:00').getTime() : undefined, supplierId: f.supplier.value || undefined, loose: f.loose.checked || undefined, photo: photo || undefined };
             if (d.anyway) payload.id = 'p_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); // a second product with the same name
             const r = await fl.call('svc.saveProduct', payload);
+            if (payload.barcode) fl.call('catalog.share', { barcode: payload.barcode, nameEn, nameBn, size: unit, mrp: pr, category: payload.category }).catch(() => {});
             if (f.stock.value.trim()) { try { await fl.call('svc.adjustStock', { productId: r.id, qty: M.toQty(f.stock.value), note: t('stock_edit') }); } catch (e) { /* stock later */ } }
             added.push({ id: r.id, name, price: pr, unit });
             window.__flQuickAdded = added.length; // (tests)
@@ -6505,6 +6511,8 @@
         await call('svc.closeDay', { day: d.day, counted: Number(counted) * 100, note: f.note.value, opening: o ? Math.max(0, M.toPaisa(o.value) || 0) : undefined }, { quiet: true });
         toast(t('cd_saved'));
         renderTodaySum();
+        // the night summary needs Android's yes for notifications: asked once, after the first closed day
+        try { if (NATIVE && !localStorage.getItem('fl.notifAsked')) { localStorage.setItem('fl.notifAsked', '1'); scheduleSummary(true); } } catch (e) { /* storage off */ }
       },
     });
   }

@@ -1194,7 +1194,15 @@ class Service {
     return sup.map((s) => { const rows = byId.get(s.id) || []; const sum = summarizePurchases(rows); return { ...s, owed: sum.owed, last_tx: rows.reduce((m, r) => Math.max(m, r.created_at), 0) || null, next_due: nextDue(rows, sum) }; });
   }
   /** What the shop owes all its suppliers together (dena). */
-  totalDena() { return this.listSuppliers().reduce((t, s) => t + Math.max(0, s.owed), 0); }
+  totalDena() {
+    // Home and Close the day ask often: reuse the last total while purchases and suppliers are unchanged
+    this.session.require('customer.view');
+    const f = this.db.get("SELECT (SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), 0) FROM purchases) || '|' || (SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), 0) FROM suppliers) AS k").k;
+    if (this._dena && this._dena.k === f) return this._dena.v;
+    const v = this.listSuppliers().reduce((t, s) => t + Math.max(0, s.owed), 0);
+    this._dena = { k: f, v };
+    return v;
+  }
   getSupplier({ id }) {
     this.session.require('customer.view');
     const s = this.supplierOrThrow(id);

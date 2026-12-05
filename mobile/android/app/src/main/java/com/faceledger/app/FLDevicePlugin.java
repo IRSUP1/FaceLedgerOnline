@@ -658,7 +658,9 @@ public class FLDevicePlugin extends Plugin {
         DaySummary.channel(c, call.getString("channel", "Daily summary"));
         DaySummary.schedule(c);
         // Android 13+: notifications need the owner's yes once
-        if (on && Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) { requestPermissionForAlias("notifications", call, "afterNotifyPerm"); return; }
+        // only when the owner saves the setting (not at every start): Android 13+ asks once for notifications
+        boolean ask = Boolean.TRUE.equals(call.getBoolean("ask", false));
+        if (on && ask && Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) { requestPermissionForAlias("notifications", call, "afterNotifyPerm"); return; }
         call.resolve();
     }
     @PermissionCallback
