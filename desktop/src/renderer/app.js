@@ -1024,7 +1024,7 @@
   // ---------- product camera: know a packaged product by its look, no barcode ----------
   // The shop shows the camera its own products (a few looks each); after that the camera proposes the
   // product and one tap puts it on the bill. Everything runs on the phone (producteye.js + shared/productmatch.js).
-  const EYE = window.FLProductEye, PM = window.FLProductMatch;
+  const EYE = window.FLProductEye, PM = window.FLProductMatch, TM = window.FLTextMatch;
   const CAN_SEE = () => CAN_CAM_SCAN && !!EYE && !!PM && EYE.available();
   const seeBtn = (id) => (CAN_SEE() ? `<button type="button" class="scanbtn seebtn" id="${id}" title="${t('see_camera')}" aria-label="${t('see_camera')}">${ICON.eye}<span>${t('see_short')}</span></button>` : '');
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1140,7 +1140,7 @@
             if (Number.isNaN(price)) { er.textContent = t('bad_number'); return; }
             try {
               const r = await fl.call('svc.saveProduct', { name: s, price, looks: look ? [look] : [] });
-              S.catalog = await fl.call('svc.listProducts');
+              S.catalog = await listProductsL();
               const p = S.catalog.find((x) => x.id === r.id);
               toast(t('product_saved_added', { name: s }));
               finish(p || null);
@@ -1283,69 +1283,100 @@
    */
   async function scanProduct(opts = {}) {
     const teachOnly = opts.mode === 'teach';
-    const fake = window.__flScanFrame; // (tests: a function (ms since start) -> canvas, instead of a camera)
+    const fake = window.__flScanFrame;      // (tests) live view: (ms since start) -> canvas
+    const fakeStill = window.__flScanStill; // (tests) the high-resolution still: (step 'front'|'price') -> canvas | null
     if (!fake) {
       if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { toast(t('scan_no_camera'), 'bad'); return null; }
       if (!(await cameraReason())) return null;
     }
     const PS = window.FLProductScan, READ = window.FLPackReader;
-    const canSee = CAN_SEE(), canRead = !teachOnly && READ && READ.available();
+    const nativeStill = !fake && NATIVE;                    // the phone app: CameraX still + ML Kit (Latin)
+    const canRead = !teachOnly && READ && READ.available(); // Tesseract (Bangla; English too when not native)
+    const canSee = CAN_SEE();
     S.scanPause = true; applyCameras();
     const dlg = document.createElement('dialog');
     dlg.className = 'pscan-dlg';
-    const rows = teachOnly ? ['cam'] : ['photo', 'code', 'name', 'size'].concat(canSee ? ['cam'] : []);
+    const ROWS = teachOnly ? ['cam'] : ['photo', 'code', 'name', 'size', 'mrp'].concat(canSee ? ['cam'] : []);
     dlg.innerHTML = `<div class="ps-view"><video playsinline muted></video><div class="ps-frame"></div><div class="ps-tip"></div><div class="ps-busy">${t('see_starting')}</div></div>
-      <ul class="ps-list">${rows.map((k) => `<li data-k="${k}" class="wait"><i class="ps-ic"></i><span class="ps-tx"></span></li>`).join('')}</ul>
+      <ul class="ps-list">${ROWS.map((k) => `<li data-k="${k}" class="wait"><i class="ps-ic"></i><span class="ps-tx"></span></li>`).join('')}</ul>
       <div class="ps-dup hidden"></div>
-      <div class="ps-foot"><button type="button" class="ps-stop">${t(teachOnly ? 'done' : 'ps_stop')}</button></div>`;
+      <div class="ps-review hidden"></div>
+      <div class="ps-foot"><button type="button" class="ps-stop">${t(teachOnly ? 'done' : 'ps_stop')}</button><button type="button" class="ps-go primary hidden"></button></div>`;
     document.body.appendChild(dlg); dlg.showModal();
-    const video = dlg.querySelector('video'), tip = dlg.querySelector('.ps-tip');
-    const R = { photo: '', barcode: opts.code || '', name: '', nameFrom: '', size: '', mrp: 0, category: '', looks: [], cameraKnows: false, existing: null, choice: null };
-    const st = { photo: 'wait', code: 'wait', name: 'wait', size: 'wait', cam: canSee || teachOnly ? 'wait' : 'off' };
-    let stream = null, open = true, done, t0 = 0, turnAt = 0, dupWait = false;
+    const $d = (s) => dlg.querySelector(s);
+    const video = $d('video'), tip = $d('.ps-tip'), go = $d('.ps-go');
+    // what was found; names / size / MRP stay CHOICES until the dokani taps "Use these"
+    const R = { photo: '', barcode: opts.code || '', nameEn: '', nameBn: '', size: '', mrp: 0, category: '', looks: [], cameraKnows: false, existing: null, choice: null, known: null, from: '' };
+    const lines = { front: [], price: [] };
+    let phase = teachOnly ? 'teach' : 'front', reading = 0, stream = null, open = true, done = null, t0 = Date.now(), dupWait = false;
     const result = new Promise((r) => { done = r; });
-    const row = (k, state, text) => { const li = dlg.querySelector(`.ps-list [data-k="${k}"]`); if (!li) return; st[k] = state; li.className = state; li.querySelector('.ps-tx').textContent = text; };
-    const camText = () => (R.cameraKnows ? t('ps_cam_done') : turnAt ? t('ps_cam_turn', { n: digits(Math.min(4, R.looks.length)) }) : t('ps_cam'));
+    const finish = (how) => { if (!done) return; R.how = how; const d = done; done = null; d(R); };
+
+    const row = (k, state, text) => { const li = $d(`.ps-list [data-k="${k}"]`); if (!li) return; li.className = state; li.querySelector('.ps-tx').textContent = text; };
+    const cands = () => {
+      if (R.known) return null;
+      const front = lines.front.length ? lines.front : lines.price;
+      const all = (ls) => ls.all || ls;
+      const c = PS.candidates(front, { makerLines: lines.price }), back = PS.candidates(all(lines.front).concat(all(lines.price).map((l) => ({ ...l, y: l.y + 100000 }))));
+      return { en: c.en, bn: c.bn, sizes: back.sizes, prices: back.prices };
+    };
     const draw = () => {
+      const c = cands(), k = R.known;
       row('photo', R.photo ? 'ok' : 'busy', t(R.photo ? 'ps_photo_done' : 'ps_photo'));
       row('code', R.barcode ? (R.existing ? 'warn' : 'ok') : 'busy', R.barcode ? t('ps_code_done', { code: R.barcode }) : t('ps_code'));
-      row('name', R.name ? 'ok' : canRead || R.nameFrom ? 'busy' : 'wait', R.name ? t('ps_name_done', { name: R.name }) : t('ps_name'));
-      const sz = [R.size ? t('ps_size_val', { size: R.size }) : '', R.mrp ? t('ps_mrp_val', { price: fmt(R.mrp) }) : ''].filter(Boolean).join(' · ');
-      row('size', R.size && R.mrp ? 'ok' : sz ? 'part' : canRead ? 'busy' : 'wait', sz || t('ps_size'));
-      if (st.cam !== 'off') row('cam', R.cameraKnows ? 'ok' : turnAt ? 'busy' : 'wait', camText());
-      tip.textContent = teachOnly || turnAt ? t('ps_turn', { n: digits(Math.min(4, R.looks.length + 1)) }) : t('ps_hold');
-      tip.classList.toggle('turn', !!(teachOnly || turnAt));
+      const nm = k ? [k.name_en, k.name_bn].filter(Boolean).join(' · ') : c ? [c.en, c.bn].map((x) => x.filter((y) => y.pick).sort((a, b) => a.pick - b.pick).map((y) => y.text).join(' ')).filter(Boolean).join(' · ') : '';
+      row('name', reading ? 'busy' : nm ? 'ok' : phase === 'front' ? 'busy' : 'miss', nm ? t('ps_name_done', { name: nm }) : t(reading || phase === 'front' ? 'ps_name' : 'ps_name_none'));
+      const sz = k ? k.unit : c && c.sizes[0] ? c.sizes[0].value : '';
+      row('size', reading ? 'busy' : sz ? 'ok' : phase === 'front' ? 'busy' : 'miss', sz ? t('ps_size_val', { size: sz }) : t(reading || phase === 'front' ? 'ps_size' : 'ps_size_none'));
+      const mp = k ? k.price : c && c.prices[0] ? c.prices[0].value : 0;
+      row('mrp', reading ? 'busy' : mp ? 'ok' : phase === 'front' || phase === 'price' ? 'busy' : 'miss', mp ? t('ps_mrp_val', { price: fmt(mp) }) : t(reading || phase === 'front' || phase === 'price' ? 'ps_mrp' : 'ps_mrp_none'));
+      row('cam', R.cameraKnows ? 'ok' : phase === 'teach' ? 'busy' : 'wait', R.cameraKnows ? t('ps_cam_done') : phase === 'teach' ? t('ps_cam_turn', { n: digits(Math.min(4, R.looks.length)) }) : t('ps_cam'));
+      tip.textContent = phase === 'front' ? t('ps_front') : phase === 'price' ? t('ps_price') : phase === 'teach' ? t('ps_turn', { n: digits(Math.min(4, R.looks.length + 1)) }) : '';
+      tip.classList.toggle('turn', phase === 'teach');
+      tip.classList.toggle('hidden', phase === 'review');
+      const inReview = phase === 'review' && !!$d('.ps-review').dataset.on;
+      go.classList.toggle('hidden', !(inReview || ((phase === 'front' || phase === 'price' || phase === 'teach') && !reading)));
+      go.textContent = inReview ? t('ps_use') : phase === 'front' ? t('ps_take_front') : phase === 'price' ? t('ps_take_price') : t('ps_next');
+      $d('.ps-stop').textContent = t(teachOnly ? 'done' : 'ps_stop');
     };
-    const finish = () => { if (!done) return; const d = done; done = null; d(R); };
-    dlg.querySelector('.ps-stop').onclick = finish;
-    dlg.addEventListener('cancel', (e) => { e.preventDefault(); finish(); });
+    $d('.ps-stop').onclick = () => finish(teachOnly ? 'done' : 'stop');
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); finish('stop'); });
     draw();
-    try {
-      if (!fake) {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+
+    // ---- the live camera (barcode, photo, teaching) ----
+    const startLive = async () => {
+      if (fake || stream) return true;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
         video.srcObject = stream; await video.play();
+        try { const tr = stream.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities() : {}; if (cap.focusMode && cap.focusMode.includes('continuous')) await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) { /* not offered */ }
+        return true;
+      } catch (e) {
+        toast(t(e && e.name === 'NotAllowedError' ? 'cam_denied' : 'scan_no_camera'), 'bad');
+        return false;
       }
-    } catch (e) {
-      dlg.close(); dlg.remove(); S.scanPause = false; applyCameras();
-      toast(t(e && e.name === 'NotAllowedError' ? 'cam_denied' : 'scan_no_camera'), 'bad');
-      return null;
-    }
-    // the parts that take a while to load start now; the camera is already looking meanwhile
+    };
+    const stopLive = () => { if (stream) { stream.getTracks().forEach((tr) => tr.stop()); stream = null; video.srcObject = null; } };
+    if (!(await startLive())) { dlg.close(); dlg.remove(); S.scanPause = false; applyCameras(); return null; }
     const eyeReady = canSee ? EYE.start().then(() => true).catch(() => false) : Promise.resolve(false);
     if (canRead) READ.start();
-    const busyEl = dlg.querySelector('.ps-busy'); if (busyEl) busyEl.remove();
-    t0 = Date.now();
+    const busyEl = $d('.ps-busy'); if (busyEl) busyEl.remove();
 
-    /** The part of the picture inside the square (≤ 900 px), and the whole picture (for barcodes). */
+    /** The part of the live picture inside the square, and the whole picture (for barcodes). */
     const grab = () => {
-      if (fake) { const c = fake(Date.now() - t0); if (c) { let v = dlg.querySelector('.ps-fakeview'); if (!v) { v = document.createElement('canvas'); v.className = 'ps-fakeview'; dlg.querySelector('.ps-view').prepend(v); } v.width = c.width; v.height = c.height; v.getContext('2d').drawImage(c, 0, 0); } return c ? { sq: c, full: c } : null; }
+      if (fake) {
+        const c = fake(Date.now() - t0); if (!c) return null;
+        let v = $d('.ps-fakeview'); if (!v) { v = document.createElement('canvas'); v.className = 'ps-fakeview'; $d('.ps-view').prepend(v); }
+        v.width = c.width; v.height = c.height; v.getContext('2d').drawImage(c, 0, 0);
+        return { sq: c, full: c };
+      }
       if (!video.videoWidth) return null;
-      const box = video.getBoundingClientRect(), fr = dlg.querySelector('.ps-frame').getBoundingClientRect();
+      const box = video.getBoundingClientRect(), fr = $d('.ps-frame').getBoundingClientRect();
       const k = Math.max(box.width / video.videoWidth, box.height / video.videoHeight), ox = (box.width - video.videoWidth * k) / 2, oy = (box.height - video.videoHeight * k) / 2;
-      const sw = fr.width / k, sh = fr.height / k, side = Math.min(900, Math.round(Math.max(sw, sh)));
+      const sw = fr.width / k, sh = fr.height / k, side = Math.round(Math.max(sw, sh));
       const sq = document.createElement('canvas'); sq.width = sq.height = side;
       sq.getContext('2d').drawImage(video, (fr.left - box.left - ox) / k, (fr.top - box.top - oy) / k, sw, sh, 0, 0, side, side);
-      return { sq, full: video };
+      return { sq, full: video, rel: { x: (fr.left - box.left - ox) / k / video.videoWidth, y: (fr.top - box.top - oy) / k / video.videoHeight, w: sw / video.videoWidth, h: sh / video.videoHeight } };
     };
     // barcodes: the phone's reader, else ZXing (both on the phone)
     let det = null, reader = null, zc = null, zx = null;
@@ -1356,7 +1387,7 @@
       try {
         if (det) { const r = await det.detect(src); return r && r[0] && r[0].rawValue ? String(r[0].rawValue) : ''; }
         if (reader) {
-          const Z = window.ZXing, sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, k = Math.min(1, 1100 / sw);
+          const Z = window.ZXing, sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, k = Math.min(1, 1400 / Math.max(sw, sh));
           zc.width = Math.round(sw * k); zc.height = Math.round(sh * k); zx.drawImage(src, 0, 0, zc.width, zc.height);
           const res = reader.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(zc))));
           return res && res.getText() ? String(res.getText()) : '';
@@ -1364,89 +1395,224 @@
       } catch (e) { /* nothing readable in this picture */ }
       return '';
     };
-    const known = async (code) => {
+    // a barcode: this shop's product already? saved before on this phone? known to other shops (if shared)?
+    const known = (k, from) => {
+      if (!open || R.known || !k || !(k.name_en || k.name_bn || k.name)) return;
+      const n = k.name_en || k.name_bn ? k : { ...k, ...(/[ঀ-৿]/.test(k.name) ? { name_bn: k.name } : { name_en: k.name }) };
+      R.known = { name_en: n.name_en || '', name_bn: n.name_bn || '', unit: k.unit || '', price: k.price || 0, category: k.category || '' };
+      R.from = from;
+      if (phase === 'front' || phase === 'price') { phase = R.photo || !canSee ? (canSee ? 'teach' : 'review') : phase; } // no reading needed any more
+      draw(); if (phase === 'review') showReview();
+    };
+    const lookup = async (code) => {
       let info = null;
       try { info = await fl.call('svc.barcodeInfo', { code }); } catch (e) { info = null; }
-      if (!open || !info) return;
-      if (info.product && info.product.id !== opts.editId) { // never add the same pack twice
+      if (!open) return;
+      if (info && info.product && info.product.id !== opts.editId) { // never add the same pack twice
         R.existing = info.product; dupWait = true; draw();
-        const box = dlg.querySelector('.ps-dup');
+        const box = $d('.ps-dup');
         box.classList.remove('hidden');
-        box.innerHTML = `<b>${esc(t('already_product', { name: info.product.name }))}</b><div><button type="button" class="ghost ps-anyway">${t('add_anyway')}</button><button type="button" class="primary ps-open">${t('open_it')}</button></div>`;
-        box.querySelector('.ps-open').onclick = () => { R.choice = 'open'; finish(); };
+        box.innerHTML = `<b>${esc(t('already_product', { name: pname(info.product) || info.product.name }))}</b><div><button type="button" class="ghost ps-anyway">${t('add_anyway')}</button><button type="button" class="primary ps-open">${t('open_it')}</button></div>`;
+        box.querySelector('.ps-open').onclick = () => { R.choice = 'open'; finish('open'); };
         box.querySelector('.ps-anyway').onclick = () => { R.choice = 'anyway'; dupWait = false; box.classList.add('hidden'); draw(); };
-      } else if (info.memory && info.memory.name) { // saved before: name / unit / category at once
-        R.name = info.memory.name; R.nameFrom = 'memory';
-        if (info.memory.unit) R.size = info.memory.unit;
-        if (info.memory.category) R.category = info.memory.category;
-        draw();
+        return;
       }
+      if (info && info.memory) { known(info.memory, 'memory'); return; }
+      // the shared FaceLedger catalog (only barcode, names, size, MRP, category): never waited for
+      fl.call('catalog.lookup', { code }).then((c) => { if (c && open) known(c, 'catalog'); }).catch(() => {});
     };
-    if (R.barcode) known(R.barcode);
+    const gotCode = (raw) => {
+      const code = PS.productCode(raw);
+      if (!code || R.barcode || !open) return;
+      R.barcode = code; try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) { /* none */ }
+      draw(); lookup(code);
+    };
+    if (R.barcode) lookup(R.barcode);
 
-    // the loop: every picture feeds whatever is still being looked for
-    const reads = [], lastLines = { gray: [], light: [] }; let ocrBusy = false, ocrPass = 0, best = null, bestSharp = -1, lastFeat = null, lookBusy = false, lastLookAt = 0;
+    // ---- the high-resolution still, and reading it ----
+    const toCanvas = (src) => new Promise((ok, no) => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0); ok(c); }; im.onerror = no; im.src = src; });
+    /** One still for reading: native CameraX (phone app), else the web camera's photo, else the live frame. */
+    const takeStill = async (step) => {
+      if (fakeStill) { const c = fakeStill(step); return c ? { canvas: c, latin: null } : { skipped: true }; }
+      if (nativeStill) {
+        stopLive(); // one camera at a time
+        let r = null;
+        try { r = await fl.call('device.captureStill', { tip: t(step === 'front' ? 'ps_front' : 'ps_price'), shutter: t('ps_shutter'), torch: t('ps_torch'), skip: t('ps_skip'), cancel: t('cancel'), canSkip: step === 'price' }); } catch (e) { r = { status: 'error', error: e.message }; }
+        await startLive();
+        if (!r || r.status === 'skipped') return { skipped: true };
+        if (r.status !== 'ok') return { failed: true, error: r && r.error };
+        const canvas = await toCanvas(r.jpeg); r.jpeg = null; // the still lives only in memory, and only until read
+        return { canvas, latin: (r.lines || []).map((l) => ({ text: l.text, conf: l.conf, x: l.x, y: l.y, w: l.w, h: l.h, src: 'mlkit' })) };
+      }
+      const g = grab(); if (!g) return { failed: true };
+      try { // the web camera's own still (full sensor size where the phone offers it)
+        const tr = stream && stream.getVideoTracks()[0];
+        if (tr && window.ImageCapture && g.rel) {
+          const bmp = await createImageBitmap(await new window.ImageCapture(tr).takePhoto());
+          const r = g.rel, c = document.createElement('canvas'), side = Math.round(Math.min(r.w * bmp.width, r.h * bmp.height));
+          c.width = c.height = side; c.getContext('2d').drawImage(bmp, r.x * bmp.width, r.y * bmp.height, side, side, 0, 0, side, side); bmp.close && bmp.close();
+          return { canvas: c, latin: null };
+        }
+      } catch (e) { /* not offered: the live frame (at the camera's own size, not upscaled) */ }
+      return { canvas: g.sq, latin: null };
+    };
+    /** Read one still: Latin (ML Kit, else Tesseract eng) and Bangla (Tesseract ben) separately; barcode too. */
+    const readStill = async (still) => {
+      const c = still.canvas;
+      if (!R.barcode) gotCode(await readCode(c));
+      if (R.known || !canRead && !still.latin) return [];
+      let latin = still.latin;
+      if (!latin && canRead) { try { latin = await READ.lines(c, 'eng'); } catch (e) { latin = []; } }
+      const latinAll = (latin && latin.all) || latin || [];
+      latin = (latin || []).filter((l) => PS.scriptOf(l.text) === 'latin');
+      const hs = latin.filter((l) => l.conf >= 60).map((l) => l.h).sort((a, b) => a - b);
+      let bangla = [];
+      if (canRead && !R.known) { try { bangla = await READ.lines(c, 'ben', hs.length ? { textHeight: hs[Math.floor(hs.length / 2)] } : {}); } catch (e) { bangla = []; } }
+      const banglaAll = bangla.all || bangla;
+      // the Bangla reader also "reads" English print as Bangla: drop what sits on a clear English line
+      bangla = bangla.filter((b) => PS.scriptOf(b.text) === 'bn' && !latin.some((l) => l.conf >= 70 && Math.abs(l.y + l.h / 2 - (b.y + b.h / 2)) < Math.max(l.h, b.h) * 0.6 && Math.min(l.x + l.w, b.x + b.w) - Math.max(l.x, b.x) > Math.min(l.w, b.w) * 0.5));
+      const named = latin.concat(bangla).sort((a, b) => a.y - b.y || a.x - b.x);
+      named.all = latinAll.concat(banglaAll.filter((b) => PS.scriptOf(b.text) === 'bn' || /\d/.test(b.text))); // for sizes and prices
+      return named;
+    };
+    const shoot = async (step) => {
+      if (reading || !open) return;
+      reading++; draw();
+      try {
+        const still = await takeStill(step);
+        if (still.canvas && step === 'front' && !teachOnly) { R.photo = productPhoto(still.canvas); photoLocked = true; if (canSee) addLook(still.canvas, true); }
+        if (still.canvas) lines[step] = await readStill(still);
+        if (still.failed && still.error && still.error !== 'cancelled') toast(t('ps_still_failed'), 'bad');
+      } catch (e) { /* keep what was found */ }
+      reading--;
+      if (!open) return;
+      phase = R.known ? (canSee && !R.cameraKnows ? 'teach' : 'review') : step === 'front' ? 'price' : canSee && !R.cameraKnows ? 'teach' : 'review';
+      draw();
+      if (phase === 'review') showReview();
+    };
+    go.onclick = () => { if (phase === 'front') shoot('front'); else if (phase === 'price') shoot('price'); else if (phase === 'teach') { phase = 'review'; draw(); showReview(); } };
+
+    // ---- teaching the product camera: turn the pack ----
+    let lastFeat = null, lookBusy = false, lastLookAt = 0, photoLocked = false, best = null, bestSharp = -1;
     const lookOf = async (sq) => { const c = document.createElement('canvas'); c.width = c.height = 224; c.getContext('2d').drawImage(sq, 0, 0, 224, 224); return EYE.look(c); };
     const addLook = async (sq, force) => {
-      if (lookBusy || R.looks.length >= 4 || !(await eyeReady)) return; // four sides are enough
+      if (lookBusy || R.looks.length >= 4 || !(await eyeReady)) return;
       lookBusy = true;
       try {
-        const feat = await lookOf(sq), m = EYE.matcher; // (the matcher exists once the network has started)
-        if (force || !lastFeat || m.alike(lastFeat, feat) < 0.92) { // a new side, not the same view again
+        const feat = await lookOf(sq), m = EYE.matcher;
+        if (force || !lastFeat || m.alike(lastFeat, feat) < 0.92) {
           const next = PM.addLook(R.looks, m.encode(feat));
           if (next.length > R.looks.length && R.looks.length < 4) { R.looks = next; lastFeat = feat; try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) { /* none */ } }
         }
-        if (R.looks.length >= 4) R.cameraKnows = true;
+        if (R.looks.length >= 4) { R.cameraKnows = true; if (phase === 'teach') { phase = teachOnly ? 'teach' : 'review'; if (teachOnly) setTimeout(() => finish('done'), 400); else showReview(); } }
         draw();
       } catch (e) { /* keep looking */ }
       lookBusy = false;
     };
-    if (teachOnly) turnAt = Date.now();
+
+    // ---- the live loop: barcode, the best front photo, the turning ----
+    let steadyAt = 0, lastSmall = null;
     const tick = async () => {
       if (!open || !done) return;
-      const now = Date.now(), el = now - t0;
-      const g = grab();
+      const now = Date.now();
+      const g = (phase === 'review' || reading) ? null : grab();
       if (g) {
-        if (!teachOnly) {
-          // a) the photo: the sharpest front picture (until the dokani starts turning the pack)
-          if (!turnAt) { const s = sharpness(g.sq); if (s > bestSharp) { bestSharp = s; best = document.createElement('canvas'); best.width = g.sq.width; best.height = g.sq.height; best.getContext('2d').drawImage(g.sq, 0, 0); } if (el > 1200 && best && !R.photo) { R.photo = productPhoto(best); draw(); } }
-          // b) barcode / QR (a link or text in a QR is not a product code)
-          if (!R.barcode) { const code = PS.productCode(await readCode(g.full)); if (code && open) { R.barcode = code; try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) { /* none */ } draw(); known(code); } }
-          // c) the words on the pack, two ways in turn (dark letters; light letters on a coloured band)
-          if (canRead && !ocrBusy && R.nameFrom !== 'memory') {
-            ocrBusy = true;
-            const pass = ocrPass++ % 2 ? 'light' : 'gray', front = !turnAt;
-            READ.read(g.sq, pass).then((tsv) => {
-              ocrBusy = false; if (!open) return;
-              lastLines[pass] = PS.readTsv(tsv);
-              const p = PS.parsePack(PS.mergeLines(lastLines.gray, lastLines.light));
-              if (front) reads.push(p); else reads.push({ ...p, name: '' }); // the name comes from the front of the pack only
-              const mg = PS.mergeReads(reads);
-              if (mg.name && R.nameFrom !== 'memory') { R.name = mg.name; R.nameFrom = 'pack'; }
-              if (mg.size) R.size = mg.size;
-              if (mg.mrp) R.mrp = mg.mrp;
-              draw();
-            }).catch(() => { ocrBusy = false; });
+        if (!R.barcode && !teachOnly) gotCode(await readCode(g.full));
+        if (phase === 'front' && !teachOnly) {
+          const s = sharpness(g.sq);
+          if (!photoLocked && s > bestSharp) { bestSharp = s; best = document.createElement('canvas'); best.width = g.sq.width; best.height = g.sq.height; best.getContext('2d').drawImage(g.sq, 0, 0); if (now - t0 > 1000) R.photo = productPhoto(best); }
+          // the web camera: take the front still by itself when the view is steady and sharp
+          if (!nativeStill && !fakeStill && !reading) {
+            const small = document.createElement('canvas'); small.width = small.height = 32; small.getContext('2d').drawImage(g.sq, 0, 0, 32, 32);
+            const px = small.getContext('2d').getImageData(0, 0, 32, 32).data; let diff = 0;
+            if (lastSmall) { for (let i = 0; i < px.length; i += 4) diff += Math.abs(px[i] - lastSmall[i]); diff /= 1024; }
+            lastSmall = px; steadyAt = diff < 6 ? steadyAt || now : 0;
+            if (now - t0 > 1800 && steadyAt && now - steadyAt > 700 && s >= bestSharp * 0.8) shoot('front');
           }
-          // d) then: turn it slowly, so the product camera learns its sides
-          const frontReads = reads.filter((x) => x.name).length;
-          if (!turnAt && st.cam !== 'off' && R.photo && (el > 6000 || (R.name && frontReads >= 3 && (R.barcode || R.size || R.mrp)) || (!canRead && el > 2500))) {
-            turnAt = now; R.photo = productPhoto(best); addLook(best, true); lastLines.gray = []; lastLines.light = []; draw();
-          }
+          if (nativeStill && now - t0 > 1800 && !reading && !R.known) shoot('front'); // the phone app: on to the still screen (it takes the picture by itself)
         }
-        if (turnAt && st.cam !== 'off' && !R.cameraKnows && now - lastLookAt > 450) { lastLookAt = now; addLook(g.sq, false); }
+        if (phase === 'teach' && canSee && !R.cameraKnows && now - lastLookAt > 450) { lastLookAt = now; addLook(g.sq, false); }
       }
-      const all = (teachOnly || (R.photo && R.barcode && R.name && R.size && R.mrp)) && (st.cam === 'off' || R.cameraKnows);
-      const enough = !teachOnly && R.photo && R.name && (st.cam === 'off' || R.cameraKnows) && el > 9000;
-      if (!dupWait && (all || enough || el > 15000)) { setTimeout(finish, all ? 500 : 0); return; }
+      // a known barcode came before the photo: once the photo is there, on to teaching (no reading needed)
+      if (R.known && (phase === 'front' || phase === 'price') && !reading && (R.photo || now - t0 > 3000)) { phase = canSee && !R.cameraKnows ? 'teach' : 'review'; draw(); if (phase === 'review') showReview(); }
+      if (fakeStill && phase === 'front' && !reading && now - t0 > 1200 && !R.known) shoot('front');
+      if (fakeStill && phase === 'price' && !reading) shoot('price');
+      if (!canSee && phase === 'teach') { phase = 'review'; draw(); showReview(); }
       setTimeout(tick, 140);
     };
     tick();
+
+    // ---- the choices: chips per field, the best guess picked; nothing is filled without being shown ----
+    const pick = { en: [], bn: [], size: '', mrp: 0 };
+    function showReview() {
+      if (!open || $d('.ps-review').dataset.on) return;
+      $d('.ps-review').dataset.on = '1';
+      stopLive();
+      dlg.classList.add('reviewing');
+      const c = cands(), k = R.known;
+      const chips = k ? {
+        en: k.name_en ? [{ text: k.name_en, pick: 1 }] : [], bn: k.name_bn ? [{ text: k.name_bn, pick: 1 }] : [],
+        sizes: k.unit ? [{ value: k.unit, pick: 1 }] : [], prices: k.price ? [{ value: k.price, pick: 1 }] : [],
+      } : (c || { en: [], bn: [], sizes: [], prices: [] });
+      pick.en = chips.en.filter((x) => x.pick).sort((a, b) => a.pick - b.pick).map((x) => x.text);
+      pick.bn = chips.bn.filter((x) => x.pick).sort((a, b) => a.pick - b.pick).map((x) => x.text);
+      pick.size = (chips.sizes.find((x) => x.pick) || {}).value || '';
+      pick.mrp = (chips.prices.find((x) => x.pick) || {}).value || 0;
+      const box = $d('.ps-review');
+      const nameRow = (key, label, list, lang) => `<div class="rv-row" data-r="${key}"><div class="rv-h">${label}</div>${list.length
+        ? `<div class="rv-chips">${list.map((x) => `<button type="button" class="rv-chip" data-v="${esc(x.text)}" lang="${lang}">${esc(x.text)}<i></i></button>`).join('')}</div><div class="rv-val" lang="${lang}"></div>`
+        : `<input class="rv-in" data-in="${key}" lang="${lang}" placeholder="${t(key === 'en' ? 'ps_type_en' : 'ps_type_bn')}" autocomplete="off">`}</div>`;
+      const oneRow = (key, label, list, show) => `<div class="rv-row" data-r="${key}"><div class="rv-h">${label}</div>${list.length
+        ? `<div class="rv-chips">${list.map((x) => `<button type="button" class="rv-chip one" data-v="${esc(String(x.value))}">${esc(show(x.value))}</button>`).join('')}</div>`
+        : key === 'size'
+          ? `<div class="rv-inrow"><input class="rv-in" data-in="size" inputmode="decimal" placeholder="${t('ps_type_size')}" autocomplete="off"><select class="rv-unit">${['g', 'kg', 'ml', 'L', 'pcs'].map((u) => `<option>${u}</option>`).join('')}</select></div>`
+          : `<div class="rv-inrow"><span class="cur">৳</span><input class="rv-in" data-in="mrp" inputmode="decimal" placeholder="${t('ps_type_mrp')}" autocomplete="off"></div>`}</div>`;
+      box.innerHTML = `${R.from ? `<div class="rv-from">${t(R.from === 'catalog' ? 'ps_from_catalog' : 'ps_from_memory')}</div>` : ''}
+        ${nameRow('en', t('ps_en_name'), chips.en, 'en')}${nameRow('bn', t('ps_bn_name'), chips.bn, 'bn')}
+        ${oneRow('size', t('ps_size_h'), chips.sizes, (v) => v)}${oneRow('mrp', t('ps_mrp_h'), chips.prices, (v) => fmt(v))}`;
+      box.classList.remove('hidden');
+      const paint = () => {
+        for (const key of ['en', 'bn']) {
+          const r = box.querySelector(`[data-r="${key}"]`); if (!r || !r.querySelector('.rv-chips')) continue;
+          r.querySelectorAll('.rv-chip').forEach((b) => { const i = pick[key].indexOf(b.dataset.v); b.classList.toggle('on', i >= 0); b.querySelector('i').textContent = i >= 0 ? digits(i + 1) : ''; });
+          r.querySelector('.rv-val').textContent = pick[key].join(' ');
+        }
+        box.querySelectorAll('[data-r="size"] .rv-chip').forEach((b) => b.classList.toggle('on', b.dataset.v === pick.size));
+        box.querySelectorAll('[data-r="mrp"] .rv-chip').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) === pick.mrp));
+      };
+      box.addEventListener('click', (e) => {
+        const b = e.target.closest('.rv-chip'); if (!b) return;
+        const key = b.closest('.rv-row').dataset.r;
+        if (key === 'en' || key === 'bn') { const i = pick[key].indexOf(b.dataset.v); if (i >= 0) pick[key].splice(i, 1); else pick[key].push(b.dataset.v); } // the name is built in tap order
+        else if (key === 'size') pick.size = pick.size === b.dataset.v ? '' : b.dataset.v;
+        else pick.mrp = pick.mrp === Number(b.dataset.v) ? 0 : Number(b.dataset.v);
+        paint();
+      });
+      paint();
+      phase = 'review'; draw();
+      go.classList.remove('hidden'); go.textContent = t('ps_use'); go.onclick = useThese;
+    }
+    function useThese() {
+      const box = $d('.ps-review'), inp = (k) => { const x = box.querySelector(`[data-in="${k}"]`); return x ? x.value.trim() : ''; };
+      R.nameEn = pick.en.length ? pick.en.join(' ') : inp('en');
+      R.nameBn = pick.bn.length ? pick.bn.join(' ') : inp('bn');
+      if (pick.size) R.size = pick.size;
+      else if (inp('size')) { const n = Number(M.bnToAsciiDigits(inp('size'))); if (n > 0) R.size = `${n} ${box.querySelector('.rv-unit').value}`; }
+      if (pick.mrp) R.mrp = pick.mrp;
+      else if (inp('mrp')) { const v = M.toPaisa(inp('mrp')); if (v > 0) R.mrp = v; }
+      R.category = (R.known && R.known.category) || PS.guessCategory(R.nameEn, R.nameBn, I18N.getLang() === 'bn' ? 'bn' : 'en');
+      finish('use');
+    }
+
     await result;
     open = false;
     if (!R.photo && best && !teachOnly) R.photo = productPhoto(best);
-    if (R.name && !R.category) R.category = PS.guessCategory(R.name, I18N.getLang() === 'bn' ? 'bn' : 'en');
-    if (stream) stream.getTracks().forEach((tr) => tr.stop());
+    if (R.how === 'stop' && R.known) { // stopped early: what a known barcode gives is still offered (to check in the form)
+      R.nameEn = R.known.name_en; R.nameBn = R.known.name_bn; R.size = R.known.unit; R.mrp = R.known.price; R.category = R.known.category;
+    }
+    stopLive();
+    if (window.__flScanFrame) window.__flScanLines = { front: lines.front.map((l) => `${l.src}|${Math.round(l.conf)}|${Math.round(l.h)}|${l.text}`), price: lines.price.map((l) => `${l.src}|${Math.round(l.conf)}|${Math.round(l.h)}|${l.text}`) }; // (tests)
+    lines.front = []; lines.price = [];
     dlg.close(); dlg.remove();
     S.scanPause = false; applyCameras();
     if (canRead) READ.rest();
@@ -1720,7 +1886,7 @@
     try { S.products = await fl.call('svc.products'); $('#productList').innerHTML = S.products.map((p) => `<option value="${esc(p.name)}">`).join(''); } catch (e) {}
     // S.catalogOk: the list was really read. After a cold start the app comes back locked, and a locked
     // app is refused the product list; it must be read again once the PIN (or fingerprint) is accepted.
-    try { S.catalog = await fl.call('svc.listProducts'); S.catalogOk = true; } catch (e) { S.catalog = S.catalog || []; S.catalogOk = false; }
+    try { S.catalog = await listProductsL(); S.catalogOk = true; } catch (e) { S.catalog = S.catalog || []; S.catalogOk = false; }
     try { S.stock = await fl.call('svc.stockLevels'); } catch (e) { S.stock = S.stock || {}; }
     if (S.tab === 'settings' && (S.settingsTab === 'products' || S.settingsTab === 'suppliers')) renderSettings();
   }
@@ -1752,7 +1918,7 @@
       if (S.tab === 'reports' && ['entries', 'expenses', 'customers'].some((x) => tb.has(x))) renderReports();
     }, 250);
   });
-  fl.on('state', (st) => { const prevLang = S.app && S.app.local.lang; S.app = st; I18N.setLang(st.local.lang); applyTheme(); if (prevLang && prevLang !== st.local.lang && S.screen === 'main') { S.screen = ''; } route(); });
+  fl.on('state', (st) => { const prevLang = S.app && S.app.local.lang; S.app = st; I18N.setLang(st.local.lang); if (prevLang !== st.local.lang) localizeProducts(S.catalog); applyTheme(); if (prevLang && prevLang !== st.local.lang && S.screen === 'main') { S.screen = ''; } route(); });
   fl.on('sync-status', (s) => { if (S.app) { S.app.sync = s; renderSyncPill(); renderBanners(); } });
   fl.on('update', (u) => { S.update = u; renderBanners(); });
   fl.on('bridges', () => { if (S.tab === 'settings' && S.settingsTab === 'cameras' && !$('#dlg').open && !document.activeElement.closest('.cam-cfg')) renderSettings(); });
@@ -3029,23 +3195,38 @@
    * with it, the name contains it, every typed word is somewhere in the name / category / barcode,
    * and last a near miss (one letter off). Any part of the name is enough - no need to type it all.
    */
+  /** A product's name in the app's language (the other one when that is empty). */
+  function pname(p) {
+    if (!p) return '';
+    const en = p.name_en || '', bn = p.name_bn || '';
+    return (I18N.getLang() === 'bn' ? bn || en : en || bn) || p.name_key || p.name || '';
+  }
+  /** Products as the screens use them: `name` in the app's language, the main name kept in name_key. */
+  function localizeProducts(list) {
+    for (const p of list || []) {
+      if (p.name_key === undefined) p.name_key = p.name;
+      if (!p.name_en && !p.name_bn) { if (/[\u0980-\u09FF]/.test(p.name_key)) p.name_bn = p.name_key; else p.name_en = p.name_key; }
+      p.name = pname(p);
+      p._keys = TM.keysOf(p.name_en, p.name_bn);
+    }
+    return list;
+  }
+  /** The other name (shown small under the main one). */
+  const pname2 = (p) => { const o = I18N.getLang() === 'bn' ? p.name_en : p.name_bn; return o && o !== p.name ? o : ''; };
+  const listProductsL = (a) => fl.call('svc.listProducts', a).then(localizeProducts);
   function searchProducts(q, max = 8) {
-    const s = normTxt(q);
-    if (!s) return [];
-    const toks = s.split(' ');
+    const s0 = normTxt(q);
+    if (!s0) return [];
+    const digitsQ = M.bnToAsciiDigits(String(q).trim());
     const out = [];
     for (const p of S.catalog || []) {
       if (p.active === 0) continue;
-      const name = normTxt(p.name), words = name.split(' '), cat = normTxt(p.category), code = String(p.barcode || '');
-      let score = 0;
-      if (name === s) score = 100;
-      else if (name.startsWith(s)) score = 90;
-      else if (words.some((w) => w.startsWith(s))) score = 80;
-      else if (name.includes(s)) score = 70;
-      else if (code && code.includes(s)) score = 65;
-      else if (toks.every((k) => name.includes(k) || cat.includes(k) || (code && code.includes(k)))) score = toks.every((k) => words.some((w) => w.startsWith(k))) ? 60 : 50;
-      else if (toks.every((k) => k.length >= 3 && words.some((w) => nearWord(k, w) || (k.length >= 4 && nearWord(k, w.slice(0, k.length)))))) score = 30;
-      if (score) out.push({ p, score, name });
+      if (!p._keys) p._keys = TM.keysOf(p.name_en || p.name, p.name_bn);
+      let score = TM.score(q, p._keys);
+      const code = String(p.barcode || ''), cat = normTxt(p.category);
+      if (!score && code && /^\d{3,}$/.test(digitsQ) && code.includes(digitsQ)) score = 62;
+      if (!score && cat && s0.split(' ').every((k) => cat.includes(k))) score = 40;
+      if (score) out.push({ p, score, name: p.name || '' });
     }
     out.sort((a, b) => b.score - a.score || a.name.length - b.name.length || a.name.localeCompare(b.name));
     return out.slice(0, max).map((x) => x.p);
@@ -3399,7 +3580,7 @@
           }
           const list = find(q);
           area.className = 'pick-area results';
-          area.innerHTML = list.map((p) => `<div class="rs" data-id="${esc(p.id)}" role="button" tabindex="0">${prodPic(p, p.name, 'qs th40')}<span class="rs-mid"><span class="rs-nm">${markMatch(p.name, q)}</span><span class="rs-sub"><b>${fmt(p.price || 0)}</b>${p.unit ? `<small>/${esc(unitText(p.unit))}</small>` : ''}${stockTag(p)}</span></span>${qBadge(p.id)}<button type="button" class="rs-add" aria-label="${t('sell_add')}">+</button></div>`).join('')
+          area.innerHTML = list.map((p) => `<div class="rs" data-id="${esc(p.id)}" role="button" tabindex="0">${prodPic(p, p.name, 'qs th40')}<span class="rs-mid"><span class="rs-nm">${markMatch(p.name, q)}</span>${pname2(p) ? `<span class="rs-alt">${markMatch(pname2(p), q)}</span>` : ''}<span class="rs-sub"><b>${fmt(p.price || 0)}</b>${p.unit ? `<small>/${esc(unitText(p.unit))}</small>` : ''}${stockTag(p)}</span></span>${qBadge(p.id)}<button type="button" class="rs-add" aria-label="${t('sell_add')}">+</button></div>`).join('')
             + `<button type="button" class="rs-new" id="rsNew">${esc(t('sell_not_in_list', { name: q }))}</button>`;
           loadProdPhotos(area);
         };
@@ -3433,9 +3614,10 @@
             if (R) {
               if (R.choice === 'open' && R.existing) { const ex = byPid(R.existing.id) || R.existing; newOpen = false; addProduct(ex); draw(); }
               else {
-                if (R.name && nm && (!nm.value.trim() || nm.classList.contains('auto'))) { nm.value = R.name; autoMark(nm, true); }
+                const shown = I18N.getLang() === 'bn' ? R.nameBn || R.nameEn : R.nameEn || R.nameBn;
+                if (shown && nm && (!nm.value.trim() || nm.classList.contains('auto'))) { nm.value = shown; autoMark(nm, true); }
                 if (R.mrp && (!pr.value.trim() || pr.closest('.prwrap').classList.contains('auto'))) { pr.value = locDigits(M.toInputString(R.mrp)); autoMark(pr, true); }
-                extra = { photo: R.photo || undefined, unit: R.size || undefined, category: R.category || undefined, looks: R.looks && R.looks.length ? R.looks : undefined };
+                extra = { photo: R.photo || undefined, unit: R.size || undefined, category: R.category || undefined, looks: R.looks && R.looks.length ? R.looks : undefined, nameEn: R.nameEn || '', nameBn: R.nameBn || '' };
                 (nm && !nm.value.trim() ? nm : pr).focus();
               }
             }
@@ -3448,7 +3630,11 @@
             if (Number.isNaN(price) || price < 0) { er.textContent = t('bad_number'); pr.focus(); return; }
             let p = null;
             if (can('product.manage')) {
-              try { const r = await call('svc.saveProduct', code ? { name: nmv, price, barcode: code, ...extra } : { name: nmv, price }, { quiet: true }); S.catalog = await fl.call('svc.listProducts'); p = byPid(r && r.id) || catOf(nmv); }
+              // both names from a scan; the one typed here replaces the name of its own script
+              const named = (() => { if (!('nameEn' in extra)) return { name: nmv }; const x = { nameEn: extra.nameEn, nameBn: extra.nameBn }; if (/[\u0980-\u09FF]/.test(nmv)) x.nameBn = nmv; else x.nameEn = nmv; return x; })();
+              const { nameEn: _e, nameBn: _b, ...rest } = extra;
+              try { const r = await call('svc.saveProduct', code ? { ...named, price, barcode: code, ...rest } : { name: nmv, price }, { quiet: true });
+                if (code) { const nn = named.name ? (/[\u0980-\u09FF]/.test(named.name) ? { nameBn: named.name } : { nameEn: named.name }) : named; fl.call('catalog.share', { barcode: code, ...nn, size: rest.unit, mrp: price, category: rest.category }).catch(() => {}); } S.catalog = await listProductsL(); p = byPid(r && r.id) || catOf(nmv); }
               catch (e2) { er.textContent = e2.message || String(e2); return; }
             }
             if (!live()) return;
@@ -3597,7 +3783,7 @@
                   pendingCode.add(code);
                   try { p = await call('svc.findByBarcode', { code }, { quiet: true }); } catch (e) { p = null; }
                   pendingCode.delete(code);
-                  if (p) { if (!byPid(p.id)) { try { S.catalog = await fl.call('svc.listProducts'); } catch (e) { /* keep the old list */ } } p = byPid(p.id) || p; }
+                  if (p) { if (!byPid(p.id)) { try { S.catalog = await listProductsL(); } catch (e) { /* keep the old list */ } } p = byPid(p.id) || p; }
                   else if (!c0.stop) { // a code the shop does not know yet: name + price, right here
                     c0.unknown = code; beep(); camSugClear();
                     if (can('product.manage')) { const box = $('#nwBox'); if (!(newOpen && box && box.dataset.code === code)) openNew('', code); } else showBar(esc(t('no_match_scan_staff')), 'gray', null, 2500);
@@ -3642,7 +3828,7 @@
 
         // the product list may have changed since it was last read (another phone, a restore): read it again,
         // with the shop's most-sold products and the stock
-        Promise.all([fl.call('svc.listProducts').catch(() => null), fl.call('svc.sellPicks', { days: 30, limit: 6 }).catch(() => null)]).then(([list, pk]) => {
+        Promise.all([listProductsL().catch(() => null), fl.call('svc.sellPicks', { days: 30, limit: 6 }).catch(() => null)]).then(([list, pk]) => {
           if (list) S.catalog = list; if (pk) picks = pk;
           if (f.isConnected && !newOpen) draw();
         });
@@ -4470,7 +4656,7 @@
     try { stock = await call('svc.stockReport'); } catch (e) { stock = null; }
     try { anal = hasFeature('analytics') ? await call('svc.analytics', { from, to }) : null; } catch (e) { anal = null; }
     S.rep.data = rep;
-    if (!S.catalog) { try { S.catalog = await fl.call('svc.listProducts'); } catch (e) {} }
+    if (!S.catalog) { try { S.catalog = await listProductsL(); } catch (e) {} }
     const needPh = [...new Set(((anal && anal.best) || []).map((x) => x.id))]
       .filter((id) => { const c = S.byId.get(id), ph = S.photos.get(id); return c && c.has_photo !== 0 && (!ph || ph.v !== c.updated_at); });
     if (needPh.length) { try { const res = await fl.call('svc.photos', { ids: needPh }); for (const [id, v] of Object.entries(res)) S.photos.set(id, v); } catch (e) {} }
@@ -4828,12 +5014,14 @@
 
   async function setProducts(body) {
     let list = [];
-    try { list = await fl.call('svc.listProducts', { includeArchived: true }); } catch (e) { body.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+    try { list = await listProductsL({ includeArchived: true }); } catch (e) { body.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
     const margin = (p) => (p.price > 0 && p.cost > 0 ? Math.round(((p.price - p.cost) / p.price) * 100) : null);
     const groups = new Map();
     for (const p of list) { const k = p.category || t('uncategorised'); (groups.get(k) || groups.set(k, []).get(k)).push(p); }
     body.innerHTML = `<div class="prod-head"><h2>${t('set_products')}</h2><button class="primary" id="addProd">+ ${t('add_product')}</button></div>
       <p class="muted">${t('products_hint')}</p>
+      <label class="check share-cat"><input type="checkbox" id="shareCat" ${String((S.settings.catalog || {}).share) === 'false' ? '' : 'checked'} ${can('settings.manage') ? '' : 'disabled'}> <span><b>${t('share_catalog')}</b><small>${t('share_catalog_hint')}</small></span></label>
+      ${list.length ? `<div class="sbox psearch"><svg class="sbox-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="pSearch" placeholder="${t('search_products')}" autocomplete="off" inputmode="search" aria-label="${t('search_products')}"></div>` : ''}
       ${!list.length ? `<div class="empty">${t('no_products_yet')}</div>` : [...groups.entries()].map(([cat, ps]) => `<section class="pgroup"><h3 class="pgroup-h">${esc(cat)} <span class="muted">${digits(ps.length)}</span></h3>
         <div class="pcards">${ps.map((p) => {
           const tracked = !!(S.stock && Object.prototype.hasOwnProperty.call(S.stock, p.id)), stk = tracked ? S.stock[p.id] : 0;
@@ -4843,7 +5031,7 @@
           const sub = [p.unit ? unitText(p.unit) : '', p.barcode ? esc(p.barcode) : ''].filter(Boolean).join(' · ');
           const mg = margin(p);
           return `<div class="pcard${p.active === 0 ? ' archived' : ''}" data-id="${esc(p.id)}">
-            <div class="pc-top">${prodPic(p, p.name, 'th44')}<div class="pc-name"><b>${esc(p.name)}</b>${sub || p.active === 0 ? `<small class="muted">${sub}${p.active === 0 ? `${sub ? ' · ' : ''}${t('archived')}` : ''}</small>` : ''}</div>
+            <div class="pc-top">${prodPic(p, p.name, 'th44')}<div class="pc-name"><b>${esc(p.name)}</b>${pname2(p) ? `<small class="pc-alt">${esc(pname2(p))}</small>` : ''}${sub || p.active === 0 ? `<small class="muted">${sub}${p.active === 0 ? `${sub ? ' · ' : ''}${t('archived')}` : ''}</small>` : ''}</div>
               <button type="button" data-edit="${esc(p.id)}" class="ghost sm pc-edit">${t('edit')}</button></div>
             <div class="pc-vals">
               <div class="pv st-${st || 'ok'}"><span>${t('stock')}</span><b>${tracked ? fmtNum(stk) : '—'}</b>${tag ? `<i class="pv-tag">${tag}</i>` : ''}</div>
@@ -4852,6 +5040,17 @@
               <div class="pv"><span>${t('margin')}</span><b>${mg != null ? digits(mg) + '%' : '—'}</b></div>
             </div></div>`; }).join('')}</div></section>`).join('')}`;
     $('#addProd').onclick = () => productDialog(null, { scan: true });
+    $('#shareCat').onchange = async (e) => { try { S.settings = await call('svc.saveSettings', { key: 'catalog', value: { share: e.target.checked } }); } catch (er) { e.target.checked = !e.target.checked; } };
+    // search either name (Banglish too), the barcode or the category
+    if ($('#pSearch')) $('#pSearch').addEventListener('input', (e) => {
+      const q = e.target.value.trim(), dq = M.bnToAsciiDigits(q);
+      body.querySelectorAll('.pcard').forEach((c) => {
+        const p = list.find((x) => x.id === c.dataset.id);
+        const hit = !q || (p && (TM.score(q, p._keys || TM.keysOf(p.name_en, p.name_bn)) > 0 || (p.barcode && /^\d{3,}$/.test(dq) && p.barcode.includes(dq)) || normTxt(p.category).includes(normTxt(q))));
+        c.classList.toggle('hidden', !hit);
+      });
+      body.querySelectorAll('.pgroup').forEach((g) => g.classList.toggle('hidden', !g.querySelector('.pcard:not(.hidden)')));
+    });
     loadProdPhotos(body);
     body.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => productDialog(list.find((p) => p.id === b.dataset.edit))));
   }
@@ -4924,7 +5123,8 @@
             <div class="ps-links sm"><button type="button" class="linkish" id="ppGal">${t('change_photo')} · ${t('photo_gallery')}</button><button type="button" class="linkish" id="ppDel">${t('photo_remove')}</button><button type="button" class="linkish hidden" id="ptForget">${t('teach_forget')}</button></div></div></div>
         <input type="file" id="ppGalIn" accept="image/*" hidden>
         <div class="hand-line"><span>${t('fill_by_hand')}</span><button type="button" class="linkish hidden" id="ppGal0">${t('photo_gallery')}</button></div>
-        <label data-f="name"><span class="lab-t">${t('product_name')}</span><input name="name" value="${p ? esc(p.name) : ''}" autocomplete="off"></label>
+        <label data-f="nameEn"><span class="lab-t">${t('name_en')}</span><input name="nameEn" lang="en" value="${p ? esc(p.name_en || '') : ''}" autocomplete="off" autocapitalize="words"></label>
+        <label data-f="nameBn"><span class="lab-t">${t('name_bn')}</span><input name="nameBn" lang="bn" value="${p ? esc(p.name_bn || '') : ''}" autocomplete="off"></label>
         <div class="grid2"><label data-f="price"><span class="lab-t">${t('price')}</span><input name="price" inputmode="decimal" placeholder="0" value="${p && p.price ? esc(M.toInputString(p.price)) : ''}"></label>
         <label data-f="cost"><span class="lab-t">${t('cost')}</span><input name="cost" inputmode="decimal" placeholder="0" value="${p && p.cost ? esc(M.toInputString(p.cost)) : ''}"></label></div>
         <div class="grid2"><label data-f="unit"><span class="lab-t">${t('unit')}</span><input name="unit" list="unitList" value="${p ? esc(p.unit || '') : ''}" autocomplete="off"><datalist id="unitList">${units.map((u) => `<option value="${u}">`).join('')}</datalist></label>
@@ -4943,8 +5143,9 @@
         const found = $('#psFound');
         const drawFound = () => {
           const src = f._photo !== undefined ? f._photo : curPhoto;
-          $('#ppBox').innerHTML = src ? `<img src="${src}" alt="">` : `<span class="pph">${esc((f.name.value.trim()[0] || '?').toUpperCase())}</span>`;
-          $('#psFName').textContent = f.name.value.trim() || t('add_product');
+          const nm = [f.nameEn.value.trim(), f.nameBn.value.trim()]; const main = (I18N.getLang() === 'bn' ? nm[1] || nm[0] : nm[0] || nm[1]);
+          $('#ppBox').innerHTML = src ? `<img src="${src}" alt="">` : `<span class="pph">${esc(firstLetter(main || '?'))}</span>`;
+          $('#psFName').innerHTML = main ? esc(main) + (nm[0] && nm[1] ? `<small>${esc(main === nm[0] ? nm[1] : nm[0])}</small>` : '') : esc(t('add_product'));
           found.classList.toggle('hidden', !(src || scanned));
           $('#ppDel').classList.toggle('hidden', !src);
           $('#ppGal0').classList.toggle('hidden', !!(src || scanned));
@@ -4981,7 +5182,7 @@
           if (!on && tag) tag.remove();
           if (k === 'price' && !on) l.querySelector('.lab-t').firstChild.textContent = t('price');
         };
-        for (const k of ['name', 'price', 'unit', 'category', 'barcode']) f[k].addEventListener('input', () => { markAuto(k, false); if (k === 'name') drawFound(); });
+        for (const k of ['nameEn', 'nameBn', 'price', 'unit', 'category', 'barcode']) f[k].addEventListener('input', () => { markAuto(k, false); if (k.startsWith('name')) drawFound(); });
         f.cost.addEventListener('input', () => lab('cost').classList.toggle('need', !f.cost.value.trim() && scanned));
         const fill = (k, v) => {
           if (v == null || v === '' || v === 0) return;
@@ -4996,7 +5197,8 @@
             closeDialog(); setTimeout(() => productDialog(ex), 60); return;
           }
           scanned = true;
-          fill('name', R.name);
+          fill('nameEn', R.nameEn);
+          fill('nameBn', R.nameBn);
           fill('unit', R.size);
           fill('category', R.category);
           if (R.mrp) { const had = auto.has('price') || !f.price.value.trim(); fill('price', M.toInputString(R.mrp)); if (had) lab('price').querySelector('.lab-t').firstChild.textContent = t('price_from_mrp'); }
@@ -5024,9 +5226,9 @@
         window.__flProdForm = { auto: () => [...auto] }; // (tests)
       },
       async onSubmit(f) {
-        const name = f.name.value.trim();
-        if (!name) fail(t('name_required'));
-        const payload = { id: p ? p.id : undefined, name,
+        const nameEn = f.nameEn.value.trim(), nameBn = f.nameBn.value.trim();
+        if (!nameEn && !nameBn) fail(t('name_one_required'));
+        const payload = { id: p ? p.id : undefined, nameEn, nameBn,
           price: f.price.value.trim() ? M.toPaisa(f.price.value) : 0, cost: f.cost.value.trim() ? M.toPaisa(f.cost.value) : 0,
           unit: f.unit.value.trim(), category: f.category.value.trim(), barcode: f.barcode.value.trim(),
           reorder: f.reorder.value.trim() ? M.toQty(f.reorder.value) : 0,
@@ -5035,6 +5237,8 @@
         if (f._photo !== undefined) { payload.photo = f._photo; S.prodPhotos.delete(payload.id || ''); }
         if (f._looks !== undefined) payload.looks = f._looks;
         const r = await call('svc.saveProduct', payload, { quiet: true });
+        // help other shops: barcode -> names / size / MRP / category to the FaceLedger catalog (when the shop shares)
+        if (payload.barcode) fl.call('catalog.share', { barcode: payload.barcode, nameEn, nameBn, size: payload.unit, mrp: payload.price, category: payload.category }).catch(() => {});
         // apply any change to the on-hand count as a stock correction
         const want = f.stock.value.trim() ? M.toQty(f.stock.value) : 0;
         if (f.stock.value.trim() && want !== curStock) { try { await call('svc.adjustStock', { productId: r.id, qty: want, note: t('stock_edit') }, { quiet: true }); } catch (e) {} }

@@ -175,6 +175,22 @@ public class FLDevicePlugin extends Plugin {
         });
     }
 
+    /**
+     * Scan product: one high-resolution still of the pack (CameraX), cropped to the on-screen square and
+     * read with ML Kit's bundled Latin model, all on the phone. Resolves { status: ok|skipped|cancelled|error,
+     * jpeg (the square, data URL), size, lines: [{ text, conf, x, y, w, h }] }.
+     */
+    @PluginMethod
+    public void captureStill(PluginCall call) {
+        if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            JSObject o = new JSObject(); o.put("status", "error"); o.put("error", "no_permission"); call.resolve(o); return;
+        }
+        final org.json.JSONObject opts = call.getData();
+        getActivity().runOnUiThread(() -> new StillCapture(getActivity(), opts, (out) -> {
+            try { call.resolve(JSObject.fromJSONObject(out)); } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
+        }).show());
+    }
+
     /** The installed build number (Android versionCode) and whether this app may install updates. */
     @PluginMethod
     public void appBuild(PluginCall call) {

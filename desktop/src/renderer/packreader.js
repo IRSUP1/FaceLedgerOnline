@@ -1,19 +1,24 @@
 /*
  * Reading the words on a product pack, on the phone (Scan product).
  *
- * Tesseract (English + Bangla) runs in a worker made from the page itself: its engine and the two
- * language models are inert data in the page (#fl-ocr-core / -eng / -ben), so nothing is fetched and
- * nothing leaves the phone. The worker starts on the first scan and stops after a minute and a half of
- * rest (it holds ~100 MB while it runs).
+ * Tesseract (Apache 2.0) runs in a worker made from the page itself: its engine and the language models
+ * (tessdata "best") are inert data in the page (#fl-ocr-core / -eng / -ben), so nothing is fetched and
+ * nothing leaves the phone. Bangla and English are read in SEPARATE passes (never "eng+ben", which makes
+ * the two scripts garble each other). On the phone app, English is read by ML Kit instead (native, see
+ * StillCapture.java); the "eng" pass here is for when there is no native camera.
  *
- *   FLPackReader.available()          true when this phone can run it (WebAssembly SIMD)
- *   await FLPackReader.start()        load it (a few seconds on a phone; the camera keeps going meanwhile)
- *   await FLPackReader.read(canvas, pass)  -> Tesseract's TSV of the picture.  pass: 'gray' (dark words on
- *                                     light) or 'light' (light words on a coloured band)
+ * Before reading, the picture is made easy to read: scaled so the letters are ~32 px tall, contrast
+ * stretched, straightened, then thresholded both ways (dark letters on light, light letters on dark);
+ * both are read and kept line by line, the clearer reading winning.
+ *
+ *   FLPackReader.available()                   true when this phone can run it (WebAssembly SIMD)
+ *   await FLPackReader.lines(canvas, 'ben'|'eng', { textHeight })  -> [{ text, conf, x, y, w, h }]
+ *                                              (in the canvas's own pixels)
+ *   FLPackReader.rest() / stop()               let the worker go (it holds ~100 MB per language)
  */
 (function () {
   'use strict';
-  const GLUE = `let api, TM;
+  const GLUE = `const api = {}; let TM;
 self.onmessage = async (e) => { const m = e.data; try {
   if (m.type === 'init') {
     TM = await TesseractCore({});
@@ -21,15 +26,16 @@ self.onmessage = async (e) => { const m = e.data; try {
       const raw = new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
       TM.FS.writeFile('./' + lang + '.traineddata', raw);
     }
-    api = new TM.TessBaseAPI();
-    const st = api.Init(null, 'eng+ben', 1, null);
-    postMessage({ type: 'ready', ok: st !== -1 });
+    postMessage({ type: 'ready', ok: true });
   } else if (m.type === 'read') {
+    if (!api[m.lang]) { const a = new TM.TessBaseAPI(); if (a.Init(null, m.lang, 1, null) === -1) throw new Error('init ' + m.lang); api[m.lang] = a; }
+    const a = api[m.lang];
     TM.FS.writeFile('/input', new Uint8Array(m.img));
-    api.SetVariable('tessedit_pageseg_mode', '11');
-    api.SetImageFile(1, 0);
-    api.Recognize(null);
-    postMessage({ type: 'text', id: m.id, tsv: api.GetTSVText() });
+    a.SetVariable('tessedit_pageseg_mode', '11');
+    a.SetVariable('user_defined_dpi', '300');
+    a.SetImageFile(1, 0);
+    a.Recognize(null);
+    postMessage({ type: 'text', id: m.id, tsv: a.GetTSVText() });
   }
 } catch (err) { postMessage({ type: 'error', id: m.id, error: String((err && err.message) || err) }); } };`;
 
@@ -37,6 +43,7 @@ self.onmessage = async (e) => { const m = e.data; try {
   const el = (id) => document.getElementById(id);
   let worker = null, ready = null, seq = 0, idle = null;
   const waiting = new Map();
+  const PS = () => window.FLProductScan;
 
   function available() {
     try { return !!(el('fl-ocr-core') && window.Worker && window.DecompressionStream && WebAssembly.validate(SIMD)); } catch (e) { return false; }
@@ -60,12 +67,13 @@ self.onmessage = async (e) => { const m = e.data; try {
           if (m.type === 'text') w.ok(m.tsv); else w.no(new Error(m.error || 'read failed'));
         };
         worker.onerror = () => { resolve(false); stop(); };
-        worker.postMessage({ type: 'init', langs: [['eng', bytes('fl-ocr-eng')], ['ben', bytes('fl-ocr-ben')]] });
+        const langs = [['ben', bytes('fl-ocr-ben')]];
+        if (el('fl-ocr-eng')) langs.push(['eng', bytes('fl-ocr-eng')]);
+        worker.postMessage({ type: 'init', langs });
       } catch (e) { resolve(false); }
     });
     return ready;
   }
-
   function stop() {
     clearTimeout(idle);
     for (const w of waiting.values()) w.no(new Error('stopped'));
@@ -73,40 +81,118 @@ self.onmessage = async (e) => { const m = e.data; try {
     if (worker) { try { worker.terminate(); } catch (e) { /* gone */ } }
     worker = null; ready = null;
   }
-  /** Let it go after a while of rest (a next scan soon after reuses it). */
   function rest(ms = 90000) { clearTimeout(idle); idle = setTimeout(stop, ms); }
 
-  /** The picture as the reader likes it: grey, or (pass 'light') light letters made dark on white. */
-  function prepare(src, pass) {
-    const w = src.width, h = src.height;
-    const c = document.createElement('canvas'); c.width = w; c.height = h;
-    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0);
-    const im = g.getImageData(0, 0, w, h), d = im.data, Y = new Float32Array(w * h);
-    for (let i = 0; i < w * h; i++) Y[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
-    let out = Y;
-    if (pass === 'light') { // ink = clearly lighter than its surroundings (white letters on a red band)
-      const I = new Float64Array((w + 1) * (h + 1));
-      for (let y = 0; y < h; y++) { let s = 0; for (let x = 0; x < w; x++) { s += Y[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + s; } }
-      const r = Math.max(8, Math.round(Math.min(w, h) / 24)); out = new Float32Array(w * h);
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1), y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
-        const mean = (I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0));
-        out[y * w + x] = Y[y * w + x] > mean + 12 ? 0 : 255;
-      }
-    }
-    for (let i = 0; i < w * h; i++) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = out[i]; }
-    g.putImageData(im, 0, 0);
-    return c;
-  }
-
-  async function read(canvas, pass = 'gray') {
+  async function tsvOf(canvas, lang) {
     if (!(await start())) throw new Error('reader unavailable');
     clearTimeout(idle);
-    const blob = await new Promise((r) => prepare(canvas, pass).toBlob(r, 'image/png'));
+    const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
     const img = await blob.arrayBuffer();
     const id = ++seq;
-    return new Promise((ok, no) => { waiting.set(id, { ok, no }); worker.postMessage({ type: 'read', id, img }, [img]); });
+    return new Promise((ok, no) => { waiting.set(id, { ok, no }); worker.postMessage({ type: 'read', id, lang, img }, [img]); });
   }
 
-  window.FLPackReader = { available, start, read, stop, rest };
+  // ---- making the picture easy to read ----
+  function grey(src, scale) {
+    const w = Math.max(1, Math.round(src.width * scale)), h = Math.max(1, Math.round(src.height * scale));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data, Y = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) Y[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+    return { Y, w, h };
+  }
+  /** Contrast stretched: the darkest 1% black, the lightest 1% white (glossy and pale packs). */
+  function autoContrast(im) {
+    const hist = new Uint32Array(256); for (const v of im.Y) hist[v | 0]++;
+    const n = im.Y.length; let lo = 0, hi = 255, acc = 0;
+    for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc > n * 0.01) { lo = i; break; } }
+    acc = 0; for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc > n * 0.01) { hi = i; break; } }
+    const k = hi > lo ? 255 / (hi - lo) : 1;
+    for (let i = 0; i < n; i++) im.Y[i] = Math.max(0, Math.min(255, (im.Y[i] - lo) * k));
+    return im;
+  }
+  /** Ink: clearly darker (polarity 'dark') or lighter ('light') than its surroundings -> black on white. */
+  function threshold(im, polarity, radius) {
+    const { Y, w, h } = im, I = new Float64Array((w + 1) * (h + 1));
+    for (let y = 0; y < h; y++) { let s = 0; for (let x = 0; x < w; x++) { s += Y[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + s; } }
+    const r = Math.max(6, radius | 0), out = new Uint8ClampedArray(w * h);
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+      for (let x = 0; x < w; x++) {
+        const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+        const mean = (I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+        const v = Y[y * w + x];
+        out[y * w + x] = (polarity === 'dark' ? v < mean - 10 : v > mean + 10) ? 0 : 255;
+      }
+    }
+    return { B: out, w, h };
+  }
+  /** The light taken out (shine, shade: anything wider than the letters), then turned over: light letters dark. */
+  function flatInverted(im, radius) {
+    const { Y, w, h } = im, I = new Float64Array((w + 1) * (h + 1));
+    for (let y = 0; y < h; y++) { let s = 0; for (let x = 0; x < w; x++) { s += Y[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + s; } }
+    const r = Math.max(20, radius | 0), B = new Uint8ClampedArray(w * h);
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+      for (let x = 0; x < w; x++) {
+        const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+        const mean = (I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+        B[y * w + x] = 255 - Math.max(0, Math.min(255, 128 + (Y[y * w + x] - mean) * 1.6));
+      }
+    }
+    return { B, w, h };
+  }
+  /** How much the text leans (degrees), from the rows of ink: the angle where the rows line up best. */
+  function skewOf(bin) {
+    const { B, w, h } = bin, step = Math.max(1, Math.round(Math.max(w, h) / 500)), pts = [];
+    for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) if (!B[y * w + x]) pts.push(x, y);
+    if (pts.length < 200) return 0;
+    let best = 0, bestV = -1;
+    for (let a = -8; a <= 8; a += 1) {
+      const t = (a * Math.PI) / 180, sn = Math.sin(t), cs = Math.cos(t), bins = new Float32Array(Math.ceil((h + w) / step) + 4), off = Math.ceil(w / step) + 2;
+      for (let i = 0; i < pts.length; i += 2) bins[Math.round((pts[i + 1] * cs - pts[i] * sn) / step) + off]++;
+      let m = 0; for (const v of bins) m += v; m /= bins.length; let vr = 0; for (const v of bins) vr += (v - m) * (v - m);
+      if (vr > bestV) { bestV = vr; best = a; }
+    }
+    return best;
+  }
+  function toCanvas(bin, angle) {
+    const c = document.createElement('canvas'); c.width = bin.w; c.height = bin.h;
+    const g = c.getContext('2d'), id = g.createImageData(bin.w, bin.h);
+    for (let i = 0; i < bin.B.length; i++) { const v = bin.B[i]; id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = v; id.data[i * 4 + 3] = 255; }
+    g.putImageData(id, 0, 0);
+    if (!angle) return c;
+    const r = document.createElement('canvas'); r.width = bin.w; r.height = bin.h;
+    const rg = r.getContext('2d'); rg.fillStyle = '#fff'; rg.fillRect(0, 0, r.width, r.height);
+    rg.translate(r.width / 2, r.height / 2); rg.rotate((-angle * Math.PI) / 180); rg.drawImage(c, -c.width / 2, -c.height / 2);
+    return r;
+  }
+
+  /** The lines of one script on a picture (canvas pixels), both polarities read, the clearer line kept. */
+  async function lines(src, lang, opts = {}) {
+    const MAX = 4200, maxScale = MAX / Math.max(src.width, src.height);
+    let textH = opts.textHeight;
+    if (!(textH > 0)) { // not known (no Latin lines to go by): one quick look to measure the letters
+      const probe = autoContrast(grey(src, Math.min(1, maxScale)));
+      const ls = PS().readTsv(await tsvOf(toCanvas(threshold(probe, 'dark', 20), 0), lang)).filter((l) => l.conf > 40);
+      const hs = ls.map((l) => l.h / Math.min(1, maxScale)).sort((a, b) => a - b);
+      textH = hs.length ? hs[Math.floor(hs.length / 2)] : 24;
+    }
+    const scale = Math.max(0.5, Math.min(3, 32 / textH, maxScale));
+    const im = autoContrast(grey(src, scale));
+    const dark = threshold(im, 'dark', 40);
+    // light letters (mostly the big brand on a coloured band): the grey picture turned over, and Tesseract's
+    // own thresholding, which copes with big letters better than a small window does
+    const light = flatInverted(im, Math.round(Math.max(im.w, im.h) / 10));
+    const angle = skewOf(dark);
+    const read = async (bin) => PS().readTsv(await tsvOf(toCanvas(bin, angle), lang));
+    const a = await read(dark), b = await read(light), c = await read(threshold(im, 'light', 120));
+    const back = (l) => ({ text: l.text, conf: l.conf, x: l.x / scale, y: l.y / scale, w: l.w / scale, h: l.h / scale, src: 'tess-' + lang });
+    const out = PS().mergeLines(PS().mergeLines(a.map(back), b.map(back)), c.map(back));
+    out.all = a.concat(b, c).map(back); // every reading (sizes and prices are looked for in all of them)
+    return out;
+  }
+
+  window.FLPackReader = { available, start, lines, stop, rest };
 })();

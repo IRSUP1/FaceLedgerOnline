@@ -73,6 +73,7 @@ async function startMockServer({ now = () => Date.now() } = {}) {
     return shop;
   }
   const shopInfo = (shop) => ({ id: shop.id, code: shop.code, name: shop.name, ownerName: shop.ownerName, phone: shop.phone, address: shop.address || '', extraPhone: shop.extraPhone || '' });
+  const catalog = new Map(); // barcode -> shop id -> item
   const deviceOf = (req) => { const m = /^Bearer (.+)$/.exec(req.headers.authorization || ''); return m ? devices.get(m[1]) : null; };
 
   const server = http.createServer((req, res) => {
@@ -125,6 +126,14 @@ async function startMockServer({ now = () => Date.now() } = {}) {
         devices.set(token, { id: deviceId, shop, revoked: false, name: String(body.deviceName || 'Device').slice(0, 80), appVersion: body.appVersion });
         return send(res, 200, { deviceId, token, shop: shopInfo(shop), licence: makeLicence(shop, deviceId), publicKey: rawPub, trialDays: signup.days });
       }
+      // the shared product catalog (as the real server: barcode -> names, size, MRP, category; one vote per shop)
+      if ((path === '/api/v1/catalog/lookup' || path === '/api/v1/catalog/share') && req.method === 'POST') {
+        const d = deviceOf(req);
+        if (!d || d.revoked) return fail(res, 401, 'device_revoked', 'This device was removed from the shop account.');
+        if (path.endsWith('/share')) { const it = (body && body.item) || {}; if (!it.barcode || !(it.name_en || it.name_bn)) return fail(res, 400, 'invalid', 'bad'); (catalog.get(it.barcode) || catalog.set(it.barcode, new Map()).get(it.barcode)).set(d.shop.id, it); return send(res, 200, { ok: true }); }
+        const votes = [...((catalog.get(String((body && body.barcode) || '')) || new Map()).values())];
+        return send(res, 200, { item: votes.length ? { ...votes[votes.length - 1], confirmations: votes.length } : null });
+      }
       if (path === '/api/v1/profile' && req.method === 'POST') {
         if (noProfile) return fail(res, 404, 'not_supported', 'Not available on this server');
         const d = deviceOf(req);
@@ -168,6 +177,7 @@ async function startMockServer({ now = () => Date.now() } = {}) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
 
   return {
+    catalog,
     url: `http://127.0.0.1:${server.address().port}`,
     publicKey: rawPub,
     requests,

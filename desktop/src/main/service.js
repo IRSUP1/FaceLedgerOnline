@@ -15,9 +15,14 @@ const { hashPin, validPin, err } = require('./auth');
 const uid = () => crypto.randomUUID();
 const productId = (name) => 'p_' + crypto.createHash('sha1').update(name.trim().toLowerCase()).digest('hex').slice(0, 24);
 const str = (v, max) => String(v == null ? '' : v).trim().slice(0, max);
+/** A product name -> its English / Bangla field, by the letters it is written in. */
+/** An older caller that sends one `name` for a product that has two: change only the field of its script. */
+const legacyNames = (n, ex) => { if (n.name === ex.name_en || n.name === ex.name_bn) return {}; const en = n.name_en || ex.name_en || '', bn = n.name_bn || ex.name_bn || ''; return { name: en || bn, name_en: en, name_bn: bn }; };
+const namesOf = (name) => { const n = str(name, 120); return /[\u0980-\u09FF]/.test(n) ? { name: n, name_en: '', name_bn: n } : { name: n, name_en: n, name_bn: '' }; };
 
 const OLD_TEMPLATE_BN = 'প্রিয় {name}, {shop} এ আপনার বকেয়া {due}। অনুগ্রহ করে পরিশোধ করুন। ধন্যবাদ।'.normalize('NFC');
 const DEFAULT_SETTINGS = {
+  catalog: { share: true }, // share barcode -> names / size / MRP / category with other shops (FaceLedger server only)
   shop: { name: '', address: '', phone: '', receiptFooter: 'ধন্যবাদ / Thank you!' },
   sms: {
     template_bn: 'প্রিয় {name}, {shop} এ আপনার বাকি {due}। অনুগ্রহ করে পরিশোধ করুন। ধন্যবাদ।',
@@ -717,7 +722,7 @@ class Service {
       this.save('entries', entry);
       for (const it of clean) { // learn the last-sold price without wiping managed cost/unit/barcode
         const ex = this.db.getRow('products', it.product_id);
-        this.save('products', { ...(ex || {}), id: it.product_id, name: it.name, price: it.oneOff && ex ? ex.price : it.price, active: ex && ex.active != null ? ex.active : 1 });
+        this.save('products', { ...(ex || {}), id: it.product_id, ...(ex ? {} : namesOf(it.name)), price: it.oneOff && ex ? ex.price : it.price, active: ex && ex.active != null ? ex.active : 1 });
         this.stockMove(it.product_id, -toQtyMilli(it.qty), 'sale', entry.id); // goods leave stock
       }
       this.audit('sale.create', entry.id, { customerId, total, paid: entry.paid, discount: disc, roundoff });
@@ -861,10 +866,18 @@ class Service {
     this.session.require('customer.view');
     return this.db.all('SELECT name, price FROM products WHERE deleted = 0 ORDER BY name');
   }
+  /** Products saved before there were two name fields: the name goes to the field of its script (once). */
+  migrateProductNames() {
+    if (this._namesDone) return; this._namesDone = true;
+    const rows = this.db.all("SELECT id, name FROM products WHERE (name_en IS NULL OR name_en = '') AND (name_bn IS NULL OR name_bn = '')");
+    if (!rows.length) return;
+    this.db.tx(() => { for (const r of rows) { const n = namesOf(r.name); this.db.run('UPDATE products SET name_en = ?, name_bn = ? WHERE id = ?', n.name_en, n.name_bn, r.id); } });
+  }
   listProducts({ includeArchived } = {}) {
     this.session.require('customer.view');
+    this.migrateProductNames();
     const where = includeArchived ? '' : ' AND (active IS NULL OR active = 1)';
-    return this.db.all(`SELECT id, name, price, cost, unit, barcode, category, active, reorder, expiry,
+    return this.db.all(`SELECT id, name, name_en, name_bn, price, cost, unit, barcode, category, active, reorder, expiry,
       CASE WHEN looks IS NULL OR looks = '' OR looks = '[]' THEN 0 ELSE LENGTH(looks) - LENGTH(REPLACE(looks, ',', '')) + 1 END AS lk,
       CASE WHEN photo IS NOT NULL AND photo != '' THEN updated_at ELSE 0 END AS pv FROM products WHERE deleted = 0${where} ORDER BY category, name`);
   }
@@ -937,9 +950,14 @@ class Service {
     if (!bare) return null;
     return this.db.get("SELECT id, name, price, cost, unit, barcode, category, active FROM products WHERE ltrim(barcode, '0') = ? AND barcode <> '' AND deleted = 0 LIMIT 1", bare) || null;
   }
-  saveProduct({ id, name, price, cost, unit, barcode, category, active, reorder, expiry, photo, looks }) {
+  saveProduct({ id, name, nameEn, nameBn, price, cost, unit, barcode, category, active, reorder, expiry, photo, looks }) {
     this.session.require('product.manage');
-    name = str(name, 120);
+    // two names (English, Bangla): at least one. A single `name` goes to the field of its script.
+    const both = nameEn !== undefined || nameBn !== undefined;
+    let names;
+    if (both) { const en = str(nameEn, 120), bn = str(nameBn, 120); names = { name: en || bn, name_en: en, name_bn: bn }; }
+    else names = namesOf(name);
+    name = names.name;
     if (!name) throw err('Name is required', 'invalid');
     const pid = id || productId(name);
     const bc = str(barcode, 40);
@@ -952,7 +970,7 @@ class Service {
     const revive = !!(old && old.deleted && !id);
     const ex = revive ? null : old;
     const row = {
-      ...(ex || {}), id: pid, name, ...(revive ? { deleted: 0, created_at: old.created_at } : {}),
+      ...(ex || {}), id: pid, ...(both || !ex ? names : legacyNames(names, ex)), ...(revive ? { deleted: 0, created_at: old.created_at } : {}),
       price: price !== undefined ? Math.max(0, Number(price) || 0) : (ex ? ex.price : 0),
       cost: cost !== undefined ? Math.max(0, Number(cost) || 0) : (ex ? ex.cost : 0),
       unit: unit !== undefined ? str(unit, 16) : (ex ? ex.unit : ''),
@@ -975,7 +993,7 @@ class Service {
   rememberBarcode(code, p) {
     const key = String(code || '').trim(); if (!key || key.length > 40) return;
     const cur = this.db.getRow('settings', 'barcode_memory'), mem = { ...((cur && cur.value) || {}) };
-    mem[key] = { name: str(p.name, 120), unit: str(p.unit || '', 20), category: str(p.category || '', 60), at: Date.now() };
+    mem[key] = { name: str(p.name, 120), name_en: str(p.name_en || '', 120), name_bn: str(p.name_bn || '', 120), unit: str(p.unit || '', 20), price: Number(p.price) || 0, category: str(p.category || '', 60), at: Date.now() };
     const keys = Object.keys(mem);
     if (keys.length > 3000) keys.sort((a, b) => (mem[a].at || 0) - (mem[b].at || 0)).slice(0, keys.length - 3000).forEach((k) => delete mem[k]);
     this.save('settings', { id: 'barcode_memory', created_at: cur ? cur.created_at : Date.now(), value: mem });
@@ -989,14 +1007,14 @@ class Service {
     const c = String(code || '').trim(); if (!c) return { product: null, memory: null };
     const bare = c.replace(/^0+/, '') || c;
     const same = (b) => b && (b === c || (b.replace(/^0+/, '') || b) === bare);
-    const rows = this.db.all("SELECT id, name, price, unit, category, barcode, deleted, active FROM products WHERE barcode IS NOT NULL AND barcode != ''").filter((r) => same(r.barcode));
+    const rows = this.db.all("SELECT id, name, name_en, name_bn, price, unit, category, barcode, deleted, active FROM products WHERE barcode IS NOT NULL AND barcode != ''").filter((r) => same(r.barcode));
     const live = rows.find((r) => !r.deleted);
-    if (live) return { product: { id: live.id, name: live.name, price: live.price, unit: live.unit || '', category: live.category || '', barcode: live.barcode }, memory: null };
+    if (live) return { product: { id: live.id, name: live.name, name_en: live.name_en || '', name_bn: live.name_bn || '', price: live.price, unit: live.unit || '', category: live.category || '', barcode: live.barcode }, memory: null };
     const cur = this.db.getRow('settings', 'barcode_memory'), mem = (cur && cur.value) || {};
     const k = Object.keys(mem).find((x) => same(x));
-    if (k) return { product: null, memory: { name: mem[k].name || '', unit: mem[k].unit || '', category: mem[k].category || '' } };
+    if (k) { const x = mem[k], n = x.name_en || x.name_bn ? { name_en: x.name_en || '', name_bn: x.name_bn || '' } : namesOf(x.name || ''); return { product: null, memory: { name: x.name || n.name_en || n.name_bn, name_en: n.name_en, name_bn: n.name_bn, unit: x.unit || '', price: x.price || 0, category: x.category || '' } }; }
     const gone = rows[0]; // a deleted product still remembers what it was
-    return { product: null, memory: gone ? { name: gone.name, unit: gone.unit || '', category: gone.category || '' } : null };
+    return { product: null, memory: gone ? { name: gone.name, name_en: gone.name_en || namesOf(gone.name).name_en, name_bn: gone.name_bn || namesOf(gone.name).name_bn, unit: gone.unit || '', price: gone.price || 0, category: gone.category || '' } : null };
   }
   archiveProduct({ id, active }) {
     this.session.require('product.manage');
@@ -1108,7 +1126,7 @@ class Service {
       this.save('purchases', entry);
       for (const it of clean) {
         const ex = this.db.getRow('products', it.product_id);
-        this.save('products', { ...(ex || {}), id: it.product_id, name: it.name, cost: it.cost, active: ex && ex.active != null ? ex.active : 1, ...(it.expiry ? { expiry: it.expiry } : {}) });
+        this.save('products', { ...(ex || {}), id: it.product_id, ...(ex ? {} : namesOf(it.name)), cost: it.cost, active: ex && ex.active != null ? ex.active : 1, ...(it.expiry ? { expiry: it.expiry } : {}) });
         this.stockMove(it.product_id, toQtyMilli(it.qty), 'purchase', entry.id); // goods arrive
       }
       this.audit('purchase.create', entry.id, { supplierId, total, paid: entry.paid });

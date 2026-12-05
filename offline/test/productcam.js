@@ -199,12 +199,16 @@ async function main() {
   must(!(await p.$('#ptTeach')) && await p.$eval('#ptForget', (b) => b.classList.contains('hidden')), 'product editor: one "Scan product" card (no separate camera card), no Forget yet');
   await fits('product editor'); await shot('pcam-04-editor');
   // the "camera": the soap, held at a few angles one after another
-  await p.evaluate(() => { window.__flScanFrame = (ms) => window.__pack('soap', [0, 1, 3, 0][Math.floor(ms / 700) % 4]); });
+  await p.evaluate(() => { window.__flScanFrame = (ms) => window.__pack('soap', [0, 1, 3, 0][Math.floor(ms / 700) % 4]); window.__flScanStill = () => null; }); // (no words to read: straight to teaching)
   await p.click('#psRescan').catch(() => {}); // (no photo yet: Rescan is not shown; "Scan product" does the same)
   if (!(await p.$('dialog.pscan-dlg'))) await p.click('#psScan');
   await p.waitForSelector('dialog.pscan-dlg');
+  await p.waitForSelector('.ps-tip.turn', { timeout: 60000 }); await p.waitForTimeout(7000); // turning the soap for a while
+  if (!(await p.$('.ps-review:not(.hidden)'))) await p.click('.ps-foot .ps-go'); // "Next"
+  await p.waitForSelector('.ps-review:not(.hidden)', { timeout: 20000 }); // the choices (nothing read) -> Use these
+  await p.click('.ps-foot .ps-go');
   await p.waitForFunction(() => !document.querySelector('dialog.pscan-dlg'), null, { timeout: 60000 });
-  await p.evaluate(() => { delete window.__flScanFrame; });
+  await p.evaluate(() => { delete window.__flScanFrame; delete window.__flScanStill; });
   must(!(await p.$eval('#ptForget', (b) => b.classList.contains('hidden'))), 'after the scan: the looks are kept for Save (Forget is offered)');
   must((await products())['Lila Soap'] === 0, 'nothing is stored until Save');
   await p.click('#dlg button.primary');

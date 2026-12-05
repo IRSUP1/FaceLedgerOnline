@@ -79,7 +79,9 @@
     products: {
       appendOnly: false,
       columns: {
-        name: { type: 'text', max: 120, required: true },
+        name: { type: 'text', max: 120, required: true }, // the main name: the English one, else the Bangla one
+        name_en: { type: 'text', max: 120 }, // Name (English)
+        name_bn: { type: 'text', max: 120 }, // নাম (বাংলা)
         price: { type: 'int' }, // selling price (paisa)
         cost: { type: 'int' }, // purchase/cost price (paisa), for profit
         unit: { type: 'text', max: 16 }, // pcs, kg, litre, …

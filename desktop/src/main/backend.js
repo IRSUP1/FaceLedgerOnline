@@ -180,6 +180,18 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     };
   }
   const pushState = () => emit('state', appState());
+  const str = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+  let flushing = false;
+  async function flushCatalog() { // products saved while offline, shared once the server can be reached
+    if (flushing || !syncClient || !catalogOn()) return;
+    flushing = true;
+    try {
+      let box = db.kvGet('catalog.outbox') || [];
+      while (box.length) { await syncClient.request('/api/v1/catalog/share', { item: box[0] }); box = (db.kvGet('catalog.outbox') || []).slice(1); db.kvSet('catalog.outbox', box); }
+    } catch (e) { /* still offline: later */ }
+    flushing = false;
+  }
+  const catalogOn = () => { try { const st = svc.getSettings(); const v = st && st.catalog && st.catalog.share; return !(v === false || v === 'false'); } catch (e) { return false; } };
 
   if (!offline) syncClient = new SyncClient({
     db, serverUrl: config.serverUrl, publicKey: config.licencePublicKey, appVersion, log, fetchImpl,
@@ -252,6 +264,29 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
       db.kvSet('local.settings', cur);
       pushState();
       return cur;
+    },
+    // The shared product catalog, on the FaceLedger server only: a barcode -> its names, size, MRP and
+    // category. Nothing else is sent (no shop, staff, customer or sales data, no photos). Off when the shop
+    // turns "Share product info to help other shops" off. Never waited for: offline it simply answers null.
+    'catalog.lookup': async ({ code } = {}) => {
+      sess.require('customer.view');
+      const c = String(code || '').trim();
+      if (!syncClient || !catalogOn() || !/^[0-9A-Za-z-]{4,40}$/.test(c)) return null;
+      try {
+        const r = await Promise.race([syncClient.request('/api/v1/catalog/lookup', { barcode: c }), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 4000))]);
+        flushCatalog();
+        const it = r && r.item;
+        return it ? { name_en: str(it.name_en, 120), name_bn: str(it.name_bn, 120), unit: str(it.size, 20), price: Math.max(0, Math.round(Number(it.mrp) || 0)), category: str(it.category, 40), confirmations: Number(it.confirmations) || 0 } : null;
+      } catch (e) { return null; }
+    },
+    'catalog.share': async (x = {}) => {
+      sess.require('product.manage');
+      const code = String(x.barcode || '').trim();
+      if (!syncClient || !catalogOn() || !/^[0-9A-Za-z-]{4,40}$/.test(code) || !(x.nameEn || x.nameBn)) return false;
+      const item = { barcode: code, name_en: str(x.nameEn, 120), name_bn: str(x.nameBn, 120), size: str(x.size, 20), mrp: Math.max(0, Math.round(Number(x.mrp) || 0)), category: str(x.category, 40) };
+      // offline (or the server busy): kept, and sent with the next one that gets through
+      try { await syncClient.request('/api/v1/catalog/share', { item }); flushCatalog(); return true; }
+      catch (e) { if (!e.status || e.status >= 500 || e.status === 429) { const box = (db.kvGet('catalog.outbox') || []).filter((x) => x.barcode !== item.barcode); box.push(item); db.kvSet('catalog.outbox', box.slice(-500)); } return false; }
     },
     'sync.now': async () => { if (!syncClient) return null; await syncClient.syncNow(); return syncClient.state; },
     'sync.errors': () => db.all('SELECT * FROM sync_errors ORDER BY id DESC LIMIT 100'),
