@@ -80,5 +80,8 @@ public class MainActivity extends BridgeActivity {
         String id = intent.getStringExtra("fl_customer");
         if (id != null && !id.isEmpty()) FLDevicePlugin.openCustomer(id);
         intent.removeExtra("fl_customer");
+        String open = intent.getStringExtra("fl_open"); // the night summary: Close the day
+        if ("closeday".equals(open)) FLDevicePlugin.openScreen("closeday");
+        intent.removeExtra("fl_open");
     }
 }

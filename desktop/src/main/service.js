@@ -37,7 +37,36 @@ const DEFAULT_SETTINGS = {
   // quickBakiStaleDays: a quick baki (no name/photo) still unidentified after this many days gets a
   // gentle, non-blocking "add details?" nudge. '0' turns the nudge off; the entry is never expired.
   counter: { highDue: '100000', roundTo: '0', quickBakiStaleDays: '7' },
+  // Baki limit: the shop's default limit (paisa, '0' = none) for customers without their own, and whether
+  // Helpers may still "Give baki anyway" over a limit ('false' = they may; it only warns).
+  credit: { defaultLimit: '0', helperBlock: 'false' },
 };
+
+// Money paid in these ways goes into the drawer; everything else (bKash, Nagad, Rocket, Bank) does not.
+// Older rows have no method: they were cash.
+const DRAWER = (m) => !m || m === 'cash';
+const METHODS = ['cash', 'bkash', 'nagad', 'rocket', 'bank', 'card', 'other'];
+const method = (m) => { const x = str(m, 30).toLowerCase(); return METHODS.includes(x) ? x : (x ? 'other' : 'cash'); };
+// Bangladesh shop day: YYYY-MM-DD and its [start, end) in ms (UTC+6, no daylight saving)
+const BD = 6 * 3600e3, DAY_MS = 86400e3;
+const dayOf = (ts) => new Date(ts + BD).toISOString().slice(0, 10);
+const dayRange = (day) => { const a = Date.parse(day + 'T00:00:00Z') - BD; return [a, a + DAY_MS]; };
+/**
+ * The next due date of a supplier's unpaid purchases: payments pay off the oldest purchases first, and
+ * the earliest due date of a purchase that is still (partly) unpaid is next. null when none is set.
+ */
+function nextDue(rows, sum) {
+  const voided = sum.voided;
+  const live = rows.filter((e) => !e.deleted && e.type !== 'void' && !voided.has(e.id));
+  let credit = live.reduce((t, e) => t + (e.type === 'payment' ? e.amount : e.type === 'return' ? (e.amount || 0) - (e.refunded || 0) : 0), 0);
+  let best = null;
+  for (const p of live.filter((e) => e.type === 'purchase').sort((a, b) => a.created_at - b.created_at)) {
+    const open = p.total - p.paid;
+    const use = Math.min(open, credit); credit -= use;
+    if (open - use > 0 && p.due_at && (best == null || p.due_at < best)) best = p.due_at;
+  }
+  return best;
+}
 
 const RETENTION_CHOICES = ['0', '6', '12', '24'];
 
@@ -684,8 +713,9 @@ class Service {
   }
 
   // ---------- ledger ----------
-  createSale({ customerId, items, paid, note, method, discount }) {
+  createSale({ customerId, items, paid, note, method: how, discount, overLimit }) {
     const staff = this.session.require('sale.create');
+    const method = how;
     this.requireWritable('sale');
     // a cash sale has no customer: the buyer pays the whole bill on the spot, nothing goes on an account
     const cash = customerId === CASH_SALE_ID;
@@ -700,6 +730,14 @@ class Service {
       const unit = str(it.unit || (p && p.unit) || '', 16);
       const line = { name, qty: Number(it.qty), price: Number(it.price), cost, product_id: pid };
       if (unit) line.unit = unit;
+      // sold by taka (loose goods): the customer asked for ৳N worth; the line comes to exactly N and the
+      // quantity is N ÷ price (stock goes down by that, to the nearest ml / g)
+      const taka = Number(it.taka);
+      if (taka > 0 && money.isValidPaisa(taka) && line.price > 0) {
+        let q = Math.round((taka / line.price) * 1e6) / 1e6;
+        if (Math.round(q * line.price) !== taka) q = taka / line.price;
+        line.qty = q; line.taka = taka;
+      }
       if (it.oneOff) Object.defineProperty(line, 'oneOff', { value: true }); // (not stored: the price was changed for this sale only)
       return line;
     }).filter(Boolean);
@@ -715,9 +753,15 @@ class Service {
     const extra = Number.isFinite(given) && given > total ? Math.round(given - total) : 0;
     if (extra > 0) this.session.require('payment.create');
     paid = extra > 0 ? total : given;
-    const entry = { id: uid(), customer_id: customerId, type: 'sale', items: clean, total, discount: disc, roundoff, paid: Number(paid) || 0, note: str(note, 300), method: str(method, 30), staff_id: staff.id, device_id: this.ctx.deviceId() };
+    const entry = { id: uid(), customer_id: customerId, type: 'sale', items: clean, total, discount: disc, roundoff, paid: Number(paid) || 0, note: str(note, 300), method: method ? str(method, 30) : '', staff_id: staff.id, device_id: this.ctx.deviceId() };
     const e = validateEntry(entry);
     if (e) throw err(e, 'invalid');
+    // baki limit: the app warns before saving; the Owner may stop Helpers from going over it anyway
+    if (!cash && entry.total > entry.paid) {
+      const lim = this.limitCheck(customerId, entry.total - entry.paid);
+      if (lim.over > 0 && !overLimit) throw Object.assign(err('Over the baki limit', 'over_limit'), { limit: lim });
+      if (lim.over > 0 && lim.blocked) throw err('Only the owner can give baki over the limit', 'forbidden');
+    }
     this.db.tx(() => {
       this.save('entries', entry);
       for (const it of clean) { // learn the last-sold price without wiping managed cost/unit/barcode
@@ -759,6 +803,21 @@ class Service {
       FROM entries WHERE customer_id = ? AND deleted = 0 AND type != 'void' AND id NOT IN (SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL)`, customerId).d;
   }
   /** The shop handed back change it owed (all of it, or part). */
+  /** The baki limit that applies to a customer (paisa; 0 = none): their own, else the shop's default. */
+  limitOf(c) {
+    if (c && Number(c.credit_limit) > 0) return Number(c.credit_limit);
+    return Math.max(0, Number(this.getSettings().credit.defaultLimit) || 0);
+  }
+  /** Would `add` more baki take this customer over their limit? { owes, add, limit, after, over, blocked } */
+  limitCheck(customerId, add) {
+    const c = this.db.getRow('customers', customerId);
+    const limit = this.limitOf(c), owes = this.balanceOf(customerId), after = owes + Math.max(0, Number(add) || 0);
+    const over = limit > 0 ? Math.max(0, after - limit) : 0;
+    const helper = this.session.staff && this.session.staff.role === 'cashier';
+    const s = this.getSettings().credit;
+    return { name: c ? c.name : '', owes, add: Math.max(0, Number(add) || 0), limit, after, over, blocked: over > 0 && helper && (s.helperBlock === true || s.helperBlock === 'true') };
+  }
+  checkLimit({ customerId, add }) { this.session.require('sale.create'); return this.limitCheck(customerId, add); }
   giveChange({ customerId, amount }) {
     const staff = this.session.require('payment.create');
     this.customerOrThrow(customerId);
@@ -785,11 +844,11 @@ class Service {
   }
 
   // ---------- expenses / cash book ----------
-  addExpense({ amount, category, note }) {
+  addExpense({ amount, category, note, method: how }) {
     const staff = this.session.require('payment.create');
     const amt = Number(amount);
     if (!money.isValidPaisa(amt) || amt <= 0) throw err('Enter an amount', 'invalid');
-    const row = this.save('expenses', { id: uid(), amount: amt, category: str(category, 40), note: str(note, 300), at: Date.now(), staff_id: staff.id, device_id: this.ctx.deviceId() });
+    const row = this.save('expenses', { id: uid(), amount: amt, category: str(category, 40), note: str(note, 300), method: method(how), at: Date.now(), staff_id: staff.id, device_id: this.ctx.deviceId() });
     this.audit('expense.add', row.id, { amount: amt, category });
     this.changed('expenses');
     return { id: row.id };
@@ -808,7 +867,7 @@ class Service {
     from = Number(from) || 0; to = Number(to) || Date.now() + 1;
     const names = Object.fromEntries(this.db.all('SELECT id, name FROM staff').map((s) => [s.id, s.name]));
     return this.db.all('SELECT * FROM expenses WHERE deleted = 0 AND at >= ? AND at < ? ORDER BY at DESC', from, to)
-      .map((e) => ({ id: e.id, amount: e.amount, category: e.category, note: e.note, at: e.at, staff: names[e.staff_id] || '' }));
+      .map((e) => ({ id: e.id, amount: e.amount, category: e.category, note: e.note, method: e.method || 'cash', at: e.at, staff: names[e.staff_id] || '' }));
   }
   createPayment({ customerId, amount, note, method }) {
     const staff = this.session.require('payment.create');
@@ -877,7 +936,7 @@ class Service {
     this.session.require('customer.view');
     this.migrateProductNames();
     const where = includeArchived ? '' : ' AND (active IS NULL OR active = 1)';
-    return this.db.all(`SELECT id, name, name_en, name_bn, price, cost, unit, barcode, category, active, reorder, expiry,
+    return this.db.all(`SELECT id, name, name_en, name_bn, price, cost, unit, barcode, category, active, reorder, expiry, COALESCE(loose, 0) AS loose, supplier_id, pack, ordered_at,
       CASE WHEN looks IS NULL OR looks = '' OR looks = '[]' THEN 0 ELSE LENGTH(looks) - LENGTH(REPLACE(looks, ',', '')) + 1 END AS lk,
       CASE WHEN photo IS NOT NULL AND photo != '' THEN updated_at ELSE 0 END AS pv FROM products WHERE deleted = 0${where} ORDER BY category, name`);
   }
@@ -950,7 +1009,7 @@ class Service {
     if (!bare) return null;
     return this.db.get("SELECT id, name, price, cost, unit, barcode, category, active FROM products WHERE ltrim(barcode, '0') = ? AND barcode <> '' AND deleted = 0 LIMIT 1", bare) || null;
   }
-  saveProduct({ id, name, nameEn, nameBn, price, cost, unit, barcode, category, active, reorder, expiry, photo, looks }) {
+  saveProduct({ id, name, nameEn, nameBn, price, cost, unit, barcode, category, active, reorder, expiry, photo, looks, loose, supplierId, pack }) {
     this.session.require('product.manage');
     // two names (English, Bangla): at least one. A single `name` goes to the field of its script.
     const both = nameEn !== undefined || nameBn !== undefined;
@@ -979,6 +1038,9 @@ class Service {
       active: active !== undefined ? (active ? 1 : 0) : (ex && ex.active != null ? ex.active : 1),
       reorder: reorder !== undefined ? Math.max(0, toQtyMilli(reorder)) : (ex ? ex.reorder : 0), // stored in milli-units
       expiry: expiry !== undefined ? (expiry ? Number(expiry) : 0) : (ex ? ex.expiry : 0),
+      loose: loose !== undefined ? (loose ? 1 : 0) : (ex ? ex.loose || 0 : 0),
+      supplier_id: supplierId !== undefined ? str(supplierId, 64) : (ex ? ex.supplier_id || '' : ''),
+      pack: pack !== undefined ? Math.max(0, toQtyMilli(pack)) : (ex ? ex.pack || 0 : 0),
       photo: photo !== undefined ? (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(photo || '')) && String(photo).length <= 200000 ? String(photo) : null) : (ex ? ex.photo || null : null),
       // the product camera's looks: a new list replaces the old one ([] = forget)
       looks: looks !== undefined ? (parseLooks(looks).length ? JSON.stringify(parseLooks(looks)) : null) : (ex ? ex.looks || null : null),
@@ -1077,23 +1139,26 @@ class Service {
   purchasesOf(id) { return this.db.all('SELECT * FROM purchases WHERE supplier_id = ? AND deleted = 0', id).map((e) => this.db.decode('purchases', e)); }
   listSuppliers() {
     this.session.require('customer.view');
-    const sup = this.db.all("SELECT id, name, phone, notes, active, created_at FROM suppliers WHERE deleted = 0 ORDER BY name");
-    const owed = Object.fromEntries(this.db.all(`SELECT supplier_id, SUM(CASE type WHEN 'purchase' THEN total - paid WHEN 'payment' THEN -amount WHEN 'return' THEN -(amount - COALESCE(refunded, 0)) ELSE 0 END) owed, MAX(created_at) last_tx
-      FROM purchases WHERE deleted = 0 AND type != 'void' AND id NOT IN (SELECT ref_id FROM purchases WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL) GROUP BY supplier_id`).map((r) => [r.supplier_id, r]));
-    return sup.map((s) => ({ ...s, owed: (owed[s.id] && owed[s.id].owed) || 0, last_tx: owed[s.id] && owed[s.id].last_tx }));
+    const sup = this.db.all("SELECT id, name, phone, notes, visit, active, created_at FROM suppliers WHERE deleted = 0 ORDER BY name");
+    const byId = new Map();
+    for (const r of this.db.all('SELECT * FROM purchases WHERE deleted = 0').map((e) => this.db.decode('purchases', e))) { const l = byId.get(r.supplier_id) || []; l.push(r); byId.set(r.supplier_id, l); }
+    return sup.map((s) => { const rows = byId.get(s.id) || []; const sum = summarizePurchases(rows); return { ...s, owed: sum.owed, last_tx: rows.reduce((m, r) => Math.max(m, r.created_at), 0) || null, next_due: nextDue(rows, sum) }; });
   }
+  /** What the shop owes all its suppliers together (dena). */
+  totalDena() { return this.listSuppliers().reduce((t, s) => t + Math.max(0, s.owed), 0); }
   getSupplier({ id }) {
     this.session.require('customer.view');
     const s = this.supplierOrThrow(id);
     const rows = this.purchasesOf(id).sort((a, b) => b.created_at - a.created_at);
-    return { supplier: s, ...summarizePurchases(rows), ledger: rows };
+    const sum = summarizePurchases(rows);
+    return { supplier: s, ...sum, voided: [...sum.voided], nextDue: nextDue(rows, sum), ledger: rows };
   }
-  saveSupplier({ id, name, phone, notes, active }) {
+  saveSupplier({ id, name, phone, notes, visit, active }) {
     this.session.require('product.manage');
     name = str(name, 120);
     if (!name) throw err('Name is required', 'invalid');
     const ex = id ? this.db.getRow('suppliers', id) : null;
-    const row = { ...(ex || {}), id: id || uid(), name, phone: str(phone, 30), notes: str(notes, 500), active: active !== undefined ? (active ? 1 : 0) : (ex && ex.active != null ? ex.active : 1) };
+    const row = { ...(ex || {}), id: id || uid(), name, phone: str(phone, 30), notes: notes !== undefined ? str(notes, 500) : (ex ? ex.notes || '' : ''), visit: visit !== undefined ? str(visit, 120) : (ex ? ex.visit || '' : ''), active: active !== undefined ? (active ? 1 : 0) : (ex && ex.active != null ? ex.active : 1) };
     this.save('suppliers', row);
     this.audit('supplier.save', row.id, { name });
     this.changed('suppliers');
@@ -1107,61 +1172,205 @@ class Service {
     this.changed('suppliers');
     return { id };
   }
-  createPurchase({ supplierId, items, paid, note }) { // stock-in from a supplier
-    const staff = this.session.require('product.manage');
+  /**
+   * Buy on credit (stock in from a supplier): each item's qty goes into stock, each product's cost price
+   * becomes this buying price, and what was not paid now is added to what the shop owes the supplier.
+   */
+  createPurchase({ supplierId, items, paid, note, method: how, dueAt, replaces }) {
+    const staff = this.session.require('purchase.create');
     this.requireWritable('purchase');
     this.supplierOrThrow(supplierId);
     const clean = (items || []).map((it) => {
       const name = str(it.name, 120); if (!name) return null;
       const pid = it.productId || productId(name);
       const line = { name, qty: Number(it.qty), cost: Number(it.cost), product_id: pid };
+      const unit = str(it.unit, 16); if (unit) line.unit = unit;
       if (it.expiry) line.expiry = Number(it.expiry);
       return line;
     }).filter(Boolean);
     const total = clean.reduce((s, it) => s + Math.round(it.qty * it.cost), 0);
-    const entry = { id: uid(), supplier_id: supplierId, type: 'purchase', items: clean, total, paid: Number(paid) || 0, note: str(note, 300), staff_id: staff.id, device_id: this.ctx.deviceId() };
+    const due = Number(dueAt) > 0 ? Math.round(Number(dueAt)) : null;
+    const entry = { id: uid(), supplier_id: supplierId, type: 'purchase', items: clean, total, paid: Number(paid) || 0, note: str(note, 300), method: method(how), due_at: due, staff_id: staff.id, device_id: this.ctx.deviceId() };
     const e = validatePurchase(entry);
     if (e) throw err(e, 'invalid');
     this.db.tx(() => {
+      if (replaces) this.voidPurchaseTx(replaces, 'Edited', staff, supplierId);
       this.save('purchases', entry);
       for (const it of clean) {
         const ex = this.db.getRow('products', it.product_id);
-        this.save('products', { ...(ex || {}), id: it.product_id, ...(ex ? {} : namesOf(it.name)), cost: it.cost, active: ex && ex.active != null ? ex.active : 1, ...(it.expiry ? { expiry: it.expiry } : {}) });
+        const live = ex && !ex.deleted ? ex : null;
+        this.save('products', { ...(live || {}), id: it.product_id, ...(live ? {} : { ...namesOf(it.name), price: 0, deleted: 0, ...(ex ? { created_at: ex.created_at } : {}) }), cost: it.cost,
+          ...(!live && it.unit ? { unit: it.unit } : {}), supplier_id: (live && live.supplier_id) || supplierId, ordered_at: 0,
+          active: live && live.active != null ? live.active : 1, ...(it.expiry ? { expiry: it.expiry } : {}) });
         this.stockMove(it.product_id, toQtyMilli(it.qty), 'purchase', entry.id); // goods arrive
       }
-      this.audit('purchase.create', entry.id, { supplierId, total, paid: entry.paid });
+      this.audit(replaces ? 'purchase.edit' : 'purchase.create', entry.id, { supplierId, total, paid: entry.paid, replaces: replaces || undefined });
     });
     this.changed('purchases', 'products', 'stock_moves');
     return { id: entry.id, total, owed: total - entry.paid };
   }
-  paySupplier({ supplierId, amount, note }) {
+  /** Pay supplier: reduces dena. A cash payment comes out of the drawer (cash book, Close the day). */
+  paySupplier({ supplierId, amount, note, method: how, replaces }) {
     const staff = this.session.require('payment.create');
     this.requireWritable('purchase');
     this.supplierOrThrow(supplierId);
-    const entry = { id: uid(), supplier_id: supplierId, type: 'payment', amount: Math.round(Number(amount) || 0), note: str(note, 300), staff_id: staff.id, device_id: this.ctx.deviceId() };
+    const entry = { id: uid(), supplier_id: supplierId, type: 'payment', amount: Math.round(Number(amount) || 0), note: str(note, 300), method: method(how), staff_id: staff.id, device_id: this.ctx.deviceId() };
     const e = validatePurchase(entry);
     if (e) throw err(e, 'invalid');
-    this.db.tx(() => { this.save('purchases', entry); this.audit('supplier.pay', entry.id, { supplierId, amount: entry.amount }); });
-    this.changed('purchases');
-    return { id: entry.id };
-  }
-  voidPurchase({ purchaseId, reason }) {
-    const staff = this.session.require('entry.void');
-    const target = this.db.getRow('purchases', purchaseId);
-    if (!target || target.deleted) throw err('Entry not found', 'not_found');
-    if (target.type === 'void') throw err('This entry cannot be cancelled', 'invalid');
-    if (this.db.get("SELECT 1 FROM purchases WHERE type = 'void' AND ref_id = ? AND deleted = 0", purchaseId)) throw err('Already cancelled', 'invalid');
-    if (!str(reason, 300)) throw err('Please give a reason', 'invalid');
-    const entry = { id: uid(), supplier_id: target.supplier_id, type: 'void', ref_id: purchaseId, note: str(reason, 300), staff_id: staff.id, device_id: this.ctx.deviceId() };
     this.db.tx(() => {
-      this.save('purchases', entry);
-      if (target.type === 'purchase') for (const it of target.items || []) {
-        if (it.product_id) this.stockMove(it.product_id, -toQtyMilli(it.qty), 'reverse', entry.id); // undo the stock-in
-      }
-      this.audit('purchase.void', purchaseId, { reason, type: target.type });
+      if (replaces) this.voidPurchaseTx(replaces, 'Edited', staff, supplierId);
+      this.save('purchases', entry); this.audit(replaces ? 'supplier.pay.edit' : 'supplier.pay', entry.id, { supplierId, amount: entry.amount, method: entry.method });
     });
     this.changed('purchases', 'stock_moves');
     return { id: entry.id };
+  }
+  voidPurchaseTx(purchaseId, reason, staff, supplierId) {
+    const target = this.db.getRow('purchases', purchaseId);
+    if (!target || target.deleted) throw err('Entry not found', 'not_found');
+    if (supplierId && target.supplier_id !== supplierId) throw err('Entry not found', 'not_found');
+    if (target.type === 'void') throw err('This entry cannot be cancelled', 'invalid');
+    if (this.db.get("SELECT 1 FROM purchases WHERE type = 'void' AND ref_id = ? AND deleted = 0", purchaseId)) throw err('Already cancelled', 'invalid');
+    const entry = { id: uid(), supplier_id: target.supplier_id, type: 'void', ref_id: purchaseId, note: str(reason, 300), staff_id: staff.id, device_id: this.ctx.deviceId() };
+    this.save('purchases', entry);
+    if (target.type === 'purchase') for (const it of target.items || []) {
+      if (it.product_id) this.stockMove(it.product_id, -toQtyMilli(it.qty), 'reverse', entry.id); // undo the stock-in
+    }
+    this.audit('purchase.void', purchaseId, { reason, type: target.type });
+    return entry;
+  }
+  voidPurchase({ purchaseId, reason }) {
+    const staff = this.session.require('entry.void');
+    if (!str(reason, 300)) throw err('Please give a reason', 'invalid');
+    let entry;
+    this.db.tx(() => { entry = this.voidPurchaseTx(purchaseId, reason, staff); });
+    this.changed('purchases', 'stock_moves');
+    return { id: entry.id };
+  }
+  /** Editing an entry is cancelling it and saving the corrected one in its place (both stay in the history). */
+  editPurchase(a) {
+    const target = this.db.getRow('purchases', String((a && a.purchaseId) || ''));
+    if (!target || target.deleted) throw err('Entry not found', 'not_found');
+    this.session.require('entry.void');
+    if (target.type === 'purchase') return this.createPurchase({ ...a, supplierId: target.supplier_id, replaces: target.id });
+    if (target.type === 'payment') return this.paySupplier({ ...a, supplierId: target.supplier_id, replaces: target.id });
+    throw err('This entry cannot be edited', 'invalid');
+  }
+
+  // ---------- reorder list ----------
+  /**
+   * Products at or below their low-stock level (or out of stock), grouped by supplier, each with a
+   * suggested order: last 14 days' sales minus stock, at least 1, rounded up to the pack size.
+   * "Mark as ordered" hides a product for 3 days (or until it is bought in).
+   */
+  reorderList() {
+    this.session.require('customer.view');
+    const now = Date.now();
+    const kept = new Set(this.db.all("SELECT DISTINCT product_id FROM stock_moves WHERE deleted = 0").map((r) => r.product_id));
+    const level = {}; for (const r of this.db.all('SELECT product_id, SUM(qty) m FROM stock_moves WHERE deleted = 0 GROUP BY product_id')) level[r.product_id] = r.m || 0;
+    const sold = {}; for (const r of this.db.all("SELECT product_id, -SUM(qty) m FROM stock_moves WHERE deleted = 0 AND kind IN ('sale') AND at >= ? GROUP BY product_id", now - 14 * DAY_MS)) sold[r.product_id] = Math.max(0, r.m || 0);
+    const sups = Object.fromEntries(this.db.all('SELECT id, name, phone FROM suppliers WHERE deleted = 0').map((x) => [x.id, x]));
+    const rows = [];
+    for (const p of this.db.all("SELECT id, name, name_en, name_bn, unit, reorder, pack, supplier_id, ordered_at FROM products WHERE deleted = 0 AND (active IS NULL OR active = 1)")) {
+      if (!kept.has(p.id) && !(p.reorder > 0)) continue; // stock is not kept for it
+      const m = level[p.id] || 0;
+      if (!(m <= 0 || (p.reorder > 0 && m <= p.reorder))) continue;
+      if (p.ordered_at && now - p.ordered_at < 3 * DAY_MS) continue;
+      let want = Math.max(1000, Math.ceil(((sold[p.id] || 0) - m) / 1000) * 1000);
+      if (p.pack > 0) want = Math.ceil(want / p.pack) * p.pack;
+      const sup = p.supplier_id && sups[p.supplier_id] ? p.supplier_id : '';
+      rows.push({ id: p.id, name: p.name, name_en: p.name_en || '', name_bn: p.name_bn || '', unit: p.unit || '', stock: fromQtyMilli(m), low: fromQtyMilli(p.reorder || 0), sold14: fromQtyMilli(sold[p.id] || 0), pack: fromQtyMilli(p.pack || 0), suggest: fromQtyMilli(want), supplier_id: sup });
+    }
+    const groups = new Map();
+    for (const r of rows) { const g = groups.get(r.supplier_id) || { supplier_id: r.supplier_id, name: r.supplier_id ? sups[r.supplier_id].name : '', phone: r.supplier_id ? sups[r.supplier_id].phone || '' : '', items: [] }; g.items.push(r); groups.set(r.supplier_id, g); }
+    const list = [...groups.values()].sort((a, b) => (!a.supplier_id) - (!b.supplier_id) || a.name.localeCompare(b.name));
+    for (const g of list) g.items.sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name));
+    return { groups: list, count: rows.length };
+  }
+  markOrdered({ ids, on }) {
+    this.session.require('purchase.create');
+    const at = on === false ? 0 : Date.now();
+    this.db.tx(() => { for (const id of (ids || []).slice(0, 500)) { const p = this.db.getRow('products', String(id)); if (p && !p.deleted) this.save('products', { ...p, ordered_at: at }); } this.audit('reorder.ordered', '', { n: (ids || []).length, on: on !== false }); });
+    this.changed('products');
+    return { ok: true };
+  }
+
+  // ---------- close the day (দিন শেষের হিসাব) ----------
+  /** Everything that moved cash in or out of the drawer on one shop day, and what else came in (bKash...). */
+  dayCash({ day } = {}) {
+    this.session.require('sale.create');
+    day = /^\d{4}-\d{2}-\d{2}$/.test(String(day || '')) ? String(day) : dayOf(Date.now());
+    const [a, b] = dayRange(day);
+    const vE = new Set(this.db.all("SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL").map((r) => r.ref_id));
+    const vP = new Set(this.db.all("SELECT ref_id FROM purchases WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL").map((r) => r.ref_id));
+    const x = { cashSales: 0, bakiCash: 0, expensesCash: 0, supplierCash: 0, otherCash: 0, digital: 0, digitalBy: {}, sales: 0, salesCount: 0, bakiGiven: 0, bakiCollected: 0, expensesAll: 0 };
+    const dig = (m, v) => { x.digital += v; x.digitalBy[m] = (x.digitalBy[m] || 0) + v; };
+    for (const e of this.db.all("SELECT id, customer_id, type, total, paid, amount, refunded, note, method FROM entries WHERE deleted = 0 AND type != 'void' AND created_at >= ? AND created_at < ?", a, b)) {
+      if (vE.has(e.id)) continue;
+      if (e.type === 'sale') {
+        x.sales += e.total; x.salesCount++; x.bakiGiven += e.total - e.paid;
+        if (DRAWER(e.method)) x.cashSales += e.paid; else dig(e.method, e.paid);
+      } else if (e.type === 'payment') {
+        if (e.note === '#change') { if (DRAWER(e.method)) x.cashSales += e.amount; else dig(e.method, e.amount); continue; } // paid more than the bill
+        x.bakiCollected += e.amount;
+        if (DRAWER(e.method)) x.bakiCash += e.amount; else dig(e.method, e.amount);
+      } else if (e.type === 'return') x.otherCash += e.refunded || 0;
+      else if (e.type === 'adjust' && e.note === '#change-back') x.otherCash += e.amount; // change handed back later
+    }
+    for (const r of this.db.all('SELECT amount, method FROM expenses WHERE deleted = 0 AND at >= ? AND at < ?', a, b)) { x.expensesAll += r.amount; if (DRAWER(r.method)) x.expensesCash += r.amount; }
+    for (const p of this.db.all("SELECT id, type, paid, amount, method FROM purchases WHERE deleted = 0 AND type IN ('purchase', 'payment') AND created_at >= ? AND created_at < ?", a, b)) {
+      if (vP.has(p.id)) continue;
+      const v = p.type === 'purchase' ? p.paid || 0 : p.amount || 0;
+      if (DRAWER(p.method)) x.supplierCash += v;
+    }
+    const rec = this.db.getRow('day_closings', 'day:' + day);
+    const closed = rec && !rec.deleted && !rec.reopened ? rec : null;
+    const prev = this.db.get("SELECT day, counted FROM day_closings WHERE deleted = 0 AND COALESCE(reopened, 0) = 0 AND day < ? ORDER BY day DESC LIMIT 1", day);
+    const firstTime = !prev;
+    const opening = closed ? closed.opening : prev ? prev.counted : Math.max(0, Number(this.db.kvGet('drawer.opening', 0)) || 0);
+    const expected = opening + x.cashSales + x.bakiCash - x.expensesCash - x.supplierCash - x.otherCash;
+    const staff = closed && closed.staff_id ? (this.db.get('SELECT name FROM staff WHERE id = ?', closed.staff_id) || {}).name || '' : '';
+    return { day, ...x, opening, firstTime, expected, closed: closed ? { counted: closed.counted, diff: closed.diff, note: closed.note, at: closed.closed_at, by: staff, expected: closed.expected } : null, reopened: !!(rec && rec.reopened), dena: this.totalDena() };
+  }
+  closeDay({ day, counted, note, opening }) {
+    const staff = this.session.require('day.close');
+    day = /^\d{4}-\d{2}-\d{2}$/.test(String(day || '')) ? String(day) : dayOf(Date.now());
+    const c = Math.round(Number(counted));
+    if (!money.isValidPaisa(c) || c < 0) throw err('Enter the cash you counted', 'invalid');
+    const cur = this.dayCash({ day });
+    if (cur.closed) throw err('This day is already closed', 'invalid');
+    if (opening !== undefined && opening !== null && opening !== '' && cur.firstTime) { // the first time, the opening cash may be typed
+      const o = Math.max(0, Math.round(Number(opening) || 0));
+      this.db.kvSet('drawer.opening', o);
+    }
+    const d = this.dayCash({ day });
+    const ex = this.db.getRow('day_closings', 'day:' + day);
+    const row = { ...(ex || {}), id: 'day:' + day, day, opening: d.opening, cash_sales: d.cashSales, baki_cash: d.bakiCash, expenses_cash: d.expensesCash, supplier_cash: d.supplierCash, other_cash: d.otherCash,
+      expected: d.expected, counted: c, diff: c - d.expected, digital: d.digital, note: str(note, 300), staff_id: staff.id, closed_at: Date.now(), reopened: 0, deleted: 0, device_id: this.ctx.deviceId() };
+    this.save('day_closings', row);
+    this.audit('day.close', row.id, { expected: row.expected, counted: c, diff: row.diff });
+    this.changed('day_closings');
+    return { id: row.id, diff: row.diff, expected: row.expected };
+  }
+  reopenDay({ day }) {
+    this.session.require('day.reopen');
+    const r = this.db.getRow('day_closings', 'day:' + String(day || ''));
+    if (!r || r.deleted || r.reopened) throw err('This day is not closed', 'invalid');
+    this.save('day_closings', { ...r, reopened: 1 });
+    this.audit('day.reopen', r.id, { counted: r.counted });
+    this.changed('day_closings');
+    return { ok: true };
+  }
+  dayClosings({ limit } = {}) {
+    this.session.require('reports.view');
+    const names = Object.fromEntries(this.db.all('SELECT id, name FROM staff').map((s) => [s.id, s.name]));
+    return this.db.all('SELECT * FROM day_closings WHERE deleted = 0 ORDER BY day DESC LIMIT ?', Math.min(400, Number(limit) || 60))
+      .map((r) => ({ day: r.day, opening: r.opening, expected: r.expected, counted: r.counted, diff: r.diff, digital: r.digital, note: r.note, by: names[r.staff_id] || '', at: r.closed_at, reopened: !!r.reopened }));
+  }
+  /** Today's four numbers for the night notification (computed on the phone; never sent anywhere). */
+  todayNumbers() {
+    const d = this.dayCash({});
+    // "Cash in" as on Home's Today card: all money received today (cash, bKash, Nagad, ...)
+    return { day: d.day, sales: d.sales, salesCount: d.salesCount, cashIn: d.cashSales + d.bakiCash + d.digital, bakiGiven: d.bakiGiven, bakiCollected: d.bakiCollected };
   }
 
   // ---------- settings (shared by all PCs of the shop) ----------
@@ -1261,7 +1470,7 @@ class Service {
     const staffNames = Object.fromEntries(this.db.all('SELECT id, name FROM staff').map((s) => [s.id, s.name]));
     const custNames = Object.fromEntries(this.db.all('SELECT id, name FROM customers').map((s) => [s.id, s.name]));
     custNames[CASH_SALE_ID] = 'Cash sale';
-    const t = { sales: 0, billed: 0, cashFromSales: 0, credit: 0, payments: 0, paymentCount: 0, adjustments: 0, returns: 0, refunds: 0, changeBack: 0, discounts: 0, roundoff: 0, cogs: 0, costedRevenue: 0, costedDiscount: 0, voidedCount: 0 };
+    const t = { drawerSales: 0, drawerDues: 0, digital: 0, sales: 0, billed: 0, cashFromSales: 0, credit: 0, payments: 0, paymentCount: 0, adjustments: 0, returns: 0, refunds: 0, changeBack: 0, discounts: 0, roundoff: 0, cogs: 0, costedRevenue: 0, costedDiscount: 0, voidedCount: 0 };
     const items = new Map(), byStaff = new Map(), byDay = new Map();
     // a line's cost counts only while its product still has a cost price: a cost that was later cleared
     // in Products is "no cost price" to the shop, so it must not show as a (zero) profit
@@ -1273,6 +1482,7 @@ class Service {
       const d = byDay.get(dayKey(e.created_at)) || { day: dayKey(e.created_at), billed: 0, collected: 0, credit: 0 };
       if (e.type === 'sale') {
         t.sales++; t.billed += e.total; t.cashFromSales += e.paid; t.credit += e.total - e.paid; t.discounts += e.discount || 0; t.roundoff += e.roundoff || 0;
+        if (DRAWER(e.method)) t.drawerSales += e.paid; else t.digital += e.paid;
         st.sales++; st.billed += e.total; st.collected += e.paid;
         d.billed += e.total; d.collected += e.paid; d.credit += e.total - e.paid;
         // Profit is counted only on lines whose cost price is known. A line with no cost used to count as
@@ -1293,6 +1503,7 @@ class Service {
         if (gross > 0 && costed > 0) t.costedDiscount += Math.round(((e.discount || 0) - (e.roundoff || 0)) * (costed / gross)); // the bill discount's share
       } else if (e.type === 'payment') {
         t.payments += e.amount; t.paymentCount++; st.collected += e.amount; d.collected += e.amount;
+        if (DRAWER(e.method)) t.drawerDues += e.amount; else t.digital += e.amount;
       } else if (e.type === 'adjust') { t.adjustments += e.amount; if (e.note === '#change-back') t.changeBack += e.amount; }
       else if (e.type === 'return') { t.returns += e.amount || 0; t.refunds += e.refunded || 0; }
       byStaff.set(e.staff_id, st); byDay.set(d.day, d);
@@ -1310,17 +1521,27 @@ class Service {
       aging['d' + k] += c.due; aging['n' + k] += 1;
     }
     const visitors = this.db.get('SELECT COUNT(DISTINCT customer_id) n, COUNT(*) v FROM visits WHERE deleted = 0 AND at >= ? AND at < ?', from, to);
-    const expenseRows = this.db.all('SELECT id, amount, category, note, at, staff_id FROM expenses WHERE deleted = 0 AND at >= ? AND at < ? ORDER BY at DESC', from, to);
+    const expenseRows = this.db.all('SELECT id, amount, category, note, method, at, staff_id FROM expenses WHERE deleted = 0 AND at >= ? AND at < ? ORDER BY at DESC', from, to);
     const expensesTotal = expenseRows.reduce((s, x) => s + x.amount, 0);
     const expByCat = new Map();
     for (const x of expenseRows) { const k = x.category || '—'; expByCat.set(k, (expByCat.get(k) || 0) + x.amount); }
-    const cashIn = t.cashFromSales + t.payments;
-    const cashOut = t.refunds + t.changeBack + expensesTotal; // (change handed back later is cash out of the drawer)
+    const cashIn = t.cashFromSales + t.payments; // all money received, any method
+    // the cash book is the drawer: only Cash counts (bKash / Nagad / Rocket / Bank are shown apart)
+    const vP = new Set(this.db.all("SELECT ref_id FROM purchases WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL").map((r) => r.ref_id));
+    let supplierCash = 0, supplierAll = 0;
+    for (const p of this.db.all("SELECT id, type, paid, amount, method FROM purchases WHERE deleted = 0 AND type IN ('purchase', 'payment') AND created_at >= ? AND created_at < ?", from, to)) {
+      if (vP.has(p.id)) continue; const v = p.type === 'purchase' ? p.paid || 0 : p.amount || 0; supplierAll += v; if (DRAWER(p.method)) supplierCash += v;
+    }
+    const expensesCash = expenseRows.filter((x) => DRAWER(x.method)).reduce((s, x) => s + x.amount, 0);
+    const drawerIn = t.drawerSales + t.drawerDues;
+    const cashOut = t.refunds + t.changeBack + expensesCash + supplierCash; // (change handed back later is cash out of the drawer)
     return {
       from, to,
       totals: { ...t, collected: cashIn, profit: t.costedRevenue - t.costedDiscount - t.cogs, uncostedRevenue: Math.max(0, t.billed - (t.costedRevenue - t.costedDiscount)), netDueChange: t.credit - t.payments + t.adjustments - (t.returns - t.refunds) },
-      cash: { in: cashIn, fromSales: t.cashFromSales, fromDues: t.payments, refunds: t.refunds, changeBack: t.changeBack, expenses: expensesTotal, out: cashOut, net: cashIn - cashOut },
-      expenses: expenseRows.map((x) => ({ id: x.id, amount: x.amount, category: x.category, note: x.note, at: x.at, staff: staffNames[x.staff_id] || '' })),
+      cash: { in: drawerIn, fromSales: t.drawerSales, fromDues: t.drawerDues, refunds: t.refunds, changeBack: t.changeBack, expenses: expensesCash, suppliers: supplierCash, out: cashOut, net: drawerIn - cashOut, digital: t.digital, received: cashIn, suppliersAll: supplierAll },
+      dena: this.totalDena(),
+      closings: this.dayClosings({ limit: 30 }), // the latest days closed, whatever the period
+      expenses: expenseRows.map((x) => ({ id: x.id, amount: x.amount, category: x.category, note: x.note, method: x.method || 'cash', at: x.at, staff: staffNames[x.staff_id] || '' })),
       expensesByCategory: [...expByCat.entries()].map(([category, amount]) => ({ category, amount })).sort((a, b) => b.amount - a.amount),
       outstanding: customers.reduce((s, c) => s + Math.max(0, c.due), 0),
       debtors: customers.filter((c) => c.due > 0).sort((a, b) => b.due - a.due).slice(0, 50).map((c) => ({ id: c.id, name: c.name, phone: c.phone, due: c.due, lastVisit: c.last_visit, lastTx: c.last_tx, lastPayment: lastPay[c.id] || null })),

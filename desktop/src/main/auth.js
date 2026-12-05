@@ -12,6 +12,9 @@ const PERMS = {
   'payment.create': 'cashier',
   'sms.send': 'cashier',
   'receipt.print': 'cashier',
+  'purchase.create': 'cashier', // Helpers buy stock (Buy on credit) too
+  'day.close': 'cashier',
+  'day.reopen': 'owner',
   'customer.edit': 'manager',
   'product.manage': 'manager',
   'entry.void': 'manager',

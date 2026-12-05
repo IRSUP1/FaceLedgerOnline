@@ -15,6 +15,7 @@ import { LocalDB } from '../../desktop/src/main/db.js';
 import { createBackend } from '../../desktop/src/main/backend.js';
 import ONLINE from '../online.config.json';
 import VaultCrypto from '../../shared/vault-crypto.js';
+import BackupCrypto from '../../shared/backup-crypto.js';
 import Phone from '../../shared/phone.js';
 import { createBackground, nativeDevice as nativeApp } from './background.js';
 import { createCameraManager } from './cameras.js';
@@ -74,7 +75,7 @@ let bg = null; // Android: background watching (service, alerts, restart)
 let cams = null; // Wi-Fi/IP camera reader (Android plugin or the PC Camera Helper) // set when the owner turns on at-rest encryption
 let changesSinceAuto = 0;
 function markDirty() {
-  dirty = true; changesSinceAuto++;
+  dirty = true; changesSinceAuto++; changesSinceDrive++;
   if (saveTimer) return;
   saveTimer = setTimeout(save, 150);
 }
@@ -180,6 +181,8 @@ const ready = (async () => {
   setInterval(() => backend.pushState(), 10 * 60e3); // licence countdown, backup reminder
   setTimeout(() => autoBackup.run({ reason: 'start' }), 5000);
   setInterval(() => autoBackup.run({ reason: 'timer' }), 60 * 60e3); // hourly
+  setInterval(() => driveBackup.stage().catch(() => {}), 60 * 60e3); // the file the 11 PM Drive backup sends
+  setTimeout(() => driveBackup.stage().catch(() => {}), 20000);
 })();
 
 // ---------- automatic backup to a folder the owner chose ----------
@@ -272,6 +275,97 @@ const autoBackup = {
   },
 };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && changesSinceAuto > 0 && backend) autoBackup.run({ reason: 'hidden' }); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && changesSinceDrive > 0 && backend) driveBackup.stage().catch(() => {}); });
+// ---------- Google Drive backup: the owner's own Drive, encrypted on the phone first ----------
+// Only the Android app can sign in to Google (drive.file scope: the app sees only the files it made).
+// The page encrypts the database (shared/backup-crypto.js) and hands the file to the app, which keeps
+// the latest one and uploads it: now ("Back up now") or at 11 PM by WorkManager, even with the app closed.
+// The key comes from the owner's account password and stays on this phone (never in a backup or online).
+let changesSinceDrive = 1;
+const driveNative = () => {
+  if (window.__flDriveMock) return window.__flDriveMock; // (tests: a stand-in for the Android side)
+  const cap = nativeApp();
+  return cap ? { call: (m, o) => cap.nativePromise('FLDevice', m, o || {}) } : null;
+};
+const driveBackup = {
+  async key() { return idbGet(store, 'driveKey').catch(() => null); },
+  async options() { return { nightly: true, wifiOnly: false, photos: true, ...((localDb && localDb.kvGet('drive.options')) || {}) }; },
+  firstUse() { let f = localDb.kvGet('app.firstUse'); if (!f) { f = Date.now(); localDb.kvSet('app.firstUse', f); } return f; },
+  async status() {
+    const n = driveNative();
+    const firstUse = this.firstUse();
+    const tipDue = Date.now() - firstUse > 3 * 86400e3;
+    if (!n) return { available: false, connected: false, tipDue: false };
+    const k = await this.key();
+    let st = {}; try { st = (await n.call('driveStatus')) || {}; } catch (e) { st = {}; }
+    return { available: true, connected: !!(k && st.connected), email: st.email || '', last: Number(st.last) || 0, size: Number(st.size) || 0, error: st.error || '', options: await this.options(), tipDue };
+  },
+  /** The encrypted file of this shop's data, handed to the app (kept until the next one). */
+  async stage(force) {
+    const n = driveNative(), k = await this.key();
+    if (!n || !k) return false;
+    if (!force && changesSinceDrive === 0) return true;
+    // an empty shop (a new phone before its restore) never replaces the backups in Drive
+    const has = localDb.get('SELECT (SELECT COUNT(*) FROM customers WHERE deleted = 0) + (SELECT COUNT(*) FROM entries) + (SELECT COUNT(*) FROM products WHERE deleted = 0) n').n;
+    if (!has) return false;
+    await flushAll();
+    let bytes = driver.export();
+    const o = await this.options();
+    if (!o.photos) { // "Include product photos" off: a copy without them
+      const c = new SqlJsDriver(SQL, bytes, () => {});
+      c.exec("UPDATE products SET photo = NULL WHERE photo IS NOT NULL AND photo != ''");
+      bytes = c.export(); c.close();
+    }
+    const shop = localDb.kvGet('shop') || {};
+    const file = await BackupCrypto.encrypt(bytes, k, { at: Date.now(), shop: shop.id || '', app: VERSION });
+    changesSinceDrive = 0;
+    await n.call('driveStage', { base64: BackupCrypto.b64(file), size: file.length, nightly: o.nightly, wifiOnly: o.wifiOnly });
+    return true;
+  },
+  async connect(password) {
+    const n = driveNative(); if (!n) throw err('Google Drive backup works in the phone app.');
+    const r = await n.call('driveConnect', {}); // Google's own sign-in sheet (drive.file only)
+    if (!r || !r.connected) throw err(r && r.error ? r.error : 'Google sign-in was cancelled.');
+    await idbPut(store, 'driveKey', await BackupCrypto.newKey(password));
+    const o = await this.options();
+    await n.call('driveSchedule', { nightly: o.nightly, wifiOnly: o.wifiOnly });
+    changesSinceDrive = 1; await this.stage(true);
+    return this.status();
+  },
+  async backupNow() {
+    const n = driveNative(); if (!n) throw err('Google Drive backup works in the phone app.');
+    const staged = await this.stage(true);
+    if (!staged) throw err('Nothing to back up yet.');
+    const r = await n.call('driveUpload', {});
+    if (r && r.error) throw err(r.error);
+    return this.status();
+  },
+  async setOptions(patch) {
+    const o = { ...(await this.options()), ...patch };
+    localDb.kvSet('drive.options', o);
+    const n = driveNative(); if (n) await n.call('driveSchedule', { nightly: o.nightly, wifiOnly: o.wifiOnly }).catch(() => {});
+    changesSinceDrive = 1; this.stage(true).catch(() => {});
+    return o;
+  },
+  async disconnect() {
+    const n = driveNative(); if (n) await n.call('driveDisconnect', {}).catch(() => {});
+    await idbPut(store, 'driveKey', null);
+    return this.status();
+  },
+  async list() { const n = driveNative(); if (!n) return []; const r = await n.call('driveList', {}); return (r && r.files) || []; },
+  async restore(id, password) {
+    const n = driveNative(); if (!n) throw err('Google Drive backup works in the phone app.');
+    const r = await n.call('driveDownload', { id: String(id) });
+    if (!r || !r.base64) throw err((r && r.error) || 'Could not download the backup.');
+    let opened;
+    try { opened = await BackupCrypto.decrypt(BackupCrypto.unb64(r.base64), password); }
+    catch (e) { throw err(e.code === 'bad_password' ? 'Wrong password: use the account password you had when this backup was made.' : 'This file is not a FaceLedger backup.', e.code || 'invalid'); }
+    // the key for new backups on this phone: the same password (a new salt)
+    await idbPut(store, 'driveKey', await BackupCrypto.newKey(password));
+    return restoreBytes(opened.bytes, 'Google Drive ' + new Date(Number(opened.header.at) || Date.now()).toISOString().slice(0, 16));
+  },
+};
+
 ready.catch((e) => showFatal(e.message));
 
 // Lock screen shown at boot when at-rest encryption is on. Resolves with the data key once unlocked.
@@ -457,7 +551,28 @@ function platformHandlers() {
       if (!backend.svc.needsOwnerSetup()) backend.sess.require('backup.manage');
       const file = await pickFile('.db,application/octet-stream');
       if (!file) return null;
-      const bytes = new Uint8Array(await file.arrayBuffer());
+      return restoreBytes(new Uint8Array(await file.arrayBuffer()), file.name);
+    },
+    // ---- Google Drive backup (owner only) ----
+    'drive.status': () => driveBackup.status(),
+    'drive.connect': ({ password }) => { backend.sess.require('backup.manage'); return driveBackup.connect(String(password || '')); },
+    'drive.backupNow': () => { backend.sess.require('backup.manage'); return driveBackup.backupNow(); },
+    'drive.options': (o) => { backend.sess.require('backup.manage'); const p = {}; for (const k of ['nightly', 'wifiOnly', 'photos']) if (o && o[k] !== undefined) p[k] = !!o[k]; return driveBackup.setOptions(p); },
+    'drive.disconnect': () => { backend.sess.require('backup.manage'); return driveBackup.disconnect(); },
+    'drive.list': () => { backend.sess.require('backup.manage'); return driveBackup.list(); },
+    'drive.restore': ({ id, password }) => { if (!backend.svc.needsOwnerSetup()) backend.sess.require('backup.manage'); return driveBackup.restore(id, String(password || '')); },
+    // ---- night summary notification + share a picture (Android) ----
+    'device.daySummary': (o) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'daySummary', o || {}).then(() => true) : false; },
+    'device.scheduleSummary': (o) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'scheduleSummary', o || {}).then(() => true) : false; },
+    'device.pendingOpen': () => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'takePendingOpen', {}) : null; },
+    'device.shareImage': (o) => { const cap = nativeApp(); if (!cap) throw err('not_native'); return cap.nativePromise('FLDevice', 'shareImage', o || {}); },
+  };
+}
+
+/** Put a backup's database in place of this phone's (same shop only), keeping this device's login. */
+async function restoreBytes(bytes, fromName) {
+  {
+    {
       if (!isSqlite(bytes)) throw err('This file is not a FaceLedger backup.');
       let test;
       try {
@@ -495,12 +610,12 @@ function platformHandlers() {
       test.kvDel('backup.lastExport');
       const merged = test.db.export();
       seq++; slot = slot === 'A' ? 'B' : 'A';
-      await idbPut(store, slot, { bytes: merged, seq, savedAt: Date.now(), version: VERSION, restoredFrom: file.name });
+      await idbPut(store, slot, { bytes: merged, seq, savedAt: Date.now(), version: VERSION, restoredFrom: fromName });
       dirty = false;
       location.reload();
       return true;
-    },
-  };
+    }
+  }
 }
 
 function showFatal(msg) {

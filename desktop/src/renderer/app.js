@@ -68,6 +68,7 @@
       if (S.app.locked) { S.pendingOpen = id; return; }
       setTab('counter'); showCustomer(id, false, false);
     });
+    window.fl.on('open-screen', () => { if (S.app && S.screen === 'main' && !S.app.locked) takePendingOpen(); });
   }
 
   // ---------- basics ----------
@@ -1869,6 +1870,12 @@
   // ---------- data ----------
   async function loadAll() {
     await Promise.all([reloadCustomers(), reloadProducts(), reloadSettings()]);
+    refreshReorderBadge(); scheduleSummary(); takePendingOpen();
+  }
+  /** The phone app was opened from the night summary: go to Close the day. */
+  async function takePendingOpen() {
+    if (!NATIVE) return;
+    try { const r = await fl.call('device.pendingOpen'); if (r && r.screen === 'closeday') { setTab('counter'); closeDayDialog(); } } catch (e) { /* older app */ }
   }
   async function reloadCustomers() {
     try {
@@ -2294,7 +2301,7 @@
   function todaySumHtml(T) {
     const sk = (w) => `<i class="skel" style="width:${w}"></i>`;
     const m = (p) => (!T ? sk('4.5ch') : amountsHidden() ? '•••' : fmt(p));
-    return `<div class="ts-hero"><span>${t('todays_sales')}</span><b>${!T ? sk('6ch') : m(T.billed)}</b><small>${!T ? sk('7ch') : t('sales_n', { n: fmtNum(T.sales) })}</small></div>
+    return `${can('day.close') ? `<div class="menu ts-menu"><button type="button" class="ts-more" data-tsmenu aria-label="${t('more_actions')}">⋮</button><div class="menu-list">${PHONE ? `<div class="menu-title">${t('todays_sales')}</div>` : ''}<button type="button" data-tsclose>${t('close_day')}</button>${PHONE ? `<button type="button" data-act="menuclose" class="menu-cancel">${t('cancel')}</button>` : ''}</div></div>` : ''}<div class="ts-hero"><span>${t('todays_sales')}</span><b>${!T ? sk('6ch') : m(T.billed)}</b><small>${!T ? sk('7ch') : t('sales_n', { n: fmtNum(T.sales) })}</small></div>
         <div class="ts-tiles">
           <div class="ts-tile good"><span>${t('cash_in')}</span><b>${T ? m(T.cashFromSales + T.payments) : m()}</b></div>
           <div class="ts-tile bad"><span>${t('baki_given')}</span><b>${T ? m(T.credit) : m()}</b></div>
@@ -2308,7 +2315,39 @@
       const [from, to] = todayRange();
       const r = await fl.call('svc.report', { from, to });
       el.innerHTML = todaySumHtml(r.totals);
+      wireTodayMenu(el);
     } catch (e) { /* keep the placeholders */ }
+    renderCloseDayBtn();
+    pushDaySnapshot();
+  }
+  function wireTodayMenu(el) {
+    const mb = el.querySelector('[data-tsmenu]'); if (!mb) return;
+    mb.onclick = (e) => { e.stopPropagation(); const m = mb.closest('.menu'); $$('.menu.open').forEach((x) => x !== m && x.classList.remove('open')); m.classList.toggle('open'); };
+    const cb = el.querySelector('[data-tsclose]'); if (cb) cb.onclick = () => { mb.closest('.menu').classList.remove('open'); closeDayDialog(); };
+    const cc = el.querySelector('.menu-cancel'); if (cc) cc.onclick = () => mb.closest('.menu').classList.remove('open');
+  }
+  /** Home: "Close the day" after 6 PM (anytime from the Today's sales card ⋮). Shows ✓ once it is closed. */
+  async function renderCloseDayBtn() {
+    const host = $('#homeClose'); if (!host) return;
+    if (!can('day.close') || new Date(Date.now() + 6 * 3600e3).getUTCHours() < 18 && !window.__flEvening) { host.innerHTML = ''; return; }
+    let d = null; try { d = await fl.call('svc.dayCash', {}); } catch (e) { d = null; }
+    host.innerHTML = `<button type="button" class="big ${d && d.closed ? 'outline done' : 'navy'}" id="homeCloseBtn">${li('<path d="M18 15.500A7 7 0 0 1 8.500 6a7 7 0 1 0 9.500 9.500z"/>', 20)}<span>${d && d.closed ? t('day_closed_btn', { a: fmt(d.closed.counted) }) : t('close_day')}</span></button>`;
+    $('#homeCloseBtn').onclick = () => closeDayDialog();
+  }
+  /** The numbers for tonight's notification, kept on the phone (the app may be closed at 10 PM). */
+  let snapT = null;
+  function pushDaySnapshot() {
+    if (!NATIVE) return;
+    clearTimeout(snapT);
+    snapT = setTimeout(async () => {
+      try {
+        const n = await fl.call('svc.todayNumbers');
+        const line = (k, v) => `${t(k)} ${fmt(v)}`;
+        await fl.call('device.daySummary', { day: n.day, sales: n.sales, count: n.salesCount, title: t('ns_title'),
+          body: [line('ns_sales', n.sales), line('ns_cash_in', n.cashIn), line('ns_baki_given', n.bakiGiven), line('ns_baki_collected', n.bakiCollected)].join(' · '),
+          lines: [line('ns_sales', n.sales), line('ns_cash_in', n.cashIn), line('ns_baki_given', n.bakiGiven), line('ns_baki_collected', n.bakiCollected)], open: t('close_day'), channel: t('ns_channel') });
+      } catch (e) { /* not on a phone, or not logged in */ }
+    }, 800);
   }
   function txRow(x) {
     const c = x.customerId && !x.cash ? S.byId.get(x.customerId) : null;
@@ -2424,7 +2463,9 @@
         <section class="today-sum" id="todaySum">${todaySumHtml(null)}</section>
         <div class="home-actions">
           ${can('payment.create') ? `<button type="button" class="big outline" id="homeReceive">${t('receive_baki')}</button>` : ''}
+          <span id="homeClose" class="home-close"></span>
         </div>
+        <div id="homeTip"></div>
         <section class="panel today-entries" style="display:flex;flex-direction:column;flex:1;min-height:0">
           <div class="panel-h"><h3>${t('todays_entries')}</h3><span style="flex:1"></span><button class="ghost" id="hideAmtBtn" style="font-size:13px"></button><button type="button" class="linkish" id="seeAllTx">${t('see_all')}</button></div>
           <div class="tx-list" id="todayTx">${[0, 1, 2].map(() => `<div class="txr skel-row"><span class="av sm skel-av"></span><div class="txr-m"><b><i class="skel" style="width:9ch"></i></b><small><i class="skel" style="width:6ch"></i></small></div><div class="txr-r"><span class="txr-amt"><i class="skel" style="width:4ch"></i></span></div></div>`).join('')}</div>
@@ -2439,6 +2480,7 @@
     const hs = $('#homeSell'); if (hs) hs.onclick = () => startSell();
     const hr = $('#homeReceive'); if (hr) hr.onclick = receiveBakiDialog;
     $('#seeAllTx').onclick = entriesDialog;
+    renderHomeTip();
     const gc = $('#goCams'); if (gc) gc.onclick = () => { S.settingsTab = 'cameras'; S.settingsOpen = true; setTab('settings'); };
     // Wi-Fi camera straight from a photo of its sticker: read it, find the camera, save it
     const qp = $('#qrPhotoCam');
@@ -2585,12 +2627,15 @@
       ${c.no_answer_at && due > 0 && sameDay(c.no_answer_at, Date.now()) ? `<div class="dtags"><span class="dtag noans">${li(P_MISSED, 14)}${t('called_no_answer')}</span></div>` : ''}
       ${d.promise ? `<div class="promise-line ${d.promise.status}">${d.promise.status === 'missed' ? `<b>${t('promise_missed')}</b> · ` : ''}${t('promise_text', { amount: d.promise.amount ? amt(d.promise.amount) : t('promise_some'), date: fmtDay(d.promise.at) })}${d.promise.paid > 0 ? ' · ' + t('promise_paid_so_far', { amount: amt(d.promise.paid) }) : ''}${d.promise.note ? ` · <i>${esc(d.promise.note)}</i>` : ''}${can('payment.create') ? ` <button class="x" data-act="unpromise" title="${t('promise_clear')}">✕</button>` : ''}</div>` : ''}
       <div class="due-box ${due > 0 ? 'owes' : 'clear'} ${S.flash ? 'flash' : ''}" ${amountsHidden() ? `data-act="revealDue" title="${t('tap_to_show')}" style="cursor:pointer"` : ''}><span>${due > 0 ? t('amount_due') : due < 0 ? t('advance') : t('no_dues')}</span><strong>${fmtDue(Math.abs(due), S.revealDetail)}</strong></div>
+      ${(() => { const own = Number(c.credit_limit) || 0, lim = limitOf({ credit_limit: own }), over = lim > 0 && due > lim;
+        return `<div class="lim-line${over ? ' over' : ''}"><span>${t('baki_limit')}: <b>${lim > 0 ? fmt(lim) : t('no_limit')}</b>${!own && lim > 0 ? ` <small class="muted">(${t('shop_default')})</small>` : ''}${over ? ` · <span class="dtag overlim">${t('over_limit_tag')}</span>` : ''}</span>${can('customer.edit') ? `<button type="button" class="linkish" data-act="limit">${t(own ? 'edit' : 'set_limit')}</button>` : ''}</div>`; })()}
       <div class="actions">
         ${can('sale.create') ? `<button class="primary big" data-act="sale" ${ro ? 'disabled' : ''}>${t('new_sale')}<kbd>S</kbd></button>` : ''}
         ${can('payment.create') ? `<button class="big" data-act="pay">${t(PHONE ? 'receive' : 'receive_payment')}<kbd>P</kbd></button>` : ''}
         ${can('payment.create') && due < 0 ? `<button data-act="changeback" class="primary">${t('change_give_back')}</button>` : ''}
         <div class="tiles">${can('payment.create') && due > 0 ? `<button data-act="promise">${t(d.promise ? 'promise_change' : 'act_promise')}</button>` : ''}
         ${can('sms.send') && due > 0 ? `<button data-act="sms" ${ro && !OFFLINE ? 'disabled' : ''}>${OFFLINE ? t('act_remind') : t('sms_reminder')}<kbd>R</kbd></button>` : ''}
+        <button data-act="sharekhata">${t('share_khata')}</button>
         ${can('customer.face') ? `<button data-act="face" ${ro ? 'disabled' : ''}>${t('add_face')}<kbd>F</kbd></button>` : ''}
         ${can('customer.edit') ? `<button data-act="edit">${t('edit')}<kbd>E</kbd></button>` : ''}</div>
         <div class="menu"><button data-act="menu">${t('more')} ▾</button><div class="menu-list">${PHONE ? `<div class="menu-title">${esc(c.name)}</div>` : ''}${more}${PHONE ? `<button data-act="menuclose" class="menu-cancel">${t('cancel')}</button>` : ''}</div></div>
@@ -2706,6 +2751,8 @@
       case 'return': returnDialog(c, d.due); break;
       case 'editsale': editSale(b.dataset.id); break;
       case 'stmt': statementDialog(c, d); break;
+      case 'limit': limitDialog(c); break;
+      case 'sharekhata': shareKhataDialog(c); break;
       case 'rmface': if (confirm(t('confirm_remove_face', { name: c.name }))) sure().then((ok) => { if (ok) call('svc.removeFace', { id: c.id }).then(() => toast(t('saved'))); }); break;
       case 'delete': if (confirm(t('confirm_delete', { name: c.name }))) sure().then((ok) => { if (ok) call('svc.deleteCustomer', { id: c.id }).then(() => { S.current = null; S.detail = null; renderDetail(); }); }); break;
       case 'void': voidDialog(b.dataset.id); break;
@@ -3174,8 +3221,7 @@
     });
   }
 
-  const METHODS = ['cash', 'bkash', 'nagad', 'card', 'other'];
-  const methodSelect = (sel = 'cash') => `<select name="method">${METHODS.map((m) => `<option value="${m}" ${m === sel ? 'selected' : ''}>${t('m_' + m)}</option>`).join('')}</select>`;
+  const methodSelect = (sel = 'cash') => methodPick(sel); // Cash · bKash · Nagad · Rocket · Bank
 
   // ---------- product search as you type (sale screen) ----------
   const normTxt = (x) => String(x || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -3293,7 +3339,9 @@
       const id = it.productId || it.product_id || '';
       const p = byPid(id) || catOf(it.name || '');
       const price = it.price != null && Number.isFinite(Number(it.price)) ? Number(it.price) : (p && p.price) || 0;
-      return { k: ++seq, pid: (p && p.id) || id, name: String(it.name || (p && p.name) || '').trim(), qty: Number(it.qty) > 0 ? Number(it.qty) : 1, price, unit: (p && p.unit) || it.unit || '', oneOff: !!it.oneOff };
+      const l = { k: ++seq, pid: (p && p.id) || id, name: String(it.name || (p && p.name) || '').trim(), qty: Number(it.qty) > 0 ? Number(it.qty) : 1, price, unit: (p && p.unit) || it.unit || '', oneOff: !!it.oneOff, taka: 0 };
+      if (Number(it.taka) > 0 && price > 0) { l.taka = Number(it.taka); l.qty = l.taka / price; }
+      return l;
     };
     if (prefill && prefill.length) cart = prefill.filter((x) => x && String(x.name || '').trim()).map(mkLine);
     let picks = { top: [], stock: {} };
@@ -3316,6 +3364,7 @@
             <div class="sumrow" id="discRow" style="display:none"><span>${t('discount')}</span><b id="sDisc">${fmt(0)}</b></div>
             <div class="sumrow" id="roundRow" style="display:none"><span>${t('round_off')}</span><b id="sRound">${fmt(0)}</b></div>
             <label><span id="paidLab">${t(cash ? 'cash_received' : 'paid_now')}</span><input name="paid" inputmode="decimal"></label>
+            <div class="sell-meth"><div class="flab">${t('paid_by')}</div>${methodPick('cash')}</div>
             <div class="paidbtns${cash ? ' hidden' : ''}"><button type="button" id="pFull">${t('full')}</button><button type="button" id="pNone">${t('none')}</button></div>
             <div class="sumrow"><span id="sDueL">${t(cash ? 'change_to_give' : 'remaining_baki')}</span><b id="sDue" class="${cash ? '' : 'plus'}">${fmt(0)}</b></div>
             <div id="sExtra" class="extra-note hidden"></div>
@@ -3386,6 +3435,7 @@
           recalc();
         }
         modeSeg.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => setMode(b.dataset.m)));
+        f._setMode = setMode;
         renderCust();
 
         // ---- the bar above the dock: "✓ Added … · Undo" and "Removed … · Undo" ----
@@ -3405,18 +3455,28 @@
 
         // ---- the cart ----
         const rows = $('#rows');
-        const lineTotal = (l) => M.lineTotal(l.qty, l.price);
+        const lineTotal = (l) => (l.taka > 0 ? l.taka : M.lineTotal(l.qty, l.price));
+        const isLoose = (l) => { const p = byPid(l.pid); return !!(p && p.loose); };
+        const looseRow = (l) => {
+          if (!isLoose(l)) return '';
+          const tk = l.taka > 0;
+          return `<div class="ci-loose"><div class="seg sm lmode" role="tablist"><button type="button" data-lm="qty" class="${tk ? '' : 'on'}">${t('by_qty')}</button><button type="button" data-lm="taka" class="${tk ? 'on' : ''}" ${l.price > 0 ? '' : 'disabled'}>${t('by_taka')}</button></div>
+            ${tk ? `<div class="lt-row"><span class="prwrap"><span class="cur">৳</span><input class="ci-taka" inputmode="decimal" enterkeyhint="done" value="${esc(locDigits(M.toInputString(l.taka)))}" aria-label="${t('by_taka')}"></span><span class="lt-eq">= ${esc(looseQtyText(l.qty, l.unit))}</span></div>
+            <div class="lt-chips">${[1000, 2000, 5000, 10000].map((v) => `<button type="button" data-tk="${v}" class="${l.taka === v ? 'on' : ''}">${fmt(v)}</button>`).join('')}</div>` : ''}</div>`;
+        };
         const inCart = (pid) => cart.reduce((s, l) => s + (l.pid === pid ? l.qty : 0), 0);
         const rowHtml = (l) => {
           const p = byPid(l.pid);
-          return `<div class="ci" data-k="${l.k}"><div class="ci-in">
+          return `<div class="ci${l.taka > 0 ? ' taka' : ''}" data-k="${l.k}"><div class="ci-in">
             <span class="ci-th">${prodPic(p, l.name, 'qs th40')}</span>
             <div class="ci-mid"><b class="ci-nm">${esc(l.name)}</b><button type="button" class="ci-each${l.oneOff ? ' changed' : ''}">${t('each_price', { price: fmt(l.price) })}${l.unit ? `<small> /${esc(unitText(l.unit))}</small>` : ''}</button></div>
             <span class="ci-step"><button type="button" class="stp minus" aria-label="−">−</button><button type="button" class="ci-qty" aria-label="${t('qty')}">${qtyText(l.qty)}</button><button type="button" class="stp plus" aria-label="+">+</button></span>
-            <b class="ci-lt">${fmt(lineTotal(l))}</b></div></div>`;
+            <b class="ci-lt">${fmt(lineTotal(l))}</b></div>${looseRow(l)}</div>`;
         };
         const drawCart = () => { rows.innerHTML = cart.map(rowHtml).join(''); loadProdPhotos(rows); };
         const rowEl = (k) => rows.querySelector(`.ci[data-k="${k}"]`);
+        const redrawRow = (l) => { const r = rowEl(l.k); if (!r) return drawCart(); const tmp = document.createElement('div'); tmp.innerHTML = rowHtml(l); r.replaceWith(tmp.firstElementChild); loadProdPhotos(rowEl(l.k)); };
+        const setTaka = (l, v, redraw) => { l.taka = Math.max(0, Math.round(v) || 0); l.qty = l.price > 0 && l.taka > 0 ? l.taka / l.price : l.qty; if (l.taka > 0) looseMem(l.pid, 'taka', l.taka); if (redraw) redrawRow(l); else { const r = rowEl(l.k); if (r) { r.querySelector('.ci-lt').textContent = fmt(lineTotal(l)); const eq = r.querySelector('.lt-eq'); if (eq) eq.textContent = '= ' + looseQtyText(l.qty, l.unit); r.querySelectorAll('[data-tk]').forEach((b) => b.classList.toggle('on', Number(b.dataset.tk) === l.taka)); } } afterChange(); };
         const refreshRow = (l) => { const r = rowEl(l.k); if (!r) return drawCart(); r.querySelector('.ci-qty').textContent = qtyText(l.qty); r.querySelector('.ci-lt').textContent = fmt(lineTotal(l)); const e = r.querySelector('.ci-each'); e.firstChild.textContent = t('each_price', { price: fmt(l.price) }); e.classList.toggle('changed', l.oneOff); };
         const flash = (l, scroll = true) => {
           const r = rowEl(l.k); if (!r) return;
@@ -3429,10 +3489,13 @@
         };
         const afterChange = () => { recalc(); badges(); };
         /** Add a product (+1, or +qty). Returns the line, so the camera can undo just this add. */
-        const addProduct = (p, qty = 1) => {
-          let l = cart.find((x) => x.pid === p.id && !x.oneOff) || cart.find((x) => x.pid === p.id);
+        const addProduct = (p, qty = 1, taka = 0) => {
+          // a loose product sold by taka last time starts in taka mode, with the amount used last
+          const mem = p.loose ? looseMem(p.id) : null;
+          if (!taka && mem && mem.mode === 'taka' && p.price > 0 && qty === 1) taka = mem.taka || 2000;
+          let l = taka ? null : cart.find((x) => x.pid === p.id && !x.oneOff && !x.taka) || cart.find((x) => x.pid === p.id && !x.taka);
           if (l) { l.qty = Number((l.qty + qty).toFixed(3)); refreshRow(l); }
-          else { l = mkLine({ productId: p.id, name: p.name, price: p.price, qty }); cart.push(l); rows.insertAdjacentHTML('beforeend', rowHtml(l)); loadProdPhotos(rowEl(l.k)); }
+          else { l = mkLine({ productId: p.id, name: p.name, price: p.price, qty, taka }); cart.push(l); rows.insertAdjacentHTML('beforeend', rowHtml(l)); loadProdPhotos(rowEl(l.k)); }
           afterChange(); flash(l);
           return l;
         };
@@ -3449,11 +3512,15 @@
         // −/+ (− at 1 takes the line off, with Undo); tap the quantity or the price to type it
         rows.addEventListener('click', (e) => {
           const l = lineOf(e.target); if (!l || Date.now() - swipedAt < 400) return;
+          const lm = e.target.closest('[data-lm]'), tk = e.target.closest('[data-tk]');
+          if (lm) { if (lm.dataset.lm === 'taka' && !l.taka && l.price > 0) { const m0 = looseMem(l.pid); setTaka(l, (m0 && m0.taka) || 2000, true); } else if (lm.dataset.lm === 'qty' && l.taka) { l.taka = 0; l.qty = 1; looseMem(l.pid, 'qty'); redrawRow(l); afterChange(); } return; }
+          if (tk) { setTaka(l, Number(tk.dataset.tk)); return; }
           if (e.target.closest('.plus')) { l.qty = Number((l.qty + 1).toFixed(3)); refreshRow(l); afterChange(); flash(l, false); }
           else if (e.target.closest('.minus')) { if (l.qty <= 1) removeLine(l); else { l.qty = Number((l.qty - 1).toFixed(3)); refreshRow(l); afterChange(); } }
           else if (e.target.closest('.ci-qty')) editCell(l, 'qty');
           else if (e.target.closest('.ci-each')) editCell(l, 'price');
         });
+        rows.addEventListener('input', (e) => { if (!e.target.classList.contains('ci-taka')) return; const l = lineOf(e.target); if (!l) return; const v = M.toPaisa(e.target.value); if (v > 0) setTaka(l, v); });
         // a small box in place of the number: numeric keypad, Enter / leaving the box keeps it
         const editCell = (l, what) => {
           const r = rowEl(l.k); if (!r || r.querySelector('.ci-edit')) return;
@@ -3478,7 +3545,7 @@
         // swipe a line to the left to take it off (with Undo)
         let sw = null, swipedAt = 0;
         rows.addEventListener('pointerdown', (e) => {
-          const r = e.target.closest('.ci'); if (!r || e.target.closest('input') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+          const r = e.target.closest('.ci'); if (!r || e.target.closest('input,.ci-loose') || (e.pointerType === 'mouse' && e.button !== 0)) return;
           sw = { r, x: e.clientX, y: e.clientY, dx: 0, on: false, id: e.pointerId };
         });
         rows.addEventListener('pointermove', (e) => {
@@ -3501,7 +3568,7 @@
         rows.addEventListener('pointercancel', () => { if (sw && sw.on) sw.r.querySelector('.ci-in').style.transform = ''; if (sw) sw.r.classList.remove('swiping'); sw = null; });
 
         $('#holdBill').onclick = () => {
-          const its = cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, productId: l.pid || undefined }));
+          const its = cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, productId: l.pid || undefined, taka: l.taka || undefined }));
           if (!its.length) { toast(t('need_item'), 'bad'); return; }
           const held = heldBills();
           const hc = cur ? { id: cur.id, name: cur.name, phone: cur.phone, credit_limit: cur.credit_limit } : cashCustomer();
@@ -3533,11 +3600,11 @@
           $('#sTotal').textContent = fmt(total);
           $('#sDue').textContent = fmt(Math.max(0, total - paid));
           const extra = total > 0 && paid > total && can('payment.create') ? paid - total : 0;
-          const old = Math.max(0, ((S.detail && S.detail.customer && S.detail.customer.id === c.id) ? S.detail.due : (S.byId.get(c.id) || {}).due) || 0), toOld = Math.min(extra, old), owe = extra - toOld;
+          const cc = cur || c || {}; const old = Math.max(0, ((S.detail && S.detail.customer && S.detail.customer.id === cc.id) ? S.detail.due : (S.byId.get(cc.id) || {}).due) || 0), toOld = Math.min(extra, old), owe = extra - toOld;
           $('#sExtra').classList.toggle('hidden', !extra);
           if (extra) $('#sExtra').innerHTML = (toOld ? `<div>${t('extra_to_old_due', { amount: amt(toOld) })}</div>` : '') + (owe > 0 ? `<div class="owe">${t('extra_change_later', { amount: amt(owe) })}</div>` : '');
-          const limit = c.credit_limit || 0;
-          const curDue = (S.detail && S.detail.customer && S.detail.customer.id === c.id) ? S.detail.due : 0;
+          const limit = cur ? limitOf(S.byId.get(cur.id) || cur) : 0;
+          const curDue = cur ? Math.max(0, ((S.byId.get(cur.id) || cur).due) || 0) : 0;
           const projected = curDue + Math.max(0, total - paid);
           $('#creditWarn').textContent = limit > 0 && projected > limit ? t('credit_warn', { due: fmt(projected), limit: fmt(limit) }) : '';
         };
@@ -3551,7 +3618,8 @@
           const low = (p.reorder || 0) > 0 && s * 1000 <= p.reorder;
           return `<span class="stk ${s <= 0 ? 'out' : low ? 'low' : 'ok'}">${t('stock_n', { n: locDigits(Number(s.toFixed(3))) })}</span>`;
         };
-        const qBadge = (pid) => { const q = inCart(pid); return `<i class="inq${q ? '' : ' hidden'}">${q ? '×' + qtyText(q) : ''}</i>`; };
+        const inCartText = (pid) => { const tk = cart.filter((l) => l.pid === pid && l.taka > 0).reduce((s0, l) => s0 + l.taka, 0), q = cart.filter((l) => l.pid === pid && !l.taka).reduce((s0, l) => s0 + l.qty, 0); return [q ? '×' + qtyText(q) : '', tk ? fmt(tk) : ''].filter(Boolean).join(' + '); };
+        const qBadge = (pid) => { const q = inCartText(pid); return `<i class="inq${q ? '' : ' hidden'}">${q}</i>`; };
         const find = (q) => {
           const out = searchProducts(q, 5), ascii = M.bnToAsciiDigits(q);
           if (ascii !== q) for (const p of searchProducts(ascii, 5)) if (!out.includes(p)) out.push(p);
@@ -3580,15 +3648,19 @@
           }
           const list = find(q);
           area.className = 'pick-area results';
-          area.innerHTML = list.map((p) => `<div class="rs" data-id="${esc(p.id)}" role="button" tabindex="0">${prodPic(p, p.name, 'qs th40')}<span class="rs-mid"><span class="rs-nm">${markMatch(p.name, q)}</span>${pname2(p) ? `<span class="rs-alt">${markMatch(pname2(p), q)}</span>` : ''}<span class="rs-sub"><b>${fmt(p.price || 0)}</b>${p.unit ? `<small>/${esc(unitText(p.unit))}</small>` : ''}${stockTag(p)}</span></span>${qBadge(p.id)}<button type="button" class="rs-add" aria-label="${t('sell_add')}">+</button></div>`).join('')
+          const tq = takaQuery(q);
+          const takaRows = tq ? find(tq.name).filter((p) => p.loose && p.price > 0).slice(0, 3) : [];
+          area.innerHTML = takaRows.map((p) => `<button type="button" class="rs-taka" data-tid="${esc(p.id)}" data-tk="${tq.paisa}">${prodPic(p, p.name, 'qs th40')}<span class="rs-mid"><span class="rs-nm">${esc(t('taka_of', { a: fmt(tq.paisa), name: p.name }))}</span><span class="rs-sub">= ${esc(looseQtyText(tq.paisa / p.price, p.unit))} · ${fmt(p.price)}<small>/${esc(unitText(p.unit))}</small></span></span><span class="rs-add" aria-hidden="true">+</span></button>`).join('') + list.filter((p) => !takaRows.includes(p)).map((p) => `<div class="rs" data-id="${esc(p.id)}" role="button" tabindex="0">${prodPic(p, p.name, 'qs th40')}<span class="rs-mid"><span class="rs-nm">${markMatch(p.name, q)}</span>${pname2(p) ? `<span class="rs-alt">${markMatch(pname2(p), q)}</span>` : ''}<span class="rs-sub"><b>${fmt(p.price || 0)}</b>${p.unit ? `<small>/${esc(unitText(p.unit))}</small>` : ''}${stockTag(p)}</span></span>${qBadge(p.id)}<button type="button" class="rs-add" aria-label="${t('sell_add')}">+</button></div>`).join('')
             + `<button type="button" class="rs-new" id="rsNew">${esc(t('sell_not_in_list', { name: q }))}</button>`;
           loadProdPhotos(area);
         };
-        const badges = () => area.querySelectorAll('[data-id]').forEach((b) => { const i = b.querySelector('.inq'); if (!i) return; const q = inCart(b.dataset.id); i.textContent = q ? '×' + qtyText(q) : ''; i.classList.toggle('hidden', !q); });
+        const badges = () => area.querySelectorAll('[data-id]').forEach((b) => { const i = b.querySelector('.inq'); if (!i) return; const q = inCartText(b.dataset.id); i.textContent = q; i.classList.toggle('hidden', !q); });
         const pulse = (el) => { el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); };
         // (a tap must not take the keyboard away from the search box)
-        area.addEventListener('pointerdown', (e) => { if (e.target.closest('.rs,.rs-new') && document.activeElement === scan) e.preventDefault(); });
+        area.addEventListener('pointerdown', (e) => { if (e.target.closest('.rs,.rs-new,.rs-taka') && document.activeElement === scan) e.preventDefault(); });
         area.addEventListener('click', (e) => {
+          const tr = e.target.closest('.rs-taka');
+          if (tr) { const p = byPid(tr.dataset.tid); if (p) { addProduct(p, 1, Number(tr.dataset.tk)); looseMem(p.id, 'taka', Number(tr.dataset.tk)); scan.value = ''; draw(); } return; }
           const tile = e.target.closest('.qp,.rs');
           if (tile) { const p = byPid(tile.dataset.id); if (p) { addProduct(p); pulse(tile); } return; }
           if (e.target.closest('#rsNew')) openNew(scan.value.trim());
@@ -3837,7 +3909,7 @@
         $('#pNone').onclick = () => { paidTouched = false; paidFull = false; recalc(); };
         if (preset) {
           if (preset.discount) f.discount.value = M.toInputString(preset.discount);
-          if (preset.method && f.method) f.method.value = preset.method;
+          if (preset.method && f.method) { const mb = f.querySelector(`.sell-meth [data-m="${preset.method}"]`); if (mb) mb.click(); }
           if (preset.note) f.note.value = preset.note;
           if (preset.paid != null && !(cash && !preset.paid)) { paidTouched = true; f.paid.value = M.toInputString(preset.paid); }
         }
@@ -3845,10 +3917,10 @@
         window.__flSell = { cart: () => cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, pid: l.pid, oneOff: l.oneOff })), camOn: () => !!cam, chips: (names) => cam && camChips(names.map((n) => (S.catalog || []).find((x) => x.name === n)).filter(Boolean)) }; // (tests)
       },
       async onSubmit(f) {
-        const its = cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, productId: l.pid || undefined, oneOff: l.oneOff || undefined }));
+        const its = cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, productId: l.pid || undefined, oneOff: l.oneOff || undefined, taka: l.taka || undefined }));
         if (!its.length) fail(t('need_item'));
         if (its.some((i) => Number.isNaN(i.qty) || !(i.qty > 0) || Number.isNaN(i.price) || i.price < 0)) fail(t('bad_number'));
-        const gross = M.sumItems(its);
+        const gross = cart.reduce((a, l) => a + (l.taka > 0 ? l.taka : M.lineTotal(l.qty, l.price)), 0);
         const discount = f.discount.value.trim() === '' ? 0 : M.toPaisa(f.discount.value);
         if (Number.isNaN(discount) || discount < 0) fail(t('bad_number'));
         const total = roundNet(Math.max(0, gross - Math.min(gross, discount)));
@@ -3867,7 +3939,13 @@
           quickBakiConfirm({ items: its, paid, discount, note: f.note.value, method: f.method ? f.method.value : '', total, due: Math.max(0, total - paid), print: f.print.checked });
           return false;
         }
-        const r = await call('svc.createSale', { customerId: cur.id, items: its, paid, discount, note: f.note.value, method: f.method ? f.method.value : '' }, { quiet: true });
+        // over the baki limit: say so before saving (it only warns; the Owner may stop Helpers going over)
+        if (total - paid > 0 && !f._overOk) {
+          let lim = null; try { lim = await fl.call('svc.checkLimit', { customerId: cur.id, add: total - paid }); } catch (e) { lim = null; }
+          if (lim && lim.over > 0) { limitSheet(f, lim, { cash: () => { f._setMode('cash'); }, anyway: () => { f._overOk = true; f.requestSubmit(); } }); return false; }
+        }
+        const r = await call('svc.createSale', { customerId: cur.id, items: its, paid, discount, note: f.note.value, method: f.method ? f.method.value : '', overLimit: !!f._overOk }, { quiet: true });
+        f._overOk = false;
         toast(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : r.due > 0 ? t('sale_saved_due', { due: fmt(r.due) }) : t('sale_saved'));
         if (f.print.checked) printEntry(r.id);
       },
@@ -3964,7 +4042,7 @@
     openDialog({
       html: `<h2>${t('pay_title', { name: esc(nm) })}</h2>
         <div class="sumrow"><span>${t('current_due')}</span><b class="${due > 0 ? 'plus' : 'minus'}">${fmt(due)}</b></div>
-        <div class="grid2"><label>${t('amount')}<input name="amount" inputmode="decimal" value="${due > 0 ? esc(M.toInputString(due)) : ''}" autofocus></label><label>${t('method')}${methodSelect()}</label></div>
+        <label>${t('amount')}<input name="amount" inputmode="decimal" value="${due > 0 ? esc(M.toInputString(due)) : ''}" autofocus></label><div class="flab">${t('method')}</div>${methodSelect()}
         <label>${t('note')}<input name="note" autocomplete="off"></label>
         <label class="check"><input type="checkbox" name="print" ${S.app.local.printer.autoPrint ? 'checked' : ''}> ${t('print_receipt')}</label>${foot()}`,
       async onSubmit(f) {
@@ -4029,13 +4107,14 @@
         <div class="grid2"><label>${t('exp_amount')}<input name="amount" inputmode="decimal" autofocus></label>
         <label>${t('exp_category')}<input name="category" list="expCats" autocomplete="off" placeholder="${t('exp_cat_ph')}"></label></div>
         <datalist id="expCats">${['Transport', 'Rent', 'Electricity', 'Tea/Snacks', 'Salary', 'Supplies', 'Other'].map((x) => `<option value="${x}">`).join('')}</datalist>
+        <div class="flab">${t('paid_by')}</div>${methodPick('cash')}
         <label>${t('exp_note')}<input name="note" autocomplete="off"></label>${foot(t('save'))}`,
       async onSubmit(f) {
         const amount = M.toPaisa(f.amount.value);
         if (!(amount > 0)) fail(t('amount_needed'));
-        await call('svc.addExpense', { amount, category: f.category.value, note: f.note.value }, { quiet: true });
+        await call('svc.addExpense', { amount, category: f.category.value, note: f.note.value, method: f.method.value }, { quiet: true });
         toast(t('expense_added'));
-        renderReports();
+        if (S.tab === 'reports') renderReports(); else updateTodayStrip();
       },
     });
   }
@@ -4343,6 +4422,7 @@
   function dueTags(c) {
     if (!c || !(c.due > 0)) return '';
     const out = [];
+    if (!c.quick && overLimit(c)) out.push(`<span class="dtag overlim">${t('over_limit_tag')}</span>`);
     if (c.promise_at) out.push(c.promise_at < Date.now() ? `<span class="dtag missed">${t('promise_missed')}</span>` : `<span class="dtag promise">${li(P_CAL, 14)}${t('promised_by', { date: fmtDay(c.promise_at) })}</span>`);
     if (c.no_answer_at && sameDay(c.no_answer_at, Date.now())) out.push(`<span class="dtag noans">${li(P_MISSED, 14)}${t('called_no_answer')}</span>`);
     return out.length ? `<div class="dtags">${out.join('')}</div>` : '';
@@ -4466,6 +4546,7 @@
         <label><textarea name="message" rows="4" maxlength="700">${esc(p.text)}</textarea></label>
         <div class="rm-two"><a class="btnlink${off}" id="smsGo" data-remind="${esc(c.id)}" data-via="sms">${li(P_MSG)}<span>${t('sms_word')}</span></a><a class="btnlink${off}" id="waGo" target="_blank" rel="noopener" data-remind="${esc(c.id)}" data-via="wa">${waLogo()}<span>WhatsApp</span></a></div>
         <small class="muted rm-help">${t('wa_needs_net')}</small>` : ''}
+        <button type="button" class="outline rm-pic" id="rmPic">${li('<rect x="3.500" y="4.500" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.700"/><path d="m20.500 16-5-5-8 8.500"/>', 20)}<span>${t('share_as_picture')}</span></button>
         <button type="button" class="rm-close" data-close>${t('close')}</button>`,
       onOpen(f) {
         if (p) {
@@ -4475,6 +4556,7 @@
           f.lang.onchange = async () => { const q = await call('svc.smsPreview', { customerId: c.id, lang: f.lang.value }); f.message.value = q.text; upd(); };
         }
         $('#rmCall').onclick = () => { if (has) callCustomer(c); };
+        $('#rmPic').onclick = () => shareKhataDialog(c);
         const sv = $('#rmSave');
         if (sv) {
           const save = async () => {
@@ -4730,14 +4812,18 @@
           ${stock.expiringSoon.map((p) => `<tr data-prod="${esc(p.id)}" style="cursor:pointer"><td>${esc(p.name)} <span class="chip warn">${t('expiring')}</span></td><td class="num"><small class="muted">${fmtDate(p.expiry, { day: 'numeric', month: 'short' })}</small></td></tr>`).join('')}
         </tbody></table></div></section>` : ''}
         <section class="panel"><div class="panel-h"><h3>${t('rep_staff')}</h3></div><div class="scroll">${!rep.staff.length ? none : ''}<table class="${rep.staff.length ? '' : 'hidden'}"><thead><tr><th>${t('col_staff')}</th><th class="num">#</th><th class="num">${t('rep_billed')}</th><th class="num">${t('rep_collected')}</th></tr></thead><tbody>${rep.staff.map((s) => `<tr><td><div class="who">${staffImg(s)}<span>${esc(s.name)}</span></div></td><td class="num">${fmtNum(s.sales)}</td><td class="num">${fmt(s.billed, false)}</td><td class="num">${fmt(s.collected, false)}</td></tr>`).join('')}</tbody></table></div></section>
+        <section class="panel"><div class="panel-h"><h3>${t('day_closings')}</h3></div>${rep.closings.length ? `<div class="scroll"><table><tbody>${rep.closings.map((c) => `<tr class="${c.reopened ? 'voided' : ''}"><td>${fmtDayKey(c.day, { weekday: 'short', day: 'numeric', month: 'short' })}<br><small class="muted">${t('cd_counted')} ${fmt(c.counted, false)} · ${t('cd_expected')} ${fmt(c.expected, false)}${c.by ? ' · ' + esc(c.by) : ''}${c.reopened ? ' · ' + t('cd_reopened') : ''}</small></td><td class="num ${c.diff < 0 ? 'plus' : c.diff > 0 ? 'warnc' : 'minus'}">${c.diff === 0 ? '✓' : (c.diff > 0 ? '+' : '−') + fmt(Math.abs(c.diff), false)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="rep-none">${t('no_closings')}</div>`}</section>
         <section class="panel"><div class="panel-h"><h3>${t('cash_book')}</h3></div><div class="scroll"><table><tbody>
           <tr><td>${t('rep_from_sales')}</td><td class="num">${fmt(rep.cash.fromSales, false)}</td></tr>
           <tr><td>${t('rep_from_dues')}</td><td class="num">${fmt(rep.cash.fromDues, false)}</td></tr>
           <tr><td><b>${t('rep_cash_in')}</b></td><td class="num"><b>${fmt(rep.cash.in, false)}</b></td></tr>
           <tr><td>${t('rep_refunds')}</td><td class="num${rep.cash.refunds > 0 ? ' minus' : ''}">${rep.cash.refunds > 0 ? '− ' : ''}${fmt(rep.cash.refunds, false)}</td></tr>
           ${rep.cash.changeBack > 0 ? `<tr><td>${t('tx_change_back')}</td><td class="num minus">− ${fmt(rep.cash.changeBack, false)}</td></tr>` : ''}
-          <tr><td>${t('rep_expenses')}</td><td class="num${rep.cash.expenses > 0 ? ' minus' : ''}">${rep.cash.expenses > 0 ? '− ' : ''}${fmt(rep.cash.expenses, false)}</td></tr>
+          <tr><td>${t('rep_expenses_cash')}</td><td class="num${rep.cash.expenses > 0 ? ' minus' : ''}">${rep.cash.expenses > 0 ? '− ' : ''}${fmt(rep.cash.expenses, false)}</td></tr>
+          <tr><td>${t('rep_sup_cash')}</td><td class="num${rep.cash.suppliers > 0 ? ' minus' : ''}">${rep.cash.suppliers > 0 ? '− ' : ''}${fmt(rep.cash.suppliers, false)}</td></tr>
           <tr><td><b>${t('rep_cash_net')}</b></td><td class="num"><b>${fmt(rep.cash.net, false)}</b></td></tr>
+          <tr class="greyrow"><td>${t('rep_digital')}</td><td class="num">${fmt(rep.cash.digital, false)}</td></tr>
+          <tr><td><b>${t('total_dena')}</b></td><td class="num plus"><b>${fmt(rep.dena, false)}</b></td></tr>
           ${T.discounts ? `<tr><td class="muted">${t('rep_discounts')}</td><td class="num muted">${fmt(T.discounts, false)}</td></tr>` : ''}
           ${T.returns ? `<tr><td class="muted">${t('rep_returns')}</td><td class="num muted">${fmt(T.returns, false)}</td></tr>` : ''}
           ${T.roundoff ? `<tr><td class="muted">${t('rep_roundoff')}</td><td class="num muted">${(T.roundoff > 0 ? '+' : '') + fmt(T.roundoff, false)}</td></tr>` : ''}
@@ -4772,8 +4858,8 @@
 
   // ---------- settings ----------
   function settingsTabs() {
-    const tabs = [['account', 'set_account', isOnline()], ['about', 'set_about', true], ['customers', 'nav_customers', true], ['shop', 'set_shop', can('settings.manage')], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('product.manage') && hasFeature('inventory')], ['cameras', 'set_cameras', can('cameras.manage')], ['recognition', 'set_recognition', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
-      ['staff', 'set_staff', can('staff.manage')], ['sms', 'set_sms', can('settings.manage')], ['printer', 'set_printer', can('cameras.manage')], ['backup', 'set_backup', can('backup.manage')], ['activity', 'set_activity', can('settings.manage')]];
+    const tabs = [['account', 'set_account', isOnline()], ['about', 'set_about', true], ['customers', 'nav_customers', true], ['shop', 'set_shop', can('settings.manage')], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('purchase.create') && hasFeature('inventory')], ['reorder', 'reorder_list', can('customer.view') && hasFeature('inventory')], ['cameras', 'set_cameras', can('cameras.manage')], ['recognition', 'set_recognition', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
+      ['staff', 'set_staff', can('staff.manage')], ['sms', 'set_sms', can('settings.manage')], ['printer', 'set_printer', can('cameras.manage')], ['backup', 'set_backup', can('backup.manage')], ['summary', 'set_summary', true], ['activity', 'set_activity', can('settings.manage')]];
     return tabs.filter((x) => x[2]);
   }
   // thin outline icons for the settings menu (drawn in the text colour)
@@ -4793,6 +4879,8 @@
     printer: sIcon('<path d="M7 8.500V4h10v4.500"/><path d="M4 8.500h16v8h-3"/><path d="M7 16.500H4"/><path d="M7 13.500h10V20H7z"/>'),
     backup: sIcon('<path d="M7 18.500a4.300 4.300 0 0 1-.6-8.500 5.800 5.800 0 0 1 11.200 1.300 3.700 3.700 0 0 1-.4 7.200"/><path d="M12 19.500v-7"/><path d="m9 15 3-3 3 3"/>'),
     activity: sIcon('<circle cx="12" cy="12" r="9"/><path d="M12 7v5.300l3.300 2"/>'),
+    reorder: sIcon('<path d="M5 6h14"/><path d="M5 12h9"/><path d="M5 18h6"/><path d="M17 13v7"/><path d="m14 17 3 3 3-3"/>'),
+    summary: sIcon('<path d="M18 15.500A7 7 0 0 1 8.500 6a7 7 0 1 0 9.500 9.500z"/><path d="M15 4.500v2M14 5.500h2"/>'),
     background: sIcon('<path d="M12 4v8"/><path d="M7.2 6.800a7 7 0 1 0 9.600 0"/>'),
     recordings: sIcon('<path d="M3.500 7h11v10h-11z"/><path d="m14.500 10.500 6-3v9l-6-3"/>'),
   };
@@ -4803,9 +4891,9 @@
     if (!bioPage && !tabs.find((x) => x[0] === S.settingsTab)) S.settingsTab = 'about';
     const label = Object.fromEntries(tabs.map(([k, l]) => [k, l]));
     const attn = attnRows();
-    const btn = (k) => `<button data-st="${k}" class="${k === S.settingsTab ? 'on' : ''}"><span class="si">${SET_ICON[k] || SET_ICON.about}</span><span class="sl">${t(label[k])}</span>${attn.includes(k) ? `<i class="row-dot" aria-label="${t('needs_attention')}"></i>` : ''}</button>`;
-    const GROUPS = [['set_grp_shop', ['shop', 'products', 'suppliers', 'sms']], ['set_grp_people', ['customers', 'staff']],
-      ['set_grp_devices', ['cameras', 'recognition', 'background', 'recordings', 'printer']], ['set_grp_data', ['about', 'account', 'privacy', 'backup', 'activity']]];
+    const btn = (k) => `<button data-st="${k}" class="${k === S.settingsTab ? 'on' : ''}"><span class="si">${SET_ICON[k] || SET_ICON.about}</span><span class="sl">${t(label[k])}</span>${k === 'reorder' && S.reorderN > 0 ? `<i class="row-count">${digits(S.reorderN)}</i>` : attn.includes(k) ? `<i class="row-dot" aria-label="${t('needs_attention')}"></i>` : ''}</button>`;
+    const GROUPS = [['set_grp_shop', ['shop', 'products', 'suppliers', 'reorder', 'sms']], ['set_grp_people', ['customers', 'staff']],
+      ['set_grp_devices', ['cameras', 'recognition', 'background', 'recordings', 'printer', 'summary']], ['set_grp_data', ['about', 'account', 'privacy', 'backup', 'activity']]];
     const grouped = new Set(GROUPS.flatMap(([, ks]) => ks));
     const navHtml = GROUPS.map(([gl, ks]) => { const present = ks.filter((k) => label[k]); return present.length ? `<div class="snav-h">${t(gl)}</div>${present.map(btn).join('')}` : ''; }).join('')
       + tabs.filter(([k]) => !grouped.has(k)).map(([k]) => btn(k)).join('');
@@ -4822,7 +4910,7 @@
       bar.onclick = () => { S.settingsOpen = false; renderSettings(); };
       body.before(bar);
     }
-    const fn = { account: setAccount, about: setAbout, shop: setShop, products: setProducts, suppliers: setSuppliers, cameras: setCameras, background: setBackground, recordings: setRecordings, recognition: setRecognition, privacy: setPrivacy, fingerprint: setFingerprint, staff: setStaff, sms: setSms, printer: setPrinter, backup: setBackup, activity: setActivity }[S.settingsTab];
+    const fn = { reorder: setReorder, summary: setSummary, account: setAccount, about: setAbout, shop: setShop, products: setProducts, suppliers: setSuppliers, cameras: setCameras, background: setBackground, recordings: setRecordings, recognition: setRecognition, privacy: setPrivacy, fingerprint: setFingerprint, staff: setStaff, sms: setSms, printer: setPrinter, backup: setBackup, activity: setActivity }[S.settingsTab];
     try { await fn(body); } catch (e) { body.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
   }
   // ---------- phone app: keep running in the background ----------
@@ -5003,14 +5091,248 @@
     if (ia) fl.call('app.canInstall').then((ok) => { ia.classList.toggle('hidden', !ok); ia.onclick = () => fl.call('app.install').then(() => renderSettings()); });
   }
 
+  // ---------- baki limit: per customer, shop default ----------
+  function limitDialog(c) {
+    const own = Number(c.credit_limit) || 0;
+    openDialog({
+      html: `<h2>${t('baki_limit')}</h2><div class="muted">${esc(c.name)}</div>
+        <label>${t('baki_limit')}<input name="lim" inputmode="decimal" value="${own ? esc(M.toInputString(own)) : ''}" placeholder="${t('no_limit')}" autocomplete="off"></label>
+        <small class="muted">${shopLimit() > 0 ? t('limit_hint_default', { a: fmt(shopLimit()) }) : t('limit_hint')}</small>${foot()}`,
+      async onSubmit(f) {
+        const v = f.lim.value.trim() ? M.toPaisa(f.lim.value) : 0;
+        if (Number.isNaN(v) || v < 0) fail(t('bad_number'));
+        await call('svc.updateCustomer', { id: c.id, creditLimit: v }, { quiet: true });
+        toast(t('saved')); await reloadCustomers(); showCustomer(c.id, false, false);
+      },
+    });
+  }
   function setShop(body) {
-    const s = S.settings.shop;
+    const s = S.settings.shop, cr = S.settings.credit || {};
+    const dl = Number(cr.defaultLimit) || 0, hb = cr.helperBlock === true || cr.helperBlock === 'true';
     body.innerHTML = `<h2>${t('set_shop')}</h2><form class="form" id="shopForm">
       <label>${t('shop_name')}<input name="name" value="${esc(s.name)}"></label><label>${t('address')}<input name="address" value="${esc(s.address)}"></label>
       <label>${t('phone')}<input name="phone" value="${esc(s.phone)}"></label><label>${t('receipt_footer')}<input name="receiptFooter" value="${esc(s.receiptFooter)}"></label>
+      <div><button class="primary">${t('save')}</button></div></form>
+      <form class="form cam-cfg" id="limForm"><b>${t('baki_limit')}</b>
+      <label>${t('shop_default_limit')}<input name="lim" inputmode="decimal" value="${dl ? esc(M.toInputString(dl)) : ''}" placeholder="${t('no_limit')}" autocomplete="off"></label>
+      <small class="muted">${t('shop_limit_hint')}</small>
+      <label class="check"><input type="checkbox" name="hb" ${hb ? 'checked' : ''}> ${t('helper_block')}</label>
       <div><button class="primary">${t('save')}</button></div></form>`;
     $('#shopForm').onsubmit = async (e) => { e.preventDefault(); const f = e.target; S.settings = await call('svc.saveSettings', { key: 'shop', value: { name: f.name.value, address: f.address.value, phone: f.phone.value, receiptFooter: f.receiptFooter.value } }); toast(t('saved')); };
+    $('#limForm').onsubmit = async (e) => {
+      e.preventDefault(); const f = e.target; const v = f.lim.value.trim() ? M.toPaisa(f.lim.value) : 0;
+      if (Number.isNaN(v) || v < 0) { toast(t('bad_number'), 'bad'); return; }
+      S.settings = await call('svc.saveSettings', { key: 'credit', value: { defaultLimit: String(v), helperBlock: f.hb.checked ? 'true' : 'false' } }); toast(t('saved'));
+    };
   }
+
+  // ---------- share khata as a picture (WhatsApp) ----------
+  /**
+   * A clean phone-width PNG: navy header with the shop's name and phone, "Khata of: …", the period, each
+   * entry (date, short item list or "Paid (bKash)", +৳ red / −৳ green) and a big "Total due" in red.
+   * Long khatas show the last 15 entries and "and N more". Drawn on the phone; nothing is uploaded.
+   */
+  async function khataImage(st, c) {
+    try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) { /* fine */ }
+    const shop = S.settings.shop || {};
+    const W = 1080, P = 56, ROW = 92, all = st.rows.filter((e) => e.type !== 'void');
+    const rows = all.slice(-15), more = all.length - rows.length;
+    const opening = Number(st.opening) || 0;
+    const H = 360 + 90 + (more ? 64 : 0) + (opening ? ROW : 0) + rows.length * ROW + 250;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const x = cv.getContext('2d');
+    const F = (w, sz) => `${w} ${sz}px Inter, "Noto Sans Bengali", system-ui, sans-serif`;
+    const cut = (s0, max) => { let s1 = String(s0 || ''); if (x.measureText(s1).width <= max) return s1; while (s1 && x.measureText(s1 + '…').width > max) s1 = s1.slice(0, -1); return s1 + '…'; };
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
+    // header
+    x.fillStyle = '#1E3A5F'; x.fillRect(0, 0, W, 230);
+    x.fillStyle = '#F5A524'; x.fillRect(0, 226, W, 8);
+    x.fillStyle = '#ffffff'; x.font = F(700, 58); x.fillText(cut(shop.name || (S.app.shop && S.app.shop.name) || 'FaceLedger', W - 2 * P), P, 112);
+    x.font = F(500, 36); x.fillStyle = 'rgba(255,255,255,.82)'; if (shop.phone) x.fillText(String(shop.phone), P, 172);
+    let y = 310;
+    x.fillStyle = '#1E3A5F'; x.font = F(700, 44); x.fillText(cut(t('khata_of', { name: c.name }), W - 2 * P), P, y);
+    y += 56; x.fillStyle = '#6b7280'; x.font = F(500, 32);
+    x.fillText(st.label, P, y);
+    y += 46; x.strokeStyle = '#e5e7eb'; x.lineWidth = 2; x.beginPath(); x.moveTo(P, y); x.lineTo(W - P, y); x.stroke();
+    if (opening) { // what was owed before this period
+      y += ROW; x.fillStyle = '#374151'; x.font = F(600, 34); x.fillText(t('opening'), P, y - 26);
+      x.textAlign = 'right'; x.fillStyle = opening > 0 ? '#C62828' : '#1B7F3B'; x.font = F(700, 36); x.fillText(fmt(Math.abs(opening)), W - P, y - 26); x.textAlign = 'left';
+      x.strokeStyle = '#f1f2f4'; x.beginPath(); x.moveTo(P, y + 8); x.lineTo(W - P, y + 8); x.stroke();
+    }
+    if (more) { y += 52; x.fillStyle = '#9ca3af'; x.font = F(500, 30); x.fillText(t('and_n_more', { n: digits(more) }), P, y); y += 12; }
+    for (const e of rows) {
+      y += ROW;
+      const d = dueDeltaUI(e);
+      const what = e.type === 'sale' ? (e.items || []).map((i) => i.name).slice(0, 3).join(', ') + ((e.items || []).length > 3 ? '…' : '') + (e.paid > 0 ? ` · ${t('paid_word')} ${fmt(e.paid)}` : '')
+        : e.type === 'payment' ? `${t('paid_word')} (${methodName(e.method)})` : e.type === 'return' ? t('tx_return') : t('tx_adjust');
+      x.fillStyle = '#6b7280'; x.font = F(500, 30); x.fillText(fmtDate(e.created_at, { day: 'numeric', month: 'short' }), P, y - 26);
+      x.fillStyle = '#111827'; x.font = F(500, 34); x.fillText(cut(what, W - 2 * P - 260), P + 170, y - 26);
+      x.textAlign = 'right'; x.font = F(700, 36); x.fillStyle = d > 0 ? '#C62828' : d < 0 ? '#1B7F3B' : '#6b7280';
+      x.fillText((d > 0 ? '+' : d < 0 ? '−' : '') + fmt(Math.abs(d)), W - P, y - 26); x.textAlign = 'left';
+      x.strokeStyle = '#f1f2f4'; x.beginPath(); x.moveTo(P, y + 8); x.lineTo(W - P, y + 8); x.stroke();
+    }
+    if (!rows.length) { y += ROW; x.fillStyle = '#9ca3af'; x.font = F(500, 32); x.fillText(t('no_tx'), P, y - 26); }
+    y += 70;
+    x.fillStyle = '#FDECEA'; x.fillRect(P - 16, y, W - 2 * P + 32, 136);
+    x.fillStyle = '#7f1d1d'; x.font = F(600, 36); x.fillText(t('total_due_word'), P + 8, y + 82);
+    x.textAlign = 'right'; x.fillStyle = st.due > 0 ? '#C62828' : '#1B7F3B'; x.font = F(800, 64); x.fillText(fmt(Math.max(0, st.due)), W - P - 8, y + 90); x.textAlign = 'left';
+    x.fillStyle = '#9ca3af'; x.font = F(500, 26); x.fillText('FaceLedger', P, H - 28);
+    return new Promise((res) => cv.toBlob((b) => res(b), 'image/png'));
+  }
+  async function shareKhataDialog(c, preset = 'month') {
+    const now = new Date();
+    const ranges = {
+      month: () => [new Date(now.getFullYear(), now.getMonth(), 1).getTime(), Date.now() + 60000],
+      '3m': () => [new Date(now.getFullYear(), now.getMonth() - 2, 1).getTime(), Date.now() + 60000],
+      all: () => [0, Date.now() + 60000],
+    };
+    let blob = null, url = null;
+    openDialog({
+      wide: true,
+      html: `<h2>${t('share_khata')}</h2><div class="muted">${esc(c.name)}</div>
+        <div class="seg sk-seg" role="tablist">${['month', '3m', 'all', 'custom'].map((k) => `<button type="button" data-r="${k}" class="${k === preset ? 'on' : ''}">${t('sk_' + k)}</button>`).join('')}</div>
+        <div class="grid2 sk-custom hidden"><label>${t('from')}<input type="date" name="from"></label><label>${t('to')}<input type="date" name="to" value="${toDateInput(Date.now())}"></label></div>
+        <div class="sk-prev" id="skPrev"><div class="muted">${t('loading')}…</div></div>
+        <button type="button" class="wa-btn big" id="skWa">${waLogo()}<span>${t('share_on_wa')}</span></button>
+        <button type="button" class="outline big" id="skOther">${t('share_another')}</button>
+        <div class="dlg-foot"><span></span><button type="button" data-close>${t('close')}</button></div>`,
+      onOpen(f) {
+        let range = preset;
+        const load = async () => {
+          let a, b;
+          if (range === 'custom') { if (!f.from.value) { $('#skPrev').innerHTML = `<div class="muted">${t('sk_pick_dates')}</div>`; return; } a = new Date(f.from.value + 'T00:00:00').getTime(); b = new Date((f.to.value || toDateInput(Date.now())) + 'T00:00:00').getTime() + DAY_MS; }
+          else [a, b] = ranges[range]();
+          let st;
+          try { st = await call('svc.customerStatement', { id: c.id, from: a, to: b }, { quiet: true }); } catch (e) { $('#skPrev').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+          const first = st.rows.length ? st.rows[0].created_at : a;
+          st.label = range === 'all' ? `${fmtDate(first || Date.now(), { day: 'numeric', month: 'short', year: 'numeric' })} – ${fmtDate(Date.now(), { day: 'numeric', month: 'short', year: 'numeric' })}` : `${fmtDate(Math.max(a, 1), { day: 'numeric', month: 'short', year: 'numeric' })} – ${fmtDate(Math.min(b - 1, Date.now()), { day: 'numeric', month: 'short', year: 'numeric' })}`;
+          st.due = st.closing;
+          blob = await khataImage(st, c);
+          if (url) URL.revokeObjectURL(url);
+          url = URL.createObjectURL(blob);
+          $('#skPrev').innerHTML = `<img src="${url}" alt="${esc(t('share_khata'))}">`;
+          window.__flKhataImg = { rows: st.rows.length, due: st.due, label: st.label, size: blob.size }; // (tests)
+        };
+        $$('.sk-seg [data-r]', f).forEach((b) => (b.onclick = () => { range = b.dataset.r; $$('.sk-seg [data-r]', f).forEach((x) => x.classList.toggle('on', x === b)); f.querySelector('.sk-custom').classList.toggle('hidden', range !== 'custom'); load(); }));
+        f.from.onchange = load; f.to.onchange = load;
+        const name = () => `khata-${String(c.name || 'customer').replace(/[^\wঀ-৿-]+/g, '-').slice(0, 30)}.png`;
+        $('#skWa').onclick = async () => { if (!blob) return; await shareImage(blob, name(), c.phone, true); };
+        $('#skOther').onclick = async () => { if (!blob) return; await shareImage(blob, name(), '', false); };
+        load();
+      },
+      onClose() { if (url) URL.revokeObjectURL(url); },
+    });
+  }
+  /** Phone app: Android's share intent straight to WhatsApp (to that number when it has one), else the share sheet. */
+  async function shareImage(blob, name, phone, whatsapp) {
+    const b64 = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.readAsDataURL(blob); });
+    if (NATIVE) {
+      try { await fl.call('device.shareImage', { base64: b64, name, phone: whatsapp ? (FLPhone.normalizeBD(phone) || '') : '', whatsapp: !!whatsapp }); return; } catch (e) { /* fall back below */ }
+    }
+    const file = new File([blob], name, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    downloadBlob(blob, name); toast(t('image_saved'));
+  }
+
+  // ---------- night summary notification (phone) ----------
+  async function setSummary(body) {
+    const cur = { on: true, time: '22:00', ...(S.app.local.summary || {}) };
+    body.innerHTML = `<h2>${t('set_summary')}</h2><p class="muted">${t('summary_hint')}</p>
+      <form class="form cam-cfg" id="sumForm">
+        <label class="check"><input type="checkbox" name="on" ${cur.on ? 'checked' : ''}> ${t('summary_on')}</label>
+        <label>${t('summary_time')}<input type="time" name="time" value="${esc(cur.time)}"></label>
+        <div class="ns-preview"><b>${t('ns_title')}</b><span>${t('ns_sales')} ${fmt(0)} · ${t('ns_cash_in')} ${fmt(0)} · ${t('ns_baki_given')} ${fmt(0)} · ${t('ns_baki_collected')} ${fmt(0)}</span></div>
+        ${NATIVE ? '' : `<small class="muted">${t('summary_phone_only')}</small>`}
+        <div><button class="primary">${t('save')}</button></div></form>`;
+    $('#sumForm').onsubmit = async (e) => {
+      e.preventDefault(); const f = e.target;
+      const v = { on: f.on.checked, time: /^\d{2}:\d{2}$/.test(f.time.value) ? f.time.value : '22:00' };
+      S.app.local = await fl.call('local.set', { summary: v });
+      await scheduleSummary();
+      toast(t('saved'));
+    };
+  }
+  async function scheduleSummary() {
+    if (!NATIVE) return;
+    const v = { on: true, time: '22:00', ...(S.app.local.summary || {}) };
+    const [h, m] = v.time.split(':').map(Number);
+    try { await fl.call('device.scheduleSummary', { on: !!v.on, hour: h, minute: m, channel: t('ns_channel') }); } catch (e) { /* older app */ }
+    pushDaySnapshot();
+  }
+
+  // ---------- Google Drive backup (owner's own Drive, encrypted on the phone) ----------
+  function renderHomeTip() {
+    const host = $('#homeTip'); if (!host) return;
+    host.innerHTML = '';
+    if (!NATIVE || !can('backup.manage')) return;
+    fl.call('drive.status').then((d) => {
+      if (!d || d.connected || !d.tipDue) return;
+      let off = false; try { off = localStorage.getItem('fl.driveTipOff') === '1'; } catch (e) {}
+      if (off) return;
+      host.innerHTML = `<div class="home-tip"><span class="ht-ic">${SET_ICON.backup}</span><button type="button" class="ht-t" id="htGo"><b>${t('drive_tip')}</b><small>${t('drive_tip_sub')}</small></button><button type="button" class="kq-x" id="htX" aria-label="${t('dismiss')}">×</button></div>`;
+      $('#htGo').onclick = () => { S.settingsTab = 'backup'; S.settingsOpen = true; setTab('settings'); };
+      $('#htX').onclick = () => { try { localStorage.setItem('fl.driveTipOff', '1'); } catch (e) {} host.innerHTML = ''; };
+    }).catch(() => {});
+  }
+  async function driveSection() {
+    let d = null;
+    try { d = await fl.call('drive.status'); } catch (e) { d = null; }
+    if (!d) return '';
+    const o = d.options || {};
+    if (!d.available) return `<div class="cam-cfg drive-box"><b>${t('drive_title')}</b><p class="muted" style="margin:0">${t('drive_phone_only')}</p></div>`;
+    if (!d.connected) return `<div class="cam-cfg drive-box"><b>${t('drive_title')}</b><p class="muted" style="margin:0">${t('drive_hint')}</p>
+      <div class="actions"><button class="primary" id="dConnect">${t('drive_connect')}</button></div></div>`;
+    return `<div class="cam-cfg drive-box"><b>${t('drive_title')}</b>
+      <div class="drive-acc">${esc(d.email || '')}</div>
+      ${d.error ? `<p class="err" style="margin:0">${t('drive_failed', { err: esc(d.error) })}</p><div class="actions"><button class="primary" id="dRetry">${t('try_again')}</button></div>`
+        : d.last ? `<p class="minus" style="margin:0">${t('drive_last', { when: fmtDate(d.last), size: fmtSize(d.size) })} ✓</p>` : `<p class="muted" style="margin:0">${t('drive_none_yet')}</p>`}
+      <label class="check"><input type="checkbox" id="dNightly" ${o.nightly !== false ? 'checked' : ''}> ${t('drive_nightly')}</label>
+      <label class="check"><input type="checkbox" id="dWifi" ${o.wifiOnly ? 'checked' : ''}> ${t('drive_wifi')}</label>
+      <label class="check"><input type="checkbox" id="dPhotos" ${o.photos !== false ? 'checked' : ''}> ${t('drive_photos')}</label>
+      <div class="actions"><button class="primary" id="dNow">${t('drive_now')}</button><button id="dRestore">${t('drive_restore')}</button><button class="danger ghost" id="dOff">${t('drive_disconnect')}</button></div>
+      <small class="muted">${t('drive_keep7')}</small></div>`;
+  }
+  function wireDrive(rerender) {
+    const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
+    const busy = async (btn, fn) => { const b = $(btn); if (b) { b.disabled = true; b.dataset.l = b.textContent; b.textContent = t('working'); } try { await fn(); } catch (e) { toast(e.message || String(e), 'bad'); } finally { rerender(); } };
+    on('#dConnect', () => drivePasswordDialog(true, async (pw) => { await call('drive.connect', { password: pw }, { quiet: true }); toast(t('drive_connected')); rerender(); }));
+    on('#dNow', () => busy('#dNow', async () => { await call('drive.backupNow', {}, { quiet: true }); toast(t('drive_done')); }));
+    on('#dRetry', () => busy('#dRetry', async () => { await call('drive.backupNow', {}, { quiet: true }); toast(t('drive_done')); }));
+    on('#dOff', async () => { if (!confirm(t('drive_disconnect_q'))) return; await call('drive.disconnect'); rerender(); });
+    on('#dRestore', () => driveRestoreDialog());
+    for (const [id, k] of [['#dNightly', 'nightly'], ['#dWifi', 'wifiOnly'], ['#dPhotos', 'photos']]) { const c = $(id); if (c) c.onchange = () => call('drive.options', { [k]: c.checked }).then(() => toast(t('saved'))); }
+  }
+  /** The backup password: the owner's account password, typed twice when connecting (never stored, never sent). */
+  function drivePasswordDialog(twice, then, title) {
+    openDialog({
+      html: `<h2>${title || t('drive_connect')}</h2><p class="muted">${t(twice ? 'drive_pw_hint' : 'drive_pw_restore')}</p>
+        <label>${t('drive_pw')}<input name="pw" type="password" autocomplete="current-password"></label>
+        ${twice ? `<label>${t('drive_pw2')}<input name="pw2" type="password" autocomplete="off"></label>` : ''}${foot(t(twice ? 'drive_connect' : 'drive_restore'))}`,
+      async onSubmit(f) {
+        if (String(f.pw.value).length < 6) fail(t('drive_pw_short'));
+        if (twice && f.pw.value !== f.pw2.value) fail(t('drive_pw_mismatch'));
+        const btn = f.querySelector('.dlg-foot .primary'); if (btn) btn.textContent = t('working');
+        await then(f.pw.value);
+      },
+    });
+  }
+  async function driveRestoreDialog() {
+    let list = [];
+    try { list = await call('drive.list'); } catch (e) { return; }
+    openDialog({
+      html: `<h2>${t('drive_restore')}</h2><p class="muted">${t('drive_restore_hint')}</p>
+        <div class="sup-list">${list.slice(0, 7).map((b) => `<button type="button" class="sup-row" data-bid="${esc(b.id)}"><span class="sup-m"><b>${fmtDate(b.time)}</b><small class="muted">${fmtSize(b.size)}</small></span><i class="chev">›</i></button>`).join('') || `<div class="empty">${t('drive_none_yet')}</div>`}</div>
+        <div class="dlg-foot"><span></span><button type="button" data-close>${t('cancel')}</button></div>`,
+      onOpen() {
+        $$('[data-bid]').forEach((b) => (b.onclick = () => {
+          const it = list.find((x) => x.id === b.dataset.bid);
+          if (!confirm(t('drive_restore_confirm', { when: fmtDate(it.time) }))) return;
+          drivePasswordDialog(false, async (pw) => { await call('drive.restore', { id: it.id, password: pw }, { quiet: true }); }, t('drive_restore'));
+        }));
+      },
+    });
+  }
+
 
   async function setProducts(body) {
     let list = [];
@@ -5131,6 +5453,9 @@
         <label data-f="category"><span class="lab-t">${t('category')}</span><input name="category" value="${p ? esc(p.category || '') : ''}" autocomplete="off"></label></div>
         <div class="grid2"><label>${t('stock_on_hand')}<input name="stock" inputmode="decimal" value="${p ? esc(fmtNum(curStock)) : ''}" placeholder="0"></label>
         <label>${t('reorder_at')}<input name="reorder" inputmode="decimal" value="${esc(reorderQty)}" placeholder="0"></label></div>
+        <label class="check sw-row"><input type="checkbox" name="loose" ${p && p.loose ? 'checked' : ''}><span><b>${t('sold_loose')}</b><small class="muted">${t('sold_loose_hint')}</small></span></label>
+        <div class="grid2"><label>${t('supplier')}<select name="supplier"><option value="">${t('no_supplier')}</option>${p && p.supplier_id ? `<option value="${esc(p.supplier_id)}" selected>…</option>` : ''}</select></label>
+        <label>${t('pack_size')}<input name="pack" inputmode="decimal" value="${p && p.pack ? esc(fmtNum(p.pack / 1000)) : ''}" placeholder="${t('optional')}"></label></div>
         <div class="grid2"><label data-f="barcode"><span class="lab-t">${t('barcode')}</span><input name="barcode" value="${p ? esc(p.barcode || '') : ''}" autocomplete="off" placeholder="${t('barcode_hint')}"></label>
         <label>${t('expiry_date')}<input name="expiry" type="date" value="${p && p.expiry ? toDateInput(p.expiry) : ''}"></label></div>
         ${p ? `<label class="check"><input type="checkbox" name="active" ${p.active !== 0 ? 'checked' : ''}> ${t('active_in_quicksell')}</label>` : ''}
@@ -5223,6 +5548,7 @@
         drawFound();
         if (p) $('#delProd').onclick = async () => { if (!confirm(t('delete_product_confirm', { name: p.name }))) return; await call('svc.deleteProduct', { id: p.id }); closeDialog(); toast(t('deleted')); };
         if (opts.scan && $('#psScan')) setTimeout(() => { if (f.isConnected) runScan(); }, 350); // Products → +: straight to the camera
+        fl.call('svc.listSuppliers').then((sups) => { const sel = f.supplier; if (!sel) return; const cur = p ? p.supplier_id || '' : ''; sel.innerHTML = `<option value="">${t('no_supplier')}</option>` + sups.filter((x) => x.active !== 0 || x.id === cur).map((x) => `<option value="${esc(x.id)}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join(''); }).catch(() => {});
         window.__flProdForm = { auto: () => [...auto] }; // (tests)
       },
       async onSubmit(f) {
@@ -5232,6 +5558,7 @@
           price: f.price.value.trim() ? M.toPaisa(f.price.value) : 0, cost: f.cost.value.trim() ? M.toPaisa(f.cost.value) : 0,
           unit: f.unit.value.trim(), category: f.category.value.trim(), barcode: f.barcode.value.trim(),
           reorder: f.reorder.value.trim() ? M.toQty(f.reorder.value) : 0,
+          loose: f.loose.checked, supplierId: f.supplier.value, pack: f.pack.value.trim() ? M.toQty(f.pack.value) : 0,
           expiry: f.expiry.value ? new Date(f.expiry.value + 'T00:00:00').getTime() : 0 };
         if (p) payload.active = f.active.checked;
         if (f._photo !== undefined) { payload.photo = f._photo; S.prodPhotos.delete(payload.id || ''); }
@@ -5247,129 +5574,469 @@
     });
   }
 
+  // ---------- sell by taka (loose goods) ----------
+  /** "= 111 ml" / "= 0.25 kg": ml and g as whole numbers; a litre under 1 shown in ml. */
+  function looseQtyText(q, unit) {
+    const u = String(unit || '').trim().toLowerCase(), n = Number(q) || 0;
+    const num = (v, d) => locDigits(String(Number(v.toFixed(d))));
+    if (/^(l|ltr|litre|liter|লিটার)$/.test(u)) return n < 1 ? `${num(Math.round(n * 1000), 0)} ml` : `${num(n, 2)} L`;
+    if (/^(ml|মিলি)$/.test(u)) return `${num(Math.round(n), 0)} ml`;
+    if (/^(g|gm|gram|গ্রাম)$/.test(u)) return `${num(Math.round(n), 0)} g`;
+    if (/^(kg|kgs|কেজি)$/.test(u)) return `${num(n, 3)} kg`;
+    return `${num(n, 3)}${u ? ' ' + unitText(unit) : ''}`;
+  }
+  /** The last way each loose product was sold (by quantity / by taka, and the taka), remembered on this phone. */
+  function looseMem(pid, mode, taka) {
+    let all = {};
+    try { all = JSON.parse(localStorage.getItem('fl.looseMode') || '{}') || {}; } catch (e) { all = {}; }
+    if (mode === undefined) return all[pid] || null;
+    all[pid] = { mode, taka: taka || (all[pid] && all[pid].taka) || 0 };
+    try { localStorage.setItem('fl.looseMode', JSON.stringify(all)); } catch (e) { /* storage off */ }
+    return all[pid];
+  }
+  /** "তেল 20" / "20 oil" / "তেল ২০" → { name: 'তেল', paisa: 2000 }; null when there is no amount. */
+  function takaQuery(q) {
+    const a = M.bnToAsciiDigits(String(q || '').trim()).replace(/[৳]/g, ' ').replace(/\s+/g, ' ').trim();
+    let m = /^(.*?[^\d\s.].*?)\s+(\d{1,5}(?:\.\d{1,2})?)\s*(?:tk|taka|টাকা)?$/i.exec(a) || null, name, v;
+    if (m) { name = m[1]; v = m[2]; } else { m = /^(\d{1,5}(?:\.\d{1,2})?)\s*(?:tk|taka|টাকা)?\s+(.*[^\d\s.].*)$/i.exec(a); if (m) { v = m[1]; name = m[2]; } }
+    if (!m) return null;
+    const paisa = Math.round(Number(v) * 100);
+    return paisa > 0 && name.trim().length >= 2 ? { name: name.trim(), paisa } : null;
+  }
+
+  // ---------- baki limit ----------
+  const shopLimit = () => Math.max(0, Number(((S.settings && S.settings.credit) || {}).defaultLimit) || 0);
+  /** The customer's own limit, else the shop's default (paisa; 0 = no limit). */
+  const limitOf = (c) => (c && Number(c.credit_limit) > 0 ? Number(c.credit_limit) : shopLimit());
+  const overLimit = (c) => { const l = limitOf(c); return l > 0 && (c.due || 0) > l; };
+  /** The "Over baki limit" sheet, drawn over the Sell sheet (the bill stays as it is underneath). */
+  function limitSheet(f, lim, on) {
+    const old = f.querySelector('.lim-wrap'); if (old) old.remove();
+    const w = document.createElement('div');
+    w.className = 'lim-wrap';
+    w.innerHTML = `<div class="lim-sheet" role="alertdialog" aria-labelledby="limH"><h3 id="limH">${t('over_limit_title', { name: esc(lim.name || '') })}</h3>
+      <div class="lim-rows"><div><span>${t('lim_owes')}</span><b>${fmt(lim.owes)}</b></div><div><span>${t('lim_this_sale')}</span><b class="plus">+${fmt(lim.add)}</b></div><div><span>${t('lim_limit')}</span><b>${fmt(lim.limit)}</b></div></div>
+      <p class="lim-after">${t('lim_after', { after: fmt(lim.after), over: fmt(lim.over) })}</p>
+      <button type="button" class="navy big" id="limCash">${t('take_cash')}</button>
+      <button type="button" class="outline big" id="limAny" ${lim.blocked ? 'disabled' : ''}>${t('give_baki_anyway')}</button>
+      ${lim.blocked ? `<small class="muted lim-block">${t('lim_owner_only')}</small>` : ''}
+      <button type="button" class="linkish" id="limBack">${t('back')}</button></div>`;
+    f.appendChild(w);
+    const close = () => w.remove();
+    w.querySelector('#limCash').onclick = () => { close(); on.cash(); };
+    w.querySelector('#limAny').onclick = () => { if (lim.blocked) return; close(); on.anyway(); };
+    w.querySelector('#limBack').onclick = close;
+    w.addEventListener('click', (e) => { if (e.target === w) close(); });
+  }
+
+  // ================= b037: suppliers (dena), buy on credit, reorder list, close the day =================
+  const PAY_METHODS = ['cash', 'bkash', 'nagad', 'rocket', 'bank'];
+  const methodName = (m) => { const k = 'm_' + (m || 'cash'); const v = t(k); return v === k ? t('m_other') : v; };
+  const DAY_MS = 86400000;
+  const bdDay = (ts = Date.now()) => new Date(ts + 6 * 3600e3).toISOString().slice(0, 10);
+  const dayStart = (day) => Date.parse(day + 'T00:00:00Z') - 6 * 3600e3;
+  const fmtDayKey = (day, o = { day: 'numeric', month: 'short', year: 'numeric' }) => fmtDate(dayStart(day) + 12 * 3600e3, o);
+  const unitShort = (u) => (u ? ' ' + esc(unitText(u)) : '');
+  const qtyFmt = (q) => locDigits(Number(Number(q).toFixed(3)));
+  // a row of method chips (Cash · bKash · Nagad · Rocket · Bank) with the choice in a hidden "method" input
+  const methodPick = (sel = 'cash', name = 'method') => `<div class="mpick" role="radiogroup" aria-label="${t('method')}"><input type="hidden" name="${name}" value="${esc(sel)}">${PAY_METHODS.map((m) => `<button type="button" role="radio" aria-checked="${m === sel}" data-m="${m}" class="${m === sel ? 'on' : ''}">${t('m_' + m)}</button>`).join('')}</div>`;
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('.mpick button[data-m]'); if (!b) return;
+    const box = b.closest('.mpick'), inp = box.querySelector('input');
+    box.querySelectorAll('button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); });
+    inp.value = b.dataset.m; inp.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
   async function setSuppliers(body) {
     let list = [];
     try { list = await fl.call('svc.listSuppliers'); } catch (e) { body.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
     const active = list.filter((s) => s.active !== 0);
-    body.innerHTML = `<div class="prod-head"><h2>${t('set_suppliers')}</h2><button class="primary" id="addSup">+ ${t('add_supplier')}</button></div>
-      <p class="muted">${t('suppliers_hint')}</p>
-      ${!active.length ? `<div class="empty">${t('no_suppliers_yet')}</div>` : `<section class="panel"><div class="scroll"><table class="prodtbl"><thead><tr><th>${t('supplier')}</th><th class="num">${t('you_owe')}</th><th></th></tr></thead><tbody>
-        ${active.map((s) => `<tr data-sup="${esc(s.id)}" style="cursor:pointer"><td><b>${esc(s.name)}</b>${s.phone ? `<br><small class="muted">${esc(s.phone)}</small>` : ''}</td>
-          <td class="num ${s.owed > 0 ? 'plus' : ''}">${s.owed ? fmt(s.owed) : '—'}</td><td class="rowact">›</td></tr>`).join('')}
-        </tbody></table></div></section>`}`;
-    $('#addSup').onclick = () => supplierDialog(null);
+    const total = active.reduce((s, x) => s + Math.max(0, x.owed), 0);
+    body.innerHTML = `<div class="prod-head"><h2>${t('set_suppliers')}</h2>${can('product.manage') ? `<button class="primary" id="addSup">+ ${t('add_supplier')}</button>` : ''}</div>
+      ${active.length ? `<div class="dena-total"><span>${t('total_dena')}</span><b class="${total > 0 ? 'plus' : ''}">${fmt(total)}</b></div>` : `<p class="muted">${t('suppliers_hint')}</p>`}
+      ${!active.length ? `<div class="empty">${t('no_suppliers_yet')}</div>` : `<div class="sup-list">
+        ${active.map((s) => `<button type="button" class="sup-row" data-sup="${esc(s.id)}"><span class="av sm">${esc(initials(s.name))}</span>
+          <span class="sup-m"><b>${esc(s.name)}</b><small class="muted">${esc([s.visit, s.phone].filter(Boolean).join(' · ')) || '&nbsp;'}</small></span>
+          <span class="sup-r">${s.owed > 0 ? `<b class="plus">${fmt(s.owed)}</b><small class="muted">${t('dena')}</small>` : `<small class="muted">${t('no_dena')}</small>`}</span><i class="chev">›</i></button>`).join('')}</div>`}`;
+    const as = $('#addSup'); if (as) as.onclick = () => supplierDialog(null);
     body.querySelectorAll('[data-sup]').forEach((r) => (r.onclick = () => supplierLedger(r.dataset.sup)));
   }
 
-  function supplierDialog(s) {
+  function supplierDialog(s, after) {
     openDialog({
       html: `<h2>${s ? t('edit_supplier') : t('add_supplier')}</h2>
         <label>${t('supplier_name')}<input name="name" value="${s ? esc(s.name) : ''}" autocomplete="off"></label>
-        <label>${t('phone')}<input name="phone" value="${s ? esc(s.phone || '') : ''}" autocomplete="off"></label>
+        <label>${t('phone')}<input name="phone" inputmode="tel" value="${s ? esc(s.phone || '') : ''}" autocomplete="off" placeholder="01XXXXXXXXX"></label>
+        <label>${t('visit_note')}<input name="visit" value="${s ? esc(s.visit || '') : ''}" autocomplete="off" placeholder="${t('visit_note_ph')}"></label>
         <label>${t('notes')}<input name="notes" value="${s ? esc(s.notes || '') : ''}" autocomplete="off"></label>
         <div class="err"></div>
         <div class="dlg-foot">${s ? `<button type="button" class="danger ghost" id="delSup">${t('delete')}</button>` : '<span></span>'}<div><button type="button" class="ghost" data-close>${t('cancel')}</button><button class="primary">${t('save')}</button></div></div>`,
       onOpen() {
-        if (s) $('#delSup').onclick = async () => { if (!confirm(t('delete_supplier_confirm', { name: s.name }))) return; await call('svc.deleteSupplier', { id: s.id }); closeDialog(); toast(t('deleted')); };
+        if (s) $('#delSup').onclick = async () => { if (!confirm(t('delete_supplier_confirm', { name: s.name }))) return; await call('svc.deleteSupplier', { id: s.id }); closeDialog(); toast(t('deleted')); refreshSupPage(); };
       },
       async onSubmit(f) {
         if (!f.name.value.trim()) fail(t('name_required'));
-        await call('svc.saveSupplier', { id: s ? s.id : undefined, name: f.name.value.trim(), phone: f.phone.value.trim(), notes: f.notes.value.trim() }, { quiet: true });
+        const r = await call('svc.saveSupplier', { id: s ? s.id : undefined, name: f.name.value.trim(), phone: f.phone.value.trim(), visit: f.visit.value.trim(), notes: f.notes.value.trim() }, { quiet: true });
         toast(t('saved'));
+        if (after) setTimeout(() => after(r.id), 60); else if (s) setTimeout(() => supplierLedger(s.id), 60); else refreshSupPage();
       },
     });
+  }
+  const refreshSupPage = () => { if (S.tab === 'settings' && ['suppliers', 'reorder'].includes(S.settingsTab)) renderSettings(); refreshReorderBadge(); };
+
+  /** What one ledger row says: "Bought · 3 items · stock +25" / "Paid · bKash". */
+  function supRowText(e) {
+    if (e.type === 'purchase') {
+      const n = (e.items || []).length, q = (e.items || []).reduce((s, i) => s + (Number(i.qty) || 0), 0);
+      return { title: t('sup_bought', { n: digits(n), q: qtyFmt(q) }), sub: (e.items || []).map((i) => i.name).slice(0, 3).join(', ') + ((e.items || []).length > 3 ? '…' : ''), amt: e.total, sign: '+' };
+    }
+    if (e.type === 'payment') return { title: t('sup_paid', { m: methodName(e.method) }), sub: e.note || '', amt: e.amount, sign: '−' };
+    if (e.type === 'return') return { title: t('tx_return'), sub: e.note || '', amt: e.amount, sign: '−' };
+    return { title: t('tx_void'), sub: e.note || '', amt: null, sign: '' };
   }
 
   async function supplierLedger(id) {
     let d;
     try { d = await fl.call('svc.getSupplier', { id }); } catch (e) { toast(e.message, 'bad'); return; }
-    const s = d.supplier;
-    const typeLabel = { purchase: t('tx_purchase'), payment: t('tx_paid_supplier'), return: t('tx_return'), void: t('tx_void') };
+    const s = d.supplier, voided = new Set(d.voided || []);
+    const owed = Math.max(0, d.owed);
+    const rows = d.ledger.filter((e) => e.type !== 'void');
     openDialog({
-      wide: true,
-      html: `<div class="sup-h"><h2>${esc(s.name)}</h2><button type="button" class="linkish" id="editSup">${t('edit')}</button></div>
-        ${s.phone ? `<div class="muted">${esc(s.phone)}</div>` : ''}
-        <div class="due-box ${d.owed > 0 ? 'owes' : 'clear'}"><span>${t('you_owe')}</span><strong>${fmt(Math.max(0, d.owed))}</strong></div>
-        <div class="row-btns"><button type="button" class="primary" id="stockIn">+ ${t('stock_in')}</button><button type="button" id="paySup" ${d.owed > 0 ? '' : 'disabled'}>${t('pay_supplier')}</button></div>
-        <div class="sec"><h4>${t('history')}</h4>${d.ledger.length ? `<table class="ledger"><tbody>${d.ledger.map((e) => { const voided = d.voided && d.voided.has && d.voided.has(e.id); const amt = e.type === 'purchase' ? e.total : e.amount; return `<tr class="${voided || e.type === 'void' ? 'voided' : ''}"><td>${fmtDate(e.created_at)}<br><small class="muted">${typeLabel[e.type] || e.type}${e.type === 'purchase' && e.items ? ' · ' + esc(e.items.map((i) => i.name).slice(0, 3).join(', ')) : ''}${e.note ? ' · ' + esc(e.note) : ''}</small></td><td class="num">${amt != null ? fmt(amt, false) : ''}</td></tr>`; }).join('')}</tbody></table>` : `<small class="muted">${t('no_history')}</small>`}</div>
-        <div class="dlg-foot"><button type="button" data-close>${t('close')}</button></div>`,
+      wide: true, sheet: 'up',
+      html: `<div class="sup-page sheet-body">
+        <div class="sup-h">${can('product.manage') ? `<button type="button" class="linkish" id="editSup">${t('edit')}</button>` : ''}</div>
+        <section class="dena-card"><div class="dc-top"><span class="dc-name">${esc(s.name)}</span>${s.phone ? `<span class="dc-ph">${esc(s.phone)}</span>` : ''}</div>
+          <span class="dc-lab">${t('you_owe_dena')}</span><b class="dc-amt">${fmt(owed)}</b>
+          ${d.nextDue && owed > 0 ? `<span class="dc-due${d.nextDue < Date.now() ? ' late' : ''}">${t('next_due', { date: fmtDate(d.nextDue, { day: 'numeric', month: 'short' }) })}</span>` : ''}
+          ${s.visit || s.notes ? `<span class="dc-note">${esc(s.visit || s.notes)}</span>` : ''}</section>
+        <div class="sup-btns">${can('purchase.create') ? `<button type="button" class="amber big" id="buyCr">+ ${t('buy_on_credit')}</button>` : ''}${can('payment.create') ? `<button type="button" class="outline big" id="paySup">${t('pay_supplier')}</button>` : ''}</div>
+        <div class="info-box">${t('buy_info')}</div>
+        <div class="sec"><h4>${t('history')}</h4>${rows.length ? `<div class="sup-hist">${rows.map((e) => { const x = supRowText(e), v = voided.has(e.id);
+          return `<button type="button" class="sh-row${v ? ' voided' : ''}" data-e="${esc(e.id)}"><span class="sh-m"><b>${esc(x.title)}</b><small class="muted">${fmtDate(e.created_at, { day: 'numeric', month: 'short' })}${x.sub ? ' · ' + esc(x.sub) : ''}${v ? ` · <span class="chip warn">${t('voided')}</span>` : ''}</small></span>
+          <span class="sh-a ${x.sign === '+' ? 'plus' : 'minus'}">${x.amt != null ? x.sign + fmt(x.amt) : ''}${e.type === 'purchase' && e.paid > 0 ? `<small class="muted">${t('paid_now_short', { a: fmt(e.paid) })}</small>` : ''}</span></button>`; }).join('')}</div>` : `<small class="muted">${t('no_history')}</small>`}</div>
+        <div class="dlg-foot"><span></span><button type="button" data-close>${t('close')}</button></div></div>`,
       onOpen() {
-        $('#editSup').onclick = () => { closeDialog(); supplierDialog(s); };
-        $('#stockIn').onclick = () => { closeDialog(); purchaseDialog(s); };
-        const pay = $('#paySup');
-        if (pay) pay.onclick = () => { closeDialog(); paySupplierDialog(s, d.owed); };
+        const es = $('#editSup'); if (es) es.onclick = () => supplierDialog(s);
+        const b = $('#buyCr'); if (b) b.onclick = () => buyDialog(s);
+        const p = $('#paySup'); if (p) p.onclick = () => paySupplierDialog(s, owed);
+        $$('[data-e]').forEach((r) => (r.onclick = () => supEntryDialog(s, d.ledger.find((x) => x.id === r.dataset.e), voided.has(r.dataset.e), owed)));
       },
     });
   }
 
-  function paySupplierDialog(s, owed) {
+  /** One history row: what it was, and (for the owner / manager) Edit or Void, each with a confirmation. */
+  function supEntryDialog(s, e, voided, owed) {
+    if (!e) return;
+    const x = supRowText(e);
+    const items = e.type === 'purchase' ? `<table class="ledger"><tbody>${(e.items || []).map((i) => `<tr><td>${esc(i.name)}<br><small class="muted">${qtyFmt(i.qty)}${unitShort(i.unit)} × ${fmt(i.cost)}</small></td><td class="num">${fmt(Math.round(i.qty * i.cost))}</td></tr>`).join('')}</tbody></table>
+      <div class="sumrow"><span>${t('total')}</span><b>${fmt(e.total)}</b></div><div class="sumrow"><span>${t('paid_now')}${e.paid ? ' · ' + methodName(e.method) : ''}</span><b>${fmt(e.paid || 0)}</b></div><div class="sumrow"><span>${t('added_to_dena')}</span><b class="plus">${fmt(e.total - (e.paid || 0))}</b></div>${e.due_at ? `<div class="sumrow"><span>${t('due_date')}</span><b>${fmtDate(e.due_at, { day: 'numeric', month: 'short', year: 'numeric' })}</b></div>` : ''}`
+      : `<div class="sumrow"><span>${t('amount')}</span><b class="minus">${fmt(e.amount)}</b></div><div class="sumrow"><span>${t('method')}</span><b>${methodName(e.method)}</b></div>`;
+    const canFix = !voided && can('entry.void') && (e.type === 'purchase' || e.type === 'payment');
     openDialog({
-      html: `<h2>${t('pay_supplier')}</h2><div class="muted">${esc(s.name)} · ${t('you_owe')} ${amt(Math.max(0, owed))}</div>
-        <label>${t('amount')}<input name="amount" inputmode="decimal" value="${owed > 0 ? esc(M.toInputString(owed)) : ''}"></label>
-        <label>${t('note')}<input name="note" autocomplete="off"></label>${foot(t('save'))}`,
+      html: `<h2>${esc(x.title)}</h2><div class="muted">${esc(s.name)} · ${fmtDate(e.created_at)}</div>
+        ${voided ? `<div class="chip warn" style="margin:8px 0">${t('voided')}</div>` : ''}
+        ${items}${e.note ? `<p class="muted">${esc(e.note)}</p>` : ''}
+        <div class="err"></div>
+        <div class="dlg-foot">${canFix ? `<button type="button" class="danger ghost" id="seVoid">${t('void')}</button>` : '<span></span>'}<div>${canFix ? `<button type="button" id="seEdit">${t('edit')}</button>` : ''}<button type="button" data-close>${t('close')}</button></div></div>`,
+      onOpen() {
+        if (!canFix) return;
+        $('#seEdit').onclick = () => { if (!confirm(t('sup_edit_confirm'))) return; if (e.type === 'purchase') buyDialog(s, { edit: e }); else paySupplierDialog(s, owed + e.amount, e); };
+        $('#seVoid').onclick = async () => {
+          if (!confirm(e.type === 'purchase' ? t('sup_void_buy_confirm', { q: digits((e.items || []).length) }) : t('sup_void_pay_confirm'))) return;
+          try { await call('svc.voidPurchase', { purchaseId: e.id, reason: t('voided') }, { quiet: true }); } catch (er) { $('.err').textContent = er.message; return; }
+          toast(t('voided')); supplierLedger(s.id); refreshReorderBadge();
+        };
+      },
+    });
+  }
+
+  function paySupplierDialog(s, owed, edit) {
+    openDialog({
+      html: `<h2>${t('pay_supplier')}</h2><div class="muted">${esc(s.name)} · ${t('you_owe_dena')} ${amt(Math.max(0, owed))}</div>
+        <label>${t('amount')}<input name="amount" inputmode="decimal" value="${edit ? esc(M.toInputString(edit.amount)) : owed > 0 ? esc(M.toInputString(owed)) : ''}" autocomplete="off"></label>
+        <div class="flab">${t('method')}</div>${methodPick(edit ? edit.method || 'cash' : 'cash')}
+        <small class="muted mp-hint" id="mpHint"></small>
+        <label>${t('note')}<input name="note" autocomplete="off" value="${edit ? esc(edit.note || '') : ''}"></label>
+        <div class="sumrow"><span>${t('dena_after')}</span><b id="pAfter"></b></div>${foot(t('save'))}`,
+      onOpen(f) {
+        const upd = () => { const a = M.toPaisa(f.amount.value) || 0; $('#pAfter').textContent = fmt(Math.max(0, owed - a)); $('#mpHint').textContent = f.method.value === 'cash' ? t('cash_out_hint') : t('not_drawer_hint'); };
+        f.addEventListener('input', upd); upd();
+      },
       async onSubmit(f) {
         const amount = M.toPaisa(f.amount.value);
         if (!amount || amount <= 0) fail(t('bad_number'));
-        await call('svc.paySupplier', { supplierId: s.id, amount, note: f.note.value }, { quiet: true });
+        if (edit) await call('svc.editPurchase', { purchaseId: edit.id, amount, note: f.note.value, method: f.method.value }, { quiet: true });
+        else await call('svc.paySupplier', { supplierId: s.id, amount, note: f.note.value, method: f.method.value }, { quiet: true });
         toast(t('saved'));
+        setTimeout(() => supplierLedger(s.id), 60);
       },
     });
   }
 
-  function purchaseDialog(s) {
-    const row = (it = {}) => `<div class="it" data-pid="${esc(it.product_id || '')}"><input class="nm" list="productList" placeholder="${t('item')}" autocomplete="off" value="${esc(it.name || '')}">
-      <input class="qt" inputmode="decimal" value="${esc(it.qty || 1)}"><input class="pr" inputmode="decimal" placeholder="0" value="${it.cost != null ? esc(M.toInputString(it.cost)) : ''}">
-      <span class="lt">—</span><button type="button" class="x rm" title="✕">✕</button></div>`;
-    const costOf = (name) => { const p = catForName(name); return p && p.cost ? p.cost : null; };
-    const catForName = (name) => (S.catalog || []).find((x) => x.name.toLowerCase() === String(name).trim().toLowerCase());
+  /**
+   * Buy on credit: pick products (search and quick picks, like Sell), qty and buying price each, an optional
+   * due date and what was paid now (0 = all on credit). Stock goes up, cost prices become these buying
+   * prices, and the unpaid part is added to the supplier's dena.
+   */
+  async function buyDialog(s, opts = {}) {
+    if (!S.catalog) { try { S.catalog = await listProductsL(); } catch (e) { S.catalog = []; } }
+    let picks = { top: [], stock: {} };
+    try { picks = await fl.call('svc.sellPicks', { days: 30, limit: 12 }); } catch (e) { /* none */ }
+    const byPid = (id) => (S.catalog || []).find((x) => x.id === id) || null;
+    const edit = opts.edit || null;
+    let lines = (edit ? edit.items : opts.items || []).map((i) => ({ pid: i.product_id || i.productId || '', name: i.name, qty: Number(i.qty) || 1, cost: i.cost != null ? i.cost : ((byPid(i.product_id || i.productId) || {}).cost || 0), unit: i.unit || ((byPid(i.product_id || i.productId) || {}).unit || '') }));
+    let paidTouched = !!edit;
     openDialog({
-      wide: true,
-      html: `<h2>${t('stock_in')} — ${esc(s.name)}</h2>
-        <div class="items"><div class="it ih"><span>${t('item')}</span><span>${t('qty')}</span><span>${t('cost')}</span><span class="lt">${t('total')}</span><span></span></div>
-        <div id="rows">${row()}</div></div>
-        <div><button type="button" id="addRow">${t('add_item')}</button></div>
-        <label>${t('expiry_date')} <small class="muted">(${t('optional')})</small><input name="expiry" type="date"></label>
-        <div class="sumrow"><span><b>${t('total')}</b></span><b id="sTotal">${fmt(0)}</b></div>
-        <label>${t('paid_now')}<input name="paid" inputmode="decimal"></label>
-        <div class="paidbtns"><button type="button" id="pFull">${t('full')}</button><button type="button" id="pNone">${t('none')}</button></div>
-        <div class="sumrow"><span>${t('added_to_owed')}</span><b id="sOwe" class="plus">${fmt(0)}</b></div>
-        <label>${t('note')}<input name="note" autocomplete="off"></label>${foot(t('save'))}`,
+      wide: true, sheet: 'up', noFocus: true,
+      html: `<div class="buy-body sheet-body"><h2>${edit ? t('edit_purchase') : t('buy_on_credit')}</h2><div class="muted">${esc(s.name)}</div>
+        <div class="sbox buy-s"><svg class="sbox-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="bSearch" placeholder="${t('sell_search')}" autocomplete="off" inputmode="search" enterkeyhint="search"><button type="button" class="sclear hidden" id="bClear" aria-label="${t('clear')}">✕</button></div>
+        <div id="bPick" class="pick-area"></div>
+        <div class="buy-lines" id="bLines"></div>
+        <div class="grid2"><label>${t('due_date')} <small class="muted">(${t('optional')})</small><input name="due" type="date" value="${edit && edit.due_at ? toDateInput(edit.due_at) : ''}"></label>
+          <label>${t('paid_now')}<input name="paid" inputmode="decimal" placeholder="0" value="${edit && edit.paid ? esc(M.toInputString(edit.paid)) : ''}" autocomplete="off"></label></div>
+        <small class="muted">${t('paid_now_hint')}</small>
+        <div id="bMeth" class="${edit && edit.paid ? '' : 'hidden'}"><div class="flab">${t('paid_by')}</div>${methodPick(edit ? edit.method || 'cash' : 'cash')}</div>
+        <div class="buy-sum"><div class="sumrow"><span>${t('total')}</span><b id="bTotal">${fmt(0)}</b></div>
+          <div class="sumrow"><span>${t('added_to_dena')}</span><b id="bOwe" class="plus">${fmt(0)}</b></div></div>
+        <div class="info-box">${t('buy_info')}</div>
+        <label>${t('note')}<input name="note" autocomplete="off" value="${edit ? esc(edit.note || '') : ''}"></label>
+        ${foot(t('save'))}</div>`,
       onOpen(f) {
-        let paidTouched = false;
-        const items = () => $$('#rows .it', f).map((r) => ({ name: r.querySelector('.nm').value.trim(), qty: M.toQty(r.querySelector('.qt').value), cost: M.toPaisa(r.querySelector('.pr').value), el: r }));
+        const inp = $('#bSearch'), area = $('#bPick'), box = $('#bLines'), clr = $('#bClear');
+        const total = () => lines.reduce((t0, l) => t0 + M.lineTotal(l.qty, l.cost), 0);
         const recalc = () => {
-          let total = 0;
-          for (const it of items()) { const ok = it.name && !Number.isNaN(it.qty) && !Number.isNaN(it.cost); const lt = ok ? M.lineTotal(it.qty, it.cost) : 0; it.el.querySelector('.lt').textContent = ok ? fmt(lt, false) : '—'; total += lt; }
-          if (!paidTouched) f.paid.value = total ? M.toInputString(total) : '';
-          const paid = M.toPaisa(f.paid.value) || 0;
-          $('#sTotal').textContent = fmt(total);
-          $('#sOwe').textContent = fmt(Math.max(0, total - paid));
+          const tot = total();
+          const paid = Math.min(tot, M.toPaisa(f.paid.value) || 0);
+          $('#bTotal').textContent = fmt(tot); $('#bOwe').textContent = fmt(Math.max(0, tot - paid));
+          $('#bMeth').classList.toggle('hidden', !(paid > 0));
         };
-        const wire = (r) => {
-          const nm = r.querySelector('.nm'), pr = r.querySelector('.pr');
-          nm.addEventListener('change', () => { const p = catForName(nm.value); if (p) r.dataset.pid = p.id; const c = costOf(nm.value); if (c != null && !pr.value) pr.value = M.toInputString(c); recalc(); });
-          pr.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#addRow').click(); } });
-          r.querySelector('.rm').onclick = () => { if ($$('#rows .it', f).length > 1) r.remove(); else { nm.value = ''; pr.value = ''; r.dataset.pid = ''; } recalc(); };
+        const lineHtml = (l, i) => {
+          const p = byPid(l.pid), stk = p && Object.prototype.hasOwnProperty.call(picks.stock, p.id) ? Number(picks.stock[p.id]) : null;
+          return `<div class="bl" data-i="${i}"><div class="bl-top">${prodPic(p, l.name, 'qs th40')}<span class="bl-nm"><b>${esc(l.name)}</b><small class="muted">${stk != null ? t('stock_n', { n: qtyFmt(stk) }) + ' → ' + qtyFmt(stk + l.qty) : t('to_stock', { q: qtyFmt(l.qty) })}</small></span><button type="button" class="x bl-x" aria-label="${t('remove')}">✕</button></div>
+            <div class="bl-row"><label class="bl-q">${t('qty')}<span class="ci-step"><button type="button" class="stp minus">−</button><input class="bq" inputmode="decimal" value="${qtyFmt(l.qty)}"><button type="button" class="stp plus">+</button></span></label>
+            <label class="bl-c">${t('buying_price')}<span class="prwrap"><span class="cur">৳</span><input class="bc" inputmode="decimal" value="${l.cost ? esc(locDigits(M.toInputString(l.cost))) : ''}" placeholder="0">${l.unit ? `<small class="sfx">/${esc(unitText(l.unit))}</small>` : ''}</span></label>
+            <b class="bl-lt">${fmt(M.lineTotal(l.qty, l.cost))}</b></div></div>`;
         };
-        $$('#rows .it', f).forEach(wire);
-        f.addEventListener('input', (e) => { if (e.target.name === 'paid') paidTouched = true; recalc(); });
-        $('#addRow').onclick = () => { $('#rows').insertAdjacentHTML('beforeend', row()); const r = $('#rows').lastElementChild; wire(r); r.querySelector('.nm').focus(); };
-        $('#pFull').onclick = () => { paidTouched = false; recalc(); };
-        $('#pNone').onclick = () => { paidTouched = true; f.paid.value = '0'; recalc(); };
-        recalc();
+        const stkLine = (r, l) => { const p = byPid(l.pid), stk = p && Object.prototype.hasOwnProperty.call(picks.stock, p.id) ? Number(picks.stock[p.id]) : null; const sm = r.querySelector('.bl-nm small'); if (sm) sm.textContent = stk != null ? t('stock_n', { n: qtyFmt(stk) }) + ' → ' + qtyFmt(stk + l.qty) : t('to_stock', { q: qtyFmt(l.qty) }); };
+        const drawLines = () => { box.innerHTML = lines.length ? lines.map(lineHtml).join('') : `<div class="qp-hint">${t('buy_pick_hint')}</div>`; loadProdPhotos(box); recalc(); };
+        const addP = (p) => {
+          const ex = lines.find((l) => l.pid === p.id);
+          if (ex) ex.qty = Number((ex.qty + 1).toFixed(3)); else lines.push({ pid: p.id, name: p.name, qty: 1, cost: p.cost || 0, unit: p.unit || '' });
+          inp.value = ''; draw(); drawLines();
+          const el = box.querySelector(`.bl[data-i="${lines.indexOf(ex || lines[lines.length - 1])}"]`); if (el) { el.classList.add('hl'); setTimeout(() => el.classList.remove('hl'), 900); el.scrollIntoView({ block: 'nearest' }); }
+        };
+        const pickList = () => {
+          const all = (S.catalog || []).filter((p) => p.active !== 0);
+          const mine = all.filter((p) => p.supplier_id === s.id);
+          const top = (picks.top || []).map(byPid).filter(Boolean);
+          const out = [];
+          for (const p of [...mine, ...top, ...all]) { if (out.length >= 6) break; if (!out.includes(p)) out.push(p); }
+          return out;
+        };
+        const draw = () => {
+          const q = inp.value.trim(); clr.classList.toggle('hidden', !q);
+          if (!q) {
+            const list = pickList();
+            area.className = 'pick-area picks';
+            area.innerHTML = list.length ? `<div class="qp-grid">${list.map((p) => `<button type="button" class="qp" data-id="${esc(p.id)}">${prodPic(p, p.name, 'qs qp-img')}<span class="qp-nm">${esc(p.name)}</span><span class="qp-pr">${p.cost ? fmt(p.cost) : '—'}</span></button>`).join('')}</div>` : '';
+          } else {
+            const list = searchProducts(q, 5);
+            area.className = 'pick-area results';
+            area.innerHTML = list.map((p) => `<div class="rs" data-id="${esc(p.id)}" role="button" tabindex="0">${prodPic(p, p.name, 'qs th40')}<span class="rs-mid"><span class="rs-nm">${markMatch(p.name, q)}</span><span class="rs-sub"><b>${p.cost ? fmt(p.cost) : '—'}</b>${p.unit ? `<small>/${esc(unitText(p.unit))}</small>` : ''}</span></span><button type="button" class="rs-add" aria-label="${t('sell_add')}">+</button></div>`).join('')
+              + `<button type="button" class="rs-new" id="bNew">${esc(t('sell_not_in_list', { name: q }))}</button>`;
+          }
+          loadProdPhotos(area);
+        };
+        area.addEventListener('pointerdown', (e) => { if (e.target.closest('.rs,.rs-new') && document.activeElement === inp) e.preventDefault(); });
+        area.addEventListener('click', (e) => {
+          const tile = e.target.closest('.qp,.rs'); if (tile) { const p = byPid(tile.dataset.id); if (p) addP(p); return; }
+          if (e.target.closest('#bNew')) { const nm = inp.value.trim(); if (!nm) return; lines.push({ pid: '', name: nm, qty: 1, cost: 0, unit: '' }); inp.value = ''; draw(); drawLines(); const c = box.querySelector('.bl:last-child .bc'); if (c) c.focus(); }
+        });
+        inp.addEventListener('input', draw);
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const p = searchProducts(inp.value.trim(), 1)[0]; if (p) addP(p); } });
+        clr.onclick = () => { inp.value = ''; draw(); inp.focus(); };
+        box.addEventListener('click', (e) => {
+          const r = e.target.closest('.bl'); if (!r) return; const l = lines[Number(r.dataset.i)]; if (!l) return;
+          if (e.target.closest('.bl-x')) { lines.splice(Number(r.dataset.i), 1); drawLines(); return; }
+          if (e.target.closest('.plus')) l.qty = Number((l.qty + 1).toFixed(3));
+          else if (e.target.closest('.minus')) l.qty = Math.max(1, Number((l.qty - 1).toFixed(3)));
+          else return;
+          r.querySelector('.bq').value = qtyFmt(l.qty); r.querySelector('.bl-lt').textContent = fmt(M.lineTotal(l.qty, l.cost)); stkLine(r, l); recalc();
+        });
+        box.addEventListener('input', (e) => {
+          const r = e.target.closest('.bl'); if (!r) return; const l = lines[Number(r.dataset.i)]; if (!l) return;
+          if (e.target.classList.contains('bq')) { const q = M.toQty(e.target.value); if (q > 0) l.qty = q; }
+          if (e.target.classList.contains('bc')) { const c = M.toPaisa(e.target.value); l.cost = Number.isNaN(c) ? 0 : c; }
+          r.querySelector('.bl-lt').textContent = fmt(M.lineTotal(l.qty, l.cost)); stkLine(r, l); recalc();
+        });
+        f.paid.addEventListener('input', () => { paidTouched = true; recalc(); });
+        draw(); drawLines();
+        window.__flBuy = { lines: () => lines.map((l) => ({ ...l })) }; // (tests)
       },
       async onSubmit(f) {
-        const expiry = f.expiry.value ? new Date(f.expiry.value + 'T00:00:00').getTime() : 0;
-        const its = $$('#rows .it', f).map((r) => ({ name: r.querySelector('.nm').value.trim(), qty: M.toQty(r.querySelector('.qt').value), cost: M.toPaisa(r.querySelector('.pr').value), productId: r.dataset.pid || undefined, expiry: expiry || undefined })).filter((i) => i.name);
+        const its = lines.map((l) => ({ name: l.name, qty: l.qty, cost: l.cost, unit: l.unit || undefined, productId: l.pid || undefined }));
         if (!its.length) fail(t('need_item'));
-        if (its.some((i) => Number.isNaN(i.qty) || Number.isNaN(i.cost) || i.cost < 0 || i.qty <= 0)) fail(t('bad_number'));
-        const total = its.reduce((a, i) => a + M.lineTotal(i.qty, i.cost), 0);
+        if (its.some((i) => !(i.qty > 0) || Number.isNaN(i.cost) || i.cost < 0)) fail(t('bad_number'));
+        if (its.some((i) => !i.cost)) fail(t('need_buying_price'));
+        const tot = its.reduce((a, i) => a + M.lineTotal(i.qty, i.cost), 0);
         const paid = f.paid.value.trim() === '' ? 0 : M.toPaisa(f.paid.value);
-        if (Number.isNaN(paid) || paid < 0 || paid > total) fail(t('bad_number'));
-        await call('svc.createPurchase', { supplierId: s.id, items: its, paid, note: f.note.value }, { quiet: true });
-        toast(t('stock_in_saved'));
+        if (Number.isNaN(paid) || paid < 0 || paid > tot) fail(t('paid_too_much'));
+        const dueAt = f.due.value ? dayStart(f.due.value) + DAY_MS - 1 : 0;
+        const a = { items: its, paid, note: f.note.value, method: f.method.value, dueAt };
+        if (edit) await call('svc.editPurchase', { purchaseId: edit.id, ...a }, { quiet: true });
+        else await call('svc.createPurchase', { supplierId: s.id, ...a }, { quiet: true });
+        if (opts.markIds && opts.markIds.length) fl.call('svc.markOrdered', { ids: opts.markIds, on: false }).catch(() => {});
+        S.catalog = await listProductsL().catch(() => S.catalog);
+        toast(t('buy_saved', { n: digits(its.length) }));
+        refreshReorderBadge();
+        setTimeout(() => supplierLedger(s.id), 60);
       },
     });
+  }
+
+  // ---------- Reorder list ----------
+  async function refreshReorderBadge() {
+    try { const r = await fl.call('svc.reorderList'); S.reorderN = r.count; } catch (e) { S.reorderN = 0; }
+    const b = $('#nav [data-tab="settings"]'); if (b) { let d = b.querySelector('.nav-dot'); if (S.reorderN > 0 && !d) { d = document.createElement('i'); d.className = 'nav-dot'; b.querySelector('.ni').appendChild(d); } if (!(S.reorderN > 0) && d) d.remove(); }
+  }
+  /** "Rahim Traders — order from Karim Store: ACI Salt 1kg × 20 pcs, …" in the app's language. */
+  function orderText(g, items, qty) {
+    const shop = (S.settings.shop && S.settings.shop.name) || (S.app.shop && S.app.shop.name) || 'FaceLedger';
+    const list = items.map((i) => `${i.name} × ${qtyFmt(qty[i.id])}${i.unit ? ' ' + (/^(pcs|pc|piece)$/i.test(i.unit) ? (I18N.getLang() === 'bn' ? 'টি' : 'pcs') : unitText(i.unit)) : ''}`).join(', ');
+    return t('order_msg', { sup: g.name || t('no_supplier'), shop, list });
+  }
+  async function setReorder(body) {
+    let r;
+    try { r = await call('svc.reorderList'); } catch (e) { body.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+    S.reorderN = r.count;
+    if (!S.catalog) { try { S.catalog = await listProductsL(); } catch (e) {} }
+    const qty = S.reorderQty || (S.reorderQty = {});
+    for (const g of r.groups) for (const i of g.items) { i.name = pname(i) || i.name; if (qty[i.id] == null) qty[i.id] = i.suggest; }
+    body.innerHTML = `<h2>${t('reorder_list')}</h2><p class="muted">${t('reorder_hint')}</p>
+      ${!r.groups.length ? `<div class="empty"><span class="ico">✓</span>${t('reorder_none')}</div>` : r.groups.map((g, gi) => `<section class="ro-g" data-g="${gi}">
+        <div class="ro-h"><b>${esc(g.name || t('no_supplier'))}</b><small class="muted">${t('n_items', { n: digits(g.items.length) })}</small></div>
+        ${g.items.map((i) => { const cls = i.stock <= 0 ? 'out' : 'low'; const step = i.pack > 0 ? i.pack : 1;
+          return `<div class="ro-row" data-id="${esc(i.id)}" data-step="${step}">${prodPic((S.catalog || []).find((p) => p.id === i.id), i.name, 'qs th40')}<span class="ro-m"><b>${esc(i.name)}</b><span class="stk ${cls}">${t('n_left', { n: qtyFmt(i.stock) + (i.unit && !/^(pcs|pc|piece)$/i.test(i.unit) ? ' ' + unitText(i.unit) : '') })}</span>${i.sold14 > 0 ? `<small class="muted">${t('sold_14', { n: qtyFmt(i.sold14) })}</small>` : ''}</span>
+            <span class="ci-step ro-step"><button type="button" class="stp minus" aria-label="−">−</button><span class="ro-q">${qtyFmt(qty[i.id])}</span><button type="button" class="stp plus" aria-label="+">+</button></span></div>`; }).join('')}
+        <div class="ro-acts">${g.phone ? `<button type="button" class="wa-btn" data-wa="${gi}">${waLogo()}<span>${esc(t('send_to_wa', { name: g.name }))}</span></button>` : g.supplier_id ? `<small class="muted">${t('add_sup_phone')}</small>` : ''}
+          <div class="ro-two"><button type="button" class="ghost" data-ord="${gi}">${t('mark_ordered')}</button>${can('purchase.create') ? `<button type="button" class="outline" data-recv="${gi}">${t('received')}</button>` : ''}</div></div></section>`).join('')}`;
+    loadProdPhotos(body);
+    body.querySelectorAll('.ro-row').forEach((row) => row.addEventListener('click', (e) => {
+      const id = row.dataset.id, step = Number(row.dataset.step) || 1;
+      if (e.target.closest('.plus')) qty[id] = Number((qty[id] + step).toFixed(3));
+      else if (e.target.closest('.minus')) qty[id] = Math.max(step, Number((qty[id] - step).toFixed(3)));
+      else return;
+      row.querySelector('.ro-q').textContent = qtyFmt(qty[id]);
+    }));
+    body.querySelectorAll('[data-wa]').forEach((b) => (b.onclick = () => {
+      const g = r.groups[Number(b.dataset.wa)];
+      const link = waLink(g.phone, orderText(g, g.items, qty));
+      if (!link) { toast(t('rm_bad_number'), 'bad'); return; }
+      fl.call('open.url', { url: link }).catch(() => window.open(link, '_blank'));
+    }));
+    body.querySelectorAll('[data-ord]').forEach((b) => (b.onclick = async () => {
+      const g = r.groups[Number(b.dataset.ord)];
+      await call('svc.markOrdered', { ids: g.items.map((i) => i.id) });
+      toast(t('marked_ordered')); setReorder(body); refreshReorderBadge();
+    }));
+    body.querySelectorAll('[data-recv]').forEach((b) => (b.onclick = async () => {
+      const g = r.groups[Number(b.dataset.recv)];
+      const items = g.items.map((i) => ({ productId: i.id, name: i.name, qty: qty[i.id], unit: i.unit }));
+      const go = async (sid) => { const sups = await fl.call('svc.listSuppliers'); const sp = sups.find((x) => x.id === sid); if (sp) buyDialog(sp, { items, markIds: g.items.map((i) => i.id) }); };
+      if (g.supplier_id) return go(g.supplier_id);
+      pickSupplierDialog(go);
+    }));
+  }
+  async function pickSupplierDialog(then) {
+    const list = (await fl.call('svc.listSuppliers').catch(() => [])).filter((s) => s.active !== 0);
+    openDialog({
+      html: `<h2>${t('pick_supplier')}</h2><div class="sup-list">${list.map((s) => `<button type="button" class="sup-row" data-sid="${esc(s.id)}"><span class="av sm">${esc(initials(s.name))}</span><span class="sup-m"><b>${esc(s.name)}</b></span><i class="chev">›</i></button>`).join('') || `<div class="empty">${t('no_suppliers_yet')}</div>`}</div>
+        ${can('product.manage') ? `<button type="button" class="linkish" id="psNew">+ ${t('add_supplier')}</button>` : ''}<div class="dlg-foot"><span></span><button type="button" data-close>${t('cancel')}</button></div>`,
+      onOpen() {
+        $$('[data-sid]').forEach((b) => (b.onclick = () => then(b.dataset.sid)));
+        const n = $('#psNew'); if (n) n.onclick = () => supplierDialog(null, then);
+      },
+    });
+  }
+
+  // ---------- Close the day (দিন শেষের হিসাব) ----------
+  async function closeDayDialog(day) {
+    let d;
+    try { d = await call('svc.dayCash', { day: day || bdDay() }); } catch (e) { return; }
+    const lines = (x) => [
+      ['cd_opening', x.opening, '', 'open'], ['cd_cash_sales', x.cashSales, '+'], ['cd_baki_cash', x.bakiCash, '+'],
+      ['cd_exp_cash', x.expensesCash, '−'], ['cd_sup_cash', x.supplierCash, '−'], ...(x.otherCash ? [['cd_other_cash', x.otherCash, '−']] : []),
+    ];
+    const calcHtml = (x, editOpen) => `<div class="cd-calc">${lines(x).map(([k, v, sg, kind]) => `<div class="cd-l${kind ? ' ' + kind : ''}"><span>${sg ? `<i class="sg">${sg}</i>` : ''}${t(k)}</span>${kind === 'open' && editOpen ? `<span class="prwrap cd-open"><span class="cur">৳</span><input id="cdOpen" inputmode="decimal" value="${x.opening ? esc(locDigits(M.toInputString(x.opening))) : ''}" placeholder="0" aria-label="${t('cd_opening')}"></span>` : `<b>${fmt(v)}</b>`}</div>`).join('')}
+      <div class="cd-l total"><span><i class="sg">=</i>${t('cd_expected')}</span><b id="cdExp">${fmt(x.expected)}</b></div></div>
+      <div class="cd-digital">${t('cd_digital', { a: fmt(x.digital) })}</div>`;
+    if (d.closed) { // already closed: the record, and Reopen for the Owner
+      const c = d.closed;
+      openDialog({
+        sheet: 'up',
+        html: `<div class="cd-sheet sheet-body"><h2>${t('close_day')}</h2><div class="muted">${fmtDayKey(d.day, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+          <div class="cd-done">✓ ${t('cd_closed_by', { who: c.by || '—', time: fmtTime(c.at) })}</div>
+          ${calcHtml(d)}
+          <div class="cd-l big"><span>${t('cd_counted')}</span><b>${fmt(c.counted)}</b></div>
+          ${diffHtml(c.diff)}${c.note ? `<p class="muted">${esc(c.note)}</p>` : ''}
+          <div class="cd-dena"><span>${t('total_dena')}</span><b>${fmt(d.dena)}</b></div>
+          <div class="err"></div><div class="dlg-foot">${can('day.reopen') ? `<button type="button" class="danger ghost" id="cdReopen">${t('cd_reopen')}</button>` : '<span></span>'}<button type="button" data-close>${t('close')}</button></div></div>`,
+        onOpen() {
+          const r = $('#cdReopen');
+          if (r) r.onclick = async () => { if (!confirm(t('cd_reopen_confirm'))) return; await call('svc.reopenDay', { day: d.day }); toast(t('cd_reopened')); closeDayDialog(d.day); renderTodaySum(); };
+        },
+      });
+      return;
+    }
+    let counted = '';
+    openDialog({
+      sheet: 'up', noFocus: true,
+      html: `<div class="cd-sheet sheet-body"><h2>${t('close_day')}</h2><div class="muted">${fmtDayKey(d.day, { weekday: 'long', day: 'numeric', month: 'long' })}${d.reopened ? ` · <span class="chip warn">${t('cd_was_reopened')}</span>` : ''}</div>
+        <div class="cd-sub">${t('cd_should_be')}</div>
+        ${calcHtml(d, d.firstTime)}
+        ${d.firstTime ? `<small class="muted">${t('cd_first_time')}</small>` : ''}
+        <div class="cd-count"><span>${t('cd_count')}</span><output id="cdCount" class="cd-out empty">${fmt(0)}</output></div>
+        <div class="keypad" id="cdPad">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', 'del'].map((k) => `<button type="button" data-k="${k}" ${k === 'del' ? `aria-label="${t('delete')}"` : ''}>${k === 'del' ? '⌫' : esc(locDigits(k))}</button>`).join('')}</div>
+        <div id="cdDiff"></div>
+        <label class="cd-note hidden" id="cdNoteL">${t('cd_note')}<input name="note" autocomplete="off" placeholder="${t('optional')}"></label>
+        <div class="cd-dena"><span>${t('total_dena')}</span><b>${fmt(d.dena)}</b></div>
+        ${foot(t('cd_save'))}</div>`,
+      onOpen(f) {
+        const out = $('#cdCount');
+        const opening = () => { const o = $('#cdOpen'); return o ? Math.max(0, M.toPaisa(o.value) || 0) : d.opening; };
+        const expected = () => d.expected - d.opening + opening();
+        const upd = () => {
+          const v = counted === '' ? null : Number(counted) * 100;
+          out.textContent = fmt(v || 0); out.classList.toggle('empty', v == null);
+          $('#cdExp').textContent = fmt(expected());
+          $('#cdDiff').innerHTML = v == null ? '' : diffHtml(v - expected());
+          $('#cdNoteL').classList.toggle('hidden', v == null);
+        };
+        $('#cdPad').addEventListener('click', (e) => {
+          const b = e.target.closest('[data-k]'); if (!b) return;
+          const k = b.dataset.k;
+          if (k === 'del') counted = counted.slice(0, -1);
+          else if (counted.length < 9) counted = (counted + k).replace(/^0+(?=\d)/, '');
+          upd();
+        });
+        // a hardware keyboard (or the tests) can type the count too
+        f.addEventListener('keydown', (e) => { if (e.target.id === 'cdOpen' || e.target.name === 'note') return; if (/^\d$/.test(e.key)) { counted = (counted + e.key).replace(/^0+(?=\d)/, '').slice(0, 9); upd(); e.preventDefault(); } else if (e.key === 'Backspace') { counted = counted.slice(0, -1); upd(); e.preventDefault(); } });
+        const o = $('#cdOpen'); if (o) o.addEventListener('input', upd);
+        upd();
+      },
+      async onSubmit(f) {
+        if (counted === '') fail(t('cd_count_first'));
+        const o = $('#cdOpen');
+        await call('svc.closeDay', { day: d.day, counted: Number(counted) * 100, note: f.note.value, opening: o ? Math.max(0, M.toPaisa(o.value) || 0) : undefined }, { quiet: true });
+        toast(t('cd_saved'));
+        renderTodaySum();
+      },
+    });
+  }
+  function diffHtml(diff) {
+    if (diff === 0) return `<div class="cd-diff ok">${t('cd_match')}</div>`;
+    if (diff < 0) return `<div class="cd-diff short">${t('cd_short', { a: fmt(-diff) })}</div>`;
+    return `<div class="cd-diff extra">${t('cd_extra', { a: fmt(diff) })}</div>`;
   }
 
   // ---------- Wi-Fi / IP camera presets ----------
@@ -6062,12 +6729,14 @@
       ${A.folder ? (A.permission === 'granted' ? `<p class="minus" style="margin:0">${t('auto_status', { folder: esc(A.folder), when: A.last ? fmtDate(A.last) : t('never') })}</p>` : `<p class="hint" style="margin:0">${t(NATIVE ? 'auto_paused_phone' : 'auto_paused')}</p>`) : ''}
       ${A.error ? `<p class="err" style="margin:0">${t('auto_failed', { err: esc(A.error) })}</p>` : ''}
       <div class="actions">${A.folder ? (A.permission === 'granted' ? `<button class="primary" id="aNow">${t('auto_now')}</button>` : `<button class="primary" id="aResume">${t('auto_resume')}</button>`) + `<button id="aChoose">${t('auto_change')}</button><button class="danger" id="aOff">${t('auto_off')}</button>` : `<button class="primary" id="aChoose">${t('auto_choose')}</button>`}</div></div>`;
-    body.innerHTML = `<h2>${t('set_backup')}</h2><p>${OFFLINE ? t(NATIVE ? 'backup_offline_phone' : 'backup_offline') : WEB ? t('web_backup') : t('backup_auto')}</p>${OFFLINE && S.backup ? `<p><b>${t('last_backup', { when: S.backup.lastExport ? fmtDate(S.backup.lastExport) : t('never') })}</b></p>` : ''}
+    const driveHtml = OFFLINE ? await driveSection() : '';
+    body.innerHTML = `<h2>${t('set_backup')}</h2>${driveHtml}<p>${OFFLINE ? t(NATIVE ? 'backup_offline_phone' : 'backup_offline') : WEB ? t('web_backup') : t('backup_auto')}</p>${OFFLINE && S.backup ? `<p><b>${t('last_backup', { when: S.backup.lastExport ? fmtDate(S.backup.lastExport) : t('never') })}</b></p>` : ''}
       ${autoHtml}
       <div class="actions"><button class="${A ? '' : 'primary'}" id="bExp">${t('backup_export')}</button><button id="bImp">${t('backup_restore_file')}</button></div><br>
       <table><tbody>${list.map((b) => `<tr><td>${esc(b.name)}</td><td class="num">${fmtNum(Math.round(b.size / 1024))} KB</td><td><button data-b="${esc(b.name)}">${t('backup_restore')}</button></td></tr>`).join('')}</tbody></table>
       ${can('reports.view') ? `<div class="cam-cfg" style="margin-top:16px"><b>${t('export_data')}</b><p class="muted" style="margin:0">${t('export_hint')}</p>
         <div class="actions"><button id="xJson">${t('export_json')}</button><button id="xCustCsv">${t('export_customers_csv')}</button><button id="xTxCsv">${t('export_tx_csv')}</button></div></div>` : ''}`;
+    wireDrive(() => { if (S.tab === 'settings' && S.settingsTab === 'backup') renderSettings(); });
     $('#bExp').onclick = async () => { const p = await call('backup.export'); if (p) toast(t('saved')); if (OFFLINE) { S.backup = await fl.call('backup.status'); renderSettings(); renderBanners(); } };
     $('#bImp').onclick = async () => { if (await sure()) call('backup.restore', {}); };
     const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };

@@ -84,6 +84,7 @@ export function createBackground({ backend, emit }) {
     // reopened by Android after a restart: keep watching as the last user, behind the lock screen
     try { await backend.invoke('auth.resumeLast'); } catch (e) { /* nobody to resume */ }
     cap.addListener('FLDevice', 'open', (d) => { if (d && d.customerId) emit('open-customer', d.customerId); });
+    cap.addListener('FLDevice', 'openScreen', (d) => emit('open-screen', d && d.screen)); // the night summary was tapped
     document.addEventListener('visibilitychange', onVisibility);
     onVisibility();
     apply();

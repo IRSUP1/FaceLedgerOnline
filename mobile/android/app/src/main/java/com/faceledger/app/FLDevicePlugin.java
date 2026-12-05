@@ -1,6 +1,14 @@
 package com.faceledger.app;
 
 import android.Manifest;
+import android.app.Activity;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.IntentSenderRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
+import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.Identity;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import android.app.Notification;
 import android.app.PendingIntent;
 import android.content.ComponentName;
@@ -74,7 +82,7 @@ public class FLDevicePlugin extends Plugin {
         prefetchScanner();
     }
 
-    @Override protected void handleOnResume() { resumed = true; }
+    @Override protected void handleOnResume() { resumed = true; cleanKhataImages(60000); }
     @Override protected void handleOnPause() { resumed = false; }
     @Override protected void handleOnDestroy() { if (instance == this) instance = null; }
 
@@ -606,5 +614,194 @@ public class FLDevicePlugin extends Plugin {
                 call.reject(String.valueOf(e.getMessage()));
             }
         });
+    }
+
+    // ================= b037: night summary, share a picture, Google Drive backup =================
+
+    private static String pendingScreen = null;
+    /** Opened from the night summary: go to Close the day (now, or when the page asks). */
+    static void openScreen(String screen) {
+        pendingScreen = screen;
+        if (instance == null) return;
+        JSObject o = new JSObject(); o.put("screen", screen);
+        instance.notifyListeners("openScreen", o, true);
+    }
+    @PluginMethod
+    public void takePendingOpen(PluginCall call) {
+        JSObject o = new JSObject(); o.put("screen", pendingScreen == null ? "" : pendingScreen);
+        pendingScreen = null;
+        call.resolve(o);
+    }
+
+    /** The day's numbers for tonight's notification (kept here so it works with the app closed). */
+    @PluginMethod
+    public void daySummary(PluginCall call) {
+        SharedPreferences.Editor e = DaySummary.prefs(getContext()).edit();
+        e.putString("day", call.getString("day", ""));
+        e.putLong("sales", call.getLong("sales", 0L) == null ? 0 : call.getLong("sales", 0L));
+        e.putString("title", call.getString("title", "Today's hisab"));
+        e.putString("body", call.getString("body", ""));
+        e.putString("open", call.getString("open", ""));
+        e.putString("channel", call.getString("channel", "Daily summary"));
+        try { JSONArray l = call.getArray("lines"); e.putString("lines", l == null ? "[]" : l.toString()); } catch (Exception ex) { e.putString("lines", "[]"); }
+        e.apply();
+        call.resolve();
+    }
+    @PluginMethod
+    public void scheduleSummary(PluginCall call) {
+        Context c = getContext();
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", true));
+        DaySummary.prefs(c).edit().putBoolean("on", on).putInt("hour", call.getInt("hour", 22)).putInt("minute", call.getInt("minute", 0))
+                .putString("channel", call.getString("channel", "Daily summary")).apply();
+        DaySummary.channel(c, call.getString("channel", "Daily summary"));
+        DaySummary.schedule(c);
+        // Android 13+: notifications need the owner's yes once
+        if (on && Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) { requestPermissionForAlias("notifications", call, "afterNotifyPerm"); return; }
+        call.resolve();
+    }
+    @PermissionCallback
+    private void afterNotifyPerm(PluginCall call) { call.resolve(); }
+
+    /** A khata picture: straight to WhatsApp (to that customer's number when known), else Android's share sheet. */
+    @PluginMethod
+    public void shareImage(PluginCall call) {
+        String b64 = call.getString("base64");
+        if (b64 == null) { call.reject("no image"); return; }
+        try {
+            Context ctx = getContext();
+            File dir = new File(ctx.getCacheDir(), "khata");
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+            cleanKhataImages(0);
+            String name = call.getString("name", "khata.png").replaceAll("[\\\\/:*?\"<>|]", "_");
+            File out = new File(dir, name);
+            try (FileOutputStream os = new FileOutputStream(out)) { os.write(Base64.decode(b64, Base64.DEFAULT)); }
+            Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", out);
+            Intent send = new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            boolean wa = Boolean.TRUE.equals(call.getBoolean("whatsapp", false));
+            String phone = call.getString("phone", "");
+            boolean sent = false;
+            if (wa) for (String pkg : new String[] { "com.whatsapp", "com.whatsapp.w4b" }) {
+                try {
+                    Intent w = new Intent(send).setPackage(pkg);
+                    if (phone != null && phone.matches("\\d{8,15}")) w.putExtra("jid", phone + "@s.whatsapp.net");
+                    getActivity().startActivity(w); sent = true; break;
+                } catch (Exception ignored) { /* not installed: try the next, then the share sheet */ }
+            }
+            if (!sent) {
+                Intent chooser = Intent.createChooser(send, name);
+                chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                getActivity().startActivity(chooser);
+            }
+            // the picture is only for this share: it is deleted from the cache shortly after
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> cleanKhataImages(0), 10 * 60 * 1000);
+            JSObject r = new JSObject(); r.put("whatsapp", wa && sent); call.resolve(r);
+        } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
+    }
+    private void cleanKhataImages(long olderThanMs) {
+        try {
+            File[] fs = new File(getContext().getCacheDir(), "khata").listFiles();
+            if (fs == null) return;
+            long now = System.currentTimeMillis();
+            for (File f : fs) if (now - f.lastModified() >= olderThanMs) //noinspection ResultOfMethodCallIgnored
+                f.delete();
+        } catch (Exception ignored) { /* nothing to clean */ }
+    }
+
+    // ---------- Google Drive (drive.file only) ----------
+    private ActivityResultLauncher<IntentSenderRequest> driveAuth;
+    private PluginCall driveCall;
+    private ActivityResultLauncher<IntentSenderRequest> driveLauncher() {
+        if (driveAuth == null) {
+            driveAuth = getActivity().getActivityResultRegistry().register("fl-drive-auth", new ActivityResultContracts.StartIntentSenderForResult(), (res) -> {
+                PluginCall call = driveCall; driveCall = null;
+                if (call == null) return;
+                if (res.getResultCode() != Activity.RESULT_OK || res.getData() == null) { JSObject o = new JSObject(); o.put("connected", false); o.put("error", "Google sign-in was cancelled."); call.resolve(o); return; }
+                try {
+                    AuthorizationResult r = Identity.getAuthorizationClient(getActivity()).getAuthorizationResultFromIntent(res.getData());
+                    driveConnected(call, r.getAccessToken());
+                } catch (Exception e) { JSObject o = new JSObject(); o.put("connected", false); o.put("error", String.valueOf(e.getMessage())); call.resolve(o); }
+            });
+        }
+        return driveAuth;
+    }
+    private void driveConnected(PluginCall call, String token) {
+        new Thread(() -> {
+            String email = token == null ? "" : DriveBackup.email(token);
+            DriveBackup.prefs(getContext()).edit().putBoolean("connected", true).putString("email", email).putString("error", "").apply();
+            DriveBackup.schedule(getContext());
+            JSObject o = new JSObject(); o.put("connected", true); o.put("email", email); call.resolve(o);
+        }).start();
+    }
+    @PluginMethod
+    public void driveConnect(PluginCall call) {
+        try {
+            Identity.getAuthorizationClient(getActivity()).authorize(DriveBackup.request())
+                .addOnSuccessListener((r) -> {
+                    if (r.hasResolution() && r.getPendingIntent() != null) {
+                        driveCall = call;
+                        try { driveLauncher().launch(new IntentSenderRequest.Builder(r.getPendingIntent().getIntentSender()).build()); }
+                        catch (Exception e) { driveCall = null; JSObject o = new JSObject(); o.put("connected", false); o.put("error", String.valueOf(e.getMessage())); call.resolve(o); }
+                    } else driveConnected(call, r.getAccessToken());
+                })
+                .addOnFailureListener((e) -> { JSObject o = new JSObject(); o.put("connected", false); o.put("error", "Google sign-in is not available: " + e.getMessage()); call.resolve(o); });
+        } catch (Exception e) { JSObject o = new JSObject(); o.put("connected", false); o.put("error", String.valueOf(e.getMessage())); call.resolve(o); }
+    }
+    @PluginMethod
+    public void driveStatus(PluginCall call) {
+        SharedPreferences p = DriveBackup.prefs(getContext());
+        JSObject o = new JSObject();
+        o.put("connected", p.getBoolean("connected", false)); o.put("email", p.getString("email", ""));
+        o.put("last", p.getLong("last", 0)); o.put("size", p.getLong("size", 0)); o.put("error", p.getString("error", ""));
+        call.resolve(o);
+    }
+    @PluginMethod
+    public void driveSchedule(PluginCall call) {
+        DriveBackup.prefs(getContext()).edit().putBoolean("nightly", !Boolean.FALSE.equals(call.getBoolean("nightly", true)))
+                .putBoolean("wifiOnly", Boolean.TRUE.equals(call.getBoolean("wifiOnly", false))).apply();
+        DriveBackup.schedule(getContext());
+        call.resolve();
+    }
+    @PluginMethod
+    public void driveStage(PluginCall call) {
+        String b64 = call.getString("base64");
+        if (b64 == null) { call.reject("no file"); return; }
+        new Thread(() -> {
+            try { DriveBackup.stage(getContext(), Base64.decode(b64, Base64.DEFAULT)); call.resolve(); }
+            catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
+        }).start();
+    }
+    @PluginMethod
+    public void driveUpload(PluginCall call) {
+        new Thread(() -> {
+            JSONObject r = DriveBackup.uploadNow(getContext(), true);
+            JSObject o = new JSObject();
+            if (r.optBoolean("ok")) o.put("ok", true); else o.put("error", r.optString("error", "failed"));
+            call.resolve(o);
+        }).start();
+    }
+    @PluginMethod
+    public void driveList(PluginCall call) {
+        new Thread(() -> {
+            try { JSObject o = new JSObject(); o.put("files", DriveBackup.list(getContext())); call.resolve(o); }
+            catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
+        }).start();
+    }
+    @PluginMethod
+    public void driveDownload(PluginCall call) {
+        String id = call.getString("id", "");
+        new Thread(() -> {
+            try { JSObject o = new JSObject(); o.put("base64", Base64.encodeToString(DriveBackup.download(getContext(), id), Base64.NO_WRAP)); call.resolve(o); }
+            catch (Exception e) { JSObject o = new JSObject(); o.put("error", String.valueOf(e.getMessage())); call.resolve(o); }
+        }).start();
+    }
+    @PluginMethod
+    public void driveDisconnect(PluginCall call) {
+        Context c = getContext();
+        DriveBackup.prefs(c).edit().clear().apply();
+        //noinspection ResultOfMethodCallIgnored
+        DriveBackup.staged(c).delete();
+        DriveBackup.schedule(c);
+        call.resolve();
     }
 }

@@ -93,6 +93,10 @@
         expiry: { type: 'int' }, // nearest expiry date (ms), optional
         photo: { type: 'text', max: 200000 }, // JPEG data URL, 640 px (taken with the camera or picked from the gallery)
         looks: { type: 'text', max: 4000 }, // what the product camera remembers of it: JSON list of up to 12 looks (shared/productmatch.js)
+        loose: { type: 'int' }, // 1 = sold loose (by kg / L / g / ml): the Sell sheet offers "By taka ৳"
+        supplier_id: { type: 'text', max: 64 }, // who the shop usually buys it from (Reorder list groups by this)
+        pack: { type: 'int' }, // pack/carton size in milli-units (qty × 1000); reorder amounts round up to it; 0 = none
+        ordered_at: { type: 'int' }, // "Mark as ordered" on the Reorder list: hidden from it for 3 days
       },
     },
     suppliers: {
@@ -101,6 +105,7 @@
         name: { type: 'text', max: 120, required: true },
         phone: { type: 'text', max: 30 },
         notes: { type: 'text', max: 500 },
+        visit: { type: 'text', max: 120 }, // "Visit day / note", e.g. "ACI DSR · comes Sunday"
         active: { type: 'int' },
       },
     },
@@ -116,6 +121,8 @@
         refunded: { type: 'int' },
         ref_id: { type: 'text', max: 64 },
         note: { type: 'text', max: 300 },
+        method: { type: 'text', max: 30 }, // how a payment (or the "paid now" part of a purchase) was made: cash, bkash, nagad, rocket, bank
+        due_at: { type: 'int' }, // purchase: when the unpaid part is due (optional)
         staff_id: { type: 'text', max: 64 },
         device_id: { type: 'text', max: 64 },
       },
@@ -138,8 +145,30 @@
         amount: { type: 'int', required: true },
         category: { type: 'text', max: 40 },
         note: { type: 'text', max: 300 },
+        method: { type: 'text', max: 30 }, // cash (from the drawer) / bkash / nagad / rocket / bank; empty = cash (older rows)
         at: { type: 'int', required: true },
         staff_id: { type: 'text', max: 64 },
+        device_id: { type: 'text', max: 64 },
+      },
+    },
+    day_closings: { // "Close the day": one row per shop day (id = 'day:YYYY-MM-DD'); reopening keeps the row, marked reopened
+      appendOnly: false,
+      columns: {
+        day: { type: 'text', max: 10, required: true }, // YYYY-MM-DD, Bangladesh time
+        opening: { type: 'int' }, // cash in the drawer when the day started (yesterday's count)
+        cash_sales: { type: 'int' },
+        baki_cash: { type: 'int' }, // baki collected in cash
+        expenses_cash: { type: 'int' },
+        supplier_cash: { type: 'int' }, // supplier payments in cash
+        other_cash: { type: 'int' }, // refunds / change handed back in cash
+        expected: { type: 'int' },
+        counted: { type: 'int' },
+        diff: { type: 'int' }, // counted − expected
+        digital: { type: 'int' }, // bKash / Nagad / Rocket / Bank received today (not in the drawer)
+        note: { type: 'text', max: 300 },
+        staff_id: { type: 'text', max: 64 },
+        closed_at: { type: 'int' },
+        reopened: { type: 'int' }, // 1 = the Owner reopened it; not closed any more
         device_id: { type: 'text', max: 64 },
       },
     },

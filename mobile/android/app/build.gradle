@@ -101,6 +101,10 @@ dependencies {
     // barcode scanning with the phone camera (Google's code scanner: no camera permission, Play services)
     implementation "com.google.android.gms:play-services-code-scanner:16.1.0"
     implementation "com.google.android.gms:play-services-base:18.5.0" // download the scanner in advance
+    // Google Drive backup: Google's own sign-in for the drive.file scope only (the app sees only its own files)
+    implementation "com.google.android.gms:play-services-auth:21.2.0"
+    // the nightly Drive backup at 11 PM, with the app closed and after restarts
+    implementation "androidx.work:work-runtime:2.9.1"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
