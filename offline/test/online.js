@@ -383,7 +383,10 @@ async function main() {
   await p.waitForSelector('#setupForm', { timeout: 20000 });
   await p.fill('#setupForm input[name=pin]', '1234'); await p.fill('#setupForm input[name=pin2]', '1234'); await p.click('#obSavePin');
   await p.waitForSelector('.home', { timeout: 30000 });
-  must(/Subscription: 20 days left/.test(await p.getAttribute('#syncPill', 'title')), 'the pill shows the subscription days from the server licence');
+  must(!(await p.$('.topbar #syncPill')), 'the header has no days chip');
+  await p.click('#nav [data-tab=settings]'); await p.click('[data-st=account]'); await p.waitForSelector('#sbody .acc-sub');
+  must(/Subscription: 20 days left/.test(await p.textContent('#sbody .acc-sub')), 'Account shows the subscription days from the server licence');
+  await p.click('#nav [data-tab=counter]'); await p.waitForTimeout(300);
 
   step('one subscription: every section is there, whatever plan name the server writes');
   await p.click('#nav [data-tab=settings]');

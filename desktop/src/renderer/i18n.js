@@ -539,6 +539,15 @@
     drive_tip: "Protect your khata — back up to Google Drive",
     drive_tip_sub: "Free, in your own Drive, locked with your password.",
     working: "Working…",
+    drive_err_title: "Google Drive could not connect",
+    drive_err_10: "This app isn’t registered with Google yet (package / SHA-1 or the Drive API not set up).",
+    drive_err_7: "No internet. Connect to the internet and try again.",
+    drive_err_cancel: "You closed the Google screen.",
+    drive_err_play: "Google Play services on this phone need an update or are turned off.",
+    drive_err_other: "Google refused the sign-in. The details below say why.",
+    drive_err_copy: "Copy error details",
+    ps_no_pack: "No pack found. Hold the FRONT of the pack inside the square.",
+    ps_name_none_short: "No name yet",
     // b037 (en) end
   };
 
@@ -1074,6 +1083,15 @@
     drive_tip: "খাতা নিরাপদ রাখুন — গুগল ড্রাইভে ব্যাকআপ নিন",
     drive_tip_sub: "বিনামূল্যে, নিজের ড্রাইভে, আপনার পাসওয়ার্ডে তালা দেওয়া।",
     working: "হচ্ছে…",
+    drive_err_title: "গুগল ড্রাইভ যুক্ত হয়নি",
+    drive_err_10: "এই অ্যাপটি এখনো গুগলে নিবন্ধিত হয়নি (প্যাকেজ / SHA-1 বা Drive API ঠিক করা হয়নি)।",
+    drive_err_7: "ইন্টারনেট নেই। ইন্টারনেট চালু করে আবার চেষ্টা করুন।",
+    drive_err_cancel: "আপনি গুগলের স্ক্রিনটি বন্ধ করেছেন।",
+    drive_err_play: "এই ফোনের Google Play services আপডেট দরকার বা বন্ধ আছে।",
+    drive_err_other: "গুগল সাইন-ইন নেয়নি। কারণ নিচে লেখা আছে।",
+    drive_err_copy: "ত্রুটির বিবরণ কপি করুন",
+    ps_no_pack: "কোনো প্যাক পাওয়া যায়নি। প্যাকের সামনের দিক চারকোনার ভেতরে ধরুন।",
+    ps_name_none_short: "এখনো নাম নেই",
     // b037 (bn) end
   };
 

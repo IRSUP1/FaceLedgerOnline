@@ -92,4 +92,5 @@ module.exports = async function (T) {
   });
   await more('backup'); await shot('sb-35-backup-dark');
   await theme('light');
+  await require('./shopbooks-steps4.js')(T);
 };

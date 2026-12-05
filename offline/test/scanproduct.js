@@ -73,7 +73,7 @@ async function main() {
   await p.waitForFunction(() => !document.querySelector('dialog.camwhy-dlg'));
   must(!(await p.$('dialog.pscan-dlg')) && !!(await p.$('#dlg[open] [name=nameEn]')), '"Not now" → the hand-fill form, ready to type');
   const order = await p.$$eval('#dlg label input[name]', (i) => i.map((x) => x.name));
-  must(order.join() === 'nameEn,nameBn,price,cost,unit,category,stock,reorder,barcode,expiry', 'fields: ' + order.join(', '));
+  must(order.join() === 'nameEn,nameBn,price,cost,unit,category,stock,reorder,loose,pack,barcode,expiry', 'fields: ' + order.join(', '));
   must(/Name \(English\)/.test(await p.textContent('#dlg label[data-f=nameEn]')) && /নাম \(বাংলা\)/.test(await p.textContent('#dlg label[data-f=nameBn]')), '"Name (English)" and "নাম (বাংলা)"');
   await p.click('#dlg button.primary');
   must(/English or Bangla/.test(await p.textContent('#dlg .err')), 'at least one name is needed');
@@ -89,7 +89,10 @@ async function main() {
 
   step('older products: the name moved to the field of its script; the sharing setting');
   must(await p.evaluate(async () => { const x = (await window.fl.call('svc.listProducts')).find((y) => y.name_key === 'চিনি' || y.name === 'চিনি'); return x && x.name_bn === 'চিনি' && !x.name_en; }), 'চিনি → নাম (বাংলা)');
-  must(/Share product info to help other shops/.test(await p.textContent('.share-cat')) && await p.$eval('#shareCat', (b) => b.checked), '"Share product info to help other shops", on by default');
+  must(!(await p.$('#sbody .share-cat')), 'the Products list starts with its search box (no sharing box there)');
+  await p.click('#nav [data-tab=settings]'); await p.click('[data-st=privacy]'); await p.waitForSelector('#sbody .share-cat');
+  must(/Share product info to help other shops/.test(await p.textContent('.share-cat')) && await p.$eval('#shareCat', (b) => b.checked), '"Share product info to help other shops" in Privacy & data, on by default');
+  await openProducts();
 
   // ---- the ten packs, all in airplane mode ----
   await ctx.setOffline(true);
@@ -205,6 +208,7 @@ async function main() {
   must(shares.length >= 1 && shares.every((b) => Object.keys(b).join() === 'item' && Object.keys(b.item).every((k) => ['barcode', 'name_en', 'name_bn', 'size', 'mrp', 'category'].includes(k))), `shared: only barcode, names, size, MRP, category (${shares.length} sent)`);
   must(results.every((r) => shares.some((b) => b.item.barcode === r.form.code || !r.form.code)), 'the packs saved in airplane mode were shared once back online');
   must(!/data:image|"cost"|Karim|customer/.test(JSON.stringify(shares)), 'no photo, cost, shop or customer data in what was shared');
+  await p.click('#nav [data-tab=settings]'); await p.click('[data-st=privacy]'); await p.waitForSelector('#shareCat');
   await p.click('#shareCat'); await p.waitForTimeout(500);
   const before = srv.requests.length;
   await p.evaluate(async () => { await window.fl.call('catalog.share', { barcode: '8941100500019', nameEn: 'X' }); await window.fl.call('catalog.lookup', { code: '8941100500019' }); });

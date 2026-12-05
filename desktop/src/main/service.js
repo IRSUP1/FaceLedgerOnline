@@ -1554,6 +1554,36 @@ class Service {
       transactions: rows.map((e) => ({ id: e.id, at: e.created_at, type: e.type, customerId: e.customer_id, cash: e.customer_id === CASH_SALE_ID, customer: custNames[e.customer_id] || '', total: e.total, paid: e.paid, amount: e.amount, items: Array.isArray(e.items) ? e.items.map((i) => i.name) : [], staff: staffNames[e.staff_id] || '', voided: voided.has(e.id), note: e.note })),
     };
   }
+  /**
+   * Home's Today card and Today's entries: just the day's totals and entries. Anyone who can sell may
+   * see them (Reports, with profit and the rest, stays for the Owner / Manager).
+   */
+  homeToday({ from, to }) {
+    this.session.require('sale.create');
+    from = Number(from); to = Number(to);
+    if (!(to > from)) throw err('Invalid date range', 'invalid');
+    const voided = new Set(this.db.all("SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL").map((r) => r.ref_id));
+    const rows = this.db.all("SELECT * FROM entries WHERE deleted = 0 AND type != 'void' AND created_at >= ? AND created_at < ? ORDER BY created_at", from, to).map((e) => this.db.decode('entries', e));
+    const staffNames = Object.fromEntries(this.db.all('SELECT id, name FROM staff').map((x) => [x.id, x.name]));
+    const custNames = Object.fromEntries(this.db.all('SELECT id, name FROM customers').map((x) => [x.id, x.name]));
+    const totals = { sales: 0, billed: 0, cashFromSales: 0, credit: 0, payments: 0 };
+    for (const e of rows) {
+      if (voided.has(e.id)) continue;
+      if (e.type === 'sale') { totals.sales++; totals.billed += e.total; totals.cashFromSales += e.paid; totals.credit += e.total - e.paid; }
+      else if (e.type === 'payment') totals.payments += e.amount;
+    }
+    return {
+      totals,
+      transactions: rows.map((e) => ({ id: e.id, at: e.created_at, type: e.type, customerId: e.customer_id, cash: e.customer_id === CASH_SALE_ID, customer: custNames[e.customer_id] || '', total: e.total, paid: e.paid, amount: e.amount, items: Array.isArray(e.items) ? e.items.map((i) => i.name) : [], staff: staffNames[e.staff_id] || '', voided: voided.has(e.id), note: e.note })),
+    };
+  }
+  /** A Google Drive problem, kept in the Activity log (code + message only). */
+  logEvent({ action, detail }) {
+    this.session.require('backup.manage');
+    const a = String(action || ''); if (!/^drive\.[a-z_]{2,30}$/.test(a)) throw err('Unknown event', 'invalid');
+    this.audit(a, '', { detail: str(detail, 400) });
+    return { ok: true };
+  }
   auditLog({ limit }) {
     this.session.require('settings.manage');
     const names = Object.fromEntries(this.db.all('SELECT id, name FROM staff').map((s) => [s.id, s.name]));

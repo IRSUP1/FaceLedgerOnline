@@ -325,7 +325,8 @@ const driveBackup = {
   async connect(password) {
     const n = driveNative(); if (!n) throw err('Google Drive backup works in the phone app.');
     const r = await n.call('driveConnect', {}); // Google's own sign-in sheet (drive.file only)
-    if (!r || !r.connected) throw err(r && r.error ? r.error : 'Google sign-in was cancelled.');
+    // not connected: hand back Google's own reason (status code, name, message) for the screen to explain
+    if (!r || !r.connected) return { failed: { code: Number(r && r.code) || 0, name: (r && r.codeName) || '', message: (r && (r.message || r.error)) || '' } };
     await idbPut(store, 'driveKey', await BackupCrypto.newKey(password));
     const o = await this.options();
     await n.call('driveSchedule', { nightly: o.nightly, wifiOnly: o.wifiOnly });

@@ -740,7 +740,7 @@
           <button class="menu-toggle" id="menuToggle" aria-label="Menu">☰</button>
           <div class="crumbs"><button type="button" id="crumbBack" class="crumb-back hidden" aria-label="${t('back')}">${ICON.back}</button><span id="crumbPage"></span></div>
           <div class="spacer"></div>
-          ${PHONE ? '<button class="pill" id="syncPill"><i></i><span></span></button>' : ''}
+
           <div class="userbox" id="userBox"></div>
         </header>
         <div id="banners"></div>
@@ -751,7 +751,7 @@
         <div class="view hidden" id="v-settings"></div>
       </div>
     </div><div id="lockLayer"></div>`;
-    $('#syncPill').onclick = () => { S.settingsTab = 'about'; S.settingsOpen = true; setTab('settings'); };
+    if ($('#syncPill')) $('#syncPill').onclick = () => { S.settingsTab = 'about'; S.settingsOpen = true; setTab('settings'); };
     $('#menuToggle').onclick = () => $('#sidebar').classList.toggle('open');
     $('#scrim').onclick = () => $('#sidebar').classList.remove('open');
     if (PHONE && window.ResizeObserver) { // toasts sit just above the nav bar (and the raised + button)
@@ -791,11 +791,11 @@
     const sf = $('#nav [data-sell]'); if (sf) sf.onclick = () => { $('#sidebar').classList.remove('open'); startSell(); };
     const cur = tabs.find((x) => x[0] === S.tab) || tabs[0];
     setCrumb(t(cur[1]));
-    $('#userBox').innerHTML = `<button class="helpbtn" id="helpBtn" title="${t('help')}">?</button>` + (WEB ? '<button id="installTop" class="hidden">⬇ ' + t('install_app') + '</button>' : '') + (PHONE ? `<button class="iconbtn" id="lockBtn" title="${t('lock')}" aria-label="${t('lock')}">${ICON.lock}</button><button class="iconbtn" id="logoutBtn" title="${t('logout')}" aria-label="${t('logout')}">${ICON.logout}</button>`
+    $('#userBox').innerHTML = `<button class="helpbtn" id="helpBtn" title="${t('help')}">?</button>` + (WEB ? '<button id="installTop" class="hidden">⬇ ' + t('install_app') + '</button>' : '') + (PHONE ? `<button class="iconbtn" id="lockBtn" title="${t('lock')}" aria-label="${t('lock')}">${ICON.lock}</button>`
         : `<span>${esc(a.me.name)} · <small>${t('role_' + a.me.role)}</small></span><button id="lockBtn">${t('lock')}</button><button id="logoutBtn">${t('logout')}</button>`);
     $('#helpBtn').onclick = openHelp;
     $('#lockBtn').onclick = () => fl.call('auth.lock').then(refreshState);
-    $('#logoutBtn').onclick = () => openDialog({
+    if ($('#logoutBtn')) $('#logoutBtn').onclick = () => openDialog({
       html: `<h2>${t('logout_q')}</h2>${foot(t('logout'))}`,
       onSubmit: async () => { await fl.call('auth.logout'); await refreshState(); },
     });
@@ -832,6 +832,7 @@
       if (tab === 'reports') renderReports();
       if (tab === 'settings') renderSettings();
       if (tab === 'khata') renderKhata();
+      if (tab === 'counter') updateTodayStrip();
       if (tab === 'customers') { renderCustomerList(); renderDetail(); }
       if (PHONE) { const v = $('#v-' + tab); if (v) v.scrollTop = 0; backGuard(); }
     } finally { if (S.app) renderBanners(); } // always re-draw: the setup banner belongs to Home only
@@ -964,7 +965,7 @@
     S.scanPause = true; applyCameras();
     const dlg = document.createElement('dialog');
     dlg.className = 'scan-dlg';
-    dlg.innerHTML = `<div class="scan-box"><video playsinline muted></video><div class="scan-frame"></div></div>
+    dlg.innerHTML = `<div class="scan-box"><video playsinline muted poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" disablepictureinpicture></video><div class="scan-frame"></div></div>
       <p class="scan-hint">${t('scan_hint')}</p><div class="scan-foot"><button type="button" class="scan-cancel">${t('cancel')}</button></div>`;
     document.body.appendChild(dlg);
     dlg.showModal();
@@ -1035,7 +1036,7 @@
     S.scanPause = true; applyCameras();
     const dlg = document.createElement('dialog');
     dlg.className = 'scan-dlg see-dlg';
-    dlg.innerHTML = `<div class="scan-box"><video playsinline muted></video><div class="see-frame"></div><div class="see-busy">${t('see_starting')}</div></div>
+    dlg.innerHTML = `<div class="scan-box"><video playsinline muted poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" disablepictureinpicture></video><div class="see-frame"></div><div class="see-busy">${t('see_starting')}</div></div>
       <div class="see-panel">${panelHtml}</div><div class="scan-foot see-foot">${footHtml}</div>`;
     document.body.appendChild(dlg);
     dlg.showModal();
@@ -1298,7 +1299,7 @@
     const dlg = document.createElement('dialog');
     dlg.className = 'pscan-dlg';
     const ROWS = teachOnly ? ['cam'] : ['photo', 'code', 'name', 'size', 'mrp'].concat(canSee ? ['cam'] : []);
-    dlg.innerHTML = `<div class="ps-view"><video playsinline muted></video><div class="ps-frame"></div><div class="ps-tip"></div><div class="ps-busy">${t('see_starting')}</div></div>
+    dlg.innerHTML = `<div class="ps-view"><video playsinline muted poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" disablepictureinpicture></video><div class="ps-frame"></div><div class="ps-tip"></div><div class="ps-busy">${t('see_starting')}</div></div>
       <ul class="ps-list">${ROWS.map((k) => `<li data-k="${k}" class="wait"><i class="ps-ic"></i><span class="ps-tx"></span></li>`).join('')}</ul>
       <div class="ps-dup hidden"></div>
       <div class="ps-review hidden"></div>
@@ -1476,22 +1477,50 @@
       named.all = latinAll.concat(banglaAll.filter((b) => PS.scriptOf(b.text) === 'bn' || /\d/.test(b.text))); // for sizes and prices
       return named;
     };
-    const shoot = async (step) => {
+    // a photo is kept only when a pack is really there: words on it, or a barcode (never the floor or a wall)
+    const packSeen = (ls) => !!(R.barcode || R.known) || (ls || []).some((l) => (l.conf == null || l.conf >= 55) && ((String(l.text).match(/[A-Za-z\u0980-\u09FF]/g) || []).length >= 3));
+    // "a clear object filling the square": a pack has print, edges and colour; a floor or a wall is plain
+    const objectLike = (cv) => {
+      try {
+        const n = 64, c = document.createElement('canvas'); c.width = c.height = n;
+        const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(cv, 0, 0, n, n);
+        const d = g.getImageData(0, 0, n, n).data, L = new Float32Array(n * n);
+        let sum = 0, sum2 = 0, sat = 0;
+        for (let i = 0; i < n * n; i++) { const r = d[i * 4], gg = d[i * 4 + 1], b = d[i * 4 + 2]; const y = 0.299 * r + 0.587 * gg + 0.114 * b; L[i] = y; sum += y; sum2 += y * y; sat += Math.max(r, gg, b) - Math.min(r, gg, b); }
+        let grad = 0;
+        for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) { const i = y * n + x; grad += Math.abs(L[i + 1] - L[i - 1]) + Math.abs(L[i + n] - L[i - n]); }
+        grad /= (n - 2) * (n - 2); const sd = Math.sqrt(Math.max(0, sum2 / (n * n) - (sum / (n * n)) ** 2));
+        window.__flObj = { grad: +grad.toFixed(1), sd: +sd.toFixed(1), sat: +(sat / (n * n)).toFixed(1) }; // (tests)
+        return grad >= 14 && sd >= 28;
+      } catch (e) { return true; }
+    };
+    let autoHold = 0;
+    const shoot = async (step, manual) => {
       if (reading || !open) return;
       reading++; draw();
+      let rejected = false;
       try {
         const still = await takeStill(step);
-        if (still.canvas && step === 'front' && !teachOnly) { R.photo = productPhoto(still.canvas); photoLocked = true; if (canSee) addLook(still.canvas, true); }
         if (still.canvas) lines[step] = await readStill(still);
+        if (still.canvas && step === 'front' && !teachOnly) {
+          if (packSeen(lines[step]) || objectLike(still.canvas)) { R.photo = productPhoto(still.canvas); photoLocked = true; if (canSee) addLook(still.canvas, true); }
+          else { rejected = true; lines[step] = []; }
+        }
         if (still.failed && still.error && still.error !== 'cancelled') toast(t('ps_still_failed'), 'bad');
       } catch (e) { /* keep what was found */ }
       reading--;
       if (!open) return;
+      if (rejected) { // nothing readable: no photo, ask again for the front of the pack
+        autoHold = Date.now() + (nativeStill ? 1e12 : 2500); steadyAt = 0; bestSharp = -1; best = null;
+        window.__flLastReject = Date.now(); // (tests)
+        if (manual || nativeStill) toast(t('ps_no_pack'), 'bad');
+        draw(); return;
+      }
       phase = R.known ? (canSee && !R.cameraKnows ? 'teach' : 'review') : step === 'front' ? 'price' : canSee && !R.cameraKnows ? 'teach' : 'review';
       draw();
       if (phase === 'review') showReview();
     };
-    go.onclick = () => { if (phase === 'front') shoot('front'); else if (phase === 'price') shoot('price'); else if (phase === 'teach') { phase = 'review'; draw(); showReview(); } };
+    go.onclick = () => { if (phase === 'front') shoot('front', true); else if (phase === 'price') shoot('price', true); else if (phase === 'teach') { phase = 'review'; draw(); showReview(); } };
 
     // ---- teaching the product camera: turn the pack ----
     let lastFeat = null, lookBusy = false, lastLookAt = 0, photoLocked = false, best = null, bestSharp = -1;
@@ -1521,22 +1550,22 @@
         if (!R.barcode && !teachOnly) gotCode(await readCode(g.full));
         if (phase === 'front' && !teachOnly) {
           const s = sharpness(g.sq);
-          if (!photoLocked && s > bestSharp) { bestSharp = s; best = document.createElement('canvas'); best.width = g.sq.width; best.height = g.sq.height; best.getContext('2d').drawImage(g.sq, 0, 0); if (now - t0 > 1000) R.photo = productPhoto(best); }
+          if (!photoLocked && s > bestSharp) { bestSharp = s; best = document.createElement('canvas'); best.width = g.sq.width; best.height = g.sq.height; best.getContext('2d').drawImage(g.sq, 0, 0); if (now - t0 > 1000 && (R.barcode || R.known)) R.photo = productPhoto(best); }
           // the web camera: take the front still by itself when the view is steady and sharp
           if (!nativeStill && !fakeStill && !reading) {
             const small = document.createElement('canvas'); small.width = small.height = 32; small.getContext('2d').drawImage(g.sq, 0, 0, 32, 32);
             const px = small.getContext('2d').getImageData(0, 0, 32, 32).data; let diff = 0;
             if (lastSmall) { for (let i = 0; i < px.length; i += 4) diff += Math.abs(px[i] - lastSmall[i]); diff /= 1024; }
             lastSmall = px; steadyAt = diff < 6 ? steadyAt || now : 0;
-            if (now - t0 > 1800 && steadyAt && now - steadyAt > 700 && s >= bestSharp * 0.8) shoot('front');
+            if (now - t0 > 1800 && now > autoHold && steadyAt && now - steadyAt > 700 && s >= bestSharp * 0.8) shoot('front');
           }
-          if (nativeStill && now - t0 > 1800 && !reading && !R.known) shoot('front'); // the phone app: on to the still screen (it takes the picture by itself)
+          if (nativeStill && now - t0 > 1800 && now > autoHold && !reading && !R.known) shoot('front'); // the phone app: on to the still screen (it takes the picture by itself)
         }
         if (phase === 'teach' && canSee && !R.cameraKnows && now - lastLookAt > 450) { lastLookAt = now; addLook(g.sq, false); }
       }
       // a known barcode came before the photo: once the photo is there, on to teaching (no reading needed)
       if (R.known && (phase === 'front' || phase === 'price') && !reading && (R.photo || now - t0 > 3000)) { phase = canSee && !R.cameraKnows ? 'teach' : 'review'; draw(); if (phase === 'review') showReview(); }
-      if (fakeStill && phase === 'front' && !reading && now - t0 > 1200 && !R.known) shoot('front');
+      if (fakeStill && phase === 'front' && !reading && now - t0 > 1200 && now > autoHold && !R.known) shoot('front');
       if (fakeStill && phase === 'price' && !reading) shoot('price');
       if (!canSee && phase === 'teach') { phase = 'review'; draw(); showReview(); }
       setTimeout(tick, 140);
@@ -1607,7 +1636,7 @@
 
     await result;
     open = false;
-    if (!R.photo && best && !teachOnly) R.photo = productPhoto(best);
+    if (!R.photo && best && !teachOnly && packSeen(lines.front)) R.photo = productPhoto(best); // never a photo of nothing
     if (R.how === 'stop' && R.known) { // stopped early: what a known barcode gives is still offered (to check in the form)
       R.nameEn = R.known.name_en; R.nameBn = R.known.name_bn; R.size = R.known.unit; R.mrp = R.known.price; R.category = R.known.category;
     }
@@ -1757,6 +1786,7 @@
           if (!S.catalogOk || !S.settingsOk) Promise.all([S.catalogOk ? null : reloadProducts(), S.settingsOk ? null : reloadSettings()]).then(() => { if (S.current) renderDetail(); });
         });
         setTimeout(callReturned, 400); // a "you called…" question that waited behind the lock
+        updateTodayStrip(); // Home's numbers could not be read behind the lock
         if (S.pendingOpen) { const id = S.pendingOpen; S.pendingOpen = null; setTab('counter'); showCustomer(id, false, false); }
       }
       return;
@@ -1923,6 +1953,7 @@
       if (S.current && ['customers', 'entries', 'visits', 'sms'].some((x) => tb.has(x))) await reloadDetail();
       if (tb.has('staff') && S.tab === 'settings' && S.settingsTab === 'staff') renderSettings();
       if (S.tab === 'reports' && ['entries', 'expenses', 'customers'].some((x) => tb.has(x))) renderReports();
+      if (['entries', 'expenses', 'purchases', 'day_closings'].some((x) => tb.has(x))) updateTodayStrip(); // Home's Today card, even when not on view
     }, 250);
   });
   fl.on('state', (st) => { const prevLang = S.app && S.app.local.lang; S.app = st; I18N.setLang(st.local.lang); if (prevLang !== st.local.lang) localizeProducts(S.catalog); applyTheme(); if (prevLang && prevLang !== st.local.lang && S.screen === 'main') { S.screen = ''; } route(); });
@@ -2295,14 +2326,30 @@
   function hideReco() { const el = $('#recoCard'); if (el) { el.classList.add('hidden'); el.dataset.cid = ''; } clearTimeout(S.recoTimer); }
 
   const todayRange = () => { const d0 = new Date(); d0.setHours(0, 0, 0, 0); return [d0.getTime(), d0.getTime() + DAY]; };
+  /** Today's numbers + entries for Home (one call for both). Retries a few times; never leaves skeletons. */
+  let todayReq = null, todayFails = 0, todayRetry = null;
+  function loadToday() {
+    if (todayReq) return todayReq;
+    const [from, to] = todayRange();
+    todayReq = fl.call('svc.homeToday', { from, to }).then((r) => { todayFails = 0; return r; }, (e) => {
+      todayFails++; console.warn('[home] today', e && (e.code || e.message));
+      clearTimeout(todayRetry);
+      if (todayFails < 6) todayRetry = setTimeout(() => { if (S.screen === 'main' && S.tab === 'counter') updateTodayStrip(); }, 1500 * todayFails);
+      throw e;
+    }).finally(() => { setTimeout(() => { todayReq = null; }, 0); });
+    return todayReq;
+  }
   async function updateTodayStrip() { await Promise.all([renderTodaySum(), renderTodayTx()]); }
+  window.__flHome = () => updateTodayStrip(); // (tests)
   /** Today's sales card + tiles. With no figures yet (T = null) the same card with grey placeholders,
    *  so Home does not jump when the numbers arrive. */
   function todaySumHtml(T) {
-    const sk = (w) => `<i class="skel" style="width:${w}"></i>`;
+    const sk0 = (w) => `<i class="skel" style="width:${w}"></i>`;
+    const failed = T === 'failed'; if (failed) T = null;
+    const sk = failed ? () => '—' : sk0;
     const m = (p) => (!T ? sk('4.5ch') : amountsHidden() ? '•••' : fmt(p));
     return `${can('day.close') ? `<div class="menu ts-menu"><button type="button" class="ts-more" data-tsmenu aria-label="${t('more_actions')}">⋮</button><div class="menu-list">${PHONE ? `<div class="menu-title">${t('todays_sales')}</div>` : ''}<button type="button" data-tsclose>${t('close_day')}</button>${PHONE ? `<button type="button" data-act="menuclose" class="menu-cancel">${t('cancel')}</button>` : ''}</div></div>` : ''}<div class="ts-hero"><span>${t('todays_sales')}</span><b>${!T ? sk('6ch') : m(T.billed)}</b><small>${!T ? sk('7ch') : t('sales_n', { n: fmtNum(T.sales) })}</small></div>
-        <div class="ts-tiles">
+        ${failed ? `<button type="button" class="ts-retry" data-tsretry>${t('try_again')}</button>` : ''}<div class="ts-tiles">
           <div class="ts-tile good"><span>${t('cash_in')}</span><b>${T ? m(T.cashFromSales + T.payments) : m()}</b></div>
           <div class="ts-tile bad"><span>${t('baki_given')}</span><b>${T ? m(T.credit) : m()}</b></div>
           <div class="ts-tile good"><span>${t('collected')}</span><b>${T ? m(T.payments) : m()}</b></div>
@@ -2312,11 +2359,10 @@
     const el = $('#todaySum'); if (!el) return;
     if (!el.innerHTML) el.innerHTML = todaySumHtml(null);
     try {
-      const [from, to] = todayRange();
-      const r = await fl.call('svc.report', { from, to });
+      const r = await loadToday();
       el.innerHTML = todaySumHtml(r.totals);
-      wireTodayMenu(el);
-    } catch (e) { /* keep the placeholders */ }
+    } catch (e) { el.innerHTML = todaySumHtml('failed'); const b = el.querySelector('[data-tsretry]'); if (b) b.onclick = () => { todayFails = 0; updateTodayStrip(); }; }
+    wireTodayMenu(el);
     renderCloseDayBtn();
     pushDaySnapshot();
   }
@@ -2371,13 +2417,12 @@
   async function renderTodayTx(host) {
     const el = host || $('#todayTx'); if (!el) return;
     try {
-      const [from, to] = todayRange();
-      const r = await fl.call('svc.report', { from, to });
+      const r = host ? await (async () => { const [from, to] = todayRange(); return fl.call('svc.homeToday', { from, to }); })() : await loadToday();
       const list = r.transactions.slice().reverse();
       el.innerHTML = list.length ? list.map(txRow).join('') : `<div class="empty"><span class="ico">🧾</span>${t('no_entries_today')}</div>`;
       $$('[data-open]', el).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.open); if (c && c.quick) { if ($('#dlg').open) closeDialog(); quickDetails(c); } else showCustomer(b.dataset.open, false, false); }));
       $$('[data-txprint]', el).forEach((b) => (b.onclick = () => { if (can('receipt.print')) printEntry(b.dataset.txprint); }));
-    } catch (e) { el.innerHTML = ''; }
+    } catch (e) { el.innerHTML = `<div class="empty">— <button type="button" class="linkish" data-txretry>${t('try_again')}</button></div>`; const b = el.querySelector('[data-txretry]'); if (b) b.onclick = () => { todayFails = 0; updateTodayStrip(); }; }
   }
   // "See all" / all recent entries
   async function entriesDialog() {
@@ -3009,6 +3054,11 @@
       const a = document.activeElement; if (a && dlg.contains(a) && a.blur) a.blur();
       const anims = sheetRun(sheetKind, now, sheetEnds(sheetKind, false), (sheetKind === 'morph' ? 280 : 220) * Math.max(0.35, now.bd), SHEET_CLOSE_EASE);
       if (!anims) { finishSheetClose(); return; }
+      // the content fades out in the first 80 ms, so only the empty sheet shrinks into the button
+      if (sheetKind === 'morph') {
+        const parts = [...dlg.querySelectorAll('#dlgForm > *:not(.sell-dock), #dlgForm > .sell-dock > *:not(.sheet-x)')];
+        for (const el of parts) { try { anims.push(el.animate([{ opacity: getComputedStyle(el).opacity }, { opacity: 0 }], { duration: reduceMotion() ? 1 : 80, easing: 'linear', fill: 'both' })); } catch (e) { /* older WebView */ } }
+      }
       sheetAnims = anims;
       // close one frame later, so the last frame (sheet = the button, scrim clear) is always painted first
       anims[0].onfinish = () => requestAnimationFrame(() => { if (sheetAnims === anims && dlg.classList.contains('closing')) finishSheetClose(); });
@@ -3359,11 +3409,11 @@
         <div class="cart-wrap" id="cartWrap">
           <div class="sale-cust${cash ? ' hidden' : ''}" id="saleCust"></div>
           <div id="rows" class="cart"></div>
-          <div class="sell-more">
-            <label>${t('discount')}<input name="discount" inputmode="decimal" placeholder="0" autocomplete="off"></label>
+          <div class="sell-more${cart.length ? '' : ' empty'}">
+            <div class="sm-row"><label>${t('discount')}<input name="discount" inputmode="decimal" placeholder="0" autocomplete="off"></label>
             <div class="sumrow" id="discRow" style="display:none"><span>${t('discount')}</span><b id="sDisc">${fmt(0)}</b></div>
             <div class="sumrow" id="roundRow" style="display:none"><span>${t('round_off')}</span><b id="sRound">${fmt(0)}</b></div>
-            <label><span id="paidLab">${t(cash ? 'cash_received' : 'paid_now')}</span><input name="paid" inputmode="decimal"></label>
+            <label><span id="paidLab">${t(cash ? 'cash_received' : 'paid_now')}</span><input name="paid" inputmode="decimal"></label></div>
             <div class="sell-meth"><div class="flab">${t('paid_by')}</div>${methodPick('cash')}</div>
             <div class="paidbtns${cash ? ' hidden' : ''}"><button type="button" id="pFull">${t('full')}</button><button type="button" id="pNone">${t('none')}</button></div>
             <div class="sumrow"><span id="sDueL">${t(cash ? 'change_to_give' : 'remaining_baki')}</span><b id="sDue" class="${cash ? '' : 'plus'}">${fmt(0)}</b></div>
@@ -3578,6 +3628,7 @@
           toast(t('bill_held'));
         };
         const recalc = () => {
+          const sm = f.querySelector('.sell-more'); if (sm) sm.classList.toggle('empty', !cart.length);
           const cnt = $('#sellCount'); if (cnt) cnt.textContent = t(cart.length === 1 ? 'n_items_1' : 'n_items', { n: digits(cart.length) });
           const gross = cart.reduce((s, l) => s + lineTotal(l), 0);
           const disc = Math.min(gross, M.toPaisa(f.discount.value) || 0);
@@ -3796,7 +3847,7 @@
           if (document.activeElement === scan) scan.blur();
           camBtn.classList.add('on'); camBtn.setAttribute('aria-pressed', 'true');
           camBox.classList.remove('hidden');
-          camBox.innerHTML = `<video playsinline muted></video><div class="sc-frame"></div><div class="sc-busy">${t('see_starting')}</div><div class="sc-hint">${t('cam_hint')}</div><button type="button" class="sc-done">${t('done')}</button>`;
+          camBox.innerHTML = `<video playsinline muted poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" disablepictureinpicture></video><div class="sc-frame"></div><div class="sc-busy">${t('see_starting')}</div><div class="sc-hint">${t('cam_hint')}</div><button type="button" class="sc-done">${t('done')}</button>`;
           camBox.querySelector('.sc-done').onclick = stopCam;
           draw();
           S.scanPause = true; applyCameras(); // the Home face camera lets go of the phone camera meanwhile
@@ -5001,16 +5052,18 @@
         <div>${t('about_account')}</div><div>${line(fmtPhone(acc.phone))}</div>
         <div>${t('acc_extra')}</div><div>${acc.extraPhone ? `<a href="tel:${esc(acc.extraPhone)}">${esc(acc.extraPhone)}</a>` : '—'}</div>
         <div>${t('acc_address')}</div><div>${acc.address ? esc(acc.address) : '—'}</div>
-        ${L.onePlan ? '' : `<div>${t('about_plan')}</div><div><b>${t('plan_' + (L.tierName || 'basic'))}</b></div>`}
-        <div>${t('about_valid')}</div><div><b>${L.validUntil ? date(L.validUntil) : '—'}</b> ${L.daysLeft != null && L.state === 'active' ? '(' + t('lic_days', { n: L.daysLeft }) + ')' : ''}</div>
       </div>
+      ${L.daysLeft != null ? `<p class="acc-sub">${t('sub_pill', { n: digits(L.daysLeft) })}</p>` : ''}
       <p class="muted"><small>${t('acc_login_note', { n: `<a href="tel:${SUPPORT_TEL}"><b>${SUPPORT_SHOWN}</b></a>` })}</small></p>
-      ${owner ? `<div class="actions"><button class="primary" id="acEdit">${t('acc_edit')}</button><button id="acPass">${t('cp_title')}</button></div>` : `<p class="muted">${t('acc_view_only')}</p>`}
-      <div class="actions"><button id="acLogout">${t('acc_logout')}</button></div>
+      ${owner ? '' : `<p class="muted">${t('acc_view_only')}</p>`}
+      <div class="acc-btns">${owner ? `<button class="primary" id="acEdit">${t('acc_edit')}</button><button id="acPass">${t('cp_title')}</button>` : ''}
+        <button id="acStaffOut">${t('logout')}</button><button class="danger" id="acLogout">${t('acc_logout')}</button></div>
       <p class="muted"><small>${t('online_data_note')}</small></p>`;
     if ($('#acEdit')) $('#acEdit').onclick = editProfileDialog;
     if ($('#acPass')) $('#acPass').onclick = changePasswordDialog;
     $('#acLogout').onclick = logoutAccountDialog;
+    body.classList.add('acc-page');
+    $('#acStaffOut').onclick = () => openDialog({ html: `<h2>${t('logout_q')}</h2>${foot(t('logout'))}`, onSubmit: async () => { await fl.call('auth.logout'); await refreshState(); } });
     // refresh from the server once (picks up a change made on another device or by support), then re-render
     if (owner && (!S.accProfile || Date.now() - (S.accProfileAt || 0) > 30000)) {
       fl.call('account.profile').then((pr) => {
@@ -5107,24 +5160,25 @@
     });
   }
   function setShop(body) {
-    const s = S.settings.shop, cr = S.settings.credit || {};
+    const s0 = S.settings.shop, cr = S.settings.credit || {};
     const dl = Number(cr.defaultLimit) || 0, hb = cr.helperBlock === true || cr.helperBlock === 'true';
     body.innerHTML = `<h2>${t('set_shop')}</h2><form class="form" id="shopForm">
-      <label>${t('shop_name')}<input name="name" value="${esc(s.name)}"></label><label>${t('address')}<input name="address" value="${esc(s.address)}"></label>
-      <label>${t('phone')}<input name="phone" value="${esc(s.phone)}"></label><label>${t('receipt_footer')}<input name="receiptFooter" value="${esc(s.receiptFooter)}"></label>
-      <div><button class="primary">${t('save')}</button></div></form>
-      <form class="form cam-cfg" id="limForm"><b>${t('baki_limit')}</b>
+      <label>${t('shop_name')}<input name="name" value="${esc(s0.name)}"></label><label>${t('address')}<input name="address" value="${esc(s0.address)}"></label>
+      <label>${t('phone')}<input name="phone" value="${esc(s0.phone)}"></label><label>${t('receipt_footer')}<input name="receiptFooter" value="${esc(s0.receiptFooter)}"></label>
+      <div class="cam-cfg"><b>${t('baki_limit')}</b>
       <label>${t('shop_default_limit')}<input name="lim" inputmode="decimal" value="${dl ? esc(M.toInputString(dl)) : ''}" placeholder="${t('no_limit')}" autocomplete="off"></label>
       <small class="muted">${t('shop_limit_hint')}</small>
-      <label class="check"><input type="checkbox" name="hb" ${hb ? 'checked' : ''}> ${t('helper_block')}</label>
-      <div><button class="primary">${t('save')}</button></div></form>`;
-    $('#shopForm').onsubmit = async (e) => { e.preventDefault(); const f = e.target; S.settings = await call('svc.saveSettings', { key: 'shop', value: { name: f.name.value, address: f.address.value, phone: f.phone.value, receiptFooter: f.receiptFooter.value } }); toast(t('saved')); };
-    $('#limForm').onsubmit = async (e) => {
+      <label class="check"><input type="checkbox" name="hb" ${hb ? 'checked' : ''}> ${t('helper_block')}</label></div>
+      <div class="shop-save"><button class="primary" type="submit">${t('save')}</button></div></form>`;
+    $('#shopForm').onsubmit = async (e) => {
       e.preventDefault(); const f = e.target; const v = f.lim.value.trim() ? M.toPaisa(f.lim.value) : 0;
       if (Number.isNaN(v) || v < 0) { toast(t('bad_number'), 'bad'); return; }
-      S.settings = await call('svc.saveSettings', { key: 'credit', value: { defaultLimit: String(v), helperBlock: f.hb.checked ? 'true' : 'false' } }); toast(t('saved'));
+      await call('svc.saveSettings', { key: 'shop', value: { name: f.name.value, address: f.address.value, phone: f.phone.value, receiptFooter: f.receiptFooter.value } });
+      S.settings = await call('svc.saveSettings', { key: 'credit', value: { defaultLimit: String(v), helperBlock: f.hb.checked ? 'true' : 'false' } });
+      toast(t('saved'));
     };
   }
+
 
   // ---------- share khata as a picture (WhatsApp) ----------
   /**
@@ -5274,6 +5328,16 @@
       $('#htX').onclick = () => { try { localStorage.setItem('fl.driveTipOff', '1'); } catch (e) {} host.innerHTML = ''; };
     }).catch(() => {});
   }
+  /** Google's status codes, in words the shopkeeper (or support) can act on. */
+  function driveHint(code) {
+    const c = Number(code);
+    if (c === 10) return t('drive_err_10');
+    if (c === 7 || (c === 8 && !navigator.onLine)) return t('drive_err_7');
+    if (c === 12501 || c === 16 || c === 13) return t('drive_err_cancel');
+    if (c === 17 || c === 2 || c === 9) return t('drive_err_play');
+    return t('drive_err_other');
+  }
+  const driveErrText = (d) => `Google Drive connect: ${d.code} ${d.name || ''}${d.message ? ' — ' + d.message : ''} · ${new Date(d.at || Date.now()).toISOString()} · ${(window.FL_VERSION || '')}`;
   async function driveSection() {
     let d = null;
     try { d = await fl.call('drive.status'); } catch (e) { d = null; }
@@ -5281,7 +5345,8 @@
     const o = d.options || {};
     if (!d.available) return `<div class="cam-cfg drive-box"><b>${t('drive_title')}</b><p class="muted" style="margin:0">${t('drive_phone_only')}</p></div>`;
     if (!d.connected) return `<div class="cam-cfg drive-box"><b>${t('drive_title')}</b><p class="muted" style="margin:0">${t('drive_hint')}</p>
-      <div class="actions"><button class="primary" id="dConnect">${t('drive_connect')}</button></div></div>`;
+      ${S.driveErr ? `<div class="drive-err" id="dErr"><b>${t('drive_err_title')}</b>${esc(driveHint(S.driveErr.code))}<code>${esc(driveErrText(S.driveErr))}</code></div><div class="actions"><button type="button" id="dErrCopy">${t('drive_err_copy')}</button></div>` : ''}
+      <div class="actions"><button class="primary" id="dConnect">${t(S.driveErr ? 'try_again' : 'drive_connect')}</button></div></div>`;
     return `<div class="cam-cfg drive-box"><b>${t('drive_title')}</b>
       <div class="drive-acc">${esc(d.email || '')}</div>
       ${d.error ? `<p class="err" style="margin:0">${t('drive_failed', { err: esc(d.error) })}</p><div class="actions"><button class="primary" id="dRetry">${t('try_again')}</button></div>`
@@ -5295,7 +5360,12 @@
   function wireDrive(rerender) {
     const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
     const busy = async (btn, fn) => { const b = $(btn); if (b) { b.disabled = true; b.dataset.l = b.textContent; b.textContent = t('working'); } try { await fn(); } catch (e) { toast(e.message || String(e), 'bad'); } finally { rerender(); } };
-    on('#dConnect', () => drivePasswordDialog(true, async (pw) => { await call('drive.connect', { password: pw }, { quiet: true }); toast(t('drive_connected')); rerender(); }));
+    on('#dConnect', () => drivePasswordDialog(true, async (pw) => {
+      const r = await call('drive.connect', { password: pw }, { quiet: true });
+      if (r && r.failed) { S.driveErr = { ...r.failed, at: Date.now() }; fl.call('svc.logEvent', { action: 'drive.connect_failed', detail: `${r.failed.code} ${r.failed.name}: ${r.failed.message}` }).catch(() => {}); setTimeout(rerender, 60); return; }
+      S.driveErr = null; toast(t('drive_connected')); rerender();
+    }));
+    on('#dErrCopy', async () => { const d = S.driveErr; if (!d) return; const txt = driveErrText(d); try { await navigator.clipboard.writeText(txt); toast(t('copied')); } catch (e) { prompt(t('drive_err_copy'), txt); } });
     on('#dNow', () => busy('#dNow', async () => { await call('drive.backupNow', {}, { quiet: true }); toast(t('drive_done')); }));
     on('#dRetry', () => busy('#dRetry', async () => { await call('drive.backupNow', {}, { quiet: true }); toast(t('drive_done')); }));
     on('#dOff', async () => { if (!confirm(t('drive_disconnect_q'))) return; await call('drive.disconnect'); rerender(); });
@@ -5341,8 +5411,7 @@
     const groups = new Map();
     for (const p of list) { const k = p.category || t('uncategorised'); (groups.get(k) || groups.set(k, []).get(k)).push(p); }
     body.innerHTML = `<div class="prod-head"><h2>${t('set_products')}</h2><button class="primary" id="addProd">+ ${t('add_product')}</button></div>
-      <p class="muted">${t('products_hint')}</p>
-      <label class="check share-cat"><input type="checkbox" id="shareCat" ${String((S.settings.catalog || {}).share) === 'false' ? '' : 'checked'} ${can('settings.manage') ? '' : 'disabled'}> <span><b>${t('share_catalog')}</b><small>${t('share_catalog_hint')}</small></span></label>
+      ${list.length ? '' : `<p class="muted">${t('products_hint')}</p>`}
       ${list.length ? `<div class="sbox psearch"><svg class="sbox-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="pSearch" placeholder="${t('search_products')}" autocomplete="off" inputmode="search" aria-label="${t('search_products')}"></div>` : ''}
       ${!list.length ? `<div class="empty">${t('no_products_yet')}</div>` : [...groups.entries()].map(([cat, ps]) => `<section class="pgroup"><h3 class="pgroup-h">${esc(cat)} <span class="muted">${digits(ps.length)}</span></h3>
         <div class="pcards">${ps.map((p) => {
@@ -5362,7 +5431,6 @@
               <div class="pv"><span>${t('margin')}</span><b>${mg != null ? digits(mg) + '%' : '—'}</b></div>
             </div></div>`; }).join('')}</div></section>`).join('')}`;
     $('#addProd').onclick = () => productDialog(null, { scan: true });
-    $('#shareCat').onchange = async (e) => { try { S.settings = await call('svc.saveSettings', { key: 'catalog', value: { share: e.target.checked } }); } catch (er) { e.target.checked = !e.target.checked; } };
     // search either name (Banglish too), the barcode or the category
     if ($('#pSearch')) $('#pSearch').addEventListener('input', (e) => {
       const q = e.target.value.trim(), dq = M.bnToAsciiDigits(q);
@@ -5441,9 +5509,12 @@
         <div class="ps-dupbar hidden" id="psDup"></div>
         <div class="ps-found hidden" id="psFound"><span class="ps-thumb" id="ppBox"></span>
           <div class="ps-fmeta"><b class="ps-fname" id="psFName"></b><span class="ps-knows hidden" id="psKnows">✓ ${t('cam_knows')}</span>
-            <div class="ps-links">${canCam ? `<button type="button" class="linkish" id="psRescan">${t('rescan')}</button>` : ''}${canCam && CAN_SEE() ? `<i>·</i><button type="button" class="linkish" id="psMore">${t('add_more_photos')}</button>` : ''}</div>
-            <div class="ps-links sm"><button type="button" class="linkish" id="ppGal">${t('change_photo')} · ${t('photo_gallery')}</button><button type="button" class="linkish" id="ppDel">${t('photo_remove')}</button><button type="button" class="linkish hidden" id="ptForget">${t('teach_forget')}</button></div></div></div>
-        <input type="file" id="ppGalIn" accept="image/*" hidden>
+            ${canCam ? `<div class="ps-links"><button type="button" class="linkish" id="psRescan">${t('rescan')}</button></div>` : ''}</div>
+          <div class="menu ps-menu"><button type="button" class="x" id="psMenuBtn" aria-label="${t('more_actions')}">⋮</button><div class="menu-list">
+            ${canCam && CAN_SEE() ? `<button type="button" id="psMore">${t('add_more_photos')}</button>` : ''}
+            <button type="button" id="ppCam">${t('change_photo')}</button><button type="button" id="ppGal">${t('photo_gallery')}</button>
+            <button type="button" id="ppDel" class="danger-t">${t('photo_remove')}</button><button type="button" class="hidden" id="ptForget">${t('teach_forget')}</button></div></div></div>
+        <input type="file" id="ppGalIn" accept="image/*" hidden><input type="file" id="ppCamIn" accept="image/*" capture="environment" hidden>
         <div class="hand-line"><span>${t('fill_by_hand')}</span><button type="button" class="linkish hidden" id="ppGal0">${t('photo_gallery')}</button></div>
         <label data-f="nameEn"><span class="lab-t">${t('name_en')}</span><input name="nameEn" lang="en" value="${p ? esc(p.name_en || '') : ''}" autocomplete="off" autocapitalize="words"></label>
         <label data-f="nameBn"><span class="lab-t">${t('name_bn')}</span><input name="nameBn" lang="bn" value="${p ? esc(p.name_bn || '') : ''}" autocomplete="off"></label>
@@ -5470,8 +5541,9 @@
           const src = f._photo !== undefined ? f._photo : curPhoto;
           const nm = [f.nameEn.value.trim(), f.nameBn.value.trim()]; const main = (I18N.getLang() === 'bn' ? nm[1] || nm[0] : nm[0] || nm[1]);
           $('#ppBox').innerHTML = src ? `<img src="${src}" alt="">` : `<span class="pph">${esc(firstLetter(main || '?'))}</span>`;
-          $('#psFName').innerHTML = main ? esc(main) + (nm[0] && nm[1] ? `<small>${esc(main === nm[0] ? nm[1] : nm[0])}</small>` : '') : esc(t('add_product'));
+          $('#psFName').innerHTML = main ? esc(main) + (nm[0] && nm[1] ? `<small>${esc(main === nm[0] ? nm[1] : nm[0])}</small>` : '') : `<span class="ps-noname">${esc(t('ps_name_none_short'))}</span>`;
           found.classList.toggle('hidden', !(src || scanned));
+          const sc = $('#psScan'); if (sc) sc.classList.toggle('hidden', !!(src || scanned)); // the scan card folds away once there is a result
           $('#ppDel').classList.toggle('hidden', !src);
           $('#ppGal0').classList.toggle('hidden', !!(src || scanned));
           const n = looksNow().length;
@@ -5479,8 +5551,17 @@
           $('#ptForget').classList.toggle('hidden', !n);
         };
         if (p && p.pv) fl.call('svc.productPhotos', { ids: [p.id] }).then((r) => { if (r[p.id]) { curPhoto = r[p.id].photo || ''; drawFound(); } }).catch(() => {});
+        const menuEl = f.querySelector('.ps-menu'), closeMenu = () => menuEl.classList.remove('open');
+        $('#psMenuBtn').onclick = (e) => { e.stopPropagation(); menuEl.classList.toggle('open'); };
+        menuEl.querySelector('.menu-list').addEventListener('click', () => setTimeout(closeMenu, 0));
+        f.addEventListener('click', (e) => { if (!e.target.closest('.ps-menu')) closeMenu(); });
         const gal = () => $('#ppGalIn').click();
-        $('#ppGal').onclick = gal; $('#ppGal0').onclick = gal;
+        $('#ppGal').onclick = gal; $('#ppGal0').onclick = gal; $('#ppCam').onclick = () => $('#ppCamIn').click();
+        $('#ppCamIn').onchange = async (e) => {
+          const file = e.target.files && e.target.files[0]; e.target.value = '';
+          if (!file) return;
+          try { f._photo = await smallPicture(file); auto.delete('photo'); drawFound(); } catch (er) { toast(er.message || t('photo_failed'), 'bad'); }
+        };
         $('#ppGalIn').onchange = async (e) => {
           const file = e.target.files && e.target.files[0]; e.target.value = '';
           if (!file) return;
@@ -5521,6 +5602,7 @@
             const ex = (S.catalog || []).find((x) => x.id === R.existing.id) || R.existing;
             closeDialog(); setTimeout(() => productDialog(ex), 60); return;
           }
+          if (!(R.nameEn || R.nameBn || R.size || R.mrp || R.photo || R.barcode || (R.looks && R.looks.length))) return; // nothing found: the form stays as it was
           scanned = true;
           fill('nameEn', R.nameEn);
           fill('nameBn', R.nameBn);
@@ -6547,12 +6629,15 @@
     const retention = (S.settings && S.settings.privacy && S.settings.privacy.faceRetentionMonths) || '12';
     const canManage = can('settings.manage');
     const months = [['0', t('retention_off')], ['6', t('months_n', { n: 6 })], ['12', t('months_n', { n: 12 })], ['24', t('months_n', { n: 24 })]];
+    const shareWire = () => { const sc = $('#shareCat'); if (sc) sc.onchange = async (e) => { try { S.settings = await call('svc.saveSettings', { key: 'catalog', value: { share: e.target.checked } }); toast(t('saved')); } catch (er) { e.target.checked = !e.target.checked; } }; };
+    setTimeout(shareWire, 0);
     body.innerHTML = `<h2>${t('set_privacy')}</h2>
       ${S.bio && S.bio.supported ? `<button type="button" class="bio-link" id="bioOpen"><span class="bi">${ICON_FP}</span><span class="bl"><b>${t('bio_page')}</b><small>${t(S.bio.enabled ? 'bio_state_on' : 'bio_state_off')}</small></span><i>›</i></button>` : ''}
       <div class="form">
         <label class="check"><input type="checkbox" id="hideAmt" ${amountsHidden() ? 'checked' : ''}> ${t('hide_amounts')}</label>
         <small class="muted" style="margin-top:-6px">${t('hide_amounts_hint')}</small>
       </div>
+      <div class="form" style="margin-top:14px"><label class="check share-cat"><input type="checkbox" id="shareCat" ${String((S.settings.catalog || {}).share) === 'false' ? '' : 'checked'} ${can('settings.manage') ? '' : 'disabled'}> <span><b>${t('share_catalog')}</b><small>${t('share_catalog_hint')}</small></span></label></div>
       ${statsCfg() ? `<div class="form" style="margin-top:14px">
         <label class="check"><input type="checkbox" id="statsOn" ${S.app.local.statsOff ? '' : 'checked'}> ${t('stats_toggle')}</label>
         <small class="muted" style="margin-top:-6px">${t('stats_toggle_hint')}</small>

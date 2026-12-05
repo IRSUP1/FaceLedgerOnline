@@ -9,6 +9,8 @@ import com.google.android.gms.auth.api.identity.AuthorizationResult;
 import com.google.android.gms.auth.api.identity.Identity;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.common.api.CommonStatusCodes;
 import android.app.Notification;
 import android.app.PendingIntent;
 import android.content.ComponentName;
@@ -716,14 +718,28 @@ public class FLDevicePlugin extends Plugin {
             driveAuth = getActivity().getActivityResultRegistry().register("fl-drive-auth", new ActivityResultContracts.StartIntentSenderForResult(), (res) -> {
                 PluginCall call = driveCall; driveCall = null;
                 if (call == null) return;
-                if (res.getResultCode() != Activity.RESULT_OK || res.getData() == null) { JSObject o = new JSObject(); o.put("connected", false); o.put("error", "Google sign-in was cancelled."); call.resolve(o); return; }
-                try {
+                if (res.getData() == null) { driveFail(call, null, 12501, "The Google screen was closed."); return; }
+                try { // also on "cancelled": the intent carries Google's status, which is the real reason
                     AuthorizationResult r = Identity.getAuthorizationClient(getActivity()).getAuthorizationResultFromIntent(res.getData());
+                    if (res.getResultCode() != Activity.RESULT_OK && r.getAccessToken() == null) { driveFail(call, null, 12501, "The Google screen was closed."); return; }
                     driveConnected(call, r.getAccessToken());
-                } catch (Exception e) { JSObject o = new JSObject(); o.put("connected", false); o.put("error", String.valueOf(e.getMessage())); call.resolve(o); }
+                } catch (Exception e) { driveFail(call, e, CommonStatusCodes.ERROR, "Google sign-in failed"); }
             });
         }
         return driveAuth;
+    }
+    /** Google's real reason: the status code, its name and message (e.g. 10 DEVELOPER_ERROR). */
+    private static void driveFail(PluginCall call, Exception e, int fallbackCode, String fallback) {
+        JSObject o = new JSObject();
+        o.put("connected", false);
+        int code = fallbackCode;
+        String msg = e == null ? fallback : String.valueOf(e.getMessage());
+        if (e instanceof ApiException) { code = ((ApiException) e).getStatusCode(); }
+        o.put("code", code);
+        o.put("codeName", code == 12501 ? "SIGN_IN_CANCELLED" : CommonStatusCodes.getStatusCodeString(code));
+        o.put("message", msg == null ? "" : msg);
+        o.put("error", code + " " + o.getString("codeName") + (msg == null || msg.isEmpty() ? "" : ": " + msg));
+        call.resolve(o);
     }
     private void driveConnected(PluginCall call, String token) {
         new Thread(() -> {
@@ -741,11 +757,11 @@ public class FLDevicePlugin extends Plugin {
                     if (r.hasResolution() && r.getPendingIntent() != null) {
                         driveCall = call;
                         try { driveLauncher().launch(new IntentSenderRequest.Builder(r.getPendingIntent().getIntentSender()).build()); }
-                        catch (Exception e) { driveCall = null; JSObject o = new JSObject(); o.put("connected", false); o.put("error", String.valueOf(e.getMessage())); call.resolve(o); }
+                        catch (Exception e) { driveCall = null; driveFail(call, e, CommonStatusCodes.ERROR, "Could not open the Google screen"); }
                     } else driveConnected(call, r.getAccessToken());
                 })
-                .addOnFailureListener((e) -> { JSObject o = new JSObject(); o.put("connected", false); o.put("error", "Google sign-in is not available: " + e.getMessage()); call.resolve(o); });
-        } catch (Exception e) { JSObject o = new JSObject(); o.put("connected", false); o.put("error", String.valueOf(e.getMessage())); call.resolve(o); }
+                .addOnFailureListener((e) -> driveFail(call, e, CommonStatusCodes.ERROR, "Google sign-in is not available"));
+        } catch (Exception e) { driveFail(call, e, CommonStatusCodes.DEVELOPER_ERROR, "Google sign-in is not available"); }
     }
     @PluginMethod
     public void driveStatus(PluginCall call) {
