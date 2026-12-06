@@ -707,6 +707,14 @@
     hs_editing: "Editing Sale #{n}",
     hs_edit_saved: "Sale changed · the earlier version is kept",
     // b042 (en) end
+    // b043 (en) begin
+    fm_title: "Updating saved faces",
+    fm_waiting: "{n} customers were saved with the old face engine. Each moves to the new one by itself the next time the camera recognises them. Nothing is lost.",
+    fm_waiting_failed: "{n} customers can’t be recognised on this phone until their face is added again. Tap “Add face” next to each one below.",
+    fm_from_photo: "{n} were updated from their saved photo; they are confirmed the next time they come.",
+    fm_see_who: "See who",
+    fm_banner: "{n} customers can’t be recognised until their face is added again.",
+    // b043 (en) end
   };
 
   const bn = {
@@ -1409,6 +1417,14 @@
     hs_editing: "বিক্রি #{n} ঠিক করছেন",
     hs_edit_saved: "বিক্রি বদলানো হলো · আগেরটিও রাখা আছে",
     // b042 (bn) end
+    // b043 (bn) begin
+    fm_title: "মুখের তথ্য হালনাগাদ",
+    fm_waiting: "{n} জন কাস্টমার পুরোনো ফেস ইঞ্জিনে সেভ করা। ক্যামেরা পরের বার চিনলে প্রত্যেকে নিজে থেকেই নতুনটিতে চলে যাবেন। কিছুই হারাবে না।",
+    fm_waiting_failed: "{n} জন কাস্টমারকে এই ফোনে চেনা যাবে না, যতক্ষণ না আবার মুখ যোগ করেন। নিচে প্রত্যেকের পাশে “মুখ যোগ” চাপুন।",
+    fm_from_photo: "{n} জনকে সেভ করা ছবি থেকে হালনাগাদ করা হয়েছে; পরের বার এলে নিশ্চিত হবে।",
+    fm_see_who: "কারা দেখুন",
+    fm_banner: "{n} জন কাস্টমারকে চেনা যাবে না, যতক্ষণ না আবার মুখ যোগ করেন।",
+    // b043 (bn) end
   };
 
   const dict = { en, bn };

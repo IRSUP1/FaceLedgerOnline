@@ -36,6 +36,8 @@ if (build > 0) {
 fs.rmSync(WWW, { recursive: true, force: true });
 fs.mkdirSync(WWW, { recursive: true });
 fs.writeFileSync(path.join(WWW, 'index.html'), page);
-// the fonts (also embedded in the page) and their licence texts
-fs.cpSync(path.join(ROOT, 'offline', 'fonts'), path.join(WWW, 'fonts'), { recursive: true });
+// the page's files: models, WebAssembly engines, the Bangla reading model, fonts (+ licence texts).
+// Each is read on the phone only when its feature is first used (see desktop/src/renderer/assets.js).
+fs.cpSync(path.join(ROOT, 'offline', 'dist', 'assets'), path.join(WWW, 'assets'), { recursive: true });
+if (fs.existsSync(path.join(WWW, 'assets', 'ocr', 'eng.traineddata.gz'))) throw new Error('the English Tesseract model must not be in the app (ML Kit reads English)');
 console.log(`www/index.html ready — FaceLedger Online${build > 0 ? ', build ' + build : ' (no FL_BUILD: build number not shown)'}.`);

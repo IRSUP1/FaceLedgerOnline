@@ -2939,3 +2939,9 @@ form.editing .dock-hint{display:none !important}
 .hv-cal-seg{margin:6px 0 10px}
 .sumrow.ed-big{font-size:16px;font-weight:700}
 .kh-tbl .hitem{white-space:normal}
+/* b043: customers still moving to the phone face engine */
+.fm-box{border:1px solid var(--line);background:var(--warn-bg);color:var(--ink);border-radius:12px;padding:12px 14px;margin:0 0 14px}
+.fm-box.bad{background:var(--due-bg)}
+.fm-box p{margin:6px 0;font-size:14px}
+.fm-box details summary{cursor:pointer;font-weight:600;color:var(--accent);margin:4px 0}
+.fm-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line2)}

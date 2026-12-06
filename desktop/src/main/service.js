@@ -239,9 +239,11 @@ class Service {
     this.session.requireWatch('customer.view');
     // both engines' face codes: the classic one (PC, web) and the phone app's (sface)
     const list = (s) => { try { const v = JSON.parse(s); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+    // prov: the phone-engine code came from the saved face photo and waits to be confirmed live
+    const prov = new Set(this.db.kvGet('face.provisional', []) || []);
     return this.db.all(`SELECT id, descriptors, sface FROM customers WHERE deleted = 0
         AND ((descriptors IS NOT NULL AND descriptors NOT IN ('null', '[]')) OR (sface IS NOT NULL AND sface NOT IN ('null', '[]')))`)
-      .map((r) => ({ id: r.id, descriptors: list(r.descriptors), sface: list(r.sface) }));
+      .map((r) => ({ id: r.id, descriptors: list(r.descriptors), sface: list(r.sface), ...(prov.has(r.id) ? { prov: true } : {}) }));
   }
   createCustomer({ name, phone, notes, openingDue, descriptors, sface, photo, consent }) {
     const staff = this.session.require('customer.create');
@@ -365,12 +367,41 @@ class Service {
    * so the new engine's face code from the same moment is kept for them (no re-registering). Only for
    * customers who agreed to face recognition and have no new-engine code yet; a few per customer.
    */
-  moveFace({ id, descriptor }) {
+  /**
+   * Moving a customer saved with the classic engine over to the phone engine. fromPhoto: the code was made
+   * from the customer's saved face photo; it is kept as provisional (the customer stays known to the
+   * classic engine too) until a live sighting confirms it: a live code then joins it, or replaces it when
+   * the photo's code turned out far from the real face. Nothing old is deleted.
+   */
+  moveFace({ id, descriptor, fromPhoto }) {
     this.session.requireWatch('customer.view');
     const c = this.customerOrThrow(id);
-    const have = Array.isArray(c.sface) ? c.sface : [];
-    if (!c.consent_at || !Array.isArray(c.descriptors) || !c.descriptors.length || have.length >= 3) return { moved: false };
     if (!Array.isArray(descriptor) || descriptor.length !== 128 || descriptor.some((n) => typeof n !== 'number' || !isFinite(n))) throw err('Bad face sample', 'invalid');
+    const provList = this.db.kvGet('face.provisional', []) || [];
+    const isProv = provList.includes(id);
+    let have = Array.isArray(c.sface) ? c.sface : [];
+    if (!c.consent_at || !Array.isArray(c.descriptors) || !c.descriptors.length) return { moved: false };
+    if (fromPhoto) {
+      if (have.length) return { moved: false }; // already has phone-engine codes
+      this.db.tx(() => {
+        this.save('customers', { ...c, sface: [descriptor] });
+        this.db.kvSet('face.provisional', [...provList.filter((x) => x !== id), id]);
+        this.audit('customer.face_moved', id, { engine: 'sface', from: 'photo' });
+      });
+      this.changed('customers');
+      return { moved: true, codes: 1, provisional: true };
+    }
+    if (isProv) { // a live sighting confirmed this customer: the photo's code stays only if it was close
+      const keep = have.filter((d) => distance(d, descriptor) <= 0.45);
+      this.db.tx(() => {
+        this.save('customers', { ...c, sface: [...keep, descriptor].slice(-3) });
+        this.db.kvSet('face.provisional', provList.filter((x) => x !== id));
+        this.audit('customer.face_moved', id, { engine: 'sface', confirmed: true, photoKept: keep.length > 0 });
+      });
+      this.changed('customers');
+      return { moved: true, codes: Math.min(3, keep.length + 1), confirmed: true };
+    }
+    if (have.length >= 3) return { moved: false };
     if (have.length && Math.min(...have.map((d) => distance(d, descriptor))) > 0.45) return { moved: false }; // does not fit the codes already moved
     if (have.some((d) => distance(d, descriptor) < 0.15)) return { moved: false }; // nothing new
     this.save('customers', { ...c, sface: [...have, descriptor] });
@@ -400,6 +431,16 @@ class Service {
     this.audit('customer.face_remove', id);
     this.changed('customers');
     return { ok: true };
+  }
+  /** Who still waits to be moved to the phone engine (for the owner's list). */
+  faceMoveStatus() {
+    this.session.require('customer.view');
+    const prov = new Set(this.db.kvGet('face.provisional', []) || []);
+    const rows = this.db.all(`SELECT id, name, sface FROM customers WHERE deleted = 0 AND descriptors IS NOT NULL AND descriptors NOT IN ('null', '[]')`);
+    const none = (s) => !s || s === 'null' || s === '[]';
+    const waiting = rows.filter((r) => none(r.sface)).map((r) => ({ id: r.id, name: r.name || '' }));
+    const fromPhoto = rows.filter((r) => !none(r.sface) && prov.has(r.id)).map((r) => ({ id: r.id, name: r.name || '' }));
+    return { waiting, fromPhoto, total: rows.length };
   }
   deleteCustomer({ id }) {
     this.session.require('customer.delete');

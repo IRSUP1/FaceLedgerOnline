@@ -1754,6 +1754,7 @@
       // not set up yet: that is a setup task (the "Finish setup" line), not a banner
       else if (A.folder && S.backup.customers > 0 && Date.now() - lastAny > 7 * DAY) out.push(['warn', `${t('backup_reminder', { when: lastAny ? ago(lastAny) : t('never') })} <button data-backup-now>${t('backup_now')}</button>`]);
     }
+    if (vision && vision.kind === 'sface' && vision.classicFailed && facesWaiting() > 0) out.push(['warn', `${t('fm_banner', { n: digits(facesWaiting()) })} <button data-goto="recognition">${t('fm_see_who')}</button>`]);
     if (S.newUpdate) out.push(['info', `${t('update_title')} <button id="updNow">${t('update_now')}</button>`]);
     if (S.update) out.push(['info', `${t('update_ready', { v: S.update.version })} <button id="updBtn">${t('restart_update')}</button>`]);
     // one-time setup tasks: one small line, not a banner each (real problems above stay banners)
@@ -1989,12 +1990,50 @@
         onFaceTap,
       });
       setVisionMsg(t('models_loading'));
-      vision.init().then(async () => { setVisionMsg(''); await reloadFaces(); if (!homeCamOff() && (!S.app.locked || keepWatching())) vision.start(); })
+      vision.init().then(async () => { setVisionMsg(''); await reloadFaces(); if (!homeCamOff() && (!S.app.locked || keepWatching())) vision.start(); setTimeout(() => { migrateFromPhotos().catch(() => {}); }, 6000); })
         .catch((e) => { console.error(e); setVisionMsg(t('models_failed') + ': ' + e.message); });
     }
     applyCameras();
     if (vision.ready && !homeCamOff() && (!S.app.locked || keepWatching())) { reloadFaces(); vision.start(); }
   }
+  /**
+   * Customers saved with the classic face engine get a phone-engine code from their saved face photo
+   * (provisional: they stay known to the classic engine until a live sighting confirms it). Customers
+   * without a usable photo keep waiting to be recognised live. Nobody's face is ever removed.
+   */
+  async function migrateFromPhotos() {
+    if (!vision || vision.kind !== 'sface' || !vision.engine || S.faceMigrating) return;
+    const has = (a) => Array.isArray(a) && a.length;
+    const waiting = (vision.faces || []).filter((f) => !has(f.sface) && has(f.descriptors)).map((f) => f.id);
+    if (!waiting.length) return;
+    S.faceMigrating = true;
+    let moved = 0;
+    try {
+      for (let i = 0; i < waiting.length; i += 10) {
+        const ids = waiting.slice(i, i + 10).filter((id) => { const c = S.byId.get(id); return c && c.has_photo !== 0; });
+        if (!ids.length) continue;
+        let res = {};
+        try { res = await fl.call('svc.photos', { ids }); } catch (e) { continue; }
+        for (const id of ids) {
+          const ph = res[id] && res[id].photo; if (!ph) continue;
+          const img = new Image(); img.src = ph;
+          try { await img.decode(); } catch (e) { continue; }
+          let dets = [];
+          try { dets = await vision.engine.detect(img, { nativeWidth: 640, nativeScore: 0.7 }); } catch (e) { continue; }
+          const side = Math.min(img.naturalWidth, img.naturalHeight);
+          const best = dets.filter((d) => d.descriptor && d.box.width >= side * 0.3 && d.score >= 0.7).sort((a, b) => b.box.width * b.box.height - a.box.width * a.box.height)[0];
+          if (!best) continue;
+          const r = await fl.call('svc.moveFace', { id, descriptor: Array.from(best.descriptor), fromPhoto: true }).catch(() => null);
+          if (r && r.moved) moved++;
+        }
+      }
+    } finally { S.faceMigrating = false; }
+    window.__flFaceMigrate = { tried: waiting.length, moved }; // (tests)
+    if (moved) await reloadFaces();
+    renderBanners();
+  }
+  /** How many customers can only be recognised by the classic engine (the owner is told; see Recognition). */
+  const facesWaiting = () => (vision && vision.kind === 'sface' && vision.oldIndex ? vision.oldIndex.entries.filter((e) => !(vision.prov && vision.prov.has(e.id))).length : 0);
   function applyCameras() {
     if (hdOnce()) return; // saved; the cameras restart with the new setting
     const host = $('#camGrid');
@@ -7352,7 +7391,7 @@
 
   function setRecognition(body) {
     const r = S.app.local.recognition;
-    body.innerHTML = `<h2>${t('set_recognition')}</h2><form class="form" id="recForm">
+    body.innerHTML = `<h2>${t('set_recognition')}</h2><div id="fmBox"></div><form class="form" id="recForm">
       <label>${t('rec_threshold')}: <span id="thv"></span><input type="range" name="threshold" min="0.35" max="0.65" step="0.01" value="${r.threshold}">
         <div style="display:flex;justify-content:space-between"><small>${t('rec_strict')}</small><small>${t('rec_loose')}</small></div><small class="muted" style="font-weight:400">${t('rec_threshold_hint')}</small></label>
       <label>${t('rec_mode')}<select name="mode"><option value="fast">${t('rec_fast')}</option><option value="accurate">${t('rec_accurate')}</option></select></label>
@@ -7369,6 +7408,7 @@
       ${can('settings.manage') ? `<label>${t('quick_baki_stale_label')}<input name="qbstale" type="number" min="0" max="365" value="${esc(String((S.settings.counter || {}).quickBakiStaleDays == null ? 7 : (S.settings.counter || {}).quickBakiStaleDays))}" placeholder="7"></label>` : ''}
       ${can('settings.manage') && !(S.bio && S.bio.supported) ? `<label>${t('idle_lock')}<input name="idle" type="number" min="0" max="240" value="${S.app.local.idleLockMin || 0}"></label>` : ''}
       <div><button class="primary">${t('save')}</button></div></form>`;
+    faceMoveBox($('#fmBox'));
     const f = $('#recForm');
     f.mode.value = r.mode;
     const thv = () => { $('#thv').textContent = digits((+f.threshold.value).toFixed(2)); };
@@ -7386,6 +7426,21 @@
       }
       await saveLocal(patch);
     };
+  }
+
+  /** Customers saved with the old face engine: who is still being moved to the phone engine. */
+  async function faceMoveBox(host) {
+    if (!host || !NATIVE || !vision || vision.kind !== 'sface') return;
+    let st;
+    try { st = await fl.call('svc.faceMoveStatus'); } catch (e) { return; }
+    if (!st.waiting.length && !st.fromPhoto.length) return;
+    const failed = !!vision.classicFailed;
+    const row = (c) => `<div class="fm-row"><span>${esc(c.name || t('quick_baki'))}</span>${can('customer.face') ? `<button type="button" class="ghost sm" data-fmface="${esc(c.id)}">${t('add_face')}</button>` : ''}</div>`;
+    host.innerHTML = `<div class="fm-box${failed && st.waiting.length ? ' bad' : ''}"><b>${t('fm_title')}</b>
+      <p>${st.waiting.length ? t(failed ? 'fm_waiting_failed' : 'fm_waiting', { n: digits(st.waiting.length) }) : ''} ${st.fromPhoto.length ? t('fm_from_photo', { n: digits(st.fromPhoto.length) }) : ''}</p>
+      ${st.waiting.length ? `<details${failed ? ' open' : ''}><summary>${t('fm_see_who')}</summary>${st.waiting.map(row).join('')}</details>` : ''}</div>`;
+    $$('[data-fmface]', host).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.fmface); if (c) addFaceDialog(c); }));
+    window.__flFaceMove = { waiting: st.waiting.length, fromPhoto: st.fromPhoto.length, failed }; // (tests)
   }
 
   /** Settings > Privacy & data > Fingerprint unlock (only on a phone with a fingerprint saved). */

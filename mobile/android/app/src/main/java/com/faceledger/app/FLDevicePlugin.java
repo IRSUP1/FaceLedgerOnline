@@ -201,6 +201,45 @@ public class FLDevicePlugin extends Plugin {
         }).show());
     }
 
+    /**
+     * English (Latin) words in a picture the page already has (JPEG, base64), read with ML Kit's bundled
+     * Latin model on the phone (nothing leaves it). Resolves { lines: [{ text, conf, x, y, w, h }] } in the
+     * picture's own pixels, the same as captureStill's lines.
+     */
+    @PluginMethod
+    public void readText(PluginCall call) {
+        final String b64 = call.getString("jpeg", "");
+        new Thread(() -> {
+            android.graphics.Bitmap bmp = null;
+            com.google.mlkit.vision.text.TextRecognizer rec = null;
+            try {
+                String data = b64.startsWith("data:") ? b64.substring(b64.indexOf(',') + 1) : b64;
+                byte[] jpg = android.util.Base64.decode(data, android.util.Base64.DEFAULT);
+                bmp = android.graphics.BitmapFactory.decodeByteArray(jpg, 0, jpg.length);
+                if (bmp == null) { call.reject("bad picture"); return; }
+                rec = com.google.mlkit.vision.text.TextRecognition.getClient(new com.google.mlkit.vision.text.latin.TextRecognizerOptions.Builder().build());
+                com.google.mlkit.vision.text.Text text = com.google.android.gms.tasks.Tasks.await(rec.process(com.google.mlkit.vision.common.InputImage.fromBitmap(bmp, 0)));
+                com.getcapacitor.JSArray lines = new com.getcapacitor.JSArray();
+                for (com.google.mlkit.vision.text.Text.TextBlock bl : text.getTextBlocks()) for (com.google.mlkit.vision.text.Text.Line ln : bl.getLines()) {
+                    android.graphics.Rect r = ln.getBoundingBox(); if (r == null) continue;
+                    JSObject o = new JSObject();
+                    o.put("text", ln.getText());
+                    o.put("conf", Math.round(ln.getConfidence() * 100));
+                    o.put("x", r.left); o.put("y", r.top); o.put("w", r.width()); o.put("h", r.height());
+                    lines.put(o);
+                }
+                JSObject out = new JSObject();
+                out.put("lines", lines);
+                call.resolve(out);
+            } catch (Throwable e) {
+                call.reject(String.valueOf(e.getMessage()));
+            } finally {
+                if (rec != null) rec.close();
+                if (bmp != null) bmp.recycle();
+            }
+        }, "fl-read").start();
+    }
+
     /** The installed build number (Android versionCode) and whether this app may install updates. */
     @PluginMethod
     public void appBuild(PluginCall call) {

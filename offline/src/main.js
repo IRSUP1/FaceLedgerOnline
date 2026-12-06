@@ -123,7 +123,8 @@ const ready = (async () => {
     });
     if (!got) throw Object.assign(new Error('FaceLedger is already open in another tab or window. Close it there, then reload this page.'), { code: 'other_tab' });
   }
-  const wasm = Uint8Array.from(atob(window.FL_SQL_WASM), (c) => c.charCodeAt(0));
+  // the database engine: a file next to the page (its reading started as the page opened)
+  const wasm = new Uint8Array(await window.FLAssets.bytes('wasm/sql-wasm.wasm'));
   SQL = await initSqlJs({ wasmBinary: wasm });
   store = await idb();
   // if the owner turned on at-rest encryption, unlock before anything is read into memory
@@ -491,6 +492,7 @@ function platformHandlers() {
     // Android app: the window and WebView behind the page in the app's own background colour (never black)
     // Scan product: a high-resolution still + ML Kit Latin reading, on the phone (null where there is no native camera)
     'device.captureStill': (opts) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'captureStill', opts || {}) : null; },
+    'device.readText': (opts) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'readText', opts || {}) : null; },
     'device.setBackground': ({ color }) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'setBackground', { color: String(color || '#F5F5F5') }).then(() => true) : false; },
     'device.status': () => bg.status(),
     'device.openSettings': ({ what }) => bg.openSettings(String(what || 'app')),

@@ -27,6 +27,8 @@ const serverOrigin = new URL(config.serverUrl).origin;
 if (!TEST_CONFIG && !/^https:\/\//.test(config.serverUrl)) throw new Error('online.config.json: serverUrl must be https');
 if (Buffer.from(String(config.licencePublicKey || ''), 'base64').length !== 32) throw new Error('licencePublicKey must be a base64 32-byte Ed25519 public key');
 const OUT_NAME = TEST_CONFIG ? 'FaceLedgerOnline-test.htm' : 'FaceLedgerOnline.htm';
+// the big files go next to the page (read when their feature is first used), not inside it
+const ASSETS = path.join(OUT, TEST_CONFIG ? 'assets-test' : 'assets');
 const read = (p) => fs.readFileSync(p, 'utf8');
 const JavaScriptObfuscator = require('javascript-obfuscator');
 
@@ -73,24 +75,39 @@ async function bundle(entry, globalName) {
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
 
-  // ---------- shop app (single file) ----------
+  // ---------- the app's files: the page (code + styles) and its assets ----------
   const fa = path.join(NM, '@vladmandic', 'face-api');
-  const models = {};
+  fs.rmSync(ASSETS, { recursive: true, force: true });
+  const put = (rel, src, data) => { const to = path.join(ASSETS, rel); fs.mkdirSync(path.dirname(to), { recursive: true }); if (data != null) fs.writeFileSync(to, data); else fs.copyFileSync(src, to); };
+  // the classic face engine (moves customers saved before the phone engine; see vision.js)
   for (const name of ['tiny_face_detector', 'face_landmark_68', 'face_recognition']) {
-    models[name] = { manifest: JSON.parse(read(path.join(fa, 'model', `${name}_model-weights_manifest.json`))), bin: b64(path.join(fa, 'model', `${name}_model.bin`)) };
+    // (already 8-bit: one byte per weight)
+    put(`models/face/${name}.json`, null, JSON.stringify(JSON.parse(read(path.join(fa, 'model', `${name}_model-weights_manifest.json`)))));
+    put(`models/face/${name}.bin`, path.join(fa, 'model', `${name}_model.bin`));
   }
+  put('lib/face-api.js', path.join(fa, 'dist', 'face-api.js'));
+  put('models/product-net.bin', path.join(__dirname, 'models', 'product-net.bin'));
+  put('wasm/sql-wasm.wasm', path.join(NM, 'sql.js', 'dist', 'sql-wasm.wasm'));
+  for (const f of ['tfjs-backend-wasm.wasm', 'tfjs-backend-wasm-simd.wasm']) put('wasm/' + f, path.join(NM, '@tensorflow', 'tfjs-backend-wasm', 'dist', f));
+  // reading packs: Tesseract for Bangla only (English is read by Google's ML Kit on the phone). Test builds
+  // also carry English, because the test browser has no ML Kit.
+  for (const f of ['tesseract-core-simd-lstm.js', 'tesseract-core-simd-lstm.wasm']) put('ocr/' + f, path.join(NM, 'tesseract.js-core', f));
+  put('ocr/ben.traineddata.gz', path.join(NM, '@tesseract.js-data', 'ben', '4.0.0_best_int', 'ben.traineddata.gz'));
+  if (TEST_CONFIG) put('ocr/eng.traineddata.gz', path.join(NM, '@tesseract.js-data', 'eng', '4.0.0_best_int', 'eng.traineddata.gz'));
+  for (const f of fs.readdirSync(path.join(__dirname, 'fonts'))) put('fonts/' + f, path.join(__dirname, 'fonts', f));
+  const manifest = { faceClassic: true, productNet: true, ocr: { core: true, ben: true, eng: !!TEST_CONFIG } };
   const engine = scramble(await bundle(path.join(__dirname, 'src', 'main.js')));
   // Fonts travel inside the file (the app is offline): Inter for Latin text, Noto Sans Bengali for Bangla.
   // Inter is listed first in font-family; Bangla letters (and the ৳ sign) fall through to Noto.
   const FONTS = path.join(__dirname, 'fonts');
-  const face = (family, file, weight, range) => `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};font-display:swap;src:url(data:font/woff2;base64,${b64(path.join(FONTS, file))}) format('woff2');unicode-range:${range}}`;
+  const face = (family, file, weight, range) => { if (!fs.existsSync(path.join(FONTS, file))) throw new Error('font missing: ' + file); return `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};font-display:swap;src:url(assets/fonts/${file}) format('woff2');unicode-range:${range}}`; };
   const fontCss = [400, 500, 600, 700].map((w) => [
     face('Inter', `inter-latin-${w}-normal.woff2`, w, 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD'),
     face('Noto Sans Bengali', `noto-sans-bengali-bengali-${w}-normal.woff2`, w, 'U+0951-0952,U+0964-0965,U+0980-09FE,U+1CD0,U+1CD2,U+1CD5-1CD6,U+1CD8,U+1CE1,U+1CEA,U+1CED,U+1CF2,U+1CF5-1CF7,U+200C-200D,U+20B9,U+25CC,U+A8F1'),
   ].join('\n')).join('\n');
   const css = fontCss + '\n' + read(path.join(DESK, 'renderer', 'styles.css'));
   // the only internet address the page may talk to is the licence server (login, licence check-in, update check)
-  const csp = `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src 'self' data:; media-src blob: mediastream:; connect-src 'self' data: blob: http://127.0.0.1:47321 ${serverOrigin}; frame-src 'self' data: blob: about:; worker-src blob:; base-uri 'none'`;
+  const csp = `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src 'self' data:${TEST_CONFIG ? ' file:' : ''}; media-src blob: mediastream:; connect-src 'self' data: blob:${TEST_CONFIG ? ' file:' : ''} http://127.0.0.1:47321 ${serverOrigin}; frame-src 'self' data: blob: about:; worker-src blob:; base-uri 'none'`;
   const app = [
     '<!DOCTYPE html>',
     '<html lang="bn">',
@@ -106,23 +123,12 @@ async function main() {
     '<div id="toasts"></div>',
     '<dialog id="dlg"><form id="dlgForm" method="dialog"></form></dialog>',
     '<datalist id="productList"></datalist>',
-    `<script>window.FL_VERSION = ${JSON.stringify(pkg.version)};</script>`,
-    script(`window.FL_SQL_WASM = "${b64(path.join(NM, 'sql.js', 'dist', 'sql-wasm.wasm'))}";`),
-    script(`window.FL_EMBEDDED_MODELS = ${JSON.stringify(models)};`),
-    // CPU face engine for the Android app: unlike the GPU engine it keeps working with the app in the
-    // background / screen off (Android's web view only runs GPU work while it is on screen)
-    script(`window.FL_TF_WASM = ${JSON.stringify({ plain: b64(path.join(NM, '@tensorflow', 'tfjs-backend-wasm', 'dist', 'tfjs-backend-wasm.wasm')), simd: b64(path.join(NM, '@tensorflow', 'tfjs-backend-wasm', 'dist', 'tfjs-backend-wasm-simd.wasm')) })};`),
-    // the product camera's picture network (tells packaged goods apart without a barcode): runs on the device
-    script(`window.FL_PRODUCT_NET = "${b64(path.join(__dirname, 'models', 'product-net.bin'))}";`),
-    // id: the Android app also starts this library in a background worker (smooth video while recognising)
-    script(read(path.join(fa, 'dist', 'face-api.js'))).replace('<script>', '<script id="fl-faceapi">'),
+    `<script>window.FL_VERSION = ${JSON.stringify(pkg.version)};window.FL_ASSETS = ${JSON.stringify(manifest)};</script>`,
+    // the asset reader first, and the database engine's file starts loading at once (needed to open the books)
+    script(await minify(read(path.join(DESK, 'renderer', 'assets.js')))),
+    script('FLAssets.bytes("wasm/sql-wasm.wasm").catch(function(){});'),
     // barcode reading on the camera picture, for phones without Google's scanner (works offline)
     script(read(path.join(NM, '@zxing', 'library', 'umd', 'index.min.js'))),
-    // reading the words on a pack (Scan product): Tesseract's engine + its English and Bangla models, run on the
-    // device in a worker. Kept as inert data here (not run at start-up), read only when a scan starts.
-    `<script type="text/plain" id="fl-ocr-core">${read(path.join(NM, 'tesseract.js-core', 'tesseract-core-simd-lstm.wasm.js')).replace(/<\/script/gi, '<\\/script')}</script>`,
-    `<script type="application/octet-stream" id="fl-ocr-eng">${b64(path.join(NM, '@tesseract.js-data', 'eng', '4.0.0_best_int', 'eng.traineddata.gz'))}</script>`,
-    `<script type="application/octet-stream" id="fl-ocr-ben">${b64(path.join(NM, '@tesseract.js-data', 'ben', '4.0.0_best_int', 'ben.traineddata.gz'))}</script>`,
     ...(await Promise.all(['money.js', 'matcher.js', 'phone.js', 'productmatch.js', 'productscan.js', 'textmatch.js', 'starter.js'].map(async (f) => script(await minify(read(path.join(DESK, 'shared', f))))))),
     script(engine),
     ...(await Promise.all(['i18n.js', 'vision.js', 'producteye.js', 'packreader.js', 'receipt.js', 'app.js'].map(async (f) => script(await minify(read(path.join(DESK, 'renderer', f)).replace('__WA_LOGO_DATA__', waLogoData())))))),

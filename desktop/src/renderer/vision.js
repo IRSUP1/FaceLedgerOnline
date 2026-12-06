@@ -34,16 +34,18 @@
 
   class MainEngine {
     async init() {
+      // the face library and its models are separate files of the app, read only when this engine starts
+      const embedded = root.FLAssets && root.FLAssets.has('faceClassic') ? await root.FLAssets.faceModels() : root.FL_EMBEDDED_MODELS;
+      if (typeof faceapi === 'undefined' && root.FLAssets) await root.FLAssets.script('lib/face-api.js');
       const tf = faceapi.tf;
       try { await tf.setBackend('webgl'); } catch (e) { /* falls back to cpu */ }
       await tf.ready();
-      const embedded = root.FL_EMBEDDED_MODELS; // single-file build: models are inside the page
       if (embedded) {
         const load = async (net, name) => {
           const m = embedded[name];
-          const bin = Uint8Array.from(atob(m.bin), (c) => c.charCodeAt(0));
+          const bin = typeof m.bin === 'string' ? Uint8Array.from(atob(m.bin), (c) => c.charCodeAt(0)) : new Uint8Array(m.bin);
           const specs = m.manifest.reduce((all, g) => all.concat(g.weights), []);
-          await net.loadFromWeightMap(faceapi.tf.io.decodeWeights(bin.buffer, specs));
+          await net.loadFromWeightMap(faceapi.tf.io.decodeWeights(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.byteLength), specs));
         };
         await load(faceapi.nets.tinyFaceDetector, 'tiny_face_detector');
         await load(faceapi.nets.faceLandmark68Net, 'face_landmark_68');
@@ -88,7 +90,7 @@
       var t = faceapi.tf.browser.fromPixels(ctx.getImageData(0, 0, canvas.width, canvas.height));
       try { return plain(await faceapi.detectAllFaces(t, opts(spec)).withFaceLandmarks().withFaceDescriptors()); } finally { t.dispose(); }
     }
-    async function load(net, m){ var bin = Uint8Array.from(atob(m.bin), function(c){ return c.charCodeAt(0); });
+    async function load(net, m){ var bin = typeof m.bin === 'string' ? Uint8Array.from(atob(m.bin), function(c){ return c.charCodeAt(0); }) : new Uint8Array(m.bin);
       var specs = m.manifest.reduce(function(all, g){ return all.concat(g.weights); }, []);
       await net.loadFromWeightMap(faceapi.tf.io.decodeWeights(bin.buffer, specs)); }
     self.onmessage = async function(e){
@@ -97,7 +99,7 @@
         if (m.type === 'init') {
           var tf = faceapi.tf, backend = 'cpu';
           if (m.wasm && tf.setWasmPaths) {
-            var simd = 'data:application/wasm;base64,' + m.wasm.simd, pl = 'data:application/wasm;base64,' + m.wasm.plain;
+            var simd = m.wasm.simd, pl = m.wasm.plain; // blob: addresses of the app's own files
             tf.setWasmPaths({ 'tfjs-backend-wasm.wasm': pl, 'tfjs-backend-wasm-simd.wasm': simd, 'tfjs-backend-wasm-threaded-simd.wasm': simd });
             try { if (await tf.setBackend('wasm')) backend = 'wasm'; } catch (x) {}
           }
@@ -119,10 +121,11 @@
 
   class WorkerEngine {
     async init() {
-      const src = document.getElementById('fl-faceapi');
-      const models = root.FL_EMBEDDED_MODELS;
-      if (!src || !models || typeof OffscreenCanvas === 'undefined') throw new Error('worker engine not available');
-      const url = URL.createObjectURL(new Blob([src.textContent, '\n;', WORKER_MAIN], { type: 'text/javascript' }));
+      const A = root.FLAssets;
+      if (!A || !A.has('faceClassic') || typeof OffscreenCanvas === 'undefined') throw new Error('worker engine not available');
+      // read from the app's files only now: the library (it carries TensorFlow.js), the models, its WebAssembly
+      const [src, models, wasm] = await Promise.all([A.text('lib/face-api.js'), A.faceModels(), A.tfWasm().catch(() => null)]);
+      const url = URL.createObjectURL(new Blob([src, '\n;', WORKER_MAIN], { type: 'text/javascript' }));
       this.w = new Worker(url);
       this.pending = new Map(); this.seq = 0;
       const ready = new Promise((resolve, reject) => {
@@ -134,7 +137,7 @@
         };
         this.w.onerror = (e) => reject(new Error(e.message || 'face worker failed'));
       });
-      this.w.postMessage({ type: 'init', models, wasm: root.FL_TF_WASM || null });
+      this.w.postMessage({ type: 'init', models, wasm });
       await ready;
     }
     async detect(source, spec) {
@@ -572,7 +575,10 @@
       const has = (a) => Array.isArray(a) && a.length;
       if (this.kind === 'sface') {
         this.index = FaceIndex.from(this.faces.filter((f) => has(f.sface)).map((f) => ({ id: f.id, descriptors: f.sface })));
-        const waiting = this.faces.filter((f) => !has(f.sface) && has(f.descriptors));
+        // provisional: a phone-engine code made from the saved photo; still known to the classic engine
+        // until a live sighting confirms it (see confirmProv / maybeMove)
+        this.prov = new Set(this.faces.filter((f) => f.prov && has(f.sface)).map((f) => f.id));
+        const waiting = this.faces.filter((f) => (!has(f.sface) || f.prov) && has(f.descriptors));
         this.oldIndex = FaceIndex.from(waiting.map((f) => ({ id: f.id, descriptors: f.descriptors })));
         this.stats.toMove = waiting.length;
         if (waiting.length) this.classic(); // loads in the background
@@ -588,11 +594,26 @@
       const q = enrollmentQuality({ box: f.box, score: f.score, landmarks: f.landmarks, frameWidth: v.width, minSize: 70, minScore: 0.7 });
       if (!q.ok) return;
       this.index.add(mo.id, f.descriptor);
+      if (this.prov) this.prov.delete(mo.id);
       this.oldIndex.entries = this.oldIndex.entries.filter((e) => e.id !== mo.id);
       this.stats.moved = (this.stats.moved || 0) + 1;
       this.stats.toMove = Math.max(0, (this.stats.toMove || 1) - 1);
       this.o.onMove(mo.id, Array.from(f.descriptor));
       if (!this.oldIndex.entries.length) this.dropClassic();
+    }
+    /** A customer moved from their photo, now recognised for certain by the phone engine itself: confirmed. */
+    confirmProv(id, m, f, v) {
+      if (!this.prov || !this.prov.has(id) || !this.o.onMove || !f.descriptor || !(m.distance < 0.42) || !(m.second - m.distance >= 0.12)) return;
+      const q = enrollmentQuality({ box: f.box, score: f.score, landmarks: f.landmarks, frameWidth: v.width, minSize: 70, minScore: 0.7 });
+      if (!q.ok) return;
+      this.prov.delete(id);
+      if (this.oldIndex) {
+        this.oldIndex.entries = this.oldIndex.entries.filter((e) => e.id !== id);
+        this.stats.toMove = Math.max(0, (this.stats.toMove || 1) - 1);
+      }
+      this.stats.confirmed = (this.stats.confirmed || 0) + 1;
+      this.o.onMove(id, Array.from(f.descriptor));
+      if (this.oldIndex && !this.oldIndex.entries.length) this.dropClassic();
     }
     /** Everyone has moved to the phone engine: the classic engine is no longer needed (frees memory). */
     dropClassic() {
@@ -762,6 +783,7 @@
         let lab = labelOf(m);
         // the owner said "not this person" for a face like this one: do not put that name on it again
         if (lab !== 'unknown' && lab !== 'unsure' && this.isCorrected(lab, f.descriptor)) lab = 'unsure';
+        if (this.prov && this.prov.size && this.prov.has(lab)) this.confirmProv(lab, m, f, v);
         // the same face over the last few checks, averaged: steadier in poor light or at an angle
         const t = f.track;
         if (t && t.descs.length >= 2) {

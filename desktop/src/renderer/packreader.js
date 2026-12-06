@@ -2,7 +2,7 @@
  * Reading the words on a product pack, on the phone (Scan product).
  *
  * Tesseract (Apache 2.0) runs in a worker made from the page itself: its engine and the language models
- * (tessdata "best") are inert data in the page (#fl-ocr-core / -eng / -ben), so nothing is fetched and
+ * (tessdata "best") are files of the app (assets/ocr), read from the phone on the first scan; nothing is fetched and
  * nothing leaves the phone. Bangla and English are read in SEPARATE passes (never "eng+ben", which makes
  * the two scripts garble each other). On the phone app, English is read by ML Kit instead (native, see
  * StillCapture.java); the "eng" pass here is for when there is no native camera.
@@ -21,7 +21,7 @@
   const GLUE = `const api = {}; let TM;
 self.onmessage = async (e) => { const m = e.data; try {
   if (m.type === 'init') {
-    TM = await TesseractCore({});
+    TM = await TesseractCore({ wasmBinary: m.wasm });
     for (const [lang, gz] of m.langs) {
       const raw = new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
       TM.FS.writeFile('./' + lang + '.traineddata', raw);
@@ -45,18 +45,21 @@ self.onmessage = async (e) => { const m = e.data; try {
   const waiting = new Map();
   const PS = () => window.FLProductScan;
 
+  const A = () => window.FLAssets;
   function available() {
-    try { return !!(el('fl-ocr-core') && window.Worker && window.DecompressionStream && WebAssembly.validate(SIMD)); } catch (e) { return false; }
+    try { return !!(A() && A().has('ocr/core') && window.Worker && window.DecompressionStream && WebAssembly.validate(SIMD)); } catch (e) { return false; }
   }
-  const bytes = (id) => { const s = atob(el(id).textContent.trim()); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
 
   function start() {
     clearTimeout(idle);
     if (ready) return ready;
     if (!available()) return Promise.resolve(false);
-    ready = new Promise((resolve) => {
+    ready = new Promise(async (resolve) => {
       try {
-        const url = URL.createObjectURL(new Blob([el('fl-ocr-core').textContent, '\n', GLUE], { type: 'text/javascript' }));
+        // the reading engine and its Bangla model are read from the app's files only now (first scan)
+        const [core, wasm, ben, eng] = await Promise.all([A().text('ocr/tesseract-core-simd-lstm.js'), A().bytes('ocr/tesseract-core-simd-lstm.wasm'),
+          A().bytes('ocr/ben.traineddata.gz'), A().has('ocr/eng') ? A().bytes('ocr/eng.traineddata.gz') : null]);
+        const url = URL.createObjectURL(new Blob([core, '\n', GLUE], { type: 'text/javascript' }));
         worker = new Worker(url);
         URL.revokeObjectURL(url);
         worker.onmessage = (e) => {
@@ -67,9 +70,9 @@ self.onmessage = async (e) => { const m = e.data; try {
           if (m.type === 'text') w.ok(m.tsv); else w.no(new Error(m.error || 'read failed'));
         };
         worker.onerror = () => { resolve(false); stop(); };
-        const langs = [['ben', bytes('fl-ocr-ben')]];
-        if (el('fl-ocr-eng')) langs.push(['eng', bytes('fl-ocr-eng')]);
-        worker.postMessage({ type: 'init', langs });
+        const langs = [['ben', ben.slice(0)]];
+        if (eng) langs.push(['eng', eng.slice(0)]);
+        worker.postMessage({ type: 'init', langs, wasm: wasm.slice(0) });
       } catch (e) { resolve(false); }
     });
     return ready;
@@ -169,8 +172,25 @@ self.onmessage = async (e) => { const m = e.data; try {
     return r;
   }
 
+  /**
+   * English on the phone: Google's ML Kit (bundled in the app, on the phone) reads it; the app carries no
+   * English Tesseract model. Same line format, in the picture's pixels.
+   */
+  async function mlkitLines(src) {
+    const k = Math.min(1, 2400 / Math.max(src.width, src.height));
+    const c = document.createElement('canvas'); c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    const jpeg = c.toDataURL('image/jpeg', 0.92);
+    const r = window.fl && window.fl.call ? await window.fl.call('device.readText', { jpeg }) : null;
+    if (!r || !Array.isArray(r.lines)) throw new Error('reader unavailable');
+    const out = r.lines.map((l) => ({ text: l.text, conf: l.conf, x: l.x / k, y: l.y / k, w: l.w / k, h: l.h / k, src: 'mlkit' }));
+    out.all = out.slice();
+    return out;
+  }
+
   /** The lines of one script on a picture (canvas pixels), both polarities read, the clearer line kept. */
   async function lines(src, lang, opts = {}) {
+    if (lang === 'eng' && !(window.FLAssets && window.FLAssets.has('ocr/eng'))) return mlkitLines(src);
     const MAX = 4200, maxScale = MAX / Math.max(src.width, src.height);
     let textH = opts.textHeight;
     if (!(textH > 0)) { // not known (no Latin lines to go by): one quick look to measure the letters

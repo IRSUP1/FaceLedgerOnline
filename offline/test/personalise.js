@@ -39,6 +39,7 @@ function personalise(templatePath, outPath, { trialDays = 0, plan = 'pro' } = {}
   const end = html.lastIndexOf('</body>'); // the last one: the page's own code contains the text too
   if (end < 0) throw new Error('personalise: page end not found');
   fs.writeFileSync(outPath, html.slice(0, end) + auto + '\n' + html.slice(end));
+  fs.cpSync(path.join(__dirname, '..', 'dist', 'assets-test'), path.join(path.dirname(outPath), 'assets'), { recursive: true });
   return info;
 }
 module.exports = { personalise };

@@ -68,13 +68,13 @@ async function main() {
   fs.writeFileSync(cfg, JSON.stringify({ serverUrl: srv.url, licencePublicKey: srv.publicKey }));
   execFileSync(process.execPath, [path.join(__dirname, '..', 'build.js')], { stdio: 'inherit', env: { ...process.env, FL_ONLINE_TEST_CONFIG: cfg } });
   const APP = path.join(TMP, 'FaceLedgerOnline.htm');
-  fs.copyFileSync(path.join(__dirname, '..', 'dist', 'FaceLedgerOnline-test.htm'), APP);
+  fs.copyFileSync(path.join(__dirname, '..', 'dist', 'FaceLedgerOnline-test.htm'), APP); fs.cpSync(path.join(__dirname, '..', 'dist', 'assets-test'), path.join(path.dirname(APP), 'assets'), { recursive: true });
   const html = fs.readFileSync(APP, 'utf8');
-  must(/window\.FL_PRODUCT_NET = "/.test(html), 'the picture network travels inside the page');
-  must(/connect-src 'self' data: blob: http:\/\/127\.0\.0\.1:47321 http:\/\/127\.0\.0\.1:\d+;/.test(html), 'the page may still talk to the licence server only');
+  must(!/FL_PRODUCT_NET/.test(html) && fs.statSync(path.join(TMP, 'assets', 'models', 'product-net.bin')).size > 5e6, 'the picture network is a file of the app (not inside the page), read on first use');
+  must(/connect-src 'self' data: blob: file: http:\/\/127\.0\.0\.1:47321 http:\/\/127\.0\.0\.1:\d+;/.test(html), 'the page may still talk to the licence server only (file: in test builds: the page is opened from disk)');
 
   const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome',
-    args: ['--no-sandbox', '--enable-unsafe-swiftshader', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+    args: ['--no-sandbox', '--allow-file-access-from-files', '--enable-unsafe-swiftshader', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, permissions: ['camera'],
     userAgent: 'Mozilla/5.0 (Linux; Android 13; SM-A145F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36' });
   await ctx.addInitScript(PACKS);

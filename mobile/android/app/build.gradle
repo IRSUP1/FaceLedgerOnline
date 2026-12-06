@@ -31,7 +31,10 @@ android {
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // phones: 64- and 32-bit ARM. The x86_64 test emulator's copy (24 MB) only in the test build
         // (gradle -PflEmulator), so the shop APK stays small.
-        ndk { abiFilters(*(project.hasProperty('flEmulator') ? ['x86_64'] : ['arm64-v8a', 'armeabi-v7a'])) }
+        // ONE universal APK for 64- and 32-bit ARM phones (no other ABIs). -PflEmulator adds x86_64 for a test emulator only.
+        ndk { abiFilters(*(project.hasProperty('flEmulator') ? ['arm64-v8a', 'armeabi-v7a', 'x86_64'] : ['arm64-v8a', 'armeabi-v7a'])) }
+        // the face engine (YuNet + SFace) on a small OpenCV: mobile/native (CMakeLists.txt, build-opencv.sh)
+        externalNativeBuild { cmake { arguments "-DANDROID_STL=c++_static", "-DANDROID_PLATFORM=android-22" } }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -49,6 +52,13 @@ android {
             }
         }
     }
+    // the NDK that built the small OpenCV must build libflface.so too (link-time optimisation)
+    ndkVersion System.getenv('FL_NDK_VERSION') ?: '27.2.12479018'
+    externalNativeBuild { cmake { path file('../../native/CMakeLists.txt'); version '3.22.1' } }
+    packagingOptions {
+        // no extra C++ library: every native part links it in (or brings its own)
+        jniLibs { excludes += ['**/libc++_shared.so'] }
+    }
     buildTypes {
         debug {
             // developer / emulator builds only (Android's own per-machine debug key); never handed to shops
@@ -56,7 +66,9 @@ android {
         }
         release {
             signingConfig signingConfigs.release
-            minifyEnabled false
+            // R8: unused Java/Kotlin code and resources out (keep rules: proguard-rules.pro + each library's own)
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
@@ -86,7 +98,6 @@ dependencies {
     implementation project(':capacitor-android')
     // Wi-Fi / IP cameras over RTSP (Imou, Hikvision, Tapo, Reolink, ...): hardware decoding via ExoPlayer
     // on-phone face engine: YuNet (finding faces) + SFace (face codes), see FaceEngine.java
-    implementation "org.opencv:opencv:4.10.0"
     implementation "androidx.media3:media3-exoplayer:1.4.1"
     implementation "androidx.media3:media3-exoplayer-rtsp:1.4.1"
     // the phone's own camera, readable with the app in the background (CameraX)

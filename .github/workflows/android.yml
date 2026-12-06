@@ -80,6 +80,25 @@ jobs:
       - name: Tests (stand-in licence server)
         run: node --disable-warning=ExperimentalWarning --test desktop/test/online.test.js desktop/test/productcam.test.js
 
+      # the face engine's small OpenCV (core, imgproc, dnn) for 64- and 32-bit ARM: built once per
+      # OpenCV/NDK/script version (about an hour), then reused from the cache
+      - name: NDK
+        run: |
+          echo "FL_NDK_VERSION=$(basename "$ANDROID_NDK_LATEST_HOME")" >> "$GITHUB_ENV"
+          echo "NDK=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" > /dev/null
+
+      - name: Small OpenCV (cache)
+        id: cvcache
+        uses: actions/cache@v4
+        with:
+          path: mobile/native/opencv-slim
+          key: opencv-slim-4.10.0-${{ env.FL_NDK_VERSION }}-${{ hashFiles('mobile/native/build-opencv.sh') }}
+
+      - name: Small OpenCV (build)
+        if: steps.cvcache.outputs.cache-hit != 'true'
+        run: bash mobile/native/build-opencv.sh
+
       - name: Build the page and the Android project
         run: |
           cd mobile
@@ -105,6 +124,19 @@ jobs:
           "$BT/apksigner" verify --print-certs "$APK_NAME" | grep -i 'SHA-256'
           # Google sign-in (Drive backup) is registered to this exact certificate: any other key fails the build
           "$BT/apksigner" verify --print-certs "$APK_NAME" | grep -qi 'SHA-1 digest: ef98bc27e1cac3013e0f2d9e898b0c157ac40637' || { echo "::error::APK is not signed with the FaceLedger release key (SHA-1 EF:98:BC:27:...:06:37)"; exit 1; }
+
+      # one universal APK: both ARM ABIs, nothing else; no unused native library; the page is small
+      - name: Check the APK contents
+        run: |
+          unzip -l "$APK_NAME" | awk '{print $1, $4}' | grep -E ' lib/' | sort -k2
+          ABIS=$(unzip -l "$APK_NAME" | awk '{print $4}' | grep '^lib/' | cut -d/ -f2 | sort -u | tr '\n' ' ')
+          echo "ABIs: $ABIS"
+          [ "$ABIS" = "arm64-v8a armeabi-v7a " ] || { echo "::error::the APK must hold exactly arm64-v8a and armeabi-v7a"; exit 1; }
+          for a in arm64-v8a armeabi-v7a; do unzip -l "$APK_NAME" | grep -q "lib/$a/libflface.so" || { echo "::error::libflface.so missing for $a"; exit 1; }; done
+          if unzip -l "$APK_NAME" | grep -qE 'libopencv_java4|libc\+\+_shared|eng\.traineddata'; then echo "::error::an old library or the English OCR model is still in the APK"; exit 1; fi
+          PAGE=$(unzip -l "$APK_NAME" | awk '$4=="assets/public/index.html"{print $1}')
+          echo "index.html: $PAGE bytes"; [ "$PAGE" -lt 3000000 ] || { echo "::error::index.html is over 3 MB"; exit 1; }
+          ls -l "$APK_NAME"
 
       - name: Remove the keystore copy
         if: always()

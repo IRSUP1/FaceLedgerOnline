@@ -101,7 +101,7 @@
       parse(m.net);
       var tried = [];
       if (m.wasm && tf.setWasmPaths) {
-        var simd = 'data:application/wasm;base64,' + m.wasm.simd, pl = 'data:application/wasm;base64,' + m.wasm.plain;
+        var simd = m.wasm.simd, pl = m.wasm.plain; // blob: addresses of the app's own files
         tf.setWasmPaths({ 'tfjs-backend-wasm.wasm': pl, 'tfjs-backend-wasm-simd.wasm': simd, 'tfjs-backend-wasm-threaded-simd.wasm': simd });
       }
       async function use(name) {
@@ -147,27 +147,26 @@
       } catch (err) { self.postMessage({ type: m.type === 'init' ? 'failed' : 'result', id: m.id, error: String(err && err.message || err) }); }
     };`;
 
-  function bytesOf(b64) {
-    const bin = atob(b64), out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  }
 
   class ProductEye {
     constructor() { this.w = null; this.ready = null; this.matcher = null; this.backend = ''; this.ms = 0; this.pending = new Map(); this.seq = 0; this.idle = null; }
     /** Can this device run the product camera at all? */
     available() {
-      return !!(root.FL_PRODUCT_NET && root.FLProductMatch && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
-        && typeof createImageBitmap === 'function' && typeof document !== 'undefined' && document.getElementById('fl-faceapi'));
+      return !!(root.FLAssets && root.FLAssets.has('productNet') && root.FLProductMatch && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
+        && typeof createImageBitmap === 'function' && typeof document !== 'undefined');
     }
     /** Start the network (once). Resolves when it has passed its test; rejects when no engine can run it. */
     start() {
       this.touch();
       if (this.ready) return this.ready;
-      this.ready = new Promise((resolve, reject) => {
+      this.ready = new Promise(async (resolve, reject) => {
         if (!this.available()) return reject(new Error('product camera not available'));
-        const src = document.getElementById('fl-faceapi');
-        const url = URL.createObjectURL(new Blob([src.textContent, '\n;', WORKER_MAIN], { type: 'text/javascript' }));
+        const A = root.FLAssets;
+        // the network and the library that runs it are read from the app's files only now (first use)
+        let src, net, wasm;
+        try { [src, net, wasm] = await Promise.all([A.text('lib/face-api.js'), A.bytes('models/product-net.bin'), A.tfWasm().catch(() => null)]); }
+        catch (e) { reject(e); return; }
+        const url = URL.createObjectURL(new Blob([src, '\n;', WORKER_MAIN], { type: 'text/javascript' }));
         const w = new Worker(url);
         this.w = w;
         w.onmessage = (e) => {
@@ -184,8 +183,8 @@
           }
         };
         w.onerror = (e) => { this.stop(); reject(new Error(e.message || 'product worker failed')); };
-        const net = bytesOf(root.FL_PRODUCT_NET).buffer;
-        w.postMessage({ type: 'init', net, wasm: root.FL_TF_WASM || null, only: root.__flProductBackend || null }, [net]);
+        const buf = net.slice(0);
+        w.postMessage({ type: 'init', net: buf, wasm, only: root.__flProductBackend || null }, [buf]);
       });
       this.ready.catch(() => { this.ready = null; });
       return this.ready;

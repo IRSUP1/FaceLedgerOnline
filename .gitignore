@@ -16,3 +16,8 @@ offline/test/out/
 offline/test/videos/
 **/test/out/
 mobile/android/app/src/main/assets/faces/
+mobile/native/opencv-slim/
+mobile/native/.build-*
+mobile/native/.opencv-*
+offline/dist/assets/
+offline/dist/assets-test/
