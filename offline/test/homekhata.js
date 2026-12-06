@@ -57,12 +57,12 @@ async function main() {
   must(nav.join(' | ') === 'counter:Home | khata:Khata | sell:Sell | reports:Reports | settings:More', 'Home | Khata | Sell | Reports | More: ' + nav.join(' | '));
   must(await p.$('#nav .sellfab[data-sell]'), 'the centre Sell is a button, not a tab');
 
-  step('Home: today summary, three tiles, actions, entries, collapsed camera');
+  step('Home: today summary with Cash / Baki pills, the two big buttons, entries, collapsed camera');
   must(/120/.test(await p.textContent('.ts-hero')) && /1 sales/.test(await p.textContent('.ts-hero')), 'Today’s sales ৳240 · 1 sales');
-  const tiles = await p.$$eval('.ts-tile', (ts) => ts.map((t) => t.querySelector('span').textContent + '=' + t.querySelector('b').textContent));
-  must(tiles.join() === 'Cash in=৳120,Baki given=৳0,Collected=৳0', 'three tiles: Cash in / Baki given / Collected — ' + tiles.join(' '));
-  must(!(await p.$('#homeSell')) && !!(await p.$('#homeReceive')) && !!(await p.$('#nav .sellfab[data-sell]')), 'Receive baki action (New sale lives in the centre Sell FAB)');
-  must((await p.$$eval('#todayTx .txr', (r) => r.length)) === 1 && !!(await p.$('#todayTx .txtag.cash')), 'Today’s entries shows the cash sale, tagged Cash');
+  const tiles = await p.$$eval('.ts-pill', (ts) => ts.map((t) => t.textContent.trim()));
+  must(tiles.join() === 'Cash ৳120,Baki ৳0', 'pills: ' + tiles.join(' | '));
+  must(!!(await p.$('#homeSell')) && !!(await p.$('#homeReceive')) && !!(await p.$('#nav .sellfab[data-sell]')), 'the two big buttons (Write a sale, Receive baki) and the centre + still');
+  must((await p.$$eval('#todayTx .txr', (r) => r.length)) === 1 && !!(await p.$('#todayTx .txr-amt.k-cash')), 'Today’s entries shows the cash sale, in green');
   must(await p.$eval('#camDrawer', (e) => !e.classList.contains('on')) && /Camera is off/.test(await p.textContent('#cdTitle')), 'the camera starts off, with the "Camera is off" drawer closed');
   await fits('Home', '.home *');
   await shot('hk-01-home');
@@ -71,7 +71,7 @@ async function main() {
   await p.click('#cdSwitch');
   await p.waitForFunction(() => { const e = document.querySelector('#camDrawer'); return e && e.classList.contains('on'); }, null, { timeout: 8000 });
   must(await p.evaluate(() => localStorage.getItem('fl.homeCam') === 'on'), 'turning it on is saved per device');
-  must(/Camera on/.test(await p.textContent('#cdTitle')) && await p.$eval('#cdSwitch', (e) => e.getAttribute('aria-checked') === 'true'), 'the drawer shows "Camera on" with the switch on');
+  must(/Camera on/.test(await p.textContent('#cdTitle')) && await p.$eval('#cdSwitch', (e) => e.getAttribute('aria-pressed') === 'true' && /Turn off/.test(e.textContent)), 'the bar shows "Camera on" and its button now says "Turn off"');
   await p.click('#cdFoot');
   await p.waitForFunction(() => !document.querySelector('#camDrawer').classList.contains('on'));
   must(await p.evaluate(() => localStorage.getItem('fl.homeCam') === 'off'), 'and turning it off again is saved');
@@ -81,12 +81,12 @@ async function main() {
   await p.waitForSelector('#dlg[open] .sale-mode');
   must(!!(await p.$('#saleMode [data-m=cash].on')) && await p.$eval('#saleCust', (e) => e.classList.contains('hidden')), 'opens in Cash mode, no customer shown');
   await p.click('#saleMode [data-m=baki]');
-  await p.waitForSelector('#scAdd'); // a customer is optional now (Quick Baki); pick one via the link
+  // Baki: "Whose baki?" opens by itself — pick by picture (a customer is optional: "Baki without a name")
+  await p.waitForSelector('.who-wrap .who-card');
+  must((await p.textContent('#whoH')) === 'Whose baki?' && /Baki without a name/.test(await p.textContent('.who-foot')), '"Whose baki?" with pictures, and "Baki without a name"');
+  await p.fill('#whoQ', 'Shirin'); await p.waitForTimeout(200);
+  await p.click('.who-card[data-wid]');
   must((await p.textContent('#paidLab')) === 'Paid now' && (await p.textContent('#sDueL')) === 'Remaining baki', 'Baki mode: "Paid now" and "Remaining baki"');
-  await p.click('#scAdd');
-  await p.waitForSelector('.sc-pick');
-  await p.fill('.sc-pick #scSearch', 'Shirin'); await p.waitForSelector('.sc-item[data-cid]');
-  await p.click('.sc-item[data-cid]');
   await p.waitForSelector('.sc-strip');
   must(/Shirin Akter/.test(await p.textContent('.sc-strip')), 'the chosen customer shows in the strip with a "Not him?" link');
   await fits('Sell (baki)', '#dlg .sale-mode, #dlg .sale-cust *, #dlg .sell-top *');

@@ -261,6 +261,8 @@ async function main() {
 
   step('Cash or Baki: the same items, Save');
   await p.tap('#saleMode [data-m=baki]');
+  await p.waitForSelector('.who-wrap'); // "Whose baki?" opens by itself; closing it leaves the bill as it was
+  await p.tap('.who-x');
   must((await cart()).length >= 8, 'switching to Baki keeps the bill');
   await p.tap('#saleMode [data-m=cash]');
   await p.click('#dlg button[type=submit]');

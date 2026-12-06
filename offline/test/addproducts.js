@@ -40,9 +40,10 @@ async function main() {
   await p.waitForFunction(() => document.querySelector('#v-counter .home'), null, { timeout: 30000 });
   await p.waitForTimeout(800);
 
-  step('A new shop with no products: Home tip "Add your products in 2 minutes → Pick common products"');
-  await p.waitForSelector('#htProd', { timeout: 6000 });
-  must(/Add your products in 2 minutes/.test(await p.textContent('#homeTip')), 'Home tip shown');
+  step('A new shop with no products: "Add your products in 2 minutes" is one of the setting-up steps (the one small card on Home)');
+  await p.waitForSelector('#setupGo', { timeout: 6000 });
+  await p.click('#setupGo'); await dlgOpen();
+  must(/Add your products in 2 minutes/.test(await p.textContent('#dlg')), 'step shown');
   await shot('ap-01-home-tip');
 
   step('Pick common products: search, chips, prices from the shared catalog, tick 10, add (under a minute)');
@@ -50,7 +51,7 @@ async function main() {
   srv.catalog.set('8901', new Map([['x1', { name_en: 'Teer Soybean Oil', size: '1 L', mrp: 19000 }], ['x2', { name_en: 'Teer Soybean Oil', size: '1 L', mrp: 19000 }], ['x3', { name_en: 'Teer Soybean Oil', size: '1 L', mrp: 18500 }]]));
   srv.catalog.set('8902', new Map([['x1', { name_en: 'Lux Soap', size: '100 g', mrp: 6500 }]]));
   const t0 = Date.now();
-  await p.click('#htProd'); await dlgOpen();
+  await p.click('#dlg [data-task="products"]'); await dlgOpen();
   await p.waitForFunction(() => document.querySelectorAll('#spList .sp-row').length > 250, null, { timeout: 8000 });
   ok('starter list: ' + await p.$$eval('#spList .sp-row', (r) => r.length) + ' products, bundled');
   await p.waitForFunction(() => [...document.querySelectorAll('#spList .sp-usual')].length >= 2, null, { timeout: 8000 });
@@ -86,7 +87,7 @@ async function main() {
   const oil = prods.find((x) => x.name_en === 'Teer Soybean Oil 1 L'), rice = prods.find((x) => x.name_en === 'Miniket Rice');
   must(oil && oil.price === 19000 && oil.name_bn === 'তীর সয়াবিন তেল ১ লিটার' && oil.category === 'Oil & ghee', 'both names, price and category saved');
   must(rice && rice.loose === 1 && rice.unit === 'kg', 'rice is sold loose, priced per kg');
-  await p.click('#homeTip #htProd').catch(() => {});
+  await p.click('#setupGo', { timeout: 2000 }).then(() => p.click('#dlg [data-task="products"]', { timeout: 2000 })).catch(() => {});
   await p.waitForTimeout(300);
   if (!(await p.$('#dlg[open] #spList'))) { await toProducts(); await p.click('#addProd'); await dlgOpen(); await p.click('[data-way=pick]'); await dlgOpen(); }
   await p.waitForSelector('#spList .sp-row');

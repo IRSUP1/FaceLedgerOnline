@@ -105,7 +105,19 @@ async function main() {
   // nothing the packager would rename: the page asks for these exact names
   (function noGz(d) { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) noGz(p); else if (/\.gz$/i.test(f)) throw new Error('asset ending in .gz (Android renames it): ' + p); } })(ASSETS);
   for (const f of fs.readdirSync(path.join(__dirname, 'fonts'))) put('fonts/' + f, path.join(__dirname, 'fonts', f));
-  const manifest = { faceClassic: !!TEST_CONFIG, productNet: true, ocr: { core: true, ben: true, eng: !!TEST_CONFIG } };
+  // the "টুং" after a save: a short bell made here (no sound file to download; ~10 KB, 16-bit mono WAV)
+  put('sounds/tung.wav', null, (() => {
+    const rate = 22050, n = Math.round(rate * 0.22), data = Buffer.alloc(44 + n * 2);
+    data.write('RIFF', 0); data.writeUInt32LE(36 + n * 2, 4); data.write('WAVEfmt ', 8); data.writeUInt32LE(16, 16); data.writeUInt16LE(1, 20); data.writeUInt16LE(1, 22);
+    data.writeUInt32LE(rate, 24); data.writeUInt32LE(rate * 2, 28); data.writeUInt16LE(2, 32); data.writeUInt16LE(16, 34); data.write('data', 36); data.writeUInt32LE(n * 2, 40);
+    for (let i = 0; i < n; i++) {
+      const tt = i / rate, env = Math.min(1, tt / 0.004) * Math.exp(-tt * 18);
+      const v = env * (0.62 * Math.sin(2 * Math.PI * 1318.5 * tt) + 0.24 * Math.sin(2 * Math.PI * 2637 * tt) + 0.1 * Math.sin(2 * Math.PI * 3955.5 * tt));
+      data.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v)) * 26000), 44 + i * 2);
+    }
+    return data;
+  })());
+  const manifest = { faceClassic: !!TEST_CONFIG, productNet: true, sounds: { tung: true }, ocr: { core: true, ben: true, eng: !!TEST_CONFIG } };
   const engine = scramble(await bundle(path.join(__dirname, 'src', 'main.js')));
   // Fonts travel inside the file (the app is offline): Inter for Latin text, Noto Sans Bengali for Bangla.
   // Inter is listed first in font-family; Bangla letters (and the ৳ sign) fall through to Noto.

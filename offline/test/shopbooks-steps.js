@@ -126,7 +126,7 @@ module.exports = async function (T) {
 
   step('Baki limit: warn before saving, Give baki anyway, Over limit tag in Khata');
   await p.click('#nav [data-sell]'); await dlgOpen(); await p.waitForTimeout(300);
-  await p.click('#saleMode [data-m=baki]'); await p.click('#scAdd'); await p.fill('#scSearch', 'Jamal'); await p.click('.sc-item[data-cid]');
+  await p.click('#saleMode [data-m=baki]'); await p.waitForSelector('.who-wrap #whoQ'); await p.fill('#whoQ', 'Jamal'); await p.waitForTimeout(150); await p.click('.who-card[data-wid]');
   await p.fill('#scan', 'rice'); await p.waitForTimeout(150); await p.click('#pickArea .rs'); await p.fill('#scan', '');
   await p.click('#rows .ci-qty'); await p.keyboard.type('2'); await p.keyboard.press('Enter');
   await p.click('#dlg .dock-acts .primary'); await p.waitForSelector('.lim-sheet', { timeout: 5000 });
@@ -143,7 +143,7 @@ module.exports = async function (T) {
 
   step('Take cash instead switches the sale to Cash');
   await p.click('#nav [data-sell]'); await dlgOpen(); await p.waitForTimeout(300);
-  await p.click('#saleMode [data-m=baki]'); await p.click('#scAdd'); await p.fill('#scSearch', 'Jamal'); await p.click('.sc-item[data-cid]');
+  await p.click('#saleMode [data-m=baki]'); await p.waitForSelector('.who-wrap #whoQ'); await p.fill('#whoQ', 'Jamal'); await p.waitForTimeout(150); await p.click('.who-card[data-wid]');
   await p.fill('#scan', 'lux'); await p.waitForTimeout(150); await p.click('#pickArea .rs'); await p.fill('#scan', '');
   await p.click('#dlg .dock-acts .primary'); await p.waitForSelector('.lim-sheet');
   await p.click('#limCash'); await p.waitForTimeout(200);

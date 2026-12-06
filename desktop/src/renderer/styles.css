@@ -1,3 +1,11 @@
+/* viewport units through variables: with the text size বড় / ছোট the page is zoomed, and these stay the
+   real screen size (registered lengths are worked out on <html>, outside the zoom) */
+@property --vh{syntax:'<length>';inherits:true;initial-value:0px}
+@property --dvh{syntax:'<length>';inherits:true;initial-value:0px}
+@property --vw{syntax:'<length>';inherits:true;initial-value:0px}
+html{--vh:1vh;--dvh:1dvh;--vw:1vw}
+html[data-ts="l"]{--vh:calc(1vh / 1.15);--dvh:calc(1dvh / 1.15);--vw:calc(1vw / 1.15)}
+html[data-ts="s"]{--vh:calc(1vh / .92);--dvh:calc(1dvh / .92);--vw:calc(1vw / .92)}
 :root{
   /* Navy + amber. Navy = structure and "selected"; amber = the main action; red only for money owed
      and warnings; green only for paid / no dues. */
@@ -34,7 +42,7 @@ small{font-size:12.5px}
 .plus{color:var(--due)}.minus{color:var(--ok)}
 
 /* full-screen centered cards (activation, setup, login) */
-.center{height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}
+.center{height:calc(100 * var(--vh));display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}
 .card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:28px;width:min(480px,100%);box-shadow:0 10px 40px rgba(0,0,0,.06)}
 .card h1{font-size:22px;margin-bottom:6px}
 .card form{display:flex;flex-direction:column;gap:12px;margin-top:16px}
@@ -51,7 +59,7 @@ small{font-size:12.5px}
 .lang-switch{display:flex;gap:6px;justify-content:center;margin-top:16px}
 
 /* app shell */
-.shell{display:flex;flex-direction:column;height:100vh}
+.shell{display:flex;flex-direction:column;height:calc(100 * var(--vh))}
 .topbar{display:flex;align-items:center;gap:10px;padding:8px 16px;background:var(--dark);color:#f3f0ea;flex-wrap:wrap}
 .brand{font-weight:800;font-size:18px}
 .shopname{color:#cfc8bb;font-size:14px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -183,8 +191,8 @@ tr.void td.acts{text-decoration:none}
 .kv div:nth-child(odd){color:var(--muted)}
 
 /* dialogs */
-dialog{border:none;border-radius:16px;padding:0;width:min(600px,95vw);max-height:92vh;box-shadow:0 20px 60px rgba(0,0,0,.3)}
-dialog.wide{width:min(780px,95vw)}
+dialog{border:none;border-radius:16px;padding:0;width:min(600px,calc(95 * var(--vw)));max-height:calc(92 * var(--vh));box-shadow:0 20px 60px rgba(0,0,0,.3)}
+dialog.wide{width:min(780px,calc(95 * var(--vw)))}
 dialog::backdrop{background:rgba(20,18,15,.5)}
 dialog form{padding:18px 22px;display:flex;flex-direction:column;gap:12px}
 dialog h2{font-size:19px}
@@ -284,7 +292,7 @@ table.ledger tr.voided td{opacity:.5;text-decoration:line-through}
   table{font-size:12.5px}
   th,td{padding:6px 4px}
   .grid2{grid-template-columns:1fr}
-  dialog,dialog.wide{width:100vw;max-width:100vw;max-height:100vh;height:auto;border-radius:14px 14px 0 0;margin:auto auto 0}
+  dialog,dialog.wide{width:calc(100 * var(--vw));max-width:calc(100 * var(--vw));max-height:calc(100 * var(--vh));height:auto;border-radius:14px 14px 0 0;margin:auto auto 0}
   dialog form{padding:14px}
   .items .it{padding:11px}
   .it-mid{gap:8px}
@@ -292,10 +300,10 @@ table.ledger tr.voided td{opacity:.5;text-decoration:line-through}
   .stat b{font-size:19px}
   .kv{grid-template-columns:1fr}
   .card{padding:20px}
-  .list{max-height:55vh}
+  .list{max-height:calc(55 * var(--vh))}
   .detail{overflow:visible}
   body{overflow:auto}
-  .shell{height:auto;min-height:100vh}
+  .shell{height:auto;min-height:calc(100 * var(--vh))}
 }
 
 a.btnlink{display:inline-block;font:inherit;text-decoration:none;cursor:pointer;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:7px 13px;white-space:nowrap}
@@ -384,7 +392,7 @@ input,select,textarea{border:1px solid #d8dde1;border-radius:7px;padding:8px 11p
 input:focus,select:focus,textarea:focus,button:focus-visible{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 22%,transparent)}
 
 /* ---- app shell: left sidebar + breadcrumb top bar ---- */
-.erp{display:flex;height:100vh;overflow:hidden}
+.erp{display:flex;height:calc(100 * var(--vh));overflow:hidden}
 .sidebar{width:230px;flex:none;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:30}
 .side-brand{padding:16px 18px 12px;font-weight:800;font-size:18px;color:var(--ink);border-bottom:1px solid var(--line2)}
 .side-brand span{color:var(--accent)}
@@ -399,7 +407,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:none;border
 .side-foot{padding:10px 12px;border-top:1px solid var(--line2)}
 .sidebar-scrim{display:none}
 
-.mainarea{flex:1;min-width:0;display:flex;flex-direction:column;height:100vh}
+.mainarea{flex:1;min-width:0;display:flex;flex-direction:column;height:calc(100 * var(--vh))}
 .topbar{display:flex;align-items:center;gap:12px;height:52px;flex:none;background:#fff;border-bottom:1px solid var(--line);padding:0 18px;color:var(--ink)}
 .menu-toggle{display:none;border:none;background:none;font-size:20px;padding:4px 8px}
 .crumbs{font-weight:600;font-size:16px;color:var(--ink)}
@@ -458,7 +466,7 @@ td{border-bottom:1px solid var(--line2)}
 /* responsive: on narrow screens the sidebar becomes a horizontal top bar (icons) */
 @media(max-width:860px){
   .menu-toggle{display:none}
-  .erp{flex-direction:column;height:100vh}
+  .erp{flex-direction:column;height:calc(100 * var(--vh))}
   .sidebar{width:100%;height:auto;flex-direction:row;align-items:center;border-right:none;border-bottom:1px solid var(--line);overflow-x:auto}
   .side-brand{border:none;padding:10px 12px;font-size:16px;white-space:nowrap}
   .side-brand .shopname{display:none}
@@ -515,7 +523,7 @@ td{border-bottom:1px solid var(--line2)}
    ===================================================================================== */
 html.phone{--hdr:54px;-webkit-tap-highlight-color:transparent;text-size-adjust:100%}
 html.phone body{font-size:15.5px;overflow:hidden}
-html.phone .erp{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+html.phone .erp{display:flex;flex-direction:column;height:calc(100 * var(--vh));height:calc(100 * var(--dvh));overflow:hidden}
 html.phone .mainarea{order:1;flex:1;min-height:0;height:auto;display:flex;flex-direction:column}
 html.phone .view{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:10px 10px 16px;overscroll-behavior:contain}
 
@@ -554,7 +562,7 @@ html.phone .nav button:hover{background:none}
 html.phone .nav button.on:hover{background:color-mix(in srgb,var(--accent) 13%,transparent)}
 
 /* toasts under the header, never over the action buttons */
-html.phone #toasts{top:calc(var(--hdr) + env(safe-area-inset-top) + 8px);bottom:auto;width:calc(100vw - 24px);align-items:center}
+html.phone #toasts{top:calc(var(--hdr) + env(safe-area-inset-top) + 8px);bottom:auto;width:calc(calc(100 * var(--vw)) - 24px);align-items:center}
 html.phone .toast{max-width:100%;text-align:center;font-size:15px;padding:11px 16px}
 
 /* back links (customer, settings section) */
@@ -660,7 +668,7 @@ html.phone .paidrow button{flex:none}
 }
 
 /* ---------- dialogs: bottom sheets, Save/Cancel always in reach ---------- */
-html.phone dialog,html.phone dialog.wide{width:100vw;max-width:100vw;max-height:94vh;max-height:94dvh;margin:auto 0 0;border-radius:18px 18px 0 0;padding:0}
+html.phone dialog,html.phone dialog.wide{width:calc(100 * var(--vw));max-width:calc(100 * var(--vw));max-height:calc(94 * var(--vh));max-height:calc(94 * var(--dvh));margin:auto 0 0;border-radius:18px 18px 0 0;padding:0}
 html.phone dialog form{padding:16px 16px 0;gap:12px}
 html.phone dialog h2{font-size:19px;padding-right:8px}
 html.phone .dlg-foot{position:sticky;bottom:0;z-index:2;background:var(--panel);margin:4px -16px 0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line2);flex-wrap:wrap}
@@ -669,7 +677,7 @@ html.phone .dlg-foot button.ghost{border:1px solid var(--line)}
 html.phone .dlg-foot .left{flex:0 1 auto}
 
 /* ---------- sign-in, setup and lock screens ---------- */
-html.phone .center{height:100vh;height:100dvh;align-items:flex-start;padding:max(14px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom))}
+html.phone .center{height:calc(100 * var(--vh));height:calc(100 * var(--dvh));align-items:flex-start;padding:max(14px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom))}
 html.phone .center>*{margin:auto}
 html.phone .card{padding:22px 18px}
 html.phone .lockscreen{overflow:auto;align-items:flex-start;padding:14px}
@@ -696,7 +704,7 @@ html.phone .banner button{min-height:38px;padding:4px 12px}
   html.phone .cams-wrap{grid-column:1;grid-row:1/3;display:flex;flex-direction:column;justify-content:center;align-items:stretch;min-height:0}
   html.phone .cams-wrap .cam-grid{width:100%;max-height:100%}
   html.phone #detail-counter{grid-column:2;grid-row:1;overflow-y:auto;min-height:0}
-  html.phone .counter-left>.panel{grid-column:2;grid-row:2;max-height:36vh;display:flex}
+  html.phone .counter-left>.panel{grid-column:2;grid-row:2;max-height:calc(36 * var(--vh));display:flex}
   html.phone .counter-left>.panel .arrivals{overflow-y:auto}
   html.phone .counter-grid.has-cur .counter-left>.panel{display:none!important}
   html.phone .counter-grid.has-cur #detail-counter{grid-row:1/3}
@@ -712,12 +720,12 @@ html.phone .banner button{min-height:38px;padding:4px 12px}
 
   /* settings: section list on the left, the section on the right */
   html.phone .settings{display:grid;grid-template-columns:190px minmax(0,1fr);gap:10px;align-items:start}
-  html.phone .snav{position:sticky;top:0;padding:6px;max-height:calc(100dvh - var(--hdr) - 20px);overflow-y:auto}
+  html.phone .snav{position:sticky;top:0;padding:6px;max-height:calc(calc(100 * var(--dvh)) - var(--hdr) - 20px);overflow-y:auto}
   html.phone .snav button{min-height:44px;font-size:15px;border-radius:9px;border-bottom:none;padding:0 12px}
   html.phone .snav button::after{content:none}
 
   /* dialogs: a wide sheet centred over the screen */
-  html.phone dialog,html.phone dialog.wide{width:min(720px,calc(100vw - 24px));max-height:calc(100dvh - 8px);margin:auto auto 0}
+  html.phone dialog,html.phone dialog.wide{width:min(720px,calc(calc(100 * var(--vw)) - 24px));max-height:calc(calc(100 * var(--dvh)) - 8px);margin:auto auto 0}
   html.phone .grid2{grid-template-columns:1fr 1fr}
 
   /* lock screen: name on the left, PIN pad on the right, no scrolling */
@@ -754,15 +762,15 @@ html.phone .banner button{min-height:38px;padding:4px 12px}
 /* phone: the More menu opens as a sheet from the bottom, above everything (never cut off by the
    screen edge, the panel it sits in, or the tab bar); tap outside or Cancel to close */
 html.phone .menu.open::before{content:'';position:fixed;inset:0;background:rgba(0,0,0,.38);z-index:1000}
-html.phone .menu.open .menu-list{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:1001;min-width:0;width:auto;max-height:75vh;max-height:75dvh;overflow-y:auto;
+html.phone .menu.open .menu-list{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:1001;min-width:0;width:auto;max-height:calc(75 * var(--vh));max-height:calc(75 * var(--dvh));overflow-y:auto;
   border-radius:18px 18px 0 0;border:none;padding:6px 10px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -10px 30px rgba(0,0,0,.22);animation:sheet-up .16s ease-out}
 html.phone .menu-list .menu-title{font-weight:700;font-size:15px;color:var(--muted);padding:10px 12px 6px;border-bottom:1px solid var(--line2);margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html.phone .menu-list button{min-height:50px;font-size:16px;border-radius:10px;padding:0 12px}
 html.phone .menu-list .menu-cancel{margin-top:6px;border-top:1px solid var(--line2);border-radius:0 0 10px 10px;text-align:center;font-weight:600;color:var(--muted)}
 @keyframes sheet-up{from{transform:translateY(30%);opacity:.4}to{transform:none;opacity:1}}
 @media (orientation:landscape){
-  html.phone .menu.open .menu-list{left:50%;right:auto;width:min(460px,calc(100vw - 24px));transform:translateX(-50%);animation:none}
-  html.phone .menu.open .menu-list{max-height:94vh;max-height:94dvh;padding-top:2px}
+  html.phone .menu.open .menu-list{left:50%;right:auto;width:min(460px,calc(calc(100 * var(--vw)) - 24px));transform:translateX(-50%);animation:none}
+  html.phone .menu.open .menu-list{max-height:calc(94 * var(--vh));max-height:calc(94 * var(--dvh));padding-top:2px}
   html.phone .menu-list button{min-height:42px}
   html.phone .menu-list .menu-title{padding:7px 12px 5px}
 }
@@ -789,7 +797,7 @@ html.phone .dlg-foot a.btnlink{flex:1 1 auto;min-width:max-content;max-width:100
 .qsbar{align-items:stretch}
 
 /* our own barcode scanner screen (phones without Google's scanner) */
-.scan-dlg{width:100vw;max-width:100vw;height:100vh;height:100dvh;max-height:100dvh;margin:0;padding:0;border:none;background:#000;color:#fff;display:flex;flex-direction:column}
+.scan-dlg{width:calc(100 * var(--vw));max-width:calc(100 * var(--vw));height:calc(100 * var(--vh));height:calc(100 * var(--dvh));max-height:calc(100 * var(--dvh));margin:0;padding:0;border:none;background:#000;color:#fff;display:flex;flex-direction:column}
 .scan-dlg:not([open]){display:none}
 .scan-dlg::backdrop{background:#000}
 .scan-box{position:relative;flex:1;min-height:0;overflow:hidden}
@@ -798,13 +806,13 @@ html.phone .dlg-foot a.btnlink{flex:1 1 auto;min-width:max-content;max-width:100
 .scan-hint{margin:0;padding:14px 18px;text-align:center;font-size:15px}
 .scan-foot{padding:0 16px calc(16px + env(safe-area-inset-bottom))}
 .scan-foot button{width:100%;min-height:50px;font-size:16px;background:#fff;color:#111;border-radius:12px;border:none;font-weight:600}
-html.phone dialog.scan-dlg{width:100vw;max-width:100vw;max-height:100dvh;margin:0;border-radius:0;padding:0}
+html.phone dialog.scan-dlg{width:calc(100 * var(--vw));max-width:calc(100 * var(--vw));max-height:calc(100 * var(--dvh));margin:0;border-radius:0;padding:0}
 
 /* product camera: the camera on top, the answer (big buttons) under it */
-.see-dlg .scan-box{min-height:34dvh}
-.see-frame{position:absolute;left:50%;top:50%;width:min(76vw,62vh,420px);aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid rgba(255,255,255,.92);border-radius:18px;box-shadow:0 0 0 100vmax rgba(0,0,0,.45);pointer-events:none}
+.see-dlg .scan-box{min-height:calc(34 * var(--dvh))}
+.see-frame{position:absolute;left:50%;top:50%;width:min(calc(76 * var(--vw)),calc(62 * var(--vh)),420px);aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid rgba(255,255,255,.92);border-radius:18px;box-shadow:0 0 0 100vmax rgba(0,0,0,.45);pointer-events:none}
 .see-busy{position:absolute;left:0;right:0;bottom:14px;text-align:center;font-size:15px;color:#fff;text-shadow:0 1px 3px #000}
-.see-panel{flex:none;max-height:56dvh;overflow-y:auto;padding:12px 16px 4px;background:#111;color:#fff}
+.see-panel{flex:none;max-height:calc(56 * var(--dvh));overflow-y:auto;padding:12px 16px 4px;background:#111;color:#fff}
 .see-panel .scan-hint{padding:6px 0 10px}
 .see-q{margin:0 0 10px;font-size:16px;font-weight:600;text-align:center}
 .see-sub{margin:10px 0 6px;font-size:13px;color:#bbb;text-align:center}
@@ -820,7 +828,7 @@ html.phone dialog.scan-dlg{width:100vw;max-width:100vw;max-height:100dvh;margin:
 .see-more{display:flex;gap:8px;margin:12px 0 8px}
 .see-more button{flex:1;min-height:46px;border-radius:12px;border:1px solid #555;background:transparent;color:#fff;font-size:15px}
 .see-search{width:100%;min-height:46px;border-radius:10px;border:1px solid #555;background:#1d1d1d;color:#fff;padding:0 12px;font-size:16px}
-.see-list{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:30dvh;overflow-y:auto}
+.see-list{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:calc(30 * var(--dvh));overflow-y:auto}
 .see-item{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:46px;padding:6px 12px;border-radius:10px;border:1px solid #333;background:#1d1d1d;color:#fff;text-align:left;font-size:15px}
 .see-item span:first-child{min-width:0;overflow-wrap:anywhere}
 .see-item.see-new{border-style:dashed;border-color:#888}
@@ -829,7 +837,7 @@ html.phone dialog.scan-dlg{width:100vw;max-width:100vw;max-height:100dvh;margin:
 .see-newbox input{min-height:46px;border-radius:10px;border:1px solid #555;background:#1d1d1d;color:#fff;padding:0 12px;font-size:16px}
 .see-newbox .see-save{min-height:48px;border-radius:12px;border:none;background:#fff;color:#111;font-weight:700;font-size:16px}
 .see-newbox .err{color:#ff8a8a;font-size:13px;min-height:0}
-.see-dlg.see-picking .scan-box{flex:0 0 22dvh;min-height:0}
+.see-dlg.see-picking .scan-box{flex:0 0 calc(22 * var(--dvh));min-height:0}
 .see-dlg.see-picking .see-panel{flex:1;max-height:none}
 .see-dots{display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px}
 .see-dots i{width:12px;height:12px;border-radius:50%;border:2px solid #fff;display:inline-block}.see-dots i.on{background:#fff}
@@ -920,7 +928,7 @@ html.dark .rec-btn.on{background:#3a1d1b;border-color:#6b2a25;color:#ff8a80}
 .promise-line.missed { background: #fff1ef; color: var(--due); }
 .promise-line .x { margin-left: 4px; }
 .notme { font-size: 12px; padding: 2px 8px; min-height: 0; border-radius: 999px; vertical-align: middle; }
-.pick-list { max-height: 46vh; overflow: auto; display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.pick-list { max-height: calc(46 * var(--vh)); overflow: auto; display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
 .pick-row { display: flex; align-items: center; gap: 10px; text-align: left; padding: 6px 8px; }
 .pick-row .av { width: 36px; height: 36px; flex: none; }
 .remind1 { min-height: 0; padding: 4px 8px; margin-right: 6px; }
@@ -955,9 +963,9 @@ a.btnlink.done::after { content: ' ✓'; }
 .hitem{display:inline-flex;align-items:center;white-space:nowrap}
 tr.voided .pimg,.voided .pimg{opacity:.5}
 .pphoto-box img{cursor:zoom-in}
-#zoomDlg{border:0;padding:0;background:transparent;max-width:96vw;max-height:92vh;overflow:visible}
+#zoomDlg{border:0;padding:0;background:transparent;max-width:calc(96 * var(--vw));max-height:calc(92 * var(--vh));overflow:visible}
 #zoomDlg::backdrop{background:rgba(0,0,0,.85)}
-#zoomDlg img{display:block;width:min(96vw,640px);max-height:88vh;object-fit:contain;border-radius:12px;background:#000}
+#zoomDlg img{display:block;width:min(calc(96 * var(--vw)),640px);max-height:calc(88 * var(--vh));object-fit:contain;border-radius:12px;background:#000}
 #zoomDlg button{position:absolute;top:8px;right:8px;width:40px;height:40px;min-height:0;padding:0;border-radius:20px;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:18px}
 #zoomDlg{margin:auto;inset:0;position:fixed}
 
@@ -1026,7 +1034,7 @@ input,select,textarea{transition:border-color var(--t-fast) ease-out,box-shadow 
 }
 
 /* in-app update */
-.update-notes{white-space:pre-wrap;font-size:13px;line-height:1.5;max-height:34vh;overflow-y:auto;background:var(--soft);border-radius:10px;padding:8px 10px;margin-bottom:10px}
+.update-notes{white-space:pre-wrap;font-size:13px;line-height:1.5;max-height:calc(34 * var(--vh));overflow-y:auto;background:var(--soft);border-radius:10px;padding:8px 10px;margin-bottom:10px}
 .upbar{height:10px;border-radius:6px;background:var(--soft);overflow:hidden;margin:6px 0}
 #upFill{height:100%;width:0;background:var(--accent);transition:width .2s ease-out}
 #upProg .muted{font-size:13px}
@@ -1399,7 +1407,7 @@ html[lang=bn] .debt-row .da button{font-size:14px}
 .off,button.off:disabled,a.btnlink.off{opacity:.35;pointer-events:none}
 /* after a call: one sheet at the bottom */
 .sheet-back{position:fixed;inset:0;z-index:1200;background:rgba(13,21,32,.5);display:flex;align-items:flex-end;justify-content:center}
-.sheet{width:100%;max-width:520px;max-height:92vh;overflow:auto;background:var(--panel);color:var(--ink);border-radius:20px 20px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px rgba(0,0,0,.25)}
+.sheet{width:100%;max-width:520px;max-height:calc(92 * var(--vh));overflow:auto;background:var(--panel);color:var(--ink);border-radius:20px 20px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px rgba(0,0,0,.25)}
 .sheet h2{margin:0 0 2px;font-size:19px;font-weight:600}
 .sheet>p{margin:0 0 12px}
 .call-opt,html.phone .call-opt,[data-theme="dark"] .call-opt{display:flex;align-items:center;gap:12px;width:100%;min-height:66px;padding:10px 12px;margin-bottom:8px;border:none;border-radius:14px;background:var(--soft);color:var(--ink);text-align:left;font-weight:400;box-shadow:none}
@@ -1499,7 +1507,7 @@ html.kb .fab,body:has(dialog[open]) .fab,body:has(#callSheet) .fab{display:none!
    ============================================================================================ */
 :root{--ob-navy:#1E3A5F;--ob-tint:#E6EDF5;--ob-sel:#1E3A5F;--ob-sel-ink:#FFFFFF;--ob-card:#FFFFFF;--ob-ring:rgba(30,58,95,.14)}
 [data-theme="dark"]{--ob-navy:#B4CFF0;--ob-tint:#1A2D47;--ob-sel:#F5A524;--ob-sel-ink:#141414;--ob-card:#16202D;--ob-ring:rgba(245,165,36,.22)}
-#root .ob{height:100vh;height:100dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;background:var(--bg);color:var(--ink)}
+#root .ob{height:calc(100 * var(--vh));height:calc(100 * var(--dvh));overflow-y:auto;-webkit-overflow-scrolling:touch;background:var(--bg);color:var(--ink)}
 #root .ob-in{box-sizing:border-box;max-width:440px;min-height:100%;margin:0 auto;display:flex;flex-direction:column;
   padding:max(16px,env(safe-area-inset-top)) 20px max(16px,env(safe-area-inset-bottom))}
 #root .ob *{box-sizing:border-box}
@@ -1601,7 +1609,7 @@ html.kb .fab,body:has(dialog[open]) .fab,body:has(#callSheet) .fab{display:none!
 #dlg .ob-sheet-i svg{width:28px;height:28px}
 @media (max-height:640px){#root .ob-benefits{margin-bottom:14px;gap:9px}#root .ob-top{margin-bottom:14px}#root .ob-h1{font-size:23px}}
 @media (min-width:600px){#root .ob-in{padding-top:40px}}
-#dlg.ob-small{width:calc(100vw - 32px);max-width:400px;height:fit-content;min-height:0;max-height:90vh;margin:auto;top:0;left:0;right:0;bottom:0;border-radius:20px;padding:0}
+#dlg.ob-small{width:calc(calc(100 * var(--vw)) - 32px);max-width:400px;height:fit-content;min-height:0;max-height:calc(90 * var(--vh));margin:auto;top:0;left:0;right:0;bottom:0;border-radius:20px;padding:0}
 #dlg.ob-small form{padding:22px 18px 14px}
 
 /* cash sale (no customer): one clear button on the Counter and Customers screens, and the list of cash sales */
@@ -1610,7 +1618,7 @@ html.kb .fab,body:has(dialog[open]) .fab,body:has(#callSheet) .fab{display:none!
 .cashbar .cash-list{flex:1;min-height:48px;border-radius:12px;font-size:14px}
 .list-col > .cashbar{margin:10px 12px 0}
 .cash-hint{margin:-4px 0 10px;font-size:13.5px}
-.cs-list{display:flex;flex-direction:column;gap:8px;max-height:52dvh;overflow-y:auto;margin:8px 0}
+.cs-list{display:flex;flex-direction:column;gap:8px;max-height:calc(52 * var(--dvh));overflow-y:auto;margin:8px 0}
 .cs-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px}
 .cs-row.voided{opacity:.55}.cs-row.voided b{text-decoration:line-through}
 .cs-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.cs-main .muted{font-size:12.5px}
@@ -1647,7 +1655,7 @@ html.phone .nav .sellfab:hover,html.phone .nav .sellfab.on:hover,html.phone .nav
 .cam-drawer .cd-knob{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:left .28s ease-out}
 .cam-drawer.on .cd-knob{left:21px}
 .cam-drawer .cd-body{max-height:0;opacity:0;overflow:hidden;transition:max-height .28s ease-out,opacity .28s ease-out}
-.cam-drawer.on .cd-body{max-height:80vh;opacity:1}
+.cam-drawer.on .cd-body{max-height:calc(80 * var(--vh));opacity:1}
 .cam-drawer.cd-dragging .cd-body{transition:none}
 .cam-drawer .cd-body .cams-wrap{margin:0 12px}
 .cam-drawer .cd-foot{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:42px;border:none;background:none;color:var(--muted);font-size:13px;font-weight:600;margin-top:4px}
@@ -1706,7 +1714,7 @@ html.phone .nav .sellfab:hover,html.phone .nav .sellfab.on:hover,html.phone .nav
 .sc-info b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sc-pick{border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--soft)}
 .sc-pick input{width:100%;min-height:46px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 12px;font-size:16px}
-.sc-list{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:34dvh;overflow-y:auto}
+.sc-list{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:calc(34 * var(--dvh));overflow-y:auto}
 .sc-item{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);text-align:left;font-size:15px}
 .sc-item .av{width:34px;height:34px;flex:none}
 .sc-item .sc-nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1798,7 +1806,7 @@ html.phone .reco-card{order:0}
 /* the morph: the amber + button itself stretches straight up into the sheet as one solid piece */
 @keyframes sheetMorph{from{clip-path:inset(calc(100% - var(--fab-b,22px) - 54px) calc(50% - 27px) var(--fab-b,22px) calc(50% - 27px) round 27px 27px 27px 27px)}to{clip-path:inset(0px 0px 0px 0px round 22px 22px 0px 0px)}}
 @keyframes xTo{from{transform:translateX(-50%) rotate(0)}to{transform:translateX(-50%) rotate(45deg)}}
-dialog#dlg.sheet{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;max-width:560px;margin:0 auto;height:94vh;max-height:94vh;height:94dvh;max-height:94dvh;border:none;border-radius:22px 22px 0 0;padding:0;overflow:hidden;background:var(--panel);animation:sheetUp .24s cubic-bezier(.22,1,.36,1)}
+dialog#dlg.sheet{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;max-width:560px;margin:0 auto;height:calc(94 * var(--vh));max-height:calc(94 * var(--vh));height:calc(94 * var(--dvh));max-height:calc(94 * var(--dvh));border:none;border-radius:22px 22px 0 0;padding:0;overflow:hidden;background:var(--panel);animation:sheetUp .24s cubic-bezier(.22,1,.36,1)}
 dialog#dlg.sheet.closing{animation:sheetUp .2s cubic-bezier(.4,0,1,1) reverse forwards}
 dialog#dlg.sheet.morph{animation:sheetMorph .3s cubic-bezier(.22,1,.36,1) both}
 dialog#dlg.sheet.morph.closing{animation:sheetMorph .26s cubic-bezier(.22,1,.36,1) reverse both}
@@ -1905,7 +1913,7 @@ dialog#dlg.sheet.closing .sheet-x{animation:xTo .26s cubic-bezier(.22,1,.36,1) r
 .qd-sum-t{display:flex;flex-direction:column}
 .qd-acts{display:flex;gap:8px;margin-top:4px}
 .qd-acts .ghost{flex:1;min-height:46px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-weight:600}
-.pc-list{display:flex;flex-direction:column;gap:4px;max-height:48vh;overflow:auto;margin-top:4px}
+.pc-list{display:flex;flex-direction:column;gap:4px;max-height:calc(48 * var(--vh));overflow:auto;margin-top:4px}
 .pc-row{display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);text-align:left}
 .pc-row .pc-nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pc-row em{font-style:normal;color:var(--due);font-weight:700;font-variant-numeric:tabular-nums}
@@ -2098,18 +2106,18 @@ td .pt{font-style:normal;font-size:10.5px;font-weight:700;text-transform:upperca
 .sell-dock{padding-bottom:calc(var(--fab-b,22px) + 54px + 18px)}
 /* header: the page title never truncates; the status pill gives way first */
 html.phone .topbar .crumbs{flex:0 1 auto;min-width:0}
-html.phone .topbar #crumbPage{flex:none;max-width:56vw}
+html.phone .topbar #crumbPage{flex:none;max-width:calc(56 * var(--vw))}
 html.phone .topbar .crumbs.has-back #crumbPage{font-size:19px}
 html.phone .topbar .pill{flex:0 1 auto;min-width:30px}
 html.phone .topbar .pill span{min-width:0;flex:0 1 auto}
-html.phone .topbar .crumbs{flex:none;max-width:62vw;overflow:visible}
-html.phone .topbar #crumbPage{max-width:calc(62vw - 34px);overflow:hidden;text-overflow:ellipsis}
+html.phone .topbar .crumbs{flex:none;max-width:calc(62 * var(--vw));overflow:visible}
+html.phone .topbar #crumbPage{max-width:calc(calc(62 * var(--vw)) - 34px);overflow:hidden;text-overflow:ellipsis}
 html.phone .topbar .pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* customer page action tiles: one line each; with large phone text they fall back to two columns */
 html.phone .cust .actions .tiles{grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(max(68px,calc(4.6em + 8px)),1fr))}
 html.phone .cust .actions .tiles>button,html.phone .cust .actions>button,html.phone .cust .actions .menu>button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Sell sheet: tighter so two item cards and "+ Add item" fit above the dock on a 720×1600 phone */
-dialog#dlg.sheet{height:96vh;max-height:96vh;height:96dvh;max-height:96dvh}
+dialog#dlg.sheet{height:calc(96 * var(--vh));max-height:calc(96 * var(--vh));height:calc(96 * var(--dvh));max-height:calc(96 * var(--dvh))}
 dialog#dlg.sheet.morph .sell-body{padding:8px 14px 24px;gap:8px}
 dialog#dlg.sheet.morph .sheet-head h2{font-size:19px}
 dialog#dlg.sheet.morph .sell-search #scan{min-height:42px}
@@ -2138,7 +2146,7 @@ html.phone .cust .actions .tiles>button,html.phone[data-theme="dark"] .cust .act
 @keyframes skel{from{opacity:.55}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){.skel{animation:none}}
 /* toasts: at the bottom, just above the nav bar */
-html.phone #toasts{top:auto;bottom:calc(var(--nav-h,78px) + 14px);width:calc(100vw - 32px)}
+html.phone #toasts{top:auto;bottom:calc(var(--nav-h,78px) + 14px);width:calc(calc(100 * var(--vw)) - 32px)}
 /* Sell sheet: the dock sits over the list; the list's bottom padding = the dock's height + a clear gap */
 dialog#dlg.sheet.morph form{position:relative}
 dialog#dlg.sheet.morph .sell-body{flex:1 1 auto;padding-bottom:calc(var(--dock-h,220px) + 20px);scroll-padding-bottom:calc(var(--dock-h,220px) + 20px)}
@@ -2148,7 +2156,7 @@ dialog#dlg.sheet.morph .sell-dock::before{content:'';position:absolute;left:0;ri
 html.kb-open dialog#dlg.sheet.morph .sell-dock{display:none}
 html.kb-open dialog#dlg.sheet.morph .sell-body{padding-bottom:20px;scroll-padding-bottom:20px}
 /* the other sheets (Quick baki, Add details): content-sized, inside the safe area, 16px sides, scrolls */
-dialog#dlg.sheet:not(.morph){height:auto;max-height:calc(100vh - env(safe-area-inset-top) - 10px);max-height:calc(100dvh - env(safe-area-inset-top) - 10px)}
+dialog#dlg.sheet:not(.morph){height:auto;max-height:calc(calc(100 * var(--vh)) - env(safe-area-inset-top) - 10px);max-height:calc(calc(100 * var(--dvh)) - env(safe-area-inset-top) - 10px)}
 dialog#dlg.sheet:not(.morph) form{display:block;height:auto;max-height:inherit;overflow-y:auto;overscroll-behavior:contain;padding:18px 16px calc(16px + env(safe-area-inset-bottom))}
 .focus-sink{position:absolute;width:1px;height:1px;overflow:hidden;outline:none}
 /* phone sub-pages: the trial chip steps aside; elsewhere it never shrinks below its own text */
@@ -2180,7 +2188,7 @@ dialog#dlg.sheet.closing .sheet-x{pointer-events:auto}
 .camb.on{background:var(--amber);color:var(--on-amber)}
 [data-theme="dark"] .camb:not(.on){background:var(--navy-2,#2b4a73)}
 /* the viewfinder: ~40% of the sheet, above the cart */
-.sell-cam{position:relative;height:40vh;height:40dvh;min-height:200px;border-radius:14px;overflow:hidden;background:#0b0f14;flex:none}
+.sell-cam{position:relative;height:calc(40 * var(--vh));height:calc(40 * var(--dvh));min-height:200px;border-radius:14px;overflow:hidden;background:#0b0f14;flex:none}
 .sell-cam.hidden{display:none}
 .sell-cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .sc-frame{position:absolute;left:50%;top:50%;height:68%;aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid rgba(255,255,255,.92);border-radius:18px;box-shadow:0 0 0 999px rgba(0,0,0,.28)}
@@ -2192,7 +2200,7 @@ dialog#dlg.sheet.closing .sheet-x{pointer-events:auto}
 .cam-sug.hidden{display:none}
 .cs-q{font-size:13.5px;color:var(--muted);font-weight:600}
 .cs-chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
-.cs-chip{flex:none;display:flex;align-items:center;gap:8px;min-height:48px;max-width:72vw;padding:4px 14px 4px 4px;border-radius:999px;border:1.5px solid var(--amber);background:var(--panel);color:var(--ink);font-weight:600;font-size:14px}
+.cs-chip{flex:none;display:flex;align-items:center;gap:8px;min-height:48px;max-width:calc(72 * var(--vw));padding:4px 14px 4px 4px;border-radius:999px;border:1.5px solid var(--amber);background:var(--panel);color:var(--ink);font-weight:600;font-size:14px}
 .cs-chip .pph,.cs-chip .pimg{width:38px;height:38px;border-radius:50%;margin:0;flex:none;font-size:15px}
 .cs-chip span:not(.pph){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .cs-chip b{flex:none;font-weight:800;color:var(--muted)}
@@ -2293,8 +2301,8 @@ dialog#dlg.sheet.morph .cart-wrap{flex:1 1 0;min-height:136px;padding-bottom:16p
 html.kb-open dialog#dlg.sheet.morph .cart-wrap{min-height:0}
 /* search + camera + chips may give up height (the viewfinder shrinks first), the cart keeps two rows */
 dialog#dlg.sheet.morph .sell-stick{flex:0 1 auto;min-height:0}
-.sell-cam{height:32vh;height:32dvh;max-height:300px;min-height:150px}
-dialog#dlg.sheet.morph .sell-cam{height:auto;flex:0 1 32dvh;max-height:min(32dvh,300px);min-height:150px}
+.sell-cam{height:calc(32 * var(--vh));height:calc(32 * var(--dvh));max-height:300px;min-height:150px}
+dialog#dlg.sheet.morph .sell-cam{height:auto;flex:0 1 calc(32 * var(--dvh));max-height:min(calc(32 * var(--dvh)),300px);min-height:150px}
 .sc-frame{height:72%}
 .sc-hint.unsure{background:var(--amber);color:var(--on-amber)}
 /* suggestion chips: solid, full-opacity, one line, 48px; the row scrolls sideways */
@@ -2302,7 +2310,7 @@ dialog#dlg.sheet.morph .sell-cam{height:auto;flex:0 1 32dvh;max-height:min(32dvh
 .cam-sug.hidden{display:none}
 .cs-chips{display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;padding:0;scrollbar-width:none;-ms-overflow-style:none}
 .cs-chips::-webkit-scrollbar{display:none}
-.cs-chip{flex:0 1 auto;min-width:118px;max-width:72vw;height:48px;min-height:48px;display:flex;align-items:center;gap:8px;padding:0 12px 0 5px;border-radius:999px;border:1.5px solid var(--amber);background:#fff;color:#1a2230;opacity:1;font-weight:600;font-size:14px;white-space:nowrap;box-shadow:none}
+.cs-chip{flex:0 1 auto;min-width:118px;max-width:calc(72 * var(--vw));height:48px;min-height:48px;display:flex;align-items:center;gap:8px;padding:0 12px 0 5px;border-radius:999px;border:1.5px solid var(--amber);background:#fff;color:#1a2230;opacity:1;font-weight:600;font-size:14px;white-space:nowrap;box-shadow:none}
 [data-theme="dark"] .cs-chip{background:var(--panel);color:var(--ink)}
 .cs-chip .pph,.cs-chip .pimg{width:36px;height:36px;border-radius:50%;margin:0;flex:none;font-size:15px;opacity:1}
 .cs-chip .cs-nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2362,7 +2370,7 @@ dialog.pscan-dlg:not([open]){display:none}
 dialog.pscan-dlg::backdrop{background:#000}
 .ps-view{position:relative;flex:1 1 auto;min-height:200px;overflow:hidden;background:#000}
 .ps-view video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.ps-frame{position:absolute;left:50%;top:46%;width:min(74vw,48vh);aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid rgba(255,255,255,.92);border-radius:20px;box-shadow:0 0 0 999px rgba(0,0,0,.32)}
+.ps-frame{position:absolute;left:50%;top:46%;width:min(calc(74 * var(--vw)),calc(48 * var(--vh)));aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid rgba(255,255,255,.92);border-radius:20px;box-shadow:0 0 0 999px rgba(0,0,0,.32)}
 .ps-tip{position:absolute;left:12px;right:12px;bottom:12px;padding:9px 14px;border-radius:12px;background:rgba(0,0,0,.6);font-size:15px;font-weight:700;text-align:center}
 .ps-tip.turn{background:var(--amber);color:var(--on-amber)}
 .ps-busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:600}
@@ -2590,7 +2598,7 @@ button.wa-btn .wa-logo{width:22px;height:22px}
 .lim-sheet .linkish{align-self:center}
 /* share khata */
 .sk-seg{flex-wrap:wrap}
-.sk-prev{margin:10px 0;max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:#fff}
+.sk-prev{margin:10px 0;max-height:calc(46 * var(--vh));overflow:auto;border:1px solid var(--line);border-radius:12px;background:#fff}
 .sk-prev img{display:block;width:100%}
 #skOther,#skWa{margin-top:8px;width:100%}
 .rm-pic{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;margin-top:10px;border-radius:12px}
@@ -2741,7 +2749,7 @@ html.phone #sbody{padding-bottom:40px}
 .smh{display:flex;align-items:center;justify-content:space-between}
 .smh h2{margin:0}
 .sm-done{min-height:40px;border-radius:999px;padding:4px 18px}
-.sm-cam{position:relative;border-radius:16px;overflow:hidden;background:#0b1220;aspect-ratio:4/3;max-height:38vh;flex:none}
+.sm-cam{position:relative;border-radius:16px;overflow:hidden;background:#0b1220;aspect-ratio:4/3;max-height:calc(38 * var(--vh));flex:none}
 .sm-cam video{width:100%;height:100%;object-fit:cover;display:block}
 
 .sm-hint{position:absolute;left:0;right:0;bottom:8px;text-align:center;color:#fff;font-weight:700;text-shadow:0 1px 3px rgba(0,0,0,.6)}
@@ -3113,3 +3121,158 @@ html[lang="bn"] .nav button .nl{line-height:18px}
 .lseg button.on{border-color:var(--navy);background:var(--navy-tint);color:var(--navy-text);font-weight:700;box-shadow:inset 0 0 0 1px var(--navy)}
 [data-theme="dark"] .lseg button{background:#111A27;border:1.5px solid #3A4C66;color:#F4F7FB}
 [data-theme="dark"] .lseg button.on{background:#335C8F;border-color:#A9C8F5;color:#F4F7FB;box-shadow:none}
+
+/* =====================================================================================================
+   b058: Home for busy dokanis — money first, the camera one tap away, two big buttons
+   ===================================================================================================== */
+.crumb-date{flex:none;font-size:14px;font-weight:600;opacity:.92;white-space:nowrap;margin-left:auto;padding:0 6px}
+.crumb-date:empty{display:none}
+html.phone .topbar .crumbs{min-width:0;overflow:hidden}
+html.phone .topbar #crumbPage{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* today's sales: the total big, then Cash / Baki pills */
+html.phone .ts-hero>b{font-size:34px;line-height:1.25;font-weight:800}
+.ts-pills{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.ts-pill{display:inline-flex;align-items:center;gap:4px;min-height:34px;padding:4px 12px;border-radius:999px;font-size:15px;font-weight:700;line-height:1.4}
+.ts-pill.cash{background:var(--ok-bg);color:var(--ok)}
+.ts-pill.baki{background:var(--due-bg);color:var(--due)}
+.ts-pill.joma{background:var(--rcv-bg);color:var(--rcv)}
+html[data-theme="dark"] .ts-pill.cash{background:#173A28;color:#4FE08F}
+html[data-theme="dark"] .ts-pill.baki{background:#4A2228;color:#FF8178}
+html[data-theme="dark"] .ts-pill.joma{background:#1F3459;color:#8CB8FF}
+/* the camera bar: one row, a navy "চালু করুন" (dragging still works) */
+.cam-drawer .cd-handle{min-height:60px;padding:10px 12px;gap:10px}
+.cam-drawer .cd-ic{flex:none;display:inline-flex;color:var(--navy-text)}
+.cam-drawer .cd-status{flex:1;min-width:0}
+.cam-drawer .cd-title{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cam-drawer .cd-btn{flex:none;min-height:44px;padding:6px 16px;border-radius:12px;border:none;background:var(--navy-fill);color:#fff;font-weight:700;font-size:15px;white-space:nowrap}
+.cam-drawer .cd-btn.on{background:transparent;border:1.5px solid var(--line);color:var(--ink)}
+html[data-theme="dark"] .cam-drawer .cd-btn{background:#335C8F;color:#F4F7FB}
+html[data-theme="dark"] .cam-drawer .cd-btn.on{background:transparent;border-color:#3A4C66;color:#F4F7FB}
+.cam-drawer .cd-grab{position:absolute;left:50%;top:4px;transform:translateX(-50%)}
+/* two big full-width buttons */
+.home-actions{gap:12px}
+.home-actions .home-big{display:flex!important;align-items:center;justify-content:flex-start!important;gap:14px;width:100%;min-height:76px;padding:10px 16px;border-radius:18px!important;border:none;text-align:left;white-space:normal!important;box-shadow:none}
+.home-big .hb-ic{flex:none;display:inline-flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:14px;font-size:26px;font-weight:800;line-height:1}
+.home-big .hb-t{display:flex;flex-direction:column;gap:2px;min-width:0;line-height:1.35}
+.home-big .hb-t b{font-size:19px;font-weight:800}
+.home-big .hb-t small{font-size:14px;font-weight:500;opacity:.92}
+.home-big.sell{background:#F5A524;color:#12263F}
+.home-big.sell .hb-ic{background:rgba(255,255,255,.42);color:#12263F}
+.home-big.joma{background:var(--navy-fill);color:#fff}
+.home-big.joma .hb-ic{background:rgba(255,255,255,.16);color:#fff}
+html[data-theme="dark"] .home-big.joma{background:#335C8F;color:#F4F7FB}
+html[data-theme="dark"] .home-big.joma .hb-ic,html[data-theme="dark"] .home-big.joma *{color:#F4F7FB}
+/* today's entries, simple rows: amount and kind in colour on the right */
+.txr.simple .txr-amt{font-size:16px;font-weight:800;white-space:nowrap}
+.txr.simple .txr-amt.k-baki{color:var(--due)}.txr.simple .txr-amt.k-cash{color:var(--ok)}.txr.simple .txr-amt.k-joma{color:var(--rcv)}
+html[data-theme="dark"] .txr.simple .txr-amt.k-baki{color:#FF8178}html[data-theme="dark"] .txr.simple .txr-amt.k-cash{color:#4FE08F}html[data-theme="dark"] .txr.simple .txr-amt.k-joma{color:#8CB8FF}
+/* the one small setup card */
+.setup-card{display:flex;align-items:stretch;gap:6px;margin-top:10px;background:var(--warn-bg);border:1px solid color-mix(in srgb,var(--amber) 55%,transparent);border-radius:14px}
+.setup-card .sc-go{flex:1;display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 12px;background:none;border:none;color:var(--ink);font-weight:700;font-size:15px;text-align:left;white-space:normal;line-height:1.4}
+.setup-card .sc-go i{margin-left:auto;font-style:normal;font-size:22px;color:var(--muted)}
+.setup-card .sc-x{flex:none;width:48px;min-height:48px;background:none;border:none;color:var(--muted);font-size:16px}
+html[data-theme="dark"] .setup-card{background:#2A2112;border-color:#F5A524}
+html[data-theme="dark"] .setup-card .sc-go{color:#F4F7FB}
+
+/* =====================================================================================================
+   b058: Sell — 🧮 টাকা (calculator) and 🛒 পণ্য; the picture picker; text size; minimum sizes
+   ===================================================================================================== */
+.sell-modes{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--soft);border-radius:14px;padding:4px;margin:0 0 8px;flex:none}
+.sell-modes button{min-height:48px;border:none;border-radius:11px;background:transparent;color:var(--muted);font-size:16px;font-weight:700}
+.sell-modes button.on{background:var(--panel);color:var(--navy-text);box-shadow:0 1px 4px rgba(0,0,0,.12)}
+html[data-theme="dark"] .sell-modes{background:#111A27}
+html[data-theme="dark"] .sell-modes button.on{background:#335C8F;color:#F4F7FB;box-shadow:none}
+.amt-pane{display:none}
+form.amt-mode .amt-pane{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;overflow:auto;padding-bottom:6px}
+form.amt-mode :is(.items-only,.sell-stick,#voiceBox,#pickArea,.cart-wrap,.sell-dock,#sellBar,.sheet-count){display:none!important}
+.amt-disp{background:var(--soft);border:1px solid var(--line);border-radius:16px;padding:10px 14px;text-align:right;min-height:96px;display:flex;flex-direction:column;justify-content:flex-end}
+.amt-expr{font-size:17px;color:var(--muted);min-height:26px;line-height:1.5;word-break:break-all}
+.amt-total{font-size:40px;font-weight:800;line-height:1.25;color:var(--ink);font-variant-numeric:tabular-nums}
+html[data-theme="dark"] .amt-disp{background:#111A27;border-color:#3A4C66}
+.amt-note{min-height:44px;font-size:15px}
+.amt-keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.amt-keys .ak{min-height:56px;border-radius:14px;font-size:26px;font-weight:700;background:var(--panel);border:1px solid var(--line);color:var(--ink);padding:0}
+.amt-keys .ak.op{background:var(--navy-tint);color:var(--navy-text);border-color:transparent}
+.amt-keys .ak.clr{background:var(--due-bg);color:var(--due)}
+.amt-keys .ak:active{transform:scale(.96)}
+html[data-theme="dark"] .amt-keys .ak{background:#1A2638;border-color:#2E3D54;color:#F4F7FB}
+html[data-theme="dark"] .amt-keys .ak.op{background:#2B4670;color:#A9C8F5}
+html[data-theme="dark"] .amt-keys .ak.clr{background:#4A2228;color:#FF8178}
+.amt-go{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:2px}
+.amt-go button{min-height:62px;border:none;border-radius:16px;font-size:22px;font-weight:800;color:#fff}
+.amt-go .amt-cash{background:#1F9D57}.amt-go .amt-baki{background:#D93636}
+html[data-theme="dark"] .amt-go .amt-cash{background:#1F7A4A;color:#F4F7FB}html[data-theme="dark"] .amt-go .amt-baki{background:#B3363A;color:#F4F7FB}
+.amt-go button:disabled{opacity:.45}
+/* the toast with ফেরত নিন */
+.toast.undo{display:flex;align-items:center;gap:12px;pointer-events:auto}
+.toast.undo span{flex:1}
+.toast .t-undo{flex:none;min-height:40px;padding:4px 14px;border-radius:10px;border:none;background:#F5A524;color:#12263F;font-weight:800}
+/* "কার বাকি?" — pick by picture */
+.who-wrap{position:absolute;inset:0;z-index:40;background:var(--panel);display:flex;flex-direction:column;border-radius:inherit}
+
+.who-host{min-height:calc(60 * var(--vh))}
+.who-sheet{display:flex;flex-direction:column;gap:10px;height:100%;min-height:0;padding:14px}
+.who-head{display:flex;align-items:flex-start;gap:10px}
+.who-head>div{flex:1;min-width:0}
+.who-head h3{font-size:22px;line-height:1.35;margin:0}
+.who-head small{display:block;font-size:15px;color:var(--muted);line-height:1.5}
+.who-x{flex:none;width:48px;height:48px;min-height:48px;padding:0;border-radius:12px;font-size:18px}
+.who-search{display:flex;gap:8px}
+.who-search input{flex:1;min-height:48px;font-size:16px}
+.who-body{flex:1;min-height:0;overflow:auto}
+.who-h{font-size:14px;font-weight:700;color:var(--muted);margin:2px 2px 8px}
+.who-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.who-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 6px 10px;min-height:150px;border-radius:16px;border:1px solid var(--line);background:var(--panel);color:var(--ink);white-space:normal;text-align:center}
+.who-av{width:72px;height:72px;border-radius:50%;object-fit:cover;flex:none}
+.who-av.letter{display:flex;align-items:center;justify-content:center;color:#fff;font-size:26px;font-weight:800}
+.who-av.anon{background:var(--soft);color:var(--muted);border:2px dashed var(--line)}
+.who-nm{font-size:15px;font-weight:700;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;padding-bottom:1px;word-break:break-word}
+.who-due{font-size:14px;font-weight:700;line-height:1.4}
+.who-due.owes{color:var(--due)}.who-due.clear{color:var(--ok)}
+.who-card.just{border:3px solid #F5A524;box-shadow:0 0 0 3px rgba(245,165,36,.25)}
+.who-just{position:absolute;top:-10px;left:50%;transform:translateX(-50%);background:#F5A524;color:#12263F;font-size:12.5px;font-weight:800;padding:1px 8px;border-radius:999px;white-space:nowrap}
+.who-foot{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.who-foot:empty{display:none}
+.who-foot button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:56px;border-radius:14px;font-size:16px;font-weight:700;white-space:normal;line-height:1.35}
+.who-foot button span{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:var(--soft);font-weight:800}
+.who-foot:has(> :only-child){grid-template-columns:1fr}
+html[data-theme="dark"] .who-wrap{background:#1A2638}
+html[data-theme="dark"] .who-card{background:#111A27;border-color:#3A4C66;color:#F4F7FB}
+html[data-theme="dark"] .who-due.owes{color:#FF8178}html[data-theme="dark"] .who-due.clear{color:#4FE08F}
+/* More: the reason under a row with a red dot */
+.snav .row-why{display:block;font-size:13px;font-weight:500;color:var(--due);line-height:1.4;margin-top:1px}
+html[data-theme="dark"] .snav .row-why{color:#FF8178}
+.snav button .sl{display:flex;flex-direction:column;min-width:0}
+/* More › দেখতে সুবিধা */
+.ts-a{font-weight:800;line-height:1}.ts-a.s{font-size:15px}.ts-a.m{font-size:19px}.ts-a.l{font-size:24px}
+.see-prev{margin-top:8px;border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;background:var(--soft)}
+.see-prev .sp-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.see-prev .sp-big{font-size:24px}
+.see-prev button{pointer-events:none;min-height:48px}
+.big-check{display:flex;align-items:flex-start;gap:10px;min-height:48px}
+.big-check input{width:24px;height:24px;margin-top:3px;flex:none}
+.big-check span{display:flex;flex-direction:column;line-height:1.45}
+#seeTry{align-self:flex-start;min-height:44px}
+/* text size: everything (text and tap targets) scales together. মাঝারি = base 16 px in Bangla; বড় ≈ 18.5 px */
+html[data-ts="s"] body{zoom:.92}
+html[data-ts="l"] body{zoom:1.15}
+/* minimum sizes: secondary text ≥ 13 px, section headers ≥ 13 px bold, the Sell dock hint readable */
+html[lang="bn"] small{font-size:max(13px,.82em)}
+html.phone .snav .snav-h,.snav .snav-h{font-size:13px;font-weight:800;color:var(--muted);text-transform:none;letter-spacing:normal}
+.dock-hint{font-size:13.5px;line-height:1.45}
+html[lang="bn"] .panel-h h3{font-size:15.5px}
+dialog form:has(.who-wrap),dialog form:has(.who-host){position:relative}
+/* tap targets: 48 px at মাঝারি for the everyday controls */
+html.phone .sell-modes button,html.phone .seg.sale-mode button,html.phone .dock-acts button,html.phone .kh-acts button,html.phone .kq-acts button,
+html.phone .hchip,html.phone .lseg button,html.phone #hideAmtBtn,html.phone .cd-foot,html.phone .rep-presets button{min-height:48px!important}
+html.phone #hideAmtBtn{padding:0 10px}
+.crumb-date{font-size:13.5px}
+.who-foot{grid-template-columns:repeat(2,minmax(0,1fr))}
+.who-foot button{min-width:0;padding:6px 8px}
+html.phone #v-reports .panel-h button,html.phone #v-reports > * > button,html.phone #v-reports .rep-top button,html.phone #v-reports .rep-chips button,html.phone .see-prev button{min-height:48px}
+html.phone .rep-actions button,html.phone .rep-pills button,html.phone .rep-range button,html.phone .rep-presets button{min-height:48px}
+html.phone .rep-periods button,html.phone .rep-tools button{min-height:48px}
+.who-head,.who-search,.who-foot{flex:none}
+.who-foot button{min-height:56px!important}
+html[data-theme="dark"] .who-av.letter{color:#F4F7FB}
+form.cam-on .sell-modes{display:none}

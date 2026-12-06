@@ -19,6 +19,8 @@ const DEFAULT_LOCAL = {
   hdReviewed: false, // phone app: cameras switched to full quality once
   lang: 'bn',
   langChosen: false,
+  textSize: 'm', // 's' | 'm' | 'l' (More › দেখতে সুবিধা): all text and tap targets
+  saveSound: true, // a short "টুং" + 50 ms buzz after every successful save
   phoneDigits: 'auto', // phone numbers on screen: 'auto' (Bangla digits in Bangla) | 'en' (always 0-9). Dialled and sent in 0-9 always. // the first-launch "Choose language" screen was answered (Bangla is preselected)
   cameras: [], // {id, name, kind:'webcam'|'stream', deviceId, facing, url, preset, ip, user, pass, sub, bridgeId, enabled, fps}
   recognition: { threshold: 0.5, margin: 0.04, mode: 'fast', intervalMs: 250, visitGapMin: 2, passSec: 10, summaryAt: '21:00', sound: true, minFace: 45, learn: true },

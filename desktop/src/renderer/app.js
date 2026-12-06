@@ -137,6 +137,8 @@
     const pref = (S.app && S.app.local && S.app.local.theme) || 'auto';
     const dark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    const ts = (S.app && S.app.local && S.app.local.textSize) || 'm';
+    document.documentElement.dataset.ts = ['s', 'm', 'l'].includes(ts) ? ts : 'm'; // text size: everything scales, tap targets too
     if (NATIVE) { // Android: paint the window behind the page in the same colour (no black before the page draws)
       try {
         const c = getComputedStyle(document.body || document.documentElement).backgroundColor.match(/\d+/g) || [245, 245, 245];
@@ -785,7 +787,7 @@
       <div class="mainarea">
         <header class="topbar">
           <button class="menu-toggle" id="menuToggle" aria-label="Menu">☰</button>
-          <div class="crumbs"><button type="button" id="crumbBack" class="crumb-back hidden" aria-label="${t('back')}">${ICON.back}</button><span id="crumbPage"></span></div>
+          <div class="crumbs"><button type="button" id="crumbBack" class="crumb-back hidden" aria-label="${t('back')}">${ICON.back}</button><span id="crumbPage"></span></div><span id="crumbDate" class="crumb-date"></span>
           <div class="spacer"></div>
 
           <div class="userbox" id="userBox"></div>
@@ -872,6 +874,10 @@
     setupIdleLock();
   }
   /** The header title; with `back`, a back arrow before it (phone sub-pages such as More → Products). */
+  function renderCrumbDate() {
+    const el = $('#crumbDate'); if (!el) return;
+    el.textContent = PHONE && S.tab === 'counter' ? fmtDate(Date.now(), { day: 'numeric', month: 'long' }) : '';
+  }
   function setCrumb(text, back) {
     const cp = $('#crumbPage'); if (cp) cp.textContent = text;
     const cb = $('#crumbBack'); if (cb) { cb.classList.toggle('hidden', !back); cb.onclick = back || null; }
@@ -884,7 +890,10 @@
     document.documentElement.dataset.tab = tab; // CSS keys Home-only pieces (the setup banner) on this
     for (const v of ['counter', 'khata', 'customers', 'reports', 'settings', 'history']) $('#v-' + v).classList.toggle('hidden', v !== tab);
     $$('#nav [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
-    setCrumb(t({ counter: 'nav_home', khata: 'nav_khata', customers: 'nav_customers', reports: 'nav_reports', settings: 'nav_more', history: 'hs_title' }[tab]));
+    // phones, Home: the shop's name on the left and today's date on the right
+    const shopName = (S.settings && S.settings.shop && S.settings.shop.name) || (S.app && S.app.shop && S.app.shop.name) || '';
+    setCrumb(PHONE && tab === 'counter' && shopName ? shopName : t({ counter: 'nav_home', khata: 'nav_khata', customers: 'nav_customers', reports: 'nav_reports', settings: 'nav_more', history: 'hs_title' }[tab]));
+    renderCrumbDate();
     if (tab !== 'customers') S.custBackHist = false;
     try {
       if (tab === 'history') renderHistory();
@@ -1738,10 +1747,12 @@
       const hasShop = !!(S.settings && S.settings.shop && S.settings.shop.name);
       const hasCam = ((S.app.local && S.app.local.cameras) || []).some((c) => c.enabled);
       const hasCust = S.customers.length > 0;
-      if (!hasShop || !hasCam || !hasCust) out.push(
+      const hasProd = !can('product.manage') || !S.catalogOk || (S.catalog || []).length > 0;
+      if (!hasShop || !hasCam || !hasCust || !hasProd) out.push(
         { id: 'shop', done: hasShop, title: t('gs_shop'), sub: t('gs_shop_s'), btn: t('gs_open'), row: can('settings.manage') ? 'shop' : '' },
         { id: 'cameras', done: hasCam, title: t('gs_camera'), sub: t(PHONE ? 'gs_camera_s_phone' : 'gs_camera_s'), btn: t('gs_open'), row: can('cameras.manage') ? 'cameras' : '' },
-        { id: 'first', done: hasCust, title: t('gs_first'), sub: t('gs_first_s'), btn: '', row: '' });
+        { id: 'first', done: hasCust, title: t('gs_first'), sub: t('gs_first_s'), btn: '', row: '' },
+        ...(can('product.manage') ? [{ id: 'products', done: hasProd, title: t('tip_products'), sub: t('tip_products_sub'), btn: t('gs_open'), task: true }] : []));
     }
     return out.concat(setupTasks().map((x) => ({ ...x, task: true, row: x.id })));
   }
@@ -1774,6 +1785,7 @@
           $$('#dlg [data-row]').forEach((b) => (b.onclick = () => { closeDialog(); S.settingsTab = b.dataset.row; S.settingsOpen = true; attnOpened(b.dataset.row); setTab('settings'); }));
           $$('#dlg [data-task]').forEach((b) => (b.onclick = async () => {
             if (b.dataset.task === 'background') { closeDialog(); S.settingsTab = 'background'; S.settingsOpen = true; setTab('settings'); return; }
+            if (b.dataset.task === 'products') { closeDialog(); starterDialog(); return; }
             try {
               await fl.call('backup.auto.choose'); await refreshBackup();
               if (S.backup.auto.folder) toast(t('auto_done', { folder: S.backup.auto.folder }));
@@ -1819,7 +1831,7 @@
     // the red dot on More always has a matching dot on a row inside, and clears once that row is opened
     const nb = $('#nav [data-tab=settings]'); if (nb) nb.classList.toggle('dot', attnRows().length > 0);
     let snoozed = 0; try { snoozed = +localStorage.getItem('fl.setupSnooze') || 0; } catch (e) { /* storage off */ }
-    const strip = left && S.tab === 'counter' && Date.now() > snoozed // Home only
+    const strip = left && S.tab === 'counter' && Date.now() > snoozed && !PHONE // (phones: one small card under today's list)
       ? `<button type="button" class="setup-strip" id="setupOpen"><span class="ring">${digits(left)}</span><span class="tx">${t(left === 1 ? 'fin_left_1' : 'fin_left', { n: left })}</span><span class="chev">›</span></button>` : '';
     el.innerHTML = out.map(([k, h]) => `<div class="banner ${k}">${h}</div>`).join('') + strip;
     // the Welcome card lists the same steps: redraw it if its open count has drifted from the banner's
@@ -2025,7 +2037,7 @@
   fl.on('update', (u) => { S.update = u; renderBanners(); });
   fl.on('bridges', () => { if (S.tab === 'settings' && S.settingsTab === 'cameras' && !$('#dlg').open && !document.activeElement.closest('.cam-cfg')) renderSettings(); });
   fl.on('install-available', () => { if (S.screen === 'main') updateChrome(); });
-  setInterval(() => { if (S.screen === 'main') { renderSyncPill(); if (S.tab === 'counter') updateTodayStrip(); } }, 30000);
+  setInterval(() => { if (S.screen === 'main') { renderSyncPill(); renderCrumbDate(); if (S.tab === 'counter') updateTodayStrip(); } }, 30000);
 
   // ---------- vision ----------
   const camKey = () => JSON.stringify(S.app.local.cameras || []);
@@ -2370,10 +2382,8 @@
     const dr = $('#camDrawer');
     if (dr) {
       dr.classList.remove('cd-dragging'); dr.classList.toggle('on', on);
-      const sw = $('#cdSwitch'); if (sw) sw.setAttribute('aria-checked', on ? 'true' : 'false');
+      const sw = $('#cdSwitch'); if (sw) { sw.setAttribute('aria-pressed', on ? 'true' : 'false'); sw.textContent = t(on ? 'cam_turn_off' : 'cam_turn_on'); sw.classList.toggle('on', on); }
       const ti = $('#cdTitle'); if (ti) ti.textContent = t(on ? 'cam_on_reco' : 'cam_is_off');
-      const sub = $('#cdSub'); if (sub) sub.textContent = on ? '' : t('pull_down_reco');
-      const h = $('#cdHandle'); if (h) h.setAttribute('aria-label', t(on ? 'pull_up_off' : 'pull_down_reco'));
       const b = $('#cdBody'); if (b) { b.style.maxHeight = ''; b.style.opacity = ''; }
     }
     applyCameras();
@@ -2447,7 +2457,7 @@
     }).finally(() => { setTimeout(() => { todayReq = null; }, 0); });
     return todayReq;
   }
-  async function updateTodayStrip() { await Promise.all([renderTodaySum(), renderTodayTx()]); }
+  async function updateTodayStrip() { renderHomeOwe(); renderSetupCard(); await Promise.all([renderTodaySum(), renderTodayTx()]); }
   window.__flHome = () => updateTodayStrip(); // (tests)
   /** Today's sales card + tiles. With no figures yet (T = null) the same card with grey placeholders,
    *  so Home does not jump when the numbers arrive. */
@@ -2456,12 +2466,14 @@
     const failed = T === 'failed'; if (failed) T = null;
     const sk = failed ? () => '—' : sk0;
     const m = (p) => (!T ? sk('4.5ch') : amountsHidden() ? '•••' : fmt(p));
-    return `${can('day.close') ? `<div class="menu ts-menu"><button type="button" class="ts-more" data-tsmenu aria-label="${t('more_actions')}">⋮</button><div class="menu-list">${PHONE ? `<div class="menu-title">${t('todays_sales')}</div>` : ''}<button type="button" data-tsclose>${t('close_day')}</button>${PHONE ? `<button type="button" data-act="menuclose" class="menu-cancel">${t('cancel')}</button>` : ''}</div></div>` : ''}<div class="ts-hero"><span>${t('todays_sales')}</span><b>${!T ? sk('6ch') : m(T.billed)}</b><small>${!T ? sk('7ch') : t('sales_n', { n: fmtNum(T.sales) })}</small></div>
-        ${failed ? `<button type="button" class="ts-retry" data-tsretry>${t('try_again')}</button>` : ''}<div class="ts-tiles">
+    return `${can('day.close') ? `<div class="menu ts-menu"><button type="button" class="ts-more" data-tsmenu aria-label="${t('more_actions')}">⋮</button><div class="menu-list">${PHONE ? `<div class="menu-title">${t('todays_sales')}</div>` : ''}<button type="button" data-tsclose>${t('close_day')}</button>${PHONE ? `<button type="button" data-act="menuclose" class="menu-cancel">${t('cancel')}</button>` : ''}</div></div>` : ''}<div class="ts-hero"><span>${t('todays_sales')}</span><b>${!T ? sk('6ch') : m(T.billed)}</b><small>${!T ? sk('7ch') : t('sales_n', { n: fmtNum(T.sales) })}</small>
+        <div class="ts-pills"><span class="ts-pill cash">${t('cash')} ${T ? m(T.cashFromSales) : m()}</span><span class="ts-pill baki">${t('baki')} ${T ? m(T.credit) : m()}</span>${T && T.payments > 0 ? `<span class="ts-pill joma">${t('hs_tag_received')} ${m(T.payments)}</span>` : ''}</div></div>
+        ${failed ? `<button type="button" class="ts-retry" data-tsretry>${t('try_again')}</button>` : ''}
+        ${PHONE ? '' : `<div class="ts-tiles">
           <div class="ts-tile good"><span>${t('cash_in')}</span><b>${T ? m(T.cashFromSales + T.payments) : m()}</b></div>
           <div class="ts-tile bad"><span>${t('baki_given')}</span><b>${T ? m(T.credit) : m()}</b></div>
           <div class="ts-tile good"><span>${t('collected')}</span><b>${T ? m(T.payments) : m()}</b></div>
-        </div>`;
+        </div>`}`;
   }
   async function renderTodaySum() {
     const el = $('#todaySum'); if (!el) return;
@@ -2510,7 +2522,9 @@
     // title: the customer's name; with no customer, the first item; a nameless credit is a "Quick baki"
     const isPay = x.type === 'payment';
     const fromItem = !name && x.cash && items.length > 0;
-    const who = name || (fromItem ? items[0] : x.cash ? t('cash_sale') : t('quick_baki'));
+    // an item's name in the app's language (the bill keeps the name it was sold under)
+    const locItem = (n) => { const p = (S.catalog || []).find((q) => q.name === n || q.name_en === n || q.name_bn === n); return p ? pname(p) : n; };
+    const who = name || (fromItem ? locItem(items[0]) : x.cash ? t('cash_sale') : t('quick_baki'));
     const pic = x.cash ? `<span class="av sm cash-av">${t('cash').slice(0, 2)}</span>` : name ? avatar(c || { name }, 'av sm') : `<span class="av sm anon">${ICON_USER}</span>`;
     // exactly one tag, matching how it was saved: Cash (green) or Baki (red)
     const owes = !x.cash && (x.total || 0) - (x.paid || 0) > 0;
@@ -2518,6 +2532,13 @@
     const rest = fromItem ? items.slice(1) : items;
     const det = isPay ? t('payment_received') : (rest.length ? rest.slice(0, 2).join(', ') + (rest.length > 2 ? '…' : '') : fmtTime(x.at));
     const amt = isPay ? x.amount : x.total;
+    if (PHONE) { // simple: who, when, and the amount with its kind in colour (৳৪৬৫ বাকি · ৳১৩৮ · +৳৫০০ জমা)
+      const kind = isPay ? 'joma' : owes ? 'baki' : 'cash';
+      const right = amountsHidden() ? '•••' : isPay ? `+${fmt(amt)} ${t('hs_tag_received')}` : owes ? `${fmt(amt)} ${t('baki')}` : fmt(amt);
+      return `<div class="txr simple${x.voided ? ' voided' : ''}" ${x.customerId && !x.cash ? `data-open="${esc(x.customerId)}"` : `data-txprint="${esc(x.id)}"`}>
+      ${pic}<div class="txr-m"><b>${esc(who)}</b><small class="muted">${fmtTime(x.at)}${x.amountOnly ? ' · ' + t('amount_sale') : ''}</small></div>
+      <div class="txr-r"><span class="txr-amt k-${kind}">${right}</span></div></div>`;
+    }
     return `<div class="txr${x.voided ? ' voided' : ''}" ${x.customerId && !x.cash ? `data-open="${esc(x.customerId)}"` : `data-txprint="${esc(x.id)}"`}>
       ${pic}<div class="txr-m"><b>${esc(who)}</b><small class="muted">${esc(det)}</small></div>
       <div class="txr-r"><span class="txr-amt">${amountsHidden() ? '•••' : fmt(amt)}</span>${tag}</div></div>`;
@@ -2536,19 +2557,12 @@
   function entriesDialog() { openHistory({ range: 'today' }); } // (there is one list of entries: History)
   // Home "Receive baki": pick a customer who owes, then the usual payment flow
   async function receiveBakiDialog() {
-    const owing = (S.customers || []).filter((c) => c.due > 0).sort((a, b) => b.due - a.due);
-    openDialog({ html: `<h2>${t('receive_baki')}</h2>
-      <input id="rbSearch" placeholder="${t('search_customer')}" autocomplete="off" inputmode="search">
-      <div class="sc-list" id="rbList"></div><div class="dlg-foot"><button type="button" data-close>${t('close')}</button></div>`,
-      onOpen() {
-        const inp = $('#rbSearch'), list = $('#rbList');
-        const draw = () => {
-          const q = inp.value.trim().toLowerCase();
-          const found = (q ? (S.customers || []).filter((c) => FLTextMatch.matchPerson(q, c.name, c.phone)) : owing).slice(0, 40);
-          list.innerHTML = found.map((c) => `<button type="button" class="sc-item" data-cid="${esc(c.id)}">${c.quick && !c.name ? `<span class="av sm anon">${ICON_USER}</span>` : avatar(c, 'av sm')}<span class="sc-nm">${esc(c.name || [t('quick_baki'), (c.notes || '').trim()].filter(Boolean).join(' · '))}</span>${c.due > 0 ? `<span class="plus">${fmtDue(c.due)}</span>` : ''}</button>`).join('') || `<div class="empty sm">${t(owing.length ? 'no_matches' : 'no_dues_anyone')}</div>`;
-          list.querySelectorAll('[data-cid]').forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.cid); closeDialog(); if (c) paymentDialog(c, c.due); }));
-        };
-        inp.addEventListener('input', draw); draw();
+    const owing = (S.customers || []).filter((c) => c.due > 0);
+    openDialog({ html: '<div class="who-host"></div>',
+      onOpen(f) {
+        whoPicker(f, { title: t('who_joma'), sub: t('who_joma_sub'), owingOnly: true, withQuick: true, onClose: () => closeDialog(),
+          onPick: (c) => { closeDialog(); paymentDialog(c, c.due); } });
+        if (!owing.length) { const b = f.querySelector('#whoBody'); if (b) b.innerHTML = `<div class="empty">${t('hb_joma_none')}</div>`; }
       } });
   }
   function hideUnknown() { S.unknown = null; const b = $('#unkBar'); if (b) b.classList.add('hidden'); }
@@ -2590,13 +2604,14 @@
     const expanded = !homeCamOff();
     $('#v-counter').innerHTML = `<div class="counter-grid">
       <div class="counter-left home">
+        ${PHONE ? `<section class="today-sum" id="todaySum">${todaySumHtml(null)}</section>` : ''}
         <section class="cam-drawer${expanded ? ' on' : ''}" id="camDrawer">
-          <button type="button" class="cd-handle" id="cdHandle" aria-label="${t(expanded ? 'pull_up_off' : 'pull_down_reco')}">
+          <div class="cd-handle" id="cdHandle">
             <span class="cd-grab"></span>
-            <span class="cd-dot"></span>
-            <span class="cd-status"><b class="cd-title" id="cdTitle">${t(expanded ? 'cam_on_reco' : 'cam_is_off')}</b><small class="cd-sub" id="cdSub">${expanded ? '' : t('pull_down_reco')}</small></span>
-            <span class="cd-switch" id="cdSwitch" role="switch" aria-checked="${expanded ? 'true' : 'false'}"><span class="cd-knob"></span></span>
-          </button>
+            <span class="cd-ic" aria-hidden="true">${li('<path d="M3.500 8h3.200l1.600-2.500h7.400L17.300 8h3.200v11h-17z"/><circle cx="12" cy="13.200" r="3.400"/>', 22)}</span>
+            <span class="cd-status"><b class="cd-title" id="cdTitle">${t(expanded ? 'cam_on_reco' : 'cam_is_off')}</b></span>
+            <button type="button" class="cd-btn${expanded ? ' on' : ''}" id="cdSwitch" aria-pressed="${expanded ? 'true' : 'false'}">${t(expanded ? 'cam_turn_off' : 'cam_turn_on')}</button>
+          </div>
           <div class="cd-body" id="cdBody">
             <div class="cams-wrap">
               <div class="cam-grid" id="camGrid" data-n="1"></div>
@@ -2610,9 +2625,10 @@
           </div>
         </section>
         <div class="reco-card hidden" id="recoCard"></div>
-        <section class="today-sum" id="todaySum">${todaySumHtml(null)}</section>
+        ${PHONE ? '' : `<section class="today-sum" id="todaySum">${todaySumHtml(null)}</section>`}
         <div class="home-actions">
-          ${can('payment.create') ? `<button type="button" class="big outline" id="homeReceive">${t('receive_baki')}</button>` : ''}
+          ${PHONE && can('sale.create') ? `<button type="button" class="home-big sell" id="homeSell"><span class="hb-ic">৳</span><span class="hb-t"><b>${t('hb_sell')}</b><small>${t('hb_sell_sub')}</small></span></button>` : ''}
+          ${can('payment.create') ? (PHONE ? `<button type="button" class="home-big joma" id="homeReceive"><span class="hb-ic">${li('<path d="M12 4v12"/><path d="m6.500 10.500 5.500 5.500 5.500-5.500"/><path d="M5 20h14"/>', 26)}</span><span class="hb-t"><b>${t('receive_baki')}</b><small id="hbOwe">&nbsp;</small></span></button>` : `<button type="button" class="big outline" id="homeReceive">${t('receive_baki')}</button>`) : ''}
           <span id="homeClose" class="home-close"></span>
         </div>
         <div id="homeTip"></div>
@@ -2620,12 +2636,14 @@
           <div class="panel-h"><h3>${t('todays_entries')}</h3><span style="flex:1"></span><button class="ghost" id="hideAmtBtn" style="font-size:13px"></button><button type="button" class="linkish" id="seeAllTx">${t('see_all')}</button></div>
           <div class="tx-list" id="todayTx">${[0, 1, 2].map(() => `<div class="txr skel-row"><span class="av sm skel-av"></span><div class="txr-m"><b><i class="skel" style="width:9ch"></i></b><small><i class="skel" style="width:6ch"></i></small></div><div class="txr-r"><span class="txr-amt"><i class="skel" style="width:4ch"></i></span></div></div>`).join('')}</div>
         </section>
+        <div id="setupCard"></div>
       </div>
       <aside class="panel detail" id="detail-counter"></aside>
     </div>`;
     // the camera drawer (notification-shade style): drag the handle to open/close, or tap the switch
     attachCamDrag($('#cdHandle'));
     $('#cdSwitch').onclick = (e) => { e.stopPropagation(); setHomeCam(homeCamOff()); };
+    renderSetupCard(); renderHomeOwe();
     $('#cdFoot').onclick = () => setHomeCam(false);
     const hs = $('#homeSell'); if (hs) hs.onclick = () => startSell();
     const hr = $('#homeReceive'); if (hr) hr.onclick = receiveBakiDialog;
@@ -2696,7 +2714,8 @@
     const g2 = $('#v-customers .split'); if (g2) g2.classList.toggle('has-cur', cur && (!PHONE || !!S.custOpen));
   }
   function phoneHomeDetail() {
-    const steps = setupSteps();
+    return ''; // (phones: the small "দোকান সাজানো" card under today's list instead)
+    const steps = setupSteps(); // eslint-disable-line no-unreachable
     return !S.hideGettingStarted && steps.some((x) => !x.done && !x.task) ? counterIdleHtml() : '';
   }
   function counterIdleHtml() {
@@ -3505,6 +3524,148 @@
 
   // the Sell flow: opened by the centre Sell button (cash by default), by a customer's "New sale",
   // or by a recognised customer on Home (baki, pre-set to them)
+  // ---------- 🧮 টাকা: a sale by amount, like a calculator ----------
+  const KEYS = ['7', '8', '9', 'bk', '4', '5', '6', '+', '1', '2', '3', '-', '0', '00', '.', 'C'];
+  function amountPaneHtml() {
+    const lab = (k) => (k === 'bk' ? '⌫' : k === '-' ? '−' : k === 'C' ? 'C' : k === '+' || k === '.' ? k : locDigits(k));
+    return `<div class="amt-pane" id="amtPane">
+      <div class="amt-disp" aria-live="polite"><div class="amt-expr" id="amtExpr">&nbsp;</div><div class="amt-total" id="amtTotal">${fmt(0)}</div></div>
+      <input class="amt-note" id="amtNote" autocomplete="off" placeholder="${t('amt_note_ph')}" aria-label="${t('note')}">
+      <div class="amt-keys">${KEYS.map((k) => `<button type="button" class="ak${/^[0-9.]|00/.test(k) ? '' : ' op'}${k === 'C' ? ' clr' : ''}" data-ak="${k}" aria-label="${k === 'bk' ? t('amt_backspace') : k === 'C' ? t('amt_clear') : lab(k)}">${lab(k)}</button>`).join('')}</div>
+      <div class="amt-go"><button type="button" class="amt-cash" id="amtCash">${t('cash')}</button><button type="button" class="amt-baki" id="amtBaki">${t('baki')}</button></div>
+    </div>`;
+  }
+  /** "50+120+60" -> paisa total (every part rounded to paisa; never below 0), or 0 */
+  const exprTotal = (ex) => { const parts = String(ex).match(/[+-]?[^+-]+/g) || []; let p = 0; for (const x of parts) { const v = Number(x); if (Number.isFinite(v)) p += Math.round(v * 100); } return Math.max(0, p); };
+  function wireAmountPane(f, getCur) {
+    let ex = '';
+    const show = () => {
+      $('#amtExpr', f).textContent = ex ? locDigits(ex.replace(/([+-])/g, ' $1 ').replace(/-/g, '−')) : '\u00a0';
+      const p = exprTotal(ex); $('#amtTotal', f).textContent = fmt(p);
+      $('#amtCash', f).disabled = $('#amtBaki', f).disabled = !(p > 0);
+    };
+    const press = (k) => {
+      const last = ex.slice(-1), num = ex.split(/[+-]/).pop();
+      if (k === 'C') ex = '';
+      else if (k === 'bk') ex = ex.slice(0, -1);
+      else if (k === '+' || k === '-') { if (!ex) return; ex = /[+-]$/.test(ex) ? ex.slice(0, -1) + k : ex.replace(/\.$/, '') + k; }
+      else if (k === '.') { if (num.includes('.')) return; ex += num ? '.' : '0.'; }
+      else { if (/\.\d\d$/.test(num)) return; if (num.replace('.', '').length >= 9) return; if (num === '0' && k !== '.') ex = ex.slice(0, -1); ex += k === '00' && !num ? '0' : k; }
+      void last; show();
+    };
+    $$('[data-ak]', f).forEach((b) => (b.onclick = () => press(b.dataset.ak)));
+    const noteOf = () => { const n = $('#amtNote', f).value.trim(); const e = /[+-]/.test(ex) ? locDigits(ex.replace(/([+-])/g, ' $1 ')) : ''; return [e, n].filter(Boolean).join(' · '); };
+    const done = (msg, entryId) => {
+      saveFeedback();
+      toastUndo(msg, async () => { try { await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await reloadCustomers(); updateTodayStrip(); } catch (e) { toast(e.message, 'bad'); } });
+      if (f.isConnected) { ex = ''; $('#amtNote', f).value = ''; show(); }
+      reloadCustomers(); if (S.tab === 'khata') renderKhata(); else updateTodayStrip();
+    };
+    $('#amtCash', f).onclick = async () => {
+      const p = exprTotal(ex); if (!(p > 0)) return;
+      const b = $('#amtCash', f); b.disabled = true;
+      try {
+        const r = await call('svc.createSale', { customerId: CASH_ID, amount: p, amountName: t('amount_sale'), note: noteOf(), paid: p, method: 'cash' }, { quiet: true });
+        done(t('amt_cash_saved', { amt: fmt(p) }), r.id);
+      } catch (e) { toast(e.message, 'bad'); show(); }
+    };
+    $('#amtBaki', f).onclick = () => {
+      const p = exprTotal(ex); if (!(p > 0)) return;
+      const save = async (c, quick) => {
+        try {
+          if (quick) { const r = await call('svc.createQuickBaki', { amountSale: true, amount: p, amountName: t('amount_sale'), paid: 0, note: noteOf() }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: t('quick_baki') }), r.entryId); return; }
+          let lim = null; try { lim = await fl.call('svc.checkLimit', { customerId: c.id, add: p }); } catch (e) { lim = null; }
+          const go = async (overOk) => { const r = await call('svc.createSale', { customerId: c.id, amount: p, amountName: t('amount_sale'), note: noteOf(), paid: 0, overLimit: !!overOk }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: c.name }), r.id); };
+          if (lim && lim.over > 0) { limitSheet(f, lim, { cash: () => $('#amtCash', f).click(), anyway: () => go(true) }); return; }
+          await go(false);
+        } catch (e) { toast(e.message, 'bad'); }
+      };
+      const cur = getCur();
+      if (cur) { save(cur); return; }
+      whoPicker(f, { title: t('who_baki'), sub: t('who_baki_sub', { amt: fmt(p) }), onPick: (c) => save(c), onQuick: () => save(null, true),
+        // a new customer: add them (name, phone, face), then the baki goes on their khata
+        onNew: () => { closeDialog(); registerDialog(null, true, async (cid) => { await reloadCustomers(); save(S.byId.get(cid) || { id: cid, name: '' }); }); } });
+    };
+    show();
+  }
+  /** "টুং" + a short vibration after every successful save (More › দেখতে সুবিধা can turn it off). */
+  let tungUrl = null;
+  function saveFeedback() {
+    if (S.app.local.saveSound === false) return;
+    try { if (navigator.vibrate) navigator.vibrate(50); } catch (e) { /* no vibrator */ }
+    (async () => {
+      try {
+        if (!tungUrl && window.FLAssets && FLAssets.has('sounds/tung')) tungUrl = await FLAssets.blobUrl('sounds/tung.wav', 'audio/wav');
+        if (tungUrl) { const a = new Audio(tungUrl); a.volume = 0.8; await a.play(); window.__flTung = (window.__flTung || 0) + 1; }
+      } catch (e) { /* sound off on this phone */ }
+    })();
+  }
+  /** After an everyday save: "টুং", and the message with ফেরত নিন (Undo) for 5 s — no "are you sure?" first. */
+  function savedUndo(msg, entryId) {
+    saveFeedback();
+    if (!entryId) { toast(msg); return; }
+    toastUndo(msg, async () => { try { await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await reloadCustomers(); if (S.tab === 'khata') renderKhata(); else updateTodayStrip(); } catch (e) { toast(e.message, 'bad'); } });
+  }
+  /** A toast with an Undo button (5 s), instead of asking "are you sure?" before everyday saves. */
+  function toastUndo(msg, onUndo) {
+    const el = document.createElement('div');
+    el.className = 'toast undo';
+    el.innerHTML = `<span>${esc(msg)}</span><button type="button" class="t-undo">${t('undo')}</button>`;
+    $('#toasts').appendChild(el);
+    let used = false;
+    el.querySelector('.t-undo').onclick = () => { if (used) return; used = true; el.remove(); onUndo(); };
+    setTimeout(() => el.remove(), 5000);
+  }
+  // ---------- "কার বাকি?" — pick a customer by their picture ----------
+  const AV_COLORS = ['#1E3A5F', '#B45309', '#047857', '#7C3AED', '#BE123C', '#0E7490', '#4D7C0F', '#9D174D', '#1D4ED8', '#92400E'];
+  const avColor = (id) => { let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return AV_COLORS[h % AV_COLORS.length]; };
+  /**
+   * The picker, drawn over a sheet (host = the open form): search (Bangla / Banglish / phone, 🎤), the
+   * customers who come most as big photos (3 across), just-recognised ones first with an amber ring,
+   * then "? নাম ছাড়া বাকি" and "+ নতুন কাস্টমার". opts: { title, sub, onPick(c), onQuick?, onNew?, owingOnly? }
+   */
+  function whoPicker(host, opts) {
+    const old = host.querySelector('.who-wrap'); if (old) old.remove();
+    const w = document.createElement('div'); w.className = 'who-wrap';
+    w.innerHTML = `<div class="who-sheet" role="dialog" aria-labelledby="whoH">
+      <div class="who-head"><div><h3 id="whoH">${esc(opts.title)}</h3><small>${esc(opts.sub || '')}</small></div><button type="button" class="who-x" aria-label="${t('close')}">✕</button></div>
+      <div class="who-search"><input type="search" id="whoQ" placeholder="${t('who_search_ph')}" autocomplete="off" inputmode="search"><button type="button" class="micb sm hidden" id="whoMic" aria-label="${t('voice_say_item')}">${MIC}</button></div>
+      <div class="who-body" id="whoBody"></div>
+      <div class="who-foot">${opts.onQuick ? `<button type="button" class="who-quick" id="whoQuick"><span>?</span>${t('who_quick')}</button>` : ''}${opts.onNew ? `<button type="button" class="who-new" id="whoNew"><span>+</span>${t('new_customer')}</button>` : ''}</div></div>`;
+    host.appendChild(w);
+    const close = () => { w.remove(); };
+    w.querySelector('.who-x').onclick = () => { close(); if (opts.onClose) opts.onClose(); };
+    const now = Date.now();
+    const recent = (c) => { const v = S.lastVisit && S.lastVisit.get(c.id); return v && now - v.at < 120000; };
+    const people = (S.customers || []).filter((c) => (opts.withQuick || !c.quick) && (!opts.owingOnly || c.due > 0));
+    const nameOf = (c) => c.name || [t('quick_baki'), (c.notes || '').trim()].filter(Boolean).join(' · ');
+    const card = (c) => {
+      const ph = getPhoto(c);
+      const pic = ph ? `<img class="who-av" src="${esc(ph)}" alt="">` : c.quick && !c.name ? `<span class="who-av letter anon">?</span>` : `<span class="who-av letter" style="background:${avColor(c.id)}">${esc(initials(c.name))}</span>`;
+      return `<button type="button" class="who-card${recent(c) ? ' just' : ''}" data-wid="${esc(c.id)}">${recent(c) ? `<span class="who-just">${t('who_just_seen')}</span>` : ''}${pic}<span class="who-nm">${esc(nameOf(c))}</span>
+        <span class="who-due ${c.due > 0 ? 'owes' : 'clear'}">${c.due > 0 ? (amountsHidden() ? '•••' : fmt(c.due)) : t('no_baki')}</span></button>`;
+    };
+    const draw = () => {
+      const q = w.querySelector('#whoQ').value.trim();
+      let list, head;
+      if (q) { list = people.filter((c) => FLTextMatch.matchPerson(q, c.name, c.phone)).slice(0, 30); head = ''; }
+      else {
+        const just = people.filter(recent).sort((a, b) => (S.lastVisit.get(b.id).at - S.lastVisit.get(a.id).at));
+        const often = people.filter((c) => !recent(c)).sort((a, b) => (opts.owingOnly ? (b.due || 0) - (a.due || 0) : 0) || (b.visits || 0) - (a.visits || 0) || (b.last_tx || 0) - (a.last_tx || 0)).slice(0, Math.max(9, 12 - just.length));
+        list = just.concat(often); head = `<div class="who-h">${t(opts.owingOnly ? 'who_owing' : 'who_often')}</div>`;
+      }
+      w.querySelector('#whoBody').innerHTML = list.length ? `${head}<div class="who-grid">${list.map(card).join('')}</div>` : `<div class="empty">${t('no_match')}</div>`;
+      $$('[data-wid]', w).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.wid); if (!c) return; close(); opts.onPick(c); }));
+      // pictures not loaded yet: fetch, then put them in
+      const need = list.filter((c) => c.has_photo !== 0 && !getPhoto(c)).map((c) => c.id);
+      if (need.length) fl.call('svc.photos', { ids: need }).then((res) => { for (const [id, v] of Object.entries(res || {})) { S.photos.set(id, v); const b = w.querySelector(`[data-wid="${id}"] .who-av`); if (b && v.photo) b.outerHTML = `<img class="who-av" src="${esc(v.photo)}" alt="">`; } }).catch(() => {});
+    };
+    w.querySelector('#whoQ').addEventListener('input', draw);
+    speechReady().then((ok) => { const m = w.querySelector('#whoMic'); if (!ok || !m) return; m.classList.remove('hidden'); m.onclick = async () => { const said = await listenOnce(); if (said) { w.querySelector('#whoQ').value = said; draw(); } }; });
+    const qb = w.querySelector('#whoQuick'); if (qb) qb.onclick = () => { close(); opts.onQuick(); };
+    const nb = w.querySelector('#whoNew'); if (nb) nb.onclick = () => { close(); opts.onNew(); };
+    draw();
+  }
   function startSell(customer) { saleDialog(customer && customer.id !== CASH_ID ? customer : cashCustomer()); }
   function saleDialog(c, prefill, preset) {
     let cur = c && c.id !== CASH_ID ? c : null; // the chosen customer (null = a cash sale)
@@ -3533,7 +3694,9 @@
       sheet: 'morph', noFocus: true,
       html: `<div class="sell-body">
         <div class="sheet-head"><h2>${t('sell_title')}</h2><span class="sheet-count" id="sellCount">${t('n_items', { n: digits(0) })}</span></div>
-        ${tipLine('sell')}${cash ? '' : tipLine('baki')}
+        <div class="sell-modes" role="tablist">${['amt', 'items'].map((m) => `<button type="button" role="tab" data-smode="${m}"><span aria-hidden="true">${m === 'amt' ? '🧮' : '🛒'}</span> ${t(m === 'amt' ? 'smode_amt' : 'smode_items')}</button>`).join('')}</div>
+        ${amountPaneHtml()}
+        <div class="items-only">${tipLine('sell')}${cash ? '' : tipLine('baki')}</div>
         <div class="sell-stick">
           <div class="sell-top"><div class="sbox"><svg class="sbox-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="scan" placeholder="${t('sell_search')}" autocomplete="off" autocorrect="off" spellcheck="false" inputmode="search" enterkeyhint="search" aria-label="${t('sell_search')}"><button type="button" class="sclear hidden" id="scanClear" aria-label="${t('clear')}">✕</button></div>${camOk ? `<button type="button" class="camb" id="camBtn" aria-pressed="false" aria-label="${t('sell_cam')}">${ICON.camera}</button>` : ''}</div>
           <div id="sellCam" class="sell-cam hidden"></div>
@@ -3570,6 +3733,18 @@
         <button type="button" class="sheet-x" data-close aria-label="${t('cancel')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
       </div>`,
       onOpen(f) {
+        // two ways to sell: 🧮 টাকা (just the amount, like a calculator) and 🛒 পণ্য (item by item).
+        // The last one used is remembered; a shop with no products starts in টাকা; a bill being edited is items.
+        let mode0 = null; try { mode0 = localStorage.getItem('fl.sellMode'); } catch (e) { /* storage off */ }
+        const noProducts = !(S.catalog || []).some((p) => p.active !== 0);
+        const setSellMode = (m) => {
+          f.classList.toggle('amt-mode', m === 'amt');
+          $$('[data-smode]', f).forEach((b) => { b.classList.toggle('on', b.dataset.smode === m); b.setAttribute('aria-selected', String(b.dataset.smode === m)); });
+          try { localStorage.setItem('fl.sellMode', m); } catch (e) { /* storage off */ }
+        };
+        $$('[data-smode]', f).forEach((b) => (b.onclick = () => setSellMode(b.dataset.smode)));
+        setSellMode(prefill && prefill.length ? 'items' : mode0 || (noProducts ? 'amt' : 'items'));
+        wireAmountPane(f, () => cur);
         let paidTouched = false;
         let paidFull = cur ? true : false; // baki defaults to unpaid (due = the full bill); cash fills in full
         const dlgEl = f.closest('dialog');
@@ -3586,7 +3761,11 @@
           custBox.innerHTML = `<div class="sc-strip">${avatar(cur, 'av sm')}<div class="sc-info"><b>${esc(cur.name)}</b>${cur.due > 0 ? `<small class="plus">${t('amount_due')} ${fmt(cur.due)}</small>` : `<small class="muted">${t('no_dues')}</small>`}</div><button type="button" class="linkish" id="scChange">${t('not_him')}</button></div>`;
           $('#scChange').onclick = openPicker;
         };
+        // "কার বাকি?": choose by picture (the typed search stays inside it); "+ নতুন কাস্টমার" types a name
         function openPicker() {
+          whoPicker(f, { title: t('who_baki'), sub: t('who_pick_sub'), onPick: (c0) => { cur = c0; setMode('baki'); }, onQuick: () => { cur = null; setMode('baki'); }, onNew: namePicker });
+        }
+        function namePicker() {
           custBox.classList.remove('hidden');
           custBox.innerHTML = `<div class="sc-pick"><input id="scSearch" placeholder="${t('search_customer')}" autocomplete="off" inputmode="search"><div class="sc-list" id="scList"></div></div>`;
           const inp = $('#scSearch'), list = $('#scList');
@@ -3618,7 +3797,7 @@
           renderCust();
           recalc();
         }
-        modeSeg.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => setMode(b.dataset.m)));
+        modeSeg.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { setMode(b.dataset.m); if (b.dataset.m === 'baki' && !cur && PHONE) openPicker(); }));
         f._setMode = setMode;
         renderCust();
 
@@ -4008,7 +4187,7 @@
           }));
         };
         const stopCam = () => {
-          if (!cam) return; const c0 = cam; cam = null; camOn = false;
+          if (!cam) return; const c0 = cam; cam = null; camOn = false; f.classList.remove("cam-on");
           c0.stop = true; clearTimeout(c0.timer);
           if (c0.stream) c0.stream.getTracks().forEach((tr) => tr.stop());
           if (bar.parentNode === camBox) { hideBar(); f.appendChild(bar); }
@@ -4019,7 +4198,7 @@
         };
         const startCam = async () => {
           if (cam) return;
-          camOn = true; $$(".tip1", f).forEach((x) => x.remove()); // (the camera needs the room; the tip comes back next time)
+          camOn = true; $$(".tip1", f).forEach((x) => x.remove()); f.classList.add("cam-on"); // (the camera needs the room; the tip comes back next time)
           const nb = $('#nwBox'); if (!(nb && nb.dataset.code)) newOpen = false; // a new barcode's box (maybe just filled by a scan) stays
           const c0 = cam = { stop: false, last: null, feats: [], look: null, unsure: null, timer: null, stream: null };
           if (document.activeElement === scan) scan.blur();
@@ -4173,7 +4352,7 @@
           if (Number.isNaN(got) || got < 0) fail(t('bad_number'));
           if (got < total) fail(t('cash_short'));
           const cr = await call('svc.createSale', { customerId: CASH_ID, items: its, paid: total, discount, note: f.note.value, method: f.method ? f.method.value : '' }, { quiet: true });
-          toast(got > total ? t('cash_saved_change', { amount: fmt(got - total) }) : t('sale_saved'));
+          savedUndo(got > total ? t('cash_saved_change', { amount: fmt(got - total) }) : t('sale_saved'), cr.id);
           if (f.print.checked) printEntry(cr.id);
           return;
         }
@@ -4190,7 +4369,7 @@
         }
         const r = await call('svc.createSale', { customerId: cur.id, items: its, paid, discount, note: f.note.value, method: f.method ? f.method.value : '', overLimit: !!f._overOk }, { quiet: true });
         f._overOk = false;
-        toast(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : r.due > 0 ? t('sale_saved_due', { due: fmt(r.due) }) : t('sale_saved'));
+        savedUndo(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : r.due > 0 ? t('sale_saved_due', { due: fmt(r.due) }) : t('sale_saved'), r.id);
         if (f.print.checked) printEntry(r.id);
       },
     });
@@ -4202,7 +4381,7 @@
     const afterSave = () => { if (S.tab === 'khata') renderKhata(); else updateTodayStrip(); };
     const saveTo = async (customerId) => {
       const r = await call('svc.createSale', { customerId, items, paid, discount, note, method }, { quiet: true });
-      toast(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : r.due > 0 ? t('sale_saved_due', { due: fmt(r.due) }) : t('sale_saved'));
+      savedUndo(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : r.due > 0 ? t('sale_saved_due', { due: fmt(r.due) }) : t('sale_saved'), r.id);
       if (print) printEntry(r.id);
       closeDialog(); await reloadCustomers(); afterSave();
     };
@@ -4293,7 +4472,7 @@
         const amt = M.toPaisa(f.amount.value);
         if (!(amt > 0)) fail(t('amount_needed'));
         const r = await call('svc.createPayment', { customerId: c.id, amount: amt, note: f.note.value, method: f.method.value }, { quiet: true });
-        toast(t('payment_saved', { amt: fmt(amt) }));
+        savedUndo(t('payment_saved', { amt: fmt(amt) }), r.id);
         if (f.print.checked) printEntry(r.id);
       },
     });
@@ -5587,7 +5766,7 @@
 
   // ---------- settings ----------
   function settingsTabs() {
-    const tabs = [['account', 'set_account', isOnline()], ['look', 'set_look', true], ['about', 'set_about', true], ['customers', 'nav_customers', true], ['history', 'hs_title', can('customer.view')], ['shop', 'set_shop', can('settings.manage')], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('purchase.create') && hasFeature('inventory')], ['reorder', 'reorder_list', can('customer.view') && hasFeature('inventory')], ['cameras', 'set_cameras', can('cameras.manage')], ['recognition', 'set_recognition', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
+    const tabs = [['account', 'set_account', isOnline()], ['see', 'set_see', true], ['look', 'set_look', true], ['about', 'set_about', true], ['customers', 'nav_customers', true], ['history', 'hs_title', can('customer.view')], ['shop', 'set_shop', can('settings.manage')], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('purchase.create') && hasFeature('inventory')], ['reorder', 'reorder_list', can('customer.view') && hasFeature('inventory')], ['cameras', 'set_cameras', can('cameras.manage')], ['recognition', 'set_recognition', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
       ['staff', 'set_staff', can('staff.manage')], ['sms', 'set_sms', can('settings.manage')], ['printer', 'set_printer', can('cameras.manage')], ['backup', 'set_backup', can('backup.manage')], ['summary', 'set_summary', true], ['activity', 'set_activity', can('settings.manage')]];
     return tabs.filter((x) => x[2]);
   }
@@ -5598,6 +5777,7 @@
     customers: sIcon('<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.5-3 2.7-4.6 5.5-4.6S14 16 14.5 19"/><path d="M16 5.2a3.2 3.2 0 0 1 0 6.1M15.5 14.6c2.3.3 3.8 1.8 4.2 4.4"/>'),
     account: sIcon('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.6-3.6 3.3-5.6 7-5.6s6.4 2 7 5.6"/>'),
     about: sIcon('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6v.1"/>'),
+    see: sIcon('<path d="M2 12s3.600-6.500 10-6.500S22 12 22 12s-3.600 6.500-10 6.500S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
     look: sIcon('<path d="M4 5h9"/><path d="M8.5 3v2c0 4-2 7-4.5 8.5"/><path d="M6 9c1 2 3 3.6 5.5 4.5"/><path d="M12.5 21l4-9.5 4 9.5"/><path d="M14 17.5h5"/>'),
     shop: sIcon('<path d="M4 9.5 5.2 4h13.6L20 9.5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 12v8h13v-8"/><path d="M10 20v-4.5h4V20"/>'),
     products: sIcon('<path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="m4 7 8 4 8-4"/><path d="M12 11v10"/><path d="m8 5 8 4"/>'),
@@ -5622,9 +5802,11 @@
     if (!bioPage && !tabs.find((x) => x[0] === S.settingsTab)) S.settingsTab = 'about';
     const label = Object.fromEntries(tabs.map(([k, l]) => [k, l]));
     const attn = attnRows();
-    const btn = (k) => `<button data-st="${k}" class="${k === S.settingsTab ? 'on' : ''}"><span class="si">${SET_ICON[k] || SET_ICON.about}</span><span class="sl">${t(label[k])}</span>${k === 'reorder' && S.reorderN > 0 ? `<i class="row-count">${digits(S.reorderN)}</i>` : attn.includes(k) ? `<i class="row-dot" aria-label="${t('needs_attention')}"></i>` : ''}</button>`;
+    // a red dot always says why, in one line under the row's name
+    const why = (k) => (attn.includes(k) ? `<small class="row-why">${t({ shop: 'dot_shop', cameras: 'dot_cameras', backup: 'dot_backup', background: 'dot_background' }[k] || 'dot_other')}</small>` : '');
+    const btn = (k) => `<button data-st="${k}" class="${k === S.settingsTab ? 'on' : ''}"><span class="si">${SET_ICON[k] || SET_ICON.about}</span><span class="sl">${t(label[k])}${why(k)}</span>${k === 'reorder' && S.reorderN > 0 ? `<i class="row-count">${digits(S.reorderN)}</i>` : attn.includes(k) ? `<i class="row-dot" aria-label="${t('needs_attention')}"></i>` : ''}</button>`;
     const GROUPS = [['set_grp_shop', ['history', 'shop', 'products', 'suppliers', 'reorder', 'sms']], ['set_grp_people', ['customers', 'staff']],
-      ['set_grp_devices', ['cameras', 'recognition', 'background', 'recordings', 'printer', 'summary']], ['set_grp_data', ['look', 'about', 'account', 'privacy', 'backup', 'activity']]];
+      ['set_grp_devices', ['cameras', 'recognition', 'background', 'recordings', 'printer', 'summary']], ['set_grp_data', ['see', 'look', 'about', 'account', 'privacy', 'backup', 'activity']]];
     const grouped = new Set(GROUPS.flatMap(([, ks]) => ks));
     const navHtml = GROUPS.map(([gl, ks]) => { const present = ks.filter((k) => label[k]); return present.length ? `<div class="snav-h">${t(gl)}</div>${present.map(btn).join('')}` : ''; }).join('')
       + tabs.filter(([k]) => !grouped.has(k)).map(([k]) => btn(k)).join('');
@@ -5641,9 +5823,23 @@
       bar.onclick = () => { S.settingsOpen = false; renderSettings(); };
       body.before(bar);
     }
-    const fn = { look: setLook, reorder: setReorder, summary: setSummary, account: setAccount, about: setAbout, shop: setShop, products: setProducts, suppliers: setSuppliers, cameras: setCameras, background: setBackground, recordings: setRecordings, recognition: setRecognition, privacy: setPrivacy, fingerprint: setFingerprint, staff: setStaff, sms: setSms, printer: setPrinter, backup: setBackup, activity: setActivity }[S.settingsTab];
+    const fn = { see: setSee, look: setLook, reorder: setReorder, summary: setSummary, account: setAccount, about: setAbout, shop: setShop, products: setProducts, suppliers: setSuppliers, cameras: setCameras, background: setBackground, recordings: setRecordings, recognition: setRecognition, privacy: setPrivacy, fingerprint: setFingerprint, staff: setStaff, sms: setSms, printer: setPrinter, backup: setBackup, activity: setActivity }[S.settingsTab];
     try { await fn(body); } catch (e) { body.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
   }
+  // ---------- More > দেখতে সুবিধা: text size (with a live preview) and the sound after a save ----------
+  function setSee(body) {
+    const L = S.app.local, ts = L.textSize || 'm';
+    const lseg = (id, cur, opts) => `<div class="lseg" id="${id}" role="radiogroup">${opts.map(([v, label, cls]) => `<button type="button" role="radio" data-v="${v}" aria-checked="${v === cur}" class="${v === cur ? 'on' : ''} ${cls || ''}">${label}</button>`).join('')}</div>`;
+    body.innerHTML = `<h2>${t('set_see')}</h2>
+      <div class="look-sec"><b>${t('see_size')}</b>${lseg('seeSize', ts, [['s', `<span class="ts-a s">অ</span>${t('size_s')}`], ['m', `<span class="ts-a m">অ</span>${t('size_m')}`], ['l', `<span class="ts-a l">অ</span>${t('size_l')}`]])}
+        <div class="see-prev" aria-hidden="true"><div class="sp-row"><b>${t('todays_sales')}</b><b class="sp-big">${fmt(1234500)}</b></div><div class="sp-row"><span>রহিমা বেগম</span><span class="plus">${fmt(46500)} ${t('baki')}</span></div><button type="button" class="primary" tabindex="-1">${t('receive_baki')}</button></div></div>
+      <div class="look-sec"><label class="check big-check"><input type="checkbox" id="seeSound" ${L.saveSound !== false ? 'checked' : ''}> <span><b>${t('see_sound')}</b><small class="muted">${t('see_sound_sub')}</small></span></label>
+        <button type="button" id="seeTry" class="outline">${t('see_try')}</button></div>`;
+    $$('#seeSize [data-v]', body).forEach((b) => (b.onclick = async () => { S.app.local = await fl.call('local.set', { textSize: b.dataset.v }); applyTheme(); setSee(body); }));
+    $('#seeSound', body).onchange = async (e) => { S.app.local = await fl.call('local.set', { saveSound: e.target.checked }); };
+    $('#seeTry', body).onclick = () => { const was = S.app.local.saveSound; S.app.local.saveSound = true; saveFeedback(); S.app.local.saveSound = was; };
+  }
+
   // ---------- More > Language & look: language, day / night / like the phone, phone-number digits ----------
   function setLook(body) {
     const L = S.app.local, theme = L.theme || 'auto';
@@ -6012,11 +6208,28 @@
   }
 
   // ---------- Google Drive backup (owner's own Drive, encrypted on the phone) ----------
+  /** Home (phones): ONE small card under today's list while setting up is not finished; ✕ hides it. */
+  function renderSetupCard() {
+    const host = $('#setupCard'); if (!host) return;
+    let off = false; try { off = localStorage.getItem('fl.setupCardOff') === '1'; } catch (e) { /* storage off */ }
+    const left = PHONE && S.app.permissions && !S.app.locked && !off ? setupSteps().filter((x) => !x.done).length : 0;
+    host.innerHTML = left ? `<div class="setup-card"><button type="button" class="sc-go" id="setupGo">${li('<path d="M4 9.500 5.200 4h13.600L20 9.500"/><path d="M5.500 12v8h13v-8"/>', 22)}<span>${t(left === 1 ? 'setup_card_1' : 'setup_card', { n: digits(left) })}</span><i>›</i></button><button type="button" class="sc-x" id="setupX" aria-label="${t('close')}">✕</button></div>` : '';
+    if (!left) return;
+    $('#setupGo').onclick = setupSheet;
+    $('#setupX').onclick = () => { try { localStorage.setItem('fl.setupCardOff', '1'); } catch (e) {} host.innerHTML = ''; };
+  }
+  /** Under the navy "বাকি জমা নিন": মোট বাকি ৳X · N জন */
+  function renderHomeOwe() {
+    const el = $('#hbOwe'); if (!el) return;
+    const owing = (S.customers || []).filter((c) => c.due > 0);
+    const total = owing.reduce((a, c) => a + c.due, 0);
+    el.textContent = owing.length ? t('hb_joma_sub', { amt: amountsHidden() ? '•••' : fmt(total), n: digits(owing.length) }) : t('hb_joma_none');
+  }
   function renderHomeTip() {
     const host = $('#homeTip'); if (!host) return;
     host.innerHTML = '';
-    // a brand-new shop with no products: the fastest way in first
-    if (can('product.manage')) {
+    // a brand-new shop with no products: now one of the "দোকান সাজানো" steps on phones
+    if (can('product.manage') && !PHONE) {
       (S.catalogOk && S.catalog && S.catalog.length ? Promise.resolve(S.catalog) : fl.call('svc.listProducts', { includeArchived: true })).then((l) => {
         if (l.length || host.innerHTML) return;
         host.innerHTML = `<div class="home-tip prod-tip"><span class="ht-ic">${SET_ICON.products}</span><button type="button" class="ht-t" id="htProd"><b>${t('tip_products')}</b><small>${t('tip_products_sub')}</small></button></div>`;
@@ -7993,5 +8206,5 @@
   // ---------- start ----------
   window.addEventListener('error', (e) => console.error('[ui]', e.error || e.message));
   refreshState().catch((e) => { document.body.innerHTML = '<pre>' + esc(e.stack || e.message) + '</pre>'; });
-  window.__fl = { S, visitWhen, showReco: (id) => { const c = S.byId.get(id); if (c) showReco(c); }, get vision() { return vision; }, showCustomer: (id) => showCustomer(id, false, false), recognized: (id, cam) => onRecognized(id, cam, true), maybeSendStats, statsNotice, maybeCheckUpdate }; // for diagnostics/tests
+  window.__fl = { S, visitWhen, markSeen: (id) => S.lastVisit.set(id, { visitId: null, at: Date.now() }), showReco: (id) => { const c = S.byId.get(id); if (c) showReco(c); }, get vision() { return vision; }, showCustomer: (id) => showCustomer(id, false, false), recognized: (id, cam) => onRecognized(id, cam, true), maybeSendStats, statsNotice, maybeCheckUpdate }; // for diagnostics/tests
 })();

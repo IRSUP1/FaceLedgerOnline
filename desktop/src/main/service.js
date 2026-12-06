@@ -224,6 +224,7 @@ class Service {
     const staffNames = Object.fromEntries(this.db.all('SELECT id, name FROM staff').map((s) => [s.id, s.name]));
     const items = new Map();
     for (const e of entries) if (e.type === 'sale' && !sum.voided.has(e.id)) for (const it of e.items || []) {
+      if (it.amount) continue; // (a sale by amount is not a product they buy)
       const k = it.name.trim();
       const cur = items.get(k) || { name: k, qty: 0, amount: 0, times: 0, last: 0, price: it.price };
       cur.qty += it.qty; cur.amount += Math.round(it.qty * it.price); cur.times++;
@@ -285,7 +286,7 @@ class Service {
    * it. With items it is a normal credit sale; with only an amount it is a credit adjustment. The entry
    * never expires and can be given a name, a photo, or linked to a saved customer later.
    */
-  createQuickBaki({ items, paid, discount, note, method, tag, phone, amount }) {
+  createQuickBaki({ items, paid, discount, note, method, tag, phone, amount, amountSale, amountName }) {
     const staff = this.session.require('sale.create');
     this.requireWritable('sale');
     const hasItems = Array.isArray(items) && items.some((it) => it && str(it.name, 120));
@@ -299,8 +300,8 @@ class Service {
     });
     this.changed('customers');
     let r;
-    if (hasItems) {
-      r = this.createSale({ customerId: id, items, paid, discount, note, method });
+    if (hasItems || amountSale) { // (amountSale: the টাকা keypad's baki, saved as a sale like any other)
+      r = this.createSale({ customerId: id, items: hasItems ? items : [], amount: hasItems ? 0 : amt, amountName, paid, discount, note, method });
     } else {
       this.db.tx(() => {
         this.save('entries', { id: uid(), customer_id: id, type: 'adjust', amount: amt, note: str(note, 300) || '#quick baki', staff_id: staff.id, device_id: this.ctx.deviceId() });
@@ -766,7 +767,7 @@ class Service {
   // ---------- ledger ----------
   createSale(a) { return this._sale(a || {}, null); }
   /** A sale; with `replaces` (an earlier sale, from editSale) it takes that sale's place, number and date. */
-  _sale({ customerId, items, paid, note, method: how, discount, overLimit }, replaces) {
+  _sale({ customerId, items, paid, note, method: how, discount, overLimit, amount, amountName }, replaces) {
     const staff = this.session.require('sale.create');
     const method = how;
     this.requireWritable('sale');
@@ -774,9 +775,17 @@ class Service {
     const cash = customerId === CASH_SALE_ID;
     if (!cash) this.customerOrThrow(customerId);
     // snapshot each line against the catalogue: cost (for profit) and unit are frozen at sale time
+    // a sale by amount only (the টাকা keypad): one line for the whole amount, with no product behind it —
+    // it counts in every total, the khata and the cash book; stock is not touched; no cost, so no profit
+    const amt = Math.round(Number(amount) || 0);
+    if (amt > 0 && !(items || []).length) {
+      if (!money.isValidPaisa(amt)) throw err('Amount is invalid', 'invalid');
+      items = [{ name: str(amountName, 120) || 'Sale by amount', qty: 1, price: amt, amountOnly: true }];
+    }
     const clean = (items || []).map((it) => {
       const name = str(it.name, 120);
       if (!name) return null;
+      if (it.amountOnly) return { name, qty: 1, price: Number(it.price), product_id: '', amount: true };
       const pid = it.productId || productId(name);
       const p = this.db.getRow('products', pid);
       const cost = it.cost !== undefined && it.cost !== null ? Math.max(0, Number(it.cost) || 0) : (p && Number.isFinite(p.cost) ? p.cost : 0);
@@ -824,6 +833,7 @@ class Service {
       }
       this.save('entries', entry);
       for (const it of clean) { // learn the last-sold price without wiping managed cost/unit/barcode
+        if (!it.product_id) continue; // (a sale by amount has no product)
         const ex = this.db.getRow('products', it.product_id);
         this.save('products', { ...(ex || {}), id: it.product_id, ...(ex ? {} : namesOf(it.name)), price: it.oneOff && ex ? ex.price : it.price, active: ex && ex.active != null ? ex.active : 1 });
         this.stockMove(it.product_id, -toQtyMilli(it.qty), 'sale', entry.id); // goods leave stock
@@ -1640,6 +1650,7 @@ class Service {
         // pure profit, which made the profit figure (and its %) far too high for shops that enter few costs.
         let gross = 0, costed = 0;
         for (const it of e.items || []) {
+          if (it.amount) { gross += Math.round(it.qty * it.price); continue; } // a sale by amount: in the totals, not a product line, no profit
           const k = it.name.trim();
           const cur = items.get(k) || { name: k, qty: 0, amount: 0, cost: 0, costed: 0, unit: it.unit || '' };
           const known = (it.cost || 0) > 0 && (!it.product_id || (prodCost.get(it.product_id) || 0) > 0);
@@ -1725,7 +1736,7 @@ class Service {
     }
     return {
       totals,
-      transactions: rows.map((e) => ({ id: e.id, at: e.created_at, type: e.type, customerId: e.customer_id, cash: e.customer_id === CASH_SALE_ID, customer: custNames[e.customer_id] || '', total: e.total, paid: e.paid, amount: e.amount, items: Array.isArray(e.items) ? e.items.map((i) => i.name) : [], staff: staffNames[e.staff_id] || '', voided: voided.has(e.id), note: e.note })),
+      transactions: rows.map((e) => ({ id: e.id, at: e.created_at, type: e.type, customerId: e.customer_id, cash: e.customer_id === CASH_SALE_ID, customer: custNames[e.customer_id] || '', total: e.total, paid: e.paid, amount: e.amount, items: Array.isArray(e.items) ? e.items.map((i) => i.name) : [], staff: staffNames[e.staff_id] || '', voided: voided.has(e.id), note: e.note, amountOnly: Array.isArray(e.items) && e.items.length === 1 && !!e.items[0].amount })),
     };
   }
   /** A Google Drive problem, kept in the Activity log (code + message only). */

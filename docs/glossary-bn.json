@@ -17,10 +17,6 @@
       ]
     },
     {
-      "en": "Reports",
-      "bn": "রিপোর্ট"
-    },
-    {
       "en": "More",
       "bn": "আরও"
     },
@@ -197,6 +193,48 @@
       "avoid": [
         "নিবন্ধ"
       ]
+    },
+    {
+      "en": "Reports (tab)",
+      "bn": "হিসাব"
+    },
+    {
+      "en": "Hold (a bill)",
+      "bn": "পরে করব",
+      "avoid": [
+        "হোল্ড"
+      ]
+    },
+    {
+      "en": "Save (finish a sale)",
+      "bn": "বিক্রি শেষ"
+    },
+    {
+      "en": "Set up",
+      "bn": "দোকান সাজানো",
+      "avoid": [
+        "সেট আপ",
+        "সেটআপ"
+      ]
+    },
+    {
+      "en": "Backup (to do it)",
+      "bn": "হিসাব নিরাপদে রাখা",
+      "avoid": [
+        "ব্যাকআপ"
+      ]
+    },
+    {
+      "en": "Backup (the copy kept)",
+      "bn": "নিরাপদ কপি"
+    },
+    {
+      "en": "SMS (menu)",
+      "bn": "মেসেজ (SMS)"
+    },
+    {
+      "en": "Sale by amount (no items)",
+      "bn": "টাকায় বিক্রি"
     }
   ]
 }

@@ -117,3 +117,24 @@ test('duplicates: the same product name typed another way is found', () => {
   svc.saveProduct({ nameBn: 'সয়াবিন তেল', price: 19000, unit: 'pcs' });
   assert.ok(svc.findDuplicate({ names: ['সয়াবিন  তেল'] }), 'য + dot, double space');
 });
+
+test('a sale by amount (টাকা keypad): counted everywhere, no product, no stock, no profit', () => {
+  const svc = shop();
+  const egg = svc.saveProduct({ nameBn: 'ডিম', price: 1300, unit: 'pcs' }).id;
+  svc.adjustStock({ productId: egg, qty: 30 });
+  const k = svc.createCustomer({ name: 'করিম', phone: '01711000005' }).id;
+  const products0 = svc.listProducts({ includeArchived: true }).length;
+  const cash = svc.createSale({ customerId: 'cash-sale', amount: 23000, amountName: 'টাকায় বিক্রি', note: '৫০ + ১২০ + ৬০', paid: 23000, method: 'cash' });
+  const baki = svc.createSale({ customerId: k, amount: 46500, amountName: 'টাকায় বিক্রি', paid: 0 });
+  assert.equal(svc.getCustomer({ id: k }).due, 46500);
+  const e = svc.getEntry({ id: cash.id }).entry;
+  assert.equal(e.total, 23000); assert.equal(e.items.length, 1); assert.equal(e.items[0].amount, true); assert.equal(e.items[0].product_id, ''); assert.equal(e.note, '৫০ + ১২০ + ৬০');
+  assert.equal(svc.listProducts({ includeArchived: true }).length, products0, 'no product made for it');
+  assert.equal(svc.stockLevels()[egg], 30, 'stock unchanged');
+  const r = svc.report({ from: 0, to: Date.now() + 1 });
+  assert.equal(r.totals.billed, 69500); assert.equal(r.totals.profit, 0); assert.ok(!r.items.some((i) => i.name === 'টাকায় বিক্রি'));
+  const q = svc.createQuickBaki({ amountSale: true, amount: 8000, amountName: 'টাকায় বিক্রি', paid: 0 });
+  assert.ok(q.entryId); assert.equal(svc.getEntry({ id: q.entryId }).entry.type, 'sale');
+  svc.voidEntry({ entryId: baki.id, reason: 'undo' });
+  assert.equal(svc.getCustomer({ id: k }).due, 0, 'ফেরত নিন: the baki is taken back');
+});

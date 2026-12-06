@@ -153,7 +153,7 @@ async function main() {
   const books = await p.evaluate(async () => ({ cs: await window.fl.call('svc.cashSales', {}), custs: (await window.fl.call('svc.listCustomers')).map((c) => c.name + ':' + c.due) }));
   must(books.cs.count === 2 && books.cs.total === 14000 && books.custs.join() === 'Shirin:0', 'two cash sales saved (৳140); no customer was created and nobody owes anything');
   await p.waitForFunction(() => document.querySelectorAll('#todayTx .txtag.cash').length >= 2, null, { timeout: 10000 }).catch(() => {});
-  must((await p.$$eval('#todayTx .txr', (r) => r.length)) >= 2 && (await p.$$eval('#todayTx .txtag.cash', (x) => x.length)) >= 2, 'the cash sales show in Today\'s entries, tagged Cash');
+  must((await p.$$eval('#todayTx .txr', (r) => r.length)) >= 2 && (await p.$$eval('#todayTx .txr-amt.k-cash', (x) => x.length)) >= 2, 'the cash sales show in Today\'s entries, in green');
   await shot('pcam-11-today-entries');
 
   await p.click('#nav [data-tab=counter]');

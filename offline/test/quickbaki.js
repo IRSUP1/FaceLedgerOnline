@@ -72,8 +72,8 @@ async function main() {
   must(!(await p.$('#setupOpen')), 'no "finish setting up" banner on Khata');
   await p.evaluate(() => { const b = [...document.querySelectorAll('#nav button')].find((x) => x.dataset.tab === 'counter'); b && b.click(); });
   await p.waitForFunction(() => document.querySelector('#todayTx .txr'), null, { timeout: 8000 });
-  const row = await p.$eval('#todayTx .txr', (e) => ({ title: e.querySelector('.txr-m b').textContent.trim(), tags: [...e.querySelectorAll('.txtag')].map((x) => x.className + ':' + x.textContent.trim()) }));
-  must(row.title === 'Quick baki' && row.tags.length === 1 && /baki/.test(row.tags[0]), 'the entry is titled "Quick baki" and tagged Baki only: ' + JSON.stringify(row));
+  const row = await p.$eval('#todayTx .txr', (e) => ({ title: e.querySelector('.txr-m b').textContent.trim(), tags: [...e.querySelectorAll('.txr-amt')].map((x) => x.className + ':' + x.textContent.trim()) }));
+  must(row.title === 'Quick baki' && row.tags.length === 1 && /k-baki/.test(row.tags[0]) && /Baki$/.test(row.tags[0]), 'the entry is titled "Quick baki", its amount in red with "Baki": ' + JSON.stringify(row));
   const strip = await p.$eval('#setupOpen .ring', (e) => e.textContent.trim()).catch(() => '0');
   const openSteps = await p.$$eval('#detail-counter .gs-step:not(.done)', (e) => e.length);
   must(String(openSteps) === strip || (strip === '0' && openSteps === 0), `the banner count (${strip}) matches the Welcome card's open steps (${openSteps})`);

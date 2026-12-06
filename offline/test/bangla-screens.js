@@ -135,7 +135,7 @@ async function main() {
 
     await audit(p, theme, 'home', 'Home');
     const navs = await p.$$eval('#nav button', (bs) => bs.map((b) => ({ t: b.querySelector('.nl').textContent.trim(), on: b.classList.contains('on') })));
-    must(navs.map((x) => x.t).join(' · ') === 'হোম · খাতা · বিক্রি · রিপোর্ট · আরও', 'bottom nav: ' + navs.map((x) => x.t).join(' · '));
+    must(navs.map((x) => x.t).join(' · ') === 'হোম · খাতা · বিক্রি · হিসাব · আরও', 'bottom nav: ' + navs.map((x) => x.t).join(' · '));
     must(navs.filter((x) => x.on).map((x) => x.t).join() === 'হোম', 'on Home only হোম is highlighted');
     const base = await p.$$eval('#nav button .nl', (ls) => ls.map((l) => Math.round(l.getBoundingClientRect().bottom)));
     must(Math.max(...base) - Math.min(...base) <= 1, 'all five labels on one baseline: ' + base.join(','));
