@@ -109,7 +109,7 @@ async function main() {
   const closed = () => p.waitForFunction(() => !document.querySelector('dialog.see-dlg'), null, { timeout: 15000 });
 
   await p.goto('file://' + APP);
-  await p.waitForSelector('#obNew', { timeout: 60000 });
+  await p.waitForSelector('#obNew, .lang-card', { timeout: 60000 }); if (await p.$('.lang-card')) { await p.click('#langGo'); await p.waitForSelector('#obNew', { timeout: 20000 }); } // (a new phone: the language screen first)
   await p.evaluate(async () => {
     await window.fl.call('local.set', { lang: 'en' });
     await window.fl.call('activation.activate', { phone: '01711000001', password: 'start-1234', deviceName: 'Test phone' });

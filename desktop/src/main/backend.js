@@ -18,6 +18,8 @@ const resInfo = (r) => (r && Number.isInteger(r.w) && Number.isInteger(r.h) && r
 const DEFAULT_LOCAL = {
   hdReviewed: false, // phone app: cameras switched to full quality once
   lang: 'bn',
+  langChosen: false,
+  phoneDigits: 'auto', // phone numbers on screen: 'auto' (Bangla digits in Bangla) | 'en' (always 0-9). Dialled and sent in 0-9 always. // the first-launch "Choose language" screen was answered (Bangla is preselected)
   cameras: [], // {id, name, kind:'webcam'|'stream', deviceId, facing, url, preset, ip, user, pass, sub, bridgeId, enabled, fps}
   recognition: { threshold: 0.5, margin: 0.04, mode: 'fast', intervalMs: 250, visitGapMin: 2, passSec: 10, summaryAt: '21:00', sound: true, minFace: 45, learn: true },
   statsOff: false, // anonymous usage stats to the developer (opt-out); only active if the build has an endpoint
@@ -26,7 +28,7 @@ const DEFAULT_LOCAL = {
   printer: { deviceName: '', silent: false, paper: '80mm', autoPrint: false },
   bridgeHost: { enabled: false }, // desktop only: share this PC's CCTV cameras with phones/tablets
   hideAmounts: false, // device-only: don't show due amounts on screen, so onlookers can't read them
-  theme: 'light', // 'light' | 'dark' | 'auto' (follow the OS)
+  theme: 'auto', // 'light' | 'dark' | 'auto' (follow the phone)
   // phone app: keep watching the counter with the app in the background / screen off
   background: { watch: true, notify: 'due', newFaces: true }, // notify: 'all' | 'due' | 'off'
 };
@@ -430,7 +432,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     'stockLevels', 'adjustStock', 'stockReport', 'listSuppliers', 'getSupplier', 'saveSupplier', 'deleteSupplier', 'createPurchase', 'paySupplier', 'voidPurchase', 'editPurchase', 'reorderList', 'markOrdered',
     'dayCash', 'closeDay', 'reopenDay', 'dayClosings', 'todayNumbers', 'checkLimit', 'homeToday', 'logEvent', 'findDuplicate', 'addProducts', 'needsList', 'needsAdd', 'needsRemove',
     'customerStatement', 'exportData', 'analytics',
-    'addExpense', 'deleteExpense', 'listExpenses', 'smsPreview', 'sendSms', 'smsBulkTargets', 'report', 'auditLog', 'usageStats'];
+    'addExpense', 'deleteExpense', 'listExpenses', 'smsPreview', 'smsHonor', 'sendSms', 'smsBulkTargets', 'report', 'auditLog', 'usageStats'];
   for (const m of svcCalls) handlers['svc.' + m] = (a) => svc[m](a || {});
 
   /** Run a handler and wrap the result the way the UI expects. */

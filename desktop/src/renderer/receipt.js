@@ -56,7 +56,7 @@
     if (e.note) body += `<div>${esc(e.note === 'Opening due' ? t('opening_due_note') : e.note)}</div>`;
     // a cash sale (no customer) has no account, so no "amount due" line
     body += data.cash ? '<hr>' : `<hr><table><tr><td class="b">${esc(t('amount_due'))}</td><td class="num big">${esc(fmt(data.dueNow))}</td></tr></table><hr>`;
-    if (shop.receiptFooter) body += `<div class="c">${esc(shop.receiptFooter)}</div>`;
+    body += `<div class="c">${esc(shop.receiptFooter && shop.receiptFooter !== 'ধন্যবাদ / Thank you!' ? shop.receiptFooter : t('rc_footer'))}</div>`;
     body += '<div class="c"><small>FaceLedger</small></div>';
     return page(body, paper);
   }

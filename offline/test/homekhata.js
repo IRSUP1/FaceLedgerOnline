@@ -40,7 +40,7 @@ async function main() {
   };
 
   await p.goto('file://' + APP);
-  await p.waitForSelector('#obNew', { timeout: 60000 });
+  await p.waitForSelector('#obNew, .lang-card', { timeout: 60000 }); if (await p.$('.lang-card')) { await p.click('#langGo'); await p.waitForSelector('#obNew', { timeout: 20000 }); } // (a new phone: the language screen first)
   await p.evaluate(async () => {
     await window.fl.call('local.set', { lang: 'en' });
     await window.fl.call('activation.activate', { phone: '01711000001', password: 'start-1234', deviceName: 'T' });
@@ -60,7 +60,7 @@ async function main() {
   step('Home: today summary, three tiles, actions, entries, collapsed camera');
   must(/120/.test(await p.textContent('.ts-hero')) && /1 sales/.test(await p.textContent('.ts-hero')), 'Today’s sales ৳240 · 1 sales');
   const tiles = await p.$$eval('.ts-tile', (ts) => ts.map((t) => t.querySelector('span').textContent + '=' + t.querySelector('b').textContent));
-  must(tiles.join() === 'Cash in=৳ 120,Baki given=৳ 0,Collected=৳ 0', 'three tiles: Cash in / Baki given / Collected — ' + tiles.join(' '));
+  must(tiles.join() === 'Cash in=৳120,Baki given=৳0,Collected=৳0', 'three tiles: Cash in / Baki given / Collected — ' + tiles.join(' '));
   must(!(await p.$('#homeSell')) && !!(await p.$('#homeReceive')) && !!(await p.$('#nav .sellfab[data-sell]')), 'Receive baki action (New sale lives in the centre Sell FAB)');
   must((await p.$$eval('#todayTx .txr', (r) => r.length)) === 1 && !!(await p.$('#todayTx .txtag.cash')), 'Today’s entries shows the cash sale, tagged Cash');
   must(await p.$eval('#camDrawer', (e) => !e.classList.contains('on')) && /Camera is off/.test(await p.textContent('#cdTitle')), 'the camera starts off, with the "Camera is off" drawer closed');

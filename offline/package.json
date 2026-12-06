@@ -11,6 +11,7 @@
     "@tensorflow/tfjs-backend-wasm": "^4.22.0",
     "@vladmandic/face-api": "1.7.15",
     "@zxing/library": "^0.21.3",
+    "acorn": "^8.15.0",
     "buffer": "^6.0.3",
     "esbuild": "^0.25.0",
     "javascript-obfuscator": "^4.2.2",

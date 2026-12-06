@@ -71,7 +71,7 @@
     let str = groupIndian(String(whole));
     if (frac) str += '.' + String(frac).padStart(2, '0');
     if (lang === 'bn') str = asciiToBnDigits(str);
-    return (neg ? '−' : '') + (symbol ? symbol + ' ' : '') + str;
+    return (neg ? '−' : '') + (symbol ? symbol + (symbol === '৳' ? '' : ' ') : '') + str; // ৳১,২৫,৪৫০ (Tk 1,25,450)
   }
 
   // 12,34,567 grouping used in Bangladesh/India

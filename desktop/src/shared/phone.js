@@ -36,16 +36,23 @@
   }
 
   /** Fill {placeholders}. Unknown placeholders are left as-is. */
+  // Bangla names for the blanks in a message, so the owner can write the template in Bangla
+  const BN_VARS = { 'নাম': 'name', 'বাকি': 'due', 'দোকান': 'shop', 'ফোন': 'phone', 'ভাই': 'honor', 'আপা': 'honor', 'ভাই/আপা': 'honor' };
   function fillTemplate(tpl, vars) {
-    return String(tpl).replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : m));
+    const out = String(tpl).normalize('NFC').replace(/\{([^{}\s]+)\}/g, (m, k0) => {
+      const k = BN_VARS[k0.normalize('NFC')] || BN_VARS[k0] || k0;
+      return vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : m;
+    });
+    return out.replace(/ {2,}/g, ' ').replace(/ ,/g, ',').trim(); // (an empty blank leaves no double space)
   }
 
   /** SMS parts: GSM-7 160/153, Unicode (Bangla) 70/67 per part. */
   function smsParts(text) {
     const unicode = /[^\x00-\x7F]/.test(text);
-    const len = [...text].length;
+    const len = String(text).length; // (UTF-16 units, as the phone network counts them)
     const single = unicode ? 70 : 160, multi = unicode ? 67 : 153;
-    return { unicode, length: len, parts: len <= single ? 1 : Math.ceil(len / multi) };
+    const parts = len <= single ? 1 : Math.ceil(len / multi);
+    return { unicode, length: len, parts, cap: parts === 1 ? single : parts * multi };
   }
 
   return { normalizeBD, accountBD, displayBD, fillTemplate, smsParts };

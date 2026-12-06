@@ -47,7 +47,7 @@ async function main() {
   const owesNow = async (id) => (await fl('svc.getCustomer', { id })).due;
 
   await p.goto('file://' + APP);
-  await p.waitForSelector('#obNew', { timeout: 60000 });
+  await p.waitForSelector('#obNew, .lang-card', { timeout: 60000 }); if (await p.$('.lang-card')) { await p.click('#langGo'); await p.waitForSelector('#obNew', { timeout: 20000 }); } // (a new phone: the language screen first)
   await p.evaluate(async () => {
     await window.fl.call('local.set', { lang: 'en' });
     await window.fl.call('activation.activate', { phone: '01711000001', password: 'start-1234', deviceName: 'T' });
@@ -319,8 +319,8 @@ async function main() {
   await home(); await p.waitForTimeout(600);
   await p.evaluate(() => document.querySelector('#v-counter').scrollTo(0, 99999)); await p.waitForTimeout(200);
   await p.click('#seeAllTx'); await histReady();
-  await p.waitForFunction(() => (document.querySelector('#crumbPage') || {}).textContent === 'লেনদেন', null, { timeout: 5000 }).catch(() => {});
-  must((await p.textContent('#crumbPage')).trim() === 'লেনদেন' && /আজ/.test(await p.textContent('#hvRange')), 'Bangla: "লেনদেন", chips আজ · গতকাল …');
+  await p.waitForFunction(() => (document.querySelector('#crumbPage') || {}).textContent === 'সব হিসাব', null, { timeout: 5000 }).catch(() => {});
+  must((await p.textContent('#crumbPage')).trim() === 'সব হিসাব' && /আজ/.test(await p.textContent('#hvRange')), 'Bangla: "সব হিসাব", chips আজ · গতকাল …');
   must(/[০-৯]/.test(await p.textContent('#hvSum')), 'Bangla digits in the summary');
   await shot('hs-11-today-bn-dark');
   await p.click(`[data-he="${disc.id}"]`); await dlgOpen(); await dlgSettled();

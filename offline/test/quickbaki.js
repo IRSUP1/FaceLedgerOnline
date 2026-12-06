@@ -37,7 +37,7 @@ async function main() {
   const toKhata = async () => { await p.evaluate(() => { const b = [...document.querySelectorAll('#nav button')].find((x) => x.dataset.tab === 'khata'); b && b.click(); }); await p.waitForFunction(() => document.querySelector('#v-khata .khata'), null, { timeout: 8000 }); await p.waitForTimeout(250); };
 
   await p.goto('file://' + APP);
-  await p.waitForSelector('#obNew', { timeout: 60000 });
+  await p.waitForSelector('#obNew, .lang-card', { timeout: 60000 }); if (await p.$('.lang-card')) { await p.click('#langGo'); await p.waitForSelector('#obNew', { timeout: 20000 }); } // (a new phone: the language screen first)
   await p.evaluate(async () => {
     await window.fl.call('local.set', { lang: 'en' });
     await window.fl.call('activation.activate', { phone: '01711000001', password: 'start-1234', deviceName: 'T' });

@@ -37,7 +37,7 @@ async function main() {
   const errs = []; p.on('pageerror', (e) => errs.push(e.message));
   const read = []; p.on('request', (r) => { if (/\/assets\//.test(r.url())) read.push(r.url().split('/assets/')[1]); });
   await p.goto('file://' + APP);
-  await p.waitForSelector('#obNew', { timeout: 60000 });
+  await p.waitForSelector('#obNew, .lang-card', { timeout: 60000 }); if (await p.$('.lang-card')) { await p.click('#langGo'); await p.waitForSelector('#obNew', { timeout: 20000 }); } // (a new phone: the language screen first)
   await p.evaluate(async () => {
     const call = (n, a) => window.fl.call(n, a);
     await call('local.set', { lang: 'en' });

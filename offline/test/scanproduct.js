@@ -41,7 +41,7 @@ async function main() {
   const shot = (n) => p.screenshot({ path: path.join(OUT, n + '.png') });
 
   await p.goto('file://' + APP);
-  await p.waitForSelector('#obNew', { timeout: 60000 });
+  await p.waitForSelector('#obNew, .lang-card', { timeout: 60000 }); if (await p.$('.lang-card')) { await p.click('#langGo'); await p.waitForSelector('#obNew', { timeout: 20000 }); } // (a new phone: the language screen first)
   await p.addScriptTag({ path: path.join(__dirname, 'fixtures', 'packs10.js') });
   await p.evaluate(async () => {
     const c = window.fl.call;

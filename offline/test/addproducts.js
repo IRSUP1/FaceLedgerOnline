@@ -30,7 +30,7 @@ async function main() {
   const dlgClosed = () => p.waitForFunction(() => !document.querySelector('#dlg').open, null, { timeout: 8000 });
   const toProducts = async () => { await p.evaluate(() => { const d = document.querySelector('#dlg'); if (d.open) d.close(); [...document.querySelectorAll('#nav button')].find((x) => x.dataset.tab === 'settings').click(); }); await p.waitForSelector('#v-settings [data-st]'); await p.click('#v-settings [data-st="products"]'); await p.waitForSelector('#addProd'); await p.waitForTimeout(300); };
   await p.goto('file://' + APP);
-  await p.waitForSelector('#obNew', { timeout: 60000 });
+  await p.waitForSelector('#obNew, .lang-card', { timeout: 60000 }); if (await p.$('.lang-card')) { await p.click('#langGo'); await p.waitForSelector('#obNew', { timeout: 20000 }); } // (a new phone: the language screen first)
   await p.evaluate(async () => {
     localStorage.setItem('fl.camWhy', '1');
     await window.fl.call('local.set', { lang: 'en' });

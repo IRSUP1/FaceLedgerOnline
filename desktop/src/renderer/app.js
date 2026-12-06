@@ -1,12 +1,14 @@
 /* FaceLedger desktop UI */
 (function () {
   'use strict';
-  const { t, ago, fmtDate, fmtTime, fmtNum, digits } = I18N;
+  const { t, ago, fmtDate, fmtTime, fmtNum, digits, relDay } = I18N;
   const M = FLMoney;
   const esc = Receipts.esc;
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const fmt = (p, sym = true) => M.format(p || 0, { lang: I18N.getLang(), symbol: sym ? '৳' : '' });
+  /** A big amount in words under the figure (reports, statements): "১ লাখ ২৫ হাজার" */
+  const bigW = (p) => { const w = I18N.bigWords(p); return w && !amountsHidden() ? `<small class="bigw">${w}</small>` : ''; };
   // feather-style line icons for the ERPNext-style sidebar
   const NAV_ICONS = {
     home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>',
@@ -72,10 +74,26 @@
   }
 
   // ---------- basics ----------
+  // Every number field (price, qty, amount, phone, discount, stock…) takes Bangla digits from a Bangla
+  // keyboard: they become 0-9 as they are typed (same length, so the cursor stays put). Decimal fields
+  // also take the Bangla full stop "।" / "৷" as the decimal point.
+  document.addEventListener('input', (e) => {
+    const el = e.target;
+    if (!el || el.tagName !== 'INPUT') return;
+    const im = el.getAttribute('inputmode');
+    if (im !== 'numeric' && im !== 'decimal' && im !== 'tel') return;
+    let v = FLMoney.bnToAsciiDigits(el.value);
+    if (im === 'decimal') v = v.replace(/[।৷]/g, '.');
+    if (v === el.value) return;
+    let pos = null; try { pos = el.selectionStart; } catch (x) { /* not a text field */ }
+    el.value = v;
+    if (pos != null) try { el.setSelectionRange(pos, pos); } catch (x) {}
+  }, true);
+
   function toast(msg, kind) {
     const el = document.createElement('div');
     el.className = 'toast' + (kind ? ' ' + kind : '');
-    el.textContent = msg;
+    el.textContent = window.I18N.tErr(msg); // (a message straight from the records engine, in the app's language)
     $('#toasts').appendChild(el);
     setTimeout(() => el.remove(), kind === 'bad' ? 5000 : 3000);
   }
@@ -116,7 +134,7 @@
   })();
 
   function applyTheme() {
-    const pref = (S.app && S.app.local && S.app.local.theme) || 'light';
+    const pref = (S.app && S.app.local && S.app.local.theme) || 'auto';
     const dark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     if (NATIVE) { // Android: paint the window behind the page in the same colour (no black before the page draws)
@@ -196,7 +214,8 @@
   // FaceLedger Online: welcome, log in, open a new shop (2 steps), set a PIN, fingerprint offer.
   // The account is a Bangladesh mobile number + password. No email anywhere.
   // ======================================================================================
-  const SUPPORT_TEL = '+8801344472497', SUPPORT_SHOWN = '01344-472497';
+  const SUPPORT_TEL = '+8801344472497', SUPPORT_NUM = '01344-472497';
+  const supportShown = () => (I18N.getLang() === 'bn' ? digits(SUPPORT_NUM) : SUPPORT_NUM); // ০১৩৪৪-৪৭২৪৯৭ in Bangla
   const OI = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const OB_ICON = {
     book: OI('<path d="M4 19.5A2.500 2.500 0 0 1 6.500 17H20"/><path d="M6.500 2H20v20H6.500A2.500 2.500 0 0 1 4 19.500v-15A2.500 2.500 0 0 1 6.500 2z"/><path d="M9 7h7M9 11h5"/>'),
@@ -216,10 +235,12 @@
     info: OI('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.500h.01"/>'),
     finger: OI('<path d="M12 10a2 2 0 0 0-2 2c0 1.020-.100 2.510-.260 4"/><path d="M14 13.120c0 2.380 0 6.380-1 8.880"/><path d="M17.290 21.020c.120-.600.430-2.300.500-3.020"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.800 16c.200-2 .131-5.354 0-6"/><path d="M5 19.500C5.500 18 6 15 6 12a6 6 0 0 1 .340-2"/><path d="M8.650 22c.210-.660.450-1.320.570-2"/><path d="M9 6.800a6 6 0 0 1 9 5.200v2"/>'),
   };
-  const fmtPhone = (p) => esc(FLPhone.displayBD(p)); // 01711-223344, safe to put into the page
+  /** A phone number on screen: 01711-223344, in Bangla digits in Bangla (unless the owner chose 0-9). Never for dialling. */
+  const showPhone = (p) => { const s = FLPhone.displayBD(p) || String(p || ''); return I18N.getLang() === 'bn' && (S.app && S.app.local && S.app.local.phoneDigits) !== 'en' ? digits(s) : s; };
+  const fmtPhone = (p) => esc(showPhone(p)); // safe to put into the page
   const telA = (cls, inner) => `<a class="${cls}" href="tel:${SUPPORT_TEL}">${inner}</a>`;
   const obLang = () => `<div class="ob-lang" role="group"><button type="button" data-lang="bn" class="${I18N.getLang() === 'bn' ? 'on' : ''}">বাংলা</button><button type="button" data-lang="en" class="${I18N.getLang() === 'en' ? 'on' : ''}">English</button></div>`;
-  const obHelp = (key) => `<div class="ob-help">${telA('ob-helprow', `<span class="ob-hi">${OB_ICON.headset}</span><span>${t(key, { n: `<b>${SUPPORT_SHOWN}</b>` })}</span>`)}</div>`;
+  const obHelp = (key) => `<div class="ob-help">${telA('ob-helprow', `<span class="ob-hi">${OB_ICON.headset}</span><span>${t(key, { n: `<b>${supportShown()}</b>` })}</span>`)}</div>`;
   const obField = ({ name, label, icon, type = 'text', value = '', ph = '', attrs = '', eye = false }) => `<label class="ob-f${eye ? ' has-eye' : ''}" data-f="${name}"><span class="ob-l">${label}</span>
     <span class="ob-inp"><i>${OB_ICON[icon]}</i><input name="${name}" type="${type}" value="${esc(value)}" placeholder="${esc(ph)}" ${attrs}>${eye ? `<button type="button" class="ob-eye" data-eye="${name}" aria-label="${t('ob_show_pw')}" aria-pressed="false">${OB_ICON.eye}</button>` : ''}</span>
     <span class="ob-e" data-e="${name}" role="alert"></span></label>`;
@@ -286,10 +307,36 @@
 
   function renderAuth() {
     const a = authState();
+    // a new phone: choose the language first (Bangla preselected, whatever the phone's own language)
+    if (a.view === 'welcome' && !S.app.local.langChosen && !(S.app.account || {}).phone) return renderLangChoice();
     if (a.view === 'login') return renderLoginScreen();
     if (a.view === 'signup1' && !S.signupClosed) return renderSignup1();
     if (a.view === 'signup2' && !S.signupClosed) return renderSignup2();
     return renderWelcomeScreen();
+  }
+
+  // ---- first launch: ভাষা বেছে নিন / Choose language (both languages on screen; Bangla preselected) ----
+  function renderLangChoice() {
+    const B = I18N.dict.bn, E = I18N.dict.en;
+    let pick = 'bn';
+    const card = (l, name, sub) => `<button type="button" class="lang-card" data-pick="${l}" aria-pressed="false"><span class="lc-t"><b lang="${l}">${name}</b><small lang="${l}">${sub}</small></span><span class="lc-tick">${OB_ICON.check}</span></button>`;
+    obMount(`<header class="ob-top"><div class="ob-word">Face<span>Ledger</span></div></header>
+      <h1 class="ob-h1 lang-h"><span lang="bn">${B.lang_pick_title}</span> <span class="lang-sep">/</span> <span lang="en">${E.lang_pick_title}</span></h1>
+      <div class="lang-cards">${card('bn', 'বাংলা', B.lang_bn_sub)}${card('en', 'English', E.lang_en_sub)}</div>
+      <button type="button" class="ob-main" id="langGo"></button>
+      <p class="lang-later" id="langLater"></p>`);
+    const show = () => {
+      $$('.lang-card').forEach((c) => { const on = c.dataset.pick === pick; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); });
+      const D = pick === 'bn' ? B : E;
+      $('#langGo').textContent = D.lang_continue; $('#langLater').textContent = D.lang_later;
+      $('#langGo').lang = $('#langLater').lang = pick;
+    };
+    $$('.lang-card').forEach((c) => (c.onclick = () => { pick = c.dataset.pick; show(); }));
+    $('#langGo').onclick = async () => {
+      await fl.call('local.set', { lang: pick, langChosen: true });
+      S.app.local.lang = pick; S.app.local.langChosen = true; I18N.setLang(pick); S.screen = ''; route();
+    };
+    show();
   }
 
   // ---- welcome: the first screen when not logged in ----
@@ -361,7 +408,7 @@
   }
   function forgotSheet() {
     openDialog({ html: `<div class="ob-sheet"><span class="ob-sheet-i">${OB_ICON.headset}</span><h2>${t('ob_forgot')}</h2><p>${t('ob_forgot_body')}</p>
-      ${telA('ob-main ob-call', `${OB_ICON.call}<span>${t('ob_call', { n: SUPPORT_SHOWN })}</span>`)}
+      ${telA('ob-main ob-call', `${OB_ICON.call}<span>${t('ob_call', { n: supportShown() })}</span>`)}
       <button type="button" class="ob-link" data-close>${t('close')}</button></div>`, onOpen() { $('#dlg').classList.add('ob-small'); } }); // a small sheet, not a full page
   }
 
@@ -2497,7 +2544,7 @@
         const inp = $('#rbSearch'), list = $('#rbList');
         const draw = () => {
           const q = inp.value.trim().toLowerCase();
-          const found = (q ? (S.customers || []).filter((c) => c.name.toLowerCase().includes(q) || (c.phone || '').includes(q)) : owing).slice(0, 40);
+          const found = (q ? (S.customers || []).filter((c) => FLTextMatch.matchPerson(q, c.name, c.phone)) : owing).slice(0, 40);
           list.innerHTML = found.map((c) => `<button type="button" class="sc-item" data-cid="${esc(c.id)}">${c.quick && !c.name ? `<span class="av sm anon">${ICON_USER}</span>` : avatar(c, 'av sm')}<span class="sc-nm">${esc(c.name || [t('quick_baki'), (c.notes || '').trim()].filter(Boolean).join(' · '))}</span>${c.due > 0 ? `<span class="plus">${fmtDue(c.due)}</span>` : ''}</button>`).join('') || `<div class="empty sm">${t(owing.length ? 'no_matches' : 'no_dues_anyone')}</div>`;
           list.querySelectorAll('[data-cid]').forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.cid); closeDialog(); if (c) paymentDialog(c, c.due); }));
         };
@@ -2668,12 +2715,15 @@
     openDialog({
       wide: true,
       html: `<h2>${t('help_title')}</h2><div class="help">
+        <a class="help-call" href="tel:${SUPPORT_TEL}">${OB_ICON.call}<span><b>${t('help_call')}</b><span class="help-num">${esc(supportShown())}</span></span></a>
+        ${sec('help_sell_h', 'help_sell_b')}
+        ${sec('help_baki_h', 'help_baki_b')}
+        ${sec('help_joma_h', 'help_joma_b')}
         ${sec('help_counter_h', 'help_counter_b')}
         ${sec('help_register_h', 'help_register_b')}
-        ${sec('help_money_h', 'help_money_b')}
         ${sec('help_reminder_h', 'help_reminder_b')}
         ${sec('help_backup_h', 'help_backup_b')}
-        ${window.fl.platform !== 'web' || window.innerWidth > 820 ? sec('help_keys_h', 'help_keys_b') : ''}
+        ${!PHONE && window.innerWidth > 820 ? sec('help_keys_h', 'help_keys_b') : ''}
       </div><div class="dlg-foot"><button type="button" class="primary" data-close>${t('got_it')}</button></div>`,
     });
   }
@@ -2718,7 +2768,7 @@
         <div style="flex:1;min-width:0">
           ${S.live ? `<span class="badge-live">${t('recognised')}</span> <button class="notme" data-act="notme">${t('not_this_person')}</button>` : ''}
           <h2>${esc(c.name)}</h2>
-          <div class="muted">${c.phone ? esc(c.phone) + ' · ' : ''}${visitsText(d.visits)} · ${t('last_seen', { ago: ago(d.lastVisit) })}</div>
+          <div class="muted">${c.phone ? fmtPhone(c.phone) + ' · ' : ''}${visitsText(d.visits)} · ${t('last_seen', { ago: ago(d.lastVisit) })}</div>
           ${c.notes ? `<div class="muted"><small>${esc(c.notes)}</small></div>` : ''}
           ${c.tags ? `<div style="margin-top:4px">${tagChips(c.tags)}</div>` : ''}
           ${!d.customer.faces ? `<div class="noface">${t('no_face')}</div>` : ''}
@@ -2754,8 +2804,7 @@
 
   // ---------- customer report: totals, charts, visits, items bought ----------
   function customerReportHtml(d) {
-    const lang = I18N.getLang() === 'bn' ? 'bn-BD' : 'en-GB';
-    const num = (n) => new Intl.NumberFormat(lang).format(n);
+    const num = (n) => fmtNum(n);
     const money = (p) => (amountsHidden() && !S.revealDetail ? '•••' : fmt(p));
     const live = d.entries.filter((e) => !e.voided && e.type !== 'void');
     const sales = live.filter((e) => e.type === 'sale');
@@ -2769,7 +2818,7 @@
     // last 6 months: bought and paid
     const months = [];
     const now = new Date();
-    for (let i = 5; i >= 0; i--) { const m = new Date(now.getFullYear(), now.getMonth() - i, 1); months.push({ y: m.getFullYear(), m: m.getMonth(), label: m.toLocaleDateString(lang, { month: 'short' }), bought: 0, paid: 0, visits: 0 }); }
+    for (let i = 5; i >= 0; i--) { const m = new Date(now.getFullYear(), now.getMonth() - i, 1); months.push({ y: m.getFullYear(), m: m.getMonth(), label: fmtDate(m.getTime(), { month: 'short' }), bought: 0, paid: 0, visits: 0 }); }
     const slot = (ts) => { const x = new Date(ts); return months.find((q) => q.y === x.getFullYear() && q.m === x.getMonth()); };
     for (const e of live) { const q = slot(e.created_at); if (q) { q.bought += Math.max(0, boughtOf(e)); q.paid += Math.max(0, paidOf(e)); } }
     for (const v of visits) { const q = slot(v.at); if (q) q.visits++; }
@@ -2788,10 +2837,10 @@
     for (const v of visits) { const x = new Date(v.at); wd[x.getDay()]++; const h = x.getHours(); tod[h < 12 ? 0 : h < 16 ? 1 : h < 20 ? 2 : 3]++; }
     const order = [6, 0, 1, 2, 3, 4, 5]; // the week starts on Saturday
     const maxWd = Math.max(1, ...wd);
-    const dayName = (i) => new Date(2024, 0, 7 + i).toLocaleDateString(lang, { weekday: 'short' });
+    const dayName = (i) => fmtDate(new Date(2024, 0, 7 + i).getTime(), { weekday: 'short' });
     const weekChart = `<div class="bars low">${order.map((i) => `<div class="bcol"><div class="bpair"><div class="bar b3" style="height:${pct(wd[i], maxWd)}%"></div></div><small class="bval">${wd[i] ? num(wd[i]) : ''}</small><small>${dayName(i)}</small></div>`).join('')}</div>`;
     const todMax = Math.max(...tod), todTop = todMax ? t(['cr_morning', 'cr_noon', 'cr_evening', 'cr_night'][tod.indexOf(todMax)]) : '';
-    const dayTop = Math.max(...wd) ? new Date(2024, 0, 7 + wd.indexOf(Math.max(...wd))).toLocaleDateString(lang, { weekday: 'long' }) : '';
+    const dayTop = Math.max(...wd) ? fmtDate(new Date(2024, 0, 7 + wd.indexOf(Math.max(...wd))).getTime(), { weekday: 'long' }) : '';
 
     const items = d.allItems || d.topItems || [];
     const canDelVisits = can('customer.delete');
@@ -2937,7 +2986,7 @@
       + `<button type="button" id="heldBtn" class="heldchip ${held ? '' : 'hidden'}">${t('held')} (<span id="heldN">${digits(held)}</span>)</button>`;
     const sameDayAs = (ts) => { const a = new Date(ts), b = new Date(now); return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); };
     const pass = (c) => (f === 'due' ? c.due > 0 : f === 'today' ? !!came(c) && sameDayAs(came(c)) : f === 'promised' ? c.due > 0 && c.promise_at > now : f.indexOf('tag:') === 0 ? tagsOf(c).includes(f.slice(4)) : true);
-    let list = all.filter((c) => (!q || (c.name + ' ' + (c.phone || '')).toLowerCase().includes(q)) && pass(c));
+    let list = all.filter((c) => (!q || FLTextMatch.matchPerson(q, c.name, c.phone)) && pass(c));
     if (S.sort === 'avoid') list = list.filter((c) => c.due > 0 && (c.passed_since > 0 || (c.promise_at && c.promise_at < now)));
     const missedP = (c) => (c.promise_at && c.promise_at < now ? 1 : 0);
     list.sort(S.sort === 'avoid' ? (a, b) => missedP(b) - missedP(a) || b.passed_since - a.passed_since || (b.last_visit || 0) - (a.last_visit || 0) || b.due - a.due : S.sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : S.sort === 'recent' ? (a, b) => (b.last_visit || 0) - (a.last_visit || 0) : (a, b) => b.due - a.due || a.name.localeCompare(b.name));
@@ -2995,6 +3044,48 @@
   const dlg = $('#dlg');
   let dlgForm = $('#dlgForm');
   let dlgClose = null;
+  // ---------- first-use tips: one short line, dismissible, remembered on this phone ----------
+  const tipSeen = (k) => { try { return localStorage.getItem('fl.tip.' + k) === '1'; } catch (e) { return false; } };
+  const tipLine = (k) => (tipSeen(k) ? '' : `<div class="tip1" data-tip="${k}"><span class="tip1-i" aria-hidden="true">💡</span><span>${t('tip_' + k)}</span><button type="button" class="tip1-x" data-tipx="${k}" aria-label="${t('close')}">✕</button></div>`);
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-tipx]'); if (!b) return;
+    try { localStorage.setItem('fl.tip.' + b.dataset.tipx, '1'); } catch (x) {}
+    const el = b.closest('.tip1'); if (el) el.remove();
+  });
+
+  // ---------- 🎤 voice input in Bangla (Android's speech recogniser; hidden where the phone has none) ----------
+  const MIC = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/></svg>';
+  const speechReady = () => S.speechP || (S.speechP = fl.call('device.speechAvailable').then((r) => !!(r && r.available)).catch(() => false));
+  /** Listens once; the best text, or null (cancelled / nothing heard). */
+  async function listenOnce() {
+    let r = null;
+    try { r = await fl.call('device.listen', { lang: 'bn-BD', prompt: t('voice_prompt') }); } catch (e) { toast(t('voice_failed'), 'bad'); return null; }
+    return r && r.texts && r.texts[0] ? String(r.texts[0]) : null;
+  }
+  /** 🎤 next to the amount fields of a dialog: "পাঁচশো টাকা" fills ৳500 into the field (shown, and it can be corrected). */
+  function addAmountMics(root) {
+    const fields = $$('input[inputmode="decimal"][name="amount"], input[inputmode="decimal"][name="paid"], input[inputmode="decimal"][name="discount"]', root);
+    if (!fields.length) return;
+    speechReady().then((ok) => {
+      if (!ok) return;
+      for (const inp of fields) {
+        if (!inp.isConnected || inp.parentElement.classList.contains('mic-wrap')) continue;
+        const wrap = document.createElement('span'); wrap.className = 'mic-wrap';
+        inp.before(wrap); wrap.appendChild(inp);
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'micb sm'; b.innerHTML = MIC; b.setAttribute('aria-label', t('voice_say_amount'));
+        wrap.appendChild(b);
+        b.onclick = async () => {
+          const said = await listenOnce(); if (!said) return;
+          const a = FLVoice.amount(said);
+          if (a == null) { toast(t('voice_no_amount', { said }), 'bad'); return; }
+          inp.value = String(a); inp.dispatchEvent(new Event('input', { bubbles: true }));
+          toast(t('voice_heard_amount', { said, amt: fmt(Math.round(a * 100)) }));
+          inp.focus();
+        };
+      }
+    });
+  }
+
   function openDialog({ html, onSubmit, onOpen, onClose, wide, sheet, noFocus }) {
     if (dlg.open) { const c = dlgClose; dlgClose = null; dlg.classList.remove('closing'); dlg.close(); if (c) { try { c(); } catch (e) { /* the old dialog's clean-up */ } } }
     if (sheetAnims) { sheetAnims.forEach((a) => a.cancel()); sheetAnims = null; }
@@ -3043,6 +3134,7 @@
       S.dockRO = new ResizeObserver(put); S.dockRO.observe(dock); put();
     }
     if (onOpen) onOpen(f);
+    addAmountMics(f);
     const first = f.querySelector('[autofocus]') || (noFocus ? null : f.querySelector('input:not([type=hidden]):not([type=checkbox]):not([readonly]),select,textarea'));
     if (first) setTimeout(() => { if (!f.contains(document.activeElement)) first.focus(); }, 30);
     if (noFocus) setTimeout(() => { const a = document.activeElement; if (a && f.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.blur(); }, 0);
@@ -3258,7 +3350,7 @@
     return new Promise((res) => cv.toBlob((b) => res(b), 'image/png'));
   }
   const dueDeltaUI = (e) => e.type === 'sale' ? e.total - e.paid : e.type === 'payment' ? -e.amount : e.type === 'return' ? -((e.amount || 0) - (e.refunded || 0)) : (e.amount || 0);
-  const fmtPlain = (p) => '৳' + (p / 100).toLocaleString('en-US', { minimumFractionDigits: p % 100 ? 2 : 0, maximumFractionDigits: 2 });
+  const fmtPlain = (p) => M.format(p, { lang: I18N.getLang() });
 
   function statementDialog(c, d) {
     const now = new Date(); const monthVal = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
@@ -3441,6 +3533,7 @@
       sheet: 'morph', noFocus: true,
       html: `<div class="sell-body">
         <div class="sheet-head"><h2>${t('sell_title')}</h2><span class="sheet-count" id="sellCount">${t('n_items', { n: digits(0) })}</span></div>
+        ${tipLine('sell')}${cash ? '' : tipLine('baki')}
         <div class="sell-stick">
           <div class="sell-top"><div class="sbox"><svg class="sbox-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="scan" placeholder="${t('sell_search')}" autocomplete="off" autocorrect="off" spellcheck="false" inputmode="search" enterkeyhint="search" aria-label="${t('sell_search')}"><button type="button" class="sclear hidden" id="scanClear" aria-label="${t('clear')}">✕</button></div>${camOk ? `<button type="button" class="camb" id="camBtn" aria-pressed="false" aria-label="${t('sell_cam')}">${ICON.camera}</button>` : ''}</div>
           <div id="sellCam" class="sell-cam hidden"></div>
@@ -3500,7 +3593,7 @@
           const draw = () => {
             const q = inp.value.trim().toLowerCase();
             const all = S.customers || [];
-            const found = (q ? all.filter((c0) => c0.name.toLowerCase().includes(q) || (c0.phone || '').includes(q)) : all.slice().sort((a, b) => (b.last_visit || 0) - (a.last_visit || 0))).slice(0, 30);
+            const found = (q ? all.filter((c0) => FLTextMatch.matchPerson(q, c0.name, c0.phone)) : all.slice().sort((a, b) => (b.last_visit || 0) - (a.last_visit || 0))).slice(0, 30);
             list.innerHTML = (found.map((c0) => `<button type="button" class="sc-item" data-cid="${esc(c0.id)}">${avatar(c0, 'av sm')}<span class="sc-nm">${esc(c0.name)}</span>${c0.due > 0 ? `<span class="plus">${fmtDue(c0.due)}</span>` : ''}</button>`).join('')
               + (inp.value.trim() && can('customer.edit') ? `<button type="button" class="sc-item sc-new">＋ ${esc(t('add_customer_named', { name: inp.value.trim() }))}</button>` : '')) || `<div class="empty sm">${t(all.length ? 'no_matches' : 'no_customers_yet')}</div>`;
             list.querySelectorAll('[data-cid]').forEach((b) => (b.onclick = () => { cur = S.byId.get(b.dataset.cid) || cur; setMode('baki'); }));
@@ -3823,6 +3916,41 @@
           (nm && !nm.value ? nm : pr).focus();
         };
         scan.addEventListener('input', () => { newOpen = false; draw(); });
+        // 🎤 "দুই কেজি চাল" -> চাল × ২ কেজি: what was understood is shown first; Add puts it on the bill
+        speechReady().then((ok) => {
+          if (!ok || !live() || $('#micBtn')) return;
+          const mb = document.createElement('button'); mb.type = 'button'; mb.className = 'micb'; mb.id = 'micBtn'; mb.innerHTML = MIC; mb.setAttribute('aria-label', t('voice_say_item'));
+          scan.closest('.sbox').after(mb);
+          mb.onclick = async () => {
+            const said = await listenOnce(); if (!said || !live()) return;
+            const v = FLVoice.parse(said) || {};
+            const name = v.name || '';
+            const ranked = name ? active().map((p) => ({ p, s: TM.score(name, p._keys || (p._keys = TM.keysOf(p.name_en || p.name, p.name_bn))) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s) : [];
+            let box = $('#voiceBox');
+            if (!box) { box = document.createElement('div'); box.id = 'voiceBox'; box.className = 'hidden'; scan.closest('.sell-stick').after(box); }
+            if (!ranked.length) { scan.value = name || said; newOpen = false; draw(); toast(t('voice_no_product', { said })); return; }
+            const p = ranked[0].p;
+            const byTaka = v.amount != null && p.loose;
+            let qty = byTaka ? 1 : FLVoice.inUnit(v.qty || 1, v.unit, p.unit);
+            box.innerHTML = `<div class="voice-box" role="dialog" aria-live="polite"><small>${t('voice_heard', { said: esc(said) })}</small>
+              <div class="vb-row"><b>${esc(pname(p))}</b>${byTaka ? `<span class="vb-x">${fmt(Math.round(v.amount * 100))}</span>` : `<span class="vb-x">×</span><input class="vb-qty" inputmode="decimal" value="${esc(digits(String(Number(qty.toFixed(3)))))}" aria-label="${t('qty')}"><span class="muted">${p.unit ? unitText(p.unit) : ""}</span>`}</div>
+              ${ranked.length > 1 ? `<div class="vb-alt">${ranked.slice(1, 4).map((x, i) => `<button type="button" class="chip" data-valt="${i + 1}">${esc(pname(x.p))}</button>`).join('')}</div>` : ''}
+              <div class="vb-acts"><button type="button" class="primary" id="vbAdd">${t('voice_add')}</button><button type="button" id="vbAgain">${MIC}<span>${t('voice_again')}</span></button><button type="button" class="ghost" id="vbNo">${t('cancel')}</button></div></div>`;
+            box.classList.remove('hidden');
+            let pick = p;
+            $$('[data-valt]', box).forEach((c) => (c.onclick = () => { pick = ranked[+c.dataset.valt].p; box.querySelector('.vb-row b').textContent = pname(pick); }));
+            const close = () => { box.innerHTML = ''; box.classList.add('hidden'); };
+            $('#vbNo').onclick = close;
+            $('#vbAgain').onclick = () => { close(); mb.click(); };
+            $('#vbAdd').onclick = () => {
+              const qi = box.querySelector('.vb-qty');
+              const q = byTaka ? 1 : M.toQty(qi ? qi.value : '1');
+              if (!(q > 0)) { qi.focus(); return; }
+              close();
+              if (byTaka) addProduct(pick, 1, Math.round(v.amount * 100)); else addProduct(pick, Number(q.toFixed(3)));
+            };
+          };
+        });
         clearBtn.addEventListener('pointerdown', (e) => e.preventDefault());
         clearBtn.onclick = () => { scan.value = ''; newOpen = false; draw(); scan.focus(); };
         // a code from a handheld scanner (types it + Enter), or Enter on a name
@@ -4130,7 +4258,7 @@
     if (!ts) return '';
     const d = new Date(ts), n = new Date(); const sd = d.toDateString() === n.toDateString();
     const yy = new Date(n); yy.setDate(n.getDate() - 1); const yd = d.toDateString() === yy.toDateString();
-    return sd ? t('today') + ' ' + fmtTime(ts) : yd ? t('yesterday') + ' ' + fmtTime(ts) : fmtDay(ts) + ' ' + fmtTime(ts);
+    return (relDay(ts) || fmtDay(ts)) + ' ' + fmtTime(ts);
   }
 
   // A searchable customer picker; calls cb(id) with the chosen saved (non-quick) customer.
@@ -4144,7 +4272,7 @@
       onOpen() {
         const draw = () => {
           const q = $('#pcSearch').value.trim().toLowerCase();
-          const list = others.filter((c) => !q || (c.name || '').toLowerCase().includes(q) || (c.phone || '').includes(q)).slice(0, 60);
+          const list = others.filter((c) => !q || FLTextMatch.matchPerson(q, c.name || '', c.phone)).slice(0, 60);
           $('#pcList').innerHTML = list.length ? list.map((c) => `<button type="button" class="pc-row" data-pick="${esc(c.id)}">${avatar(c, 'av sm')}<span class="pc-nm">${esc(c.name)}${c.phone ? ` · ${esc(c.phone)}` : ''}</span>${c.due > 0 ? `<em class="plus">${fmtDue(c.due)}</em>` : ''}</button>`).join('') : `<div class="empty">${t('no_matches')}</div>`;
           $$('[data-pick]', $('#pcList')).forEach((b) => (b.onclick = () => cb(b.dataset.pick)));
         };
@@ -4156,7 +4284,7 @@
   function paymentDialog(c, due) {
     const nm = c.name || (c.quick ? ((c.notes || '').trim() || t('quick_baki')) : '');
     openDialog({
-      html: `<h2>${t('pay_title', { name: esc(nm) })}</h2>
+      html: `<h2>${t('pay_title', { name: esc(nm) })}</h2>${tipLine('joma')}
         <div class="sumrow"><span>${t('current_due')}</span><b class="${due > 0 ? 'plus' : 'minus'}">${fmt(due)}</b></div>
         <label>${t('amount')}<input name="amount" inputmode="decimal" value="${due > 0 ? esc(M.toInputString(due)) : ''}" autofocus></label><div class="flab">${t('method')}</div>${methodSelect()}
         <label>${t('note')}<input name="note" autocomplete="off"></label>
@@ -4431,7 +4559,7 @@
     const info = vision && vision.forCorrection ? vision.forCorrection(c.id) : {};
     const lv = S.lastVisit.get(c.id);
     const visitId = lv && Date.now() - lv.at < 15 * 60000 ? lv.visitId : null;
-    const list = (q) => S.customers.filter((x) => x.id !== c.id && (!q || (x.name + ' ' + (x.phone || '')).toLowerCase().includes(q))).slice(0, 30)
+    const list = (q) => S.customers.filter((x) => x.id !== c.id && (!q || FLTextMatch.matchPerson(q, x.name, x.phone))).slice(0, 30)
       .map((x) => `<button type="button" class="pick-row" data-right="${esc(x.id)}">${avatar(x)}<span><b>${esc(x.name)}</b><br><small class="muted">${esc(x.phone || '')}</small></span></button>`).join('') || `<div class="empty">${t('no_matches')}</div>`;
     const done = async (rightId) => {
       try {
@@ -4643,25 +4771,35 @@
     openDialog({
       html: `<h2>${t('remind_title', { name: esc(c.name) })}</h2>
         <div class="rm-due"><span>${t('amount_due')}</span><b>${amt(c.due)}</b></div>
-        ${has ? `<div class="rm-num"><span class="muted">${t('phone')}</span><b>${esc(localNumber(c.phone))}</b></div>`
+        ${has ? `<div class="rm-num"><span class="muted">${t('phone')}</span><b>${fmtPhone(c.phone)}</b></div>`
     : `<div class="bio-msg">${t('rm_no_number')}</div>
            <label>${t('rm_add_number')}<input id="rmPhone" inputmode="tel" autocomplete="off" placeholder="01XXXXXXXXX" maxlength="20" value="${esc(c.phone || '')}"></label>
            <div class="err" id="rmErr"></div><button type="button" class="primary rm-save" id="rmSave">${t('rm_save_number')}</button>`}
         <button type="button" class="primary rm-call${off}" id="rmCall" ${has ? '' : 'disabled'}>${li(P_PHONE, 20)}<span>${t('call_big')}</span></button>
         <small class="muted rm-help">${t('call_help')}</small>
         ${p ? `<div class="bio-or"><span>${t('rm_or_message')}</span></div>
-        <label>${t('lang')}<select name="lang"><option value="bn">বাংলা</option><option value="en">English</option></select></label>
+        <div class="rm-tones" role="radiogroup" aria-label="${t('rm_tone')}">${['soft', 'normal', 'urgent'].map((k) => `<button type="button" role="radio" class="chip rm-tone${k === p.tone ? ' on' : ''}" data-tone="${k}" aria-checked="${k === p.tone}">${t('rm_tone_' + k)}</button>`).join('')}</div>
+        <div class="rm-opts"><label>${t('lang')}<select name="lang"><option value="bn">বাংলা</option><option value="en">English</option></select></label>
+          <label>${t('rm_honor')}<select name="honor"><option value="bhai">ভাই</option><option value="apa">আপা</option></select></label></div>
         <label><textarea name="message" rows="4" maxlength="700">${esc(p.text)}</textarea></label>
+        <div class="sms-count" id="smsCount" aria-live="polite"></div>
         <div class="rm-two"><a class="btnlink${off}" id="smsGo" data-remind="${esc(c.id)}" data-via="sms">${li(P_MSG)}<span>${t('sms_word')}</span></a><a class="btnlink${off}" id="waGo" target="_blank" rel="noopener" data-remind="${esc(c.id)}" data-via="wa">${waLogo()}<span>WhatsApp</span></a></div>
         <small class="muted rm-help">${t('wa_needs_net')}</small>` : ''}
         <button type="button" class="outline rm-pic" id="rmPic">${li('<rect x="3.500" y="4.500" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.700"/><path d="m20.500 16-5-5-8 8.500"/>', 20)}<span>${t('share_as_picture')}</span></button>
         <button type="button" class="rm-close" data-close>${t('close')}</button>`,
       onOpen(f) {
         if (p) {
-          f.lang.value = lang0;
-          const upd = () => { const w = has ? waLink(c.phone, f.message.value) : '', m = has ? smsLink(c.phone, f.message.value) : ''; $('#waGo').href = w || '#'; $('#smsGo').href = m || '#'; };
+          f.lang.value = lang0; f.honor.value = p.honor || 'bhai';
+          let tone = p.tone || 'normal';
+          const upd = () => {
+            const w = has ? waLink(c.phone, f.message.value) : '', m = has ? smsLink(c.phone, f.message.value) : ''; $('#waGo').href = w || '#'; $('#smsGo').href = m || '#';
+            smsCounter($('#smsCount'), f.message.value);
+          };
           f.message.oninput = upd; upd();
-          f.lang.onchange = async () => { const q = await call('svc.smsPreview', { customerId: c.id, lang: f.lang.value }); f.message.value = q.text; upd(); };
+          const again = async () => { const q = await call('svc.smsPreview', { customerId: c.id, lang: f.lang.value, tone }); f.message.value = q.text; upd(); };
+          f.lang.onchange = again;
+          f.honor.onchange = async () => { await call('svc.smsHonor', { customerId: c.id, honor: f.honor.value }); again(); };
+          $$('.rm-tone', f).forEach((b) => (b.onclick = () => { tone = b.dataset.tone; $$('.rm-tone', f).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); }); again(); }));
         }
         $('#rmCall').onclick = () => { if (has) callCustomer(c); };
         $('#rmPic').onclick = () => shareKhataDialog(c);
@@ -4682,6 +4820,13 @@
       },
     });
   }
+  /** "৬৯/৭০ অক্ষর · ১টি SMS" in green; amber once it takes 2 or more SMS (Bangla 70 / 67 per part, English 160 / 153). */
+  function smsCounter(el, text) {
+    if (!el) return;
+    const s = FLPhone.smsParts(text || '');
+    el.textContent = t('sms_count', { len: digits(s.length), cap: digits(s.cap), parts: digits(s.parts) });
+    el.classList.toggle('multi', s.parts > 1);
+  }
   async function smsDialog(c) {
     if (OFFLINE) return reminderDialogOffline(c);
     const lang0 = (S.settings && S.settings.sms.lang) || 'bn';
@@ -4695,7 +4840,7 @@
         <small class="muted" id="smsInfo"></small>${foot(t('sms_send'))}`,
       onOpen(f) {
         f.lang.value = lang0;
-        const info = () => { const s = FLPhone.smsParts(f.message.value); $('#smsInfo').textContent = t('sms_parts', { n: s.parts, len: s.length }); };
+        const info = () => smsCounter($('#smsInfo'), f.message.value);
         f.message.oninput = info; info();
         f.lang.onchange = async () => { const q = await call('svc.smsPreview', { customerId: c.id, lang: f.lang.value }); f.message.value = q.text; info(); };
         if (!p.valid || p.optOut) $('.dlg-foot button.primary', f).disabled = true;
@@ -4717,8 +4862,74 @@
     try {
       const data = await fl.call('svc.getEntry', { id });
       const paper = S.app.local.printer.paper || '80mm';
+      if (paper === '58mm' || paper === '80mm') {
+        // thermal printers mostly have no Bangla font: the whole receipt goes as one picture (Noto Sans
+        // Bengali drawn here, 384 / 576 dots wide), never as printer text
+        const png = await thermalReceipt(data, paper);
+        await printHtml(thermalPage(png, paper), paper);
+        return;
+      }
       await printHtml(Receipts.receipt({ data, shop: S.settings.shop, paper, t, fmt, fmtDate, fmtNum, toWords: M.toWords }), paper);
     } catch (e) { toast(e.message, 'bad'); }
+  }
+  /** The print page for a receipt picture: nothing but the picture, at the paper's width. */
+  const thermalPage = (png, paper) => `<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:${paper === '58mm' ? '58mm' : '80mm'} auto;margin:0}html,body{margin:0;padding:0;background:#fff}
+    img{display:block;width:${paper === '58mm' ? '48mm' : '72mm'};margin:0 auto;image-rendering:pixelated}</style></head><body><img src="${png}" alt=""></body></html>`;
+  /**
+   * A receipt as a black-and-white picture for a 58 mm (384 dots) or 80 mm (576 dots) thermal printer:
+   * shop, address / phone, "৬ ডিসেম্বর ২০২৬ · সকাল ৯:৪২", items with quantity and price, মোট, বাকি খাতায়,
+   * মোট বাকি, and the shop's own footer ("ধন্যবাদ, আবার আসবেন"). Returns a PNG data URL.
+   */
+  async function thermalReceipt(d, paper) {
+    try { if (document.fonts) { await Promise.all([document.fonts.load('400 20px "Noto Sans Bengali"', 'বাংলা'), document.fonts.load('700 20px "Noto Sans Bengali"', 'বাংলা'), document.fonts.load('700 20px Inter', 'A')]); await document.fonts.ready; } } catch (er) { /* system font */ }
+    const e = d.entry, shop = S.settings.shop || {}, items = e.type === 'sale' ? e.items || [] : [];
+    const W = paper === '58mm' ? 384 : 576, P = paper === '58mm' ? 6 : 12, k = W / 384;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = 4000;
+    const x = cv.getContext('2d');
+    const F = (w, sz) => `${w} ${Math.round(sz * k)}px "Noto Sans Bengali", Inter, sans-serif`;
+    x.fillStyle = '#fff'; x.fillRect(0, 0, W, cv.height); x.fillStyle = '#000'; x.textBaseline = 'alphabetic';
+    let y = 0;
+    // text that does not fit is wrapped onto the next line (never cut)
+    const wrap = (str, font, max) => { x.font = font; const out = []; let cur = ''; for (const w of String(str || '').split(/\s+/)) { const tryS = cur ? cur + ' ' + w : w; if (x.measureText(tryS).width <= max || !cur) cur = tryS; else { out.push(cur); cur = w; } } if (cur) out.push(cur); return out; };
+    const center = (str, font, lh) => { for (const l of wrap(str, font, W - 2 * P)) { y += lh * k; x.font = font; x.textAlign = 'center'; x.fillText(l, W / 2, y); } x.textAlign = 'left'; };
+    const pair = (l, v, font, lh) => { const vf = font; x.font = vf; const vw = x.measureText(v).width; const ls = wrap(l, font, W - 2 * P - vw - 10 * k); ls.forEach((ln, i) => { y += lh * k; x.font = font; x.textAlign = 'left'; x.fillText(ln, P, y); if (i === 0) { x.textAlign = 'right'; x.fillText(v, W - P, y); } }); x.textAlign = 'left'; };
+    const dash = () => { y += 10 * k; x.save(); x.setLineDash([6 * k, 4 * k]); x.lineWidth = Math.max(1, Math.round(1.5 * k)); x.beginPath(); x.moveTo(P, y); x.lineTo(W - P, y); x.stroke(); x.restore(); y += 4 * k; };
+    center(shop.name || (S.app.shop && S.app.shop.name) || 'FaceLedger', F(700, 26), 34);
+    if (shop.address) center(shop.address, F(400, 17), 24);
+    if (shop.phone) center(showPhone(shop.phone), F(400, 17), 24);
+    dash();
+    pair(I18N.fmtStamp(e.created_at), d.no ? t('rc_no', { n: digits(d.no) }) : '', F(400, 17), 26);
+    if (d.customer) pair(d.customer.name || t('quick_baki'), '', F(700, 19), 28);
+    else if (d.cash) pair(t('cash_sale'), '', F(700, 19), 28);
+    if (d.voided) center('— ' + t('voided') + ' —', F(700, 22), 32);
+    dash();
+    for (const it of items) {
+      const amt = fmt(it.taka > 0 ? it.taka : Math.round(it.qty * it.price));
+      for (const ln of wrap(itemName({ n: it.name, p: it.product_id }), F(600, 19), W - 2 * P)) { y += 26 * k; x.font = F(600, 19); x.fillText(ln, P, y); }
+      pair(`${qtyFmt(it.qty)}${it.unit ? ' ' + unitText(it.unit) : ''} × ${fmt(it.price)}`, amt, F(400, 17), 24);
+    }
+    if (items.length) dash();
+    if (e.type === 'sale') {
+      if (e.discount > 0) pair(t('discount'), '− ' + fmt(e.discount), F(400, 18), 26);
+      pair(t('rc_total'), fmt(e.total), F(700, 24), 34);
+      pair(`${t('rc_paid')} · ${methodName(e.method)}`, fmt(d.cash ? e.total : e.paid), F(400, 18), 26);
+      const due = d.cash ? 0 : e.total - e.paid;
+      if (due > 0) pair(t('rc_to_khata'), fmt(due), F(700, 19), 28);
+    } else pair(e.type === 'payment' ? t('rc_baki_paid') : t('amount'), fmt(e.amount || 0), F(700, 22), 32);
+    const owes = d.dueAfter != null ? d.dueAfter : d.customer && d.customer.due; // what they owe after this receipt
+    if (d.customer && owes > 0) { dash(); pair(t('rc_total_due'), fmt(owes), F(700, 22), 32); }
+    dash();
+    const foot = shop.receiptFooter && shop.receiptFooter !== 'ধন্যবাদ / Thank you!' ? shop.receiptFooter : t('rc_footer');
+    center(foot, F(400, 18), 28);
+    y += 24 * k;
+    // only what was drawn, pure black and white (thermal heads print dots, not grey)
+    const out = document.createElement('canvas'); out.width = W; out.height = Math.ceil(y);
+    const o = out.getContext('2d'); o.drawImage(cv, 0, 0);
+    const im = o.getImageData(0, 0, W, out.height), px = im.data;
+    for (let i = 0; i < px.length; i += 4) { const v = px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11 < 150 ? 0 : 255; px[i] = px[i + 1] = px[i + 2] = v; px[i + 3] = 255; }
+    o.putImageData(im, 0, 0);
+    window.__flLastReceipt = { width: W, height: out.height }; // (tests)
+    return out.toDataURL('image/png');
   }
 
   // ---------- b042: History — one list of every sale, baki, payment and return ----------
@@ -4810,7 +5021,7 @@
   function histDayHead(day) {
     const H = S.hist, d = new Date(day + 'T00:00:00'), ts = d.getTime();
     const d0 = new Date(); d0.setHours(0, 0, 0, 0);
-    const rel = ts === d0.getTime() ? t('hs_today_cap') : ts === d0.getTime() - DAY ? t('hs_yesterday_cap') : '';
+    const rel = ts === d0.getTime() ? t('hs_today_cap') : ts === d0.getTime() - DAY ? t('hs_yesterday_cap') : ts === d0.getTime() - 2 * DAY ? t('day_before_yesterday') : '';
     const label = fmtDate(ts, { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() !== d0.getFullYear() ? 'numeric' : undefined });
     const s = H.days[day];
     return `<div class="hv-dh"><span>${rel ? `<b>${rel}</b> · ` : ''}${esc(label)}</span>${s && s.count ? `<span class="hv-ds">${t('hs_day_sales', { a: amountsHidden() ? '•••' : fmt(s.sales), n: digits(s.count) })}</span>` : ''}</div>`;
@@ -5099,6 +5310,7 @@
     const html = `<h4>${t('hs_khata_h')}</h4>${stmtTools(S.khPer, true)}
       <div class="kh-sum"><span>${t('hs_took')} <b class="plus">${m(st.took)}</b> · ${t('hs_paid')} <b class="minus">${m(st.paid)}</b>${st.returned > 0 ? ` · ${t('hs_return')} <b>${m(st.returned)}</b>` : ''}</span><span class="kh-net ${net > 0 ? 'plus' : net < 0 ? 'minus' : ''}">${net > 0 ? '+' : net < 0 ? '−' : ''}${m(net)}</span></div>
       <div class="kh-wrap">${stmtTable(st, khWhat, t('hs_opening'))}</div>
+      ${st.closing > 0 && bigW(st.closing) ? `<div class="kh-words">${t('hs_closing_words')} ${bigW(st.closing)}</div>` : ''}
       ${endsToday && st.closing !== st.owes ? `<div class="err kh-check" data-kcheck="bad">${t('hs_check_bad')}</div>` : ''}
       <label class="check kh-void"><input type="checkbox" data-kvoid ${S.khVoid ? 'checked' : ''}> ${t('hs_show_voided')}</label>`;
     S.khHtml = html;
@@ -5177,7 +5389,7 @@
       if (!ts) return '';
       const d = new Date(ts), n = new Date(); const sd = d.toDateString() === n.toDateString();
       const yy = new Date(n); yy.setDate(n.getDate() - 1); const yd = d.toDateString() === yy.toDateString();
-      return sd ? t('today') + ' ' + fmtTime(ts) : yd ? t('yesterday') + ' ' + fmtTime(ts) : fmtDay(ts) + ' ' + fmtTime(ts);
+      return (relDay(ts) || fmtDay(ts)) + ' ' + fmtTime(ts);
     }
     function quickCard(c) {
       const tag = (c.notes || '').trim();
@@ -5190,7 +5402,7 @@
       const box = $('#khList'); if (!box) return;
       const q = S.khata.q.trim().toLowerCase();
       let list = S.customers.filter((c) => c.due > 0 && c.due >= S.khata.min && !c.quick);
-      if (q) list = list.filter((c) => c.name.toLowerCase().includes(q) || (c.phone || '').includes(q));
+      if (q) list = list.filter((c) => FLTextMatch.matchPerson(q, c.name, c.phone));
       list.sort((a, b) => S.khata.sort === 'name' ? a.name.localeCompare(b.name) : S.khata.sort === 'recent' ? (b.last_visit || 0) - (a.last_visit || 0) : b.due - a.due);
       box.innerHTML = list.length ? list.map((c) => `<div class="kh-card" data-open="${esc(c.id)}">${avatar(c, 'av sm')}
         <div class="kh-info"><b>${esc(c.name)}</b><small class="muted">${lastPay[c.id] ? t('last_paid', { ago: ago(lastPay[c.id]) }) : t('never_paid')}</small>${dueTags(c)}</div>
@@ -5289,12 +5501,12 @@
         ${S.rep.preset === 'custom' ? `<div class="rep-custom"><input type="date" id="rFrom" value="${toDateInput(from)}"> – <input type="date" id="rTo" value="${toDateInput(to - DAY)}"></div>` : ''}
         <div class="rep-actions"><button id="rShare">${t('share')}</button><button id="rPrint">${t('rep_print')}</button><button id="rCsv">CSV</button></div></div>
       <section class="panel rep-sales"><div class="panel-h"><h3>${t('rep_billed')} · ${t('rep_' + S.rep.preset)}</h3></div>
-        <div class="rep-sales-b"><div class="rep-salesbig">${m(T.billed)}<small>${t('rep_sales_n', { n: fmtNum(T.sales) })}</small></div>
+        <div class="rep-sales-b"><div class="rep-salesbig">${m(T.billed)}${bigW(T.billed)}<small>${t('rep_sales_n', { n: fmtNum(T.sales) })}</small></div>
         <div class="rep-split"><i class="good" style="width:${Math.round((cashPart / splitTotal) * 100)}%"></i><i class="bad" style="width:${Math.round((creditPart / splitTotal) * 100)}%"></i></div>
         <div class="split-key"><span><b class="kdot good"></b>${t('cash_word')} ${m(cashPart, false)}</span><span><b class="kdot bad"></b>${t('baki')} ${m(creditPart, false)}</span></div></div></section>
       <div class="cards">
-        <div class="stat good"><span>${t('rep_collected')}</span><b>${m(T.collected)}</b></div>
-        <div class="stat bad"><span>${t('total_due_now')}</span><b>${m(rep.outstanding)}</b></div>
+        <div class="stat good"><span>${t('rep_collected')}</span><b>${m(T.collected)}</b>${bigW(T.collected)}</div>
+        <div class="stat bad"><span>${t('total_due_now')}</span><b>${m(rep.outstanding)}</b>${bigW(rep.outstanding)}</div>
         <div class="stat good"><span>${t('due_received')}</span><b>${m(T.payments)}</b></div>
         <div class="stat bad"><span>${t('sold_on_credit')}</span><b>${m(T.credit)}</b></div>
         ${!hasFeature('profit') || !T.sales ? '' : (() => {
@@ -5375,7 +5587,7 @@
 
   // ---------- settings ----------
   function settingsTabs() {
-    const tabs = [['account', 'set_account', isOnline()], ['about', 'set_about', true], ['customers', 'nav_customers', true], ['history', 'hs_title', can('customer.view')], ['shop', 'set_shop', can('settings.manage')], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('purchase.create') && hasFeature('inventory')], ['reorder', 'reorder_list', can('customer.view') && hasFeature('inventory')], ['cameras', 'set_cameras', can('cameras.manage')], ['recognition', 'set_recognition', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
+    const tabs = [['account', 'set_account', isOnline()], ['look', 'set_look', true], ['about', 'set_about', true], ['customers', 'nav_customers', true], ['history', 'hs_title', can('customer.view')], ['shop', 'set_shop', can('settings.manage')], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('purchase.create') && hasFeature('inventory')], ['reorder', 'reorder_list', can('customer.view') && hasFeature('inventory')], ['cameras', 'set_cameras', can('cameras.manage')], ['recognition', 'set_recognition', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
       ['staff', 'set_staff', can('staff.manage')], ['sms', 'set_sms', can('settings.manage')], ['printer', 'set_printer', can('cameras.manage')], ['backup', 'set_backup', can('backup.manage')], ['summary', 'set_summary', true], ['activity', 'set_activity', can('settings.manage')]];
     return tabs.filter((x) => x[2]);
   }
@@ -5386,6 +5598,7 @@
     customers: sIcon('<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.5-3 2.7-4.6 5.5-4.6S14 16 14.5 19"/><path d="M16 5.2a3.2 3.2 0 0 1 0 6.1M15.5 14.6c2.3.3 3.8 1.8 4.2 4.4"/>'),
     account: sIcon('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.6-3.6 3.3-5.6 7-5.6s6.4 2 7 5.6"/>'),
     about: sIcon('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6v.1"/>'),
+    look: sIcon('<path d="M4 5h9"/><path d="M8.5 3v2c0 4-2 7-4.5 8.5"/><path d="M6 9c1 2 3 3.6 5.5 4.5"/><path d="M12.5 21l4-9.5 4 9.5"/><path d="M14 17.5h5"/>'),
     shop: sIcon('<path d="M4 9.5 5.2 4h13.6L20 9.5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 12v8h13v-8"/><path d="M10 20v-4.5h4V20"/>'),
     products: sIcon('<path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="m4 7 8 4 8-4"/><path d="M12 11v10"/><path d="m8 5 8 4"/>'),
     suppliers: sIcon('<path d="M2.5 6h11v10h-11z"/><path d="M13.5 9.5h4l3.5 3.5v3h-7.5"/><circle cx="7" cy="17.5" r="1.9"/><circle cx="17" cy="17.5" r="1.9"/>'),
@@ -5411,7 +5624,7 @@
     const attn = attnRows();
     const btn = (k) => `<button data-st="${k}" class="${k === S.settingsTab ? 'on' : ''}"><span class="si">${SET_ICON[k] || SET_ICON.about}</span><span class="sl">${t(label[k])}</span>${k === 'reorder' && S.reorderN > 0 ? `<i class="row-count">${digits(S.reorderN)}</i>` : attn.includes(k) ? `<i class="row-dot" aria-label="${t('needs_attention')}"></i>` : ''}</button>`;
     const GROUPS = [['set_grp_shop', ['history', 'shop', 'products', 'suppliers', 'reorder', 'sms']], ['set_grp_people', ['customers', 'staff']],
-      ['set_grp_devices', ['cameras', 'recognition', 'background', 'recordings', 'printer', 'summary']], ['set_grp_data', ['about', 'account', 'privacy', 'backup', 'activity']]];
+      ['set_grp_devices', ['cameras', 'recognition', 'background', 'recordings', 'printer', 'summary']], ['set_grp_data', ['look', 'about', 'account', 'privacy', 'backup', 'activity']]];
     const grouped = new Set(GROUPS.flatMap(([, ks]) => ks));
     const navHtml = GROUPS.map(([gl, ks]) => { const present = ks.filter((k) => label[k]); return present.length ? `<div class="snav-h">${t(gl)}</div>${present.map(btn).join('')}` : ''; }).join('')
       + tabs.filter(([k]) => !grouped.has(k)).map(([k]) => btn(k)).join('');
@@ -5428,9 +5641,26 @@
       bar.onclick = () => { S.settingsOpen = false; renderSettings(); };
       body.before(bar);
     }
-    const fn = { reorder: setReorder, summary: setSummary, account: setAccount, about: setAbout, shop: setShop, products: setProducts, suppliers: setSuppliers, cameras: setCameras, background: setBackground, recordings: setRecordings, recognition: setRecognition, privacy: setPrivacy, fingerprint: setFingerprint, staff: setStaff, sms: setSms, printer: setPrinter, backup: setBackup, activity: setActivity }[S.settingsTab];
+    const fn = { look: setLook, reorder: setReorder, summary: setSummary, account: setAccount, about: setAbout, shop: setShop, products: setProducts, suppliers: setSuppliers, cameras: setCameras, background: setBackground, recordings: setRecordings, recognition: setRecognition, privacy: setPrivacy, fingerprint: setFingerprint, staff: setStaff, sms: setSms, printer: setPrinter, backup: setBackup, activity: setActivity }[S.settingsTab];
     try { await fn(body); } catch (e) { body.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
   }
+  // ---------- More > Language & look: language, day / night / like the phone, phone-number digits ----------
+  function setLook(body) {
+    const L = S.app.local, theme = L.theme || 'auto';
+    const seg = (id, cur, opts) => `<div class="lseg" id="${id}" role="radiogroup">${opts.map(([v, label, ic]) => `<button type="button" role="radio" data-v="${v}" aria-checked="${v === cur}" class="${v === cur ? 'on' : ''}">${ic || ''}<span>${label}</span></button>`).join('')}</div>`;
+    const I = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+    body.innerHTML = `<h2>${t('set_look')}</h2>
+      <div class="look-sec"><b>${t('lang')}</b>${seg('lookLang', L.lang, [['bn', 'বাংলা'], ['en', 'English']])}</div>
+      <div class="look-sec"><b>${t('theme')}</b>${seg('lookTheme', theme, [['light', t('theme_light'), I('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>')],
+        ['dark', t('theme_dark'), I('<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>')], ['auto', t('theme_auto'), I('<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M11 18.5h2"/>')]])}
+        <small class="muted">${t('theme_hint')}</small></div>
+      ${L.lang === 'bn' ? `<div class="look-sec"><b>${t('phone_digits')}</b>${seg('lookDigits', L.phoneDigits === 'en' ? 'en' : 'auto', [['auto', '০১৭১১-২২৩৩৪৪'], ['en', '01711-223344']])}<small class="muted">${t('phone_digits_hint')}</small></div>` : ''}`;
+    const wire = (id, fn) => $$(`#${id} [data-v]`, body).forEach((b) => (b.onclick = () => fn(b.dataset.v)));
+    wire('lookLang', async (v) => { if (v !== L.lang) await fl.call('local.set', { lang: v, langChosen: true }); });
+    wire('lookTheme', async (v) => { S.app.local = await fl.call('local.set', { theme: v }); applyTheme(); setLook(body); });
+    wire('lookDigits', async (v) => { S.app.local = await fl.call('local.set', { phoneDigits: v }); setLook(body); });
+  }
+
   // ---------- phone app: keep running in the background ----------
   async function setBackground(body) {
     const bg = { watch: true, notify: 'due', newFaces: true, ...(S.app.local.background || {}) };
@@ -5521,7 +5751,7 @@
         <div>${t('acc_address')}</div><div>${acc.address ? esc(acc.address) : '—'}</div>
       </div>
       ${L.daysLeft != null ? `<p class="acc-sub">${t('sub_pill', { n: digits(L.daysLeft) })}</p>` : ''}
-      <p class="muted"><small>${t('acc_login_note', { n: `<a href="tel:${SUPPORT_TEL}"><b>${SUPPORT_SHOWN}</b></a>` })}</small></p>
+      <p class="muted"><small>${t('acc_login_note', { n: `<a href="tel:${SUPPORT_TEL}"><b>${supportShown()}</b></a>` })}</small></p>
       ${owner ? '' : `<p class="muted">${t('acc_view_only')}</p>`}
       <div class="acc-btns">${owner ? `<button class="primary" id="acEdit">${t('acc_edit')}</button><button id="acPass">${t('cp_title')}</button>` : ''}
         <button id="acStaffOut">${t('logout')}</button><button class="danger" id="acLogout">${t('acc_logout')}</button></div>
@@ -5567,7 +5797,7 @@
       if ($('#abUpd')) $('#abUpd').onclick = () => maybeCheckUpdate(true);
       $('#langSel').value = a.local.lang;
       $('#langSel').onchange = async (e) => { await fl.call('local.set', { lang: e.target.value }); };
-      $('#themeSel').value = a.local.theme || 'light';
+      $('#themeSel').value = a.local.theme || 'auto';
       $('#themeSel').onchange = async (e) => { S.app.local = await fl.call('local.set', { theme: e.target.value }); applyTheme(); };
       return;
     }
@@ -5586,7 +5816,7 @@
       if ($('#abUpd')) $('#abUpd').onclick = () => maybeCheckUpdate(true);
       $('#langSel').value = a.local.lang;
       $('#langSel').onchange = async (e) => { await fl.call('local.set', { lang: e.target.value }); };
-      $('#themeSel').value = a.local.theme || 'light';
+      $('#themeSel').value = a.local.theme || 'auto';
       $('#themeSel').onchange = async (e) => { S.app.local = await fl.call('local.set', { theme: e.target.value }); applyTheme(); };
       return;
     }
@@ -5603,7 +5833,7 @@
       <label>${t('theme')}<select id="themeSel"><option value="light">${t('theme_light')}</option><option value="dark">${t('theme_dark')}</option><option value="auto">${t('theme_auto')}</option></select></label></div>`;
     $('#langSel').value = a.local.lang;
     $('#langSel').onchange = async (e) => { await fl.call('local.set', { lang: e.target.value }); };
-    $('#themeSel').value = a.local.theme || 'light';
+    $('#themeSel').value = a.local.theme || 'auto';
     $('#themeSel').onchange = async (e) => { S.app.local = await fl.call('local.set', { theme: e.target.value }); applyTheme(); };
     $('#syncNow').onclick = async () => { await call('sync.now'); S.app = await fl.call('app.state'); renderSettings(); };
     const ol = $('#openLogs'); if (ol) ol.onclick = () => fl.call('app.openLogs');
@@ -5899,7 +6129,7 @@
           const sub = [p.unit ? unitText(p.unit) : '', p.barcode ? esc(p.barcode) : ''].filter(Boolean).join(' · ');
           const mg = margin(p);
           return `<div class="pcard${p.active === 0 ? ' archived' : ''}" data-id="${esc(p.id)}">
-            <div class="pc-top">${prodPic(p, p.name, 'th44')}<div class="pc-name"><b>${esc(p.name)}</b>${pname2(p) ? `<small class="pc-alt">${esc(pname2(p))}</small>` : ''}${sub || p.active === 0 ? `<small class="muted">${sub}${p.active === 0 ? `${sub ? ' · ' : ''}${t('archived')}` : ''}</small>` : ''}</div>
+            <div class="pc-top">${prodPic(p, p.name, 'th44')}<div class="pc-name"><b>${esc(p.name)}</b>${pname2(p) ? `<small class="pc-alt" lang="${/[A-Za-z]/.test(pname2(p)) ? 'en' : 'bn'}">${esc(pname2(p))}</small>` : ''}${sub || p.active === 0 ? `<small class="muted">${sub}${p.active === 0 ? `${sub ? ' · ' : ''}${t('archived')}` : ''}</small>` : ''}</div>
               <button type="button" data-edit="${esc(p.id)}" class="ghost sm pc-edit">${t('edit')}</button></div>
             <div class="pc-vals">
               <div class="pv st-${st || 'ok'}"><span>${t('stock')}</span><b>${tracked ? fmtNum(stk) : '—'}</b>${tag ? `<i class="pv-tag">${tag}</i>` : ''}</div>
@@ -7301,9 +7531,9 @@
                    <small class="muted"><span class="cinfo" data-id="${esc(c.id)}">${S.camInfo && S.camInfo.get(c.id) ? t('cam_res_now', { v: resText(S.camInfo.get(c.id)) }) : ''}</span>
                    ${c.mainRes ? ' ' + t('cam_res_main', { v: resText({ width: c.mainRes.w, height: c.mainRes.h, fps: c.mainRes.fps }) }) : ''}${c.subRes ? ' ' + t('cam_res_sub', { v: resText({ width: c.subRes.w, height: c.subRes.h, fps: c.subRes.fps }) }) : ''}
                    ${c.mainBad ? ' ' + t('cam_res_too_big') + '.' : ''} ${t('cam_res_hint')}</small>` : ''}
-                 ${pr.dvr ? `<div class="grid2 cdvr-row"><label>${t('cam_channel')}<input class="cch" type="number" min="1" max="64" inputmode="numeric" value="${c.channel || 1}"></label><div style="align-self:end"><button type="button" class="cnextch">${t('cam_next_channel')}</button></div></div><small class="muted">${t('cam_channel_hint')}</small>` : ''}
+                 ${pr.dvr ? `<div class="grid2 cdvr-row"><label>${t('cam_channel')}<input class="cch" type="text" inputmode="numeric" min="1" max="64" inputmode="numeric" value="${c.channel || 1}"></label><div style="align-self:end"><button type="button" class="cnextch">${t('cam_next_channel')}</button></div></div><small class="muted">${t('cam_channel_hint')}</small>` : ''}
                  <small class="muted">${t('cam_help_' + pk)}</small>`}
-               <div class="grid2"><label>${t('cam_fps')}<input class="cfps" type="number" min="1" max="10" value="${c.fps || 4}"></label><div style="align-self:end"><button type="button" class="ctest">${t('cam_test')}</button></div></div><div class="ctestres"></div>`;
+               <div class="grid2"><label>${t('cam_fps')}<input class="cfps" type="text" inputmode="numeric" min="1" max="10" value="${c.fps || 4}"></label><div style="align-self:end"><button type="button" class="ctest">${t('cam_test')}</button></div></div><div class="ctestres"></div>`;
             })()}
           <label>${t('cam_role')}<select class="crole"><option value="door" ${camRole(c) === 'door' ? 'selected' : ''}>${t('cam_role_door')}</option><option value="counter" ${camRole(c) === 'counter' ? 'selected' : ''}>${t('cam_role_counter')}</option></select><small class="muted" style="font-weight:400">${t('cam_role_hint')}</small></label>
           <div class="czone-row"><span>${c.zone ? `<b>${t('zone_on')}</b>` : t('zone_off')}</span><button type="button" class="czone">${t(c.zone ? 'zone_change' : 'zone_set')}</button></div>
@@ -7414,8 +7644,8 @@
       <label>${t('rec_threshold')}: <span id="thv"></span><input type="range" name="threshold" min="0.35" max="0.65" step="0.01" value="${r.threshold}">
         <div style="display:flex;justify-content:space-between"><small>${t('rec_strict')}</small><small>${t('rec_loose')}</small></div><small class="muted" style="font-weight:400">${t('rec_threshold_hint')}</small></label>
       <label>${t('rec_mode')}<select name="mode"><option value="fast">${t('rec_fast')}</option><option value="accurate">${t('rec_accurate')}</option></select></label>
-      <label>${t('rec_visit_gap')}<input name="gap" type="number" min="1" max="1440" value="${r.visitGapMin}"></label>
-      <label>${t('rec_pass_sec')}<input name="passSec" type="number" min="2" max="600" value="${r.passSec || 10}"><small class="muted" style="font-weight:400">${t('rec_pass_hint')}</small></label>
+      <label>${t('rec_visit_gap')}<input name="gap" type="text" inputmode="numeric" min="1" max="1440" value="${r.visitGapMin}"></label>
+      <label>${t('rec_pass_sec')}<input name="passSec" type="text" inputmode="numeric" min="2" max="600" value="${r.passSec || 10}"><small class="muted" style="font-weight:400">${t('rec_pass_hint')}</small></label>
       <label>${t('rec_summary_at')}<input name="summaryAt" type="time" value="${esc(r.summaryAt === 'off' ? '' : r.summaryAt || '21:00')}"><small class="muted" style="font-weight:400">${t('rec_summary_hint')}</small></label>
       ${(() => { const w = accuracy(7), m = accuracy(30); return `<div class="acc-box"><b>${t('acc_title')}</b><div>${t('acc_line', { days: 7, rec: w.rec, corr: w.corr, pct: w.pct == null ? '—' : w.pct + '%' })}</div><div>${t('acc_line', { days: 30, rec: m.rec, corr: m.corr, pct: m.pct == null ? '—' : m.pct + '%' })}</div><small class="muted">${t('acc_hint')}</small></div>`; })()}
       <label class="check"><input type="checkbox" name="sound" ${r.sound ? 'checked' : ''}> ${t('rec_sound')}</label>
@@ -7424,8 +7654,8 @@
       <label class="check"><input type="checkbox" name="greetDue" ${r.greetDue !== false ? 'checked' : ''}> ${t('rec_greet_due')}</label>
       ${can('settings.manage') ? `<label>${t('high_due_setting')}<input name="highdue" inputmode="decimal" value="${highDueThreshold() ? esc(M.toInputString(highDueThreshold())) : ''}" placeholder="${t('high_due_off')}"></label>` : ''}
       ${can('settings.manage') ? `<label>${t('round_off_setting')}<select name="roundto">${[['0', t('round_off_none')], ['100', t('round_nearest', { n: '৳1' })], ['500', t('round_nearest', { n: '৳5' })], ['1000', t('round_nearest', { n: '৳10' })]].map(([v, l]) => `<option value="${v}" ${String((S.settings.counter || {}).roundTo || '0') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
-      ${can('settings.manage') ? `<label>${t('quick_baki_stale_label')}<input name="qbstale" type="number" min="0" max="365" value="${esc(String((S.settings.counter || {}).quickBakiStaleDays == null ? 7 : (S.settings.counter || {}).quickBakiStaleDays))}" placeholder="7"></label>` : ''}
-      ${can('settings.manage') && !(S.bio && S.bio.supported) ? `<label>${t('idle_lock')}<input name="idle" type="number" min="0" max="240" value="${S.app.local.idleLockMin || 0}"></label>` : ''}
+      ${can('settings.manage') ? `<label>${t('quick_baki_stale_label')}<input name="qbstale" type="text" inputmode="numeric" min="0" max="365" value="${esc(String((S.settings.counter || {}).quickBakiStaleDays == null ? 7 : (S.settings.counter || {}).quickBakiStaleDays))}" placeholder="7"></label>` : ''}
+      ${can('settings.manage') && !(S.bio && S.bio.supported) ? `<label>${t('idle_lock')}<input name="idle" type="text" inputmode="numeric" min="0" max="240" value="${S.app.local.idleLockMin || 0}"></label>` : ''}
       <div><button class="primary">${t('save')}</button></div></form>`;
     faceMoveBox($('#fmBox'));
     const f = $('#recForm');
@@ -7653,16 +7883,35 @@
 
   function setSms(body) {
     const s = S.settings.sms, u = S.app.smsUsage;
+    const key = (tone, l) => (tone === 'normal' ? 'template_' + l : tone + '_' + l);
+    let tone = s.tone || 'normal';
     body.innerHTML = `<h2>${t('set_sms')}</h2><form class="form" id="smsForm">
       ${u ? `<div class="banner info">${t('sms_usage', { used: u.used, quota: u.quota })}</div>` : ''}
-      <label>${t('sms_template_bn')}<textarea name="bn" rows="3">${esc(s.template_bn)}</textarea></label>
-      <label>${t('sms_template_en')}<textarea name="en" rows="3">${esc(s.template_en)}</textarea></label>
-      <small class="muted">${esc(t('sms_vars'))}</small>
+      <p class="muted">${t('sms_tones_intro')}</p>
+      <div class="rm-tones" role="radiogroup">${['soft', 'normal', 'urgent'].map((k) => `<button type="button" role="radio" class="chip rm-tone${k === tone ? ' on' : ''}" data-tone="${k}" aria-checked="${k === tone}">${t('rm_tone_' + k)}</button>`).join('')}</div>
+      <label>${t('sms_template_bn')}<textarea name="bn" rows="3"></textarea></label><div class="sms-count" id="smsCntBn"></div>
+      <label>${t('sms_template_en')}<textarea name="en" rows="3"></textarea></label><div class="sms-count" id="smsCntEn"></div>
+      <small class="muted">${t('sms_vars')}</small>
+      <label class="check"><input type="checkbox" name="deftone"> ${t('sms_default_tone')}</label>
       <label>${t('sms_default_lang')}<select name="lang"><option value="bn">বাংলা</option><option value="en">English</option></select></label>
       <div><button class="primary">${t('save')}</button></div></form>`;
     const f = $('#smsForm');
     f.lang.value = s.lang;
-    f.onsubmit = async (e) => { e.preventDefault(); S.settings = await call('svc.saveSettings', { key: 'sms', value: { template_bn: f.bn.value, template_en: f.en.value, lang: f.lang.value } }); toast(t('saved')); };
+    const draft = { ...s };
+    const example = (txt, l) => FLPhone.fillTemplate(txt, { name: l === 'bn' ? 'করিম' : 'Karim', honor: l === 'bn' ? 'ভাই' : '', due: M.format(170500, { lang: l, symbol: l === 'bn' ? '৳' : 'Tk' }), shop: (S.settings.shop && S.settings.shop.name) || 'জয়তুন স্টোর', phone: '' });
+    const counts = () => { smsCounter($('#smsCntBn'), example(f.bn.value, 'bn')); smsCounter($('#smsCntEn'), example(f.en.value, 'en')); };
+    const show = () => { f.bn.value = draft[key(tone, 'bn')] || ''; f.en.value = draft[key(tone, 'en')] || ''; f.deftone.checked = (draft.tone || 'normal') === tone; counts(); };
+    f.bn.oninput = () => { draft[key(tone, 'bn')] = f.bn.value; counts(); };
+    f.en.oninput = () => { draft[key(tone, 'en')] = f.en.value; counts(); };
+    f.deftone.onchange = () => { if (f.deftone.checked) draft.tone = tone; };
+    $$('.rm-tone', f).forEach((b) => (b.onclick = () => { tone = b.dataset.tone; $$('.rm-tone', f).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); }); show(); }));
+    show();
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const value = { lang: f.lang.value, tone: draft.tone || 'normal' };
+      for (const k of ['template_bn', 'template_en', 'soft_bn', 'soft_en', 'urgent_bn', 'urgent_en']) value[k] = draft[k];
+      S.settings = await call('svc.saveSettings', { key: 'sms', value }); toast(t('saved'));
+    };
   }
 
   async function setPrinter(body) {
@@ -7673,9 +7922,20 @@
       <label>${t('paper')}<select name="paper"><option value="80mm">80 mm</option><option value="58mm">58 mm</option><option value="A4">A4</option></select></label>
       <label class="check ${WEB ? 'hidden' : ''}"><input type="checkbox" name="silent" ${p.silent ? 'checked' : ''}> ${t('silent_print')}</label>
       <label class="check"><input type="checkbox" name="auto" ${p.autoPrint ? 'checked' : ''}> ${t('auto_print')}</label>
-      <div><button class="primary">${t('save')}</button></div></form>`;
+      <div><button class="primary">${t('save')}</button></div></form>
+      <div class="rc-prev-box"><b>${t('rc_preview')}</b><small class="muted">${t('rc_preview_hint')}</small><div id="rcPrev" class="rc-prev"></div></div>`;
     const f = $('#prForm');
     f.dev.value = p.deviceName || ''; f.paper.value = p.paper || '80mm';
+    // a sample of how a receipt prints (the last sale), drawn exactly as it goes to the printer: paper stays white
+    const preview = async () => {
+      const host = $('#rcPrev'); if (!host) return;
+      const paper = f.paper.value === 'A4' ? '80mm' : f.paper.value;
+      let data = null;
+      try { const h = await fl.call('svc.history', { type: 'all', limit: 5, offset: 0 }); const last = h && h.rows && h.rows.find((r) => r.type === 'sale' && !r.voided); if (last) data = await fl.call('svc.getEntry', { id: last.id }); } catch (e) { data = null; }
+      if (!data) { host.innerHTML = `<small class="muted">${t('rc_preview_none')}</small>`; return; }
+      host.innerHTML = `<img class="receipt-paper rc-img${paper === '58mm' ? ' w58' : ''}" alt="" src="${await thermalReceipt(data, paper)}">`;
+    };
+    f.paper.onchange = preview; preview();
     f.onsubmit = async (e) => { e.preventDefault(); await saveLocal({ printer: { deviceName: f.dev.value, paper: f.paper.value, silent: f.silent.checked, autoPrint: f.auto.checked } }); };
   }
 

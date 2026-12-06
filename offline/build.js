@@ -73,6 +73,8 @@ async function bundle(entry, globalName) {
 }
 
 async function main() {
+  // every text in Bangla too, the glossary's words, no English written into the code (fails the build)
+  require('./test/i18n-check.js');
   fs.mkdirSync(OUT, { recursive: true });
 
   // ---------- the app's files: the page (code + styles) and its assets ----------
@@ -141,7 +143,7 @@ async function main() {
     script('FLAssets.bytes("wasm/sql-wasm.wasm").catch(function(){});'),
     // barcode reading on the camera picture, for phones without Google's scanner (works offline)
     script(read(path.join(NM, '@zxing', 'library', 'umd', 'index.min.js'))),
-    ...(await Promise.all(['money.js', 'matcher.js', 'phone.js', 'productmatch.js', 'productscan.js', 'textmatch.js', 'starter.js'].map(async (f) => script(await minify(read(path.join(DESK, 'shared', f))))))),
+    ...(await Promise.all(['money.js', 'matcher.js', 'phone.js', 'productmatch.js', 'productscan.js', 'textmatch.js', 'bnvoice.js', 'starter.js'].map(async (f) => script(await minify(read(path.join(DESK, 'shared', f))))))),
     script(engine),
     ...(await Promise.all(['i18n.js', 'vision.js', 'producteye.js', 'packreader.js', 'receipt.js', 'app.js'].map(async (f) => script(await minify(read(path.join(DESK, 'renderer', f)).replace('__WA_LOGO_DATA__', waLogoData())))))),
     '</body>',

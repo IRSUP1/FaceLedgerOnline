@@ -379,10 +379,10 @@ function promptUnlock(vault) {
       o.style = 'position:fixed;inset:0;background:#1f272e;display:flex;align-items:center;justify-content:center;z-index:99999;font-family:system-ui,Arial;padding:16px';
       o.innerHTML = `<form id="flLockForm" style="background:#fff;color:#1f272e;padding:26px;border-radius:12px;width:330px;max-width:92vw;box-shadow:0 10px 40px rgba(0,0,0,.4)">
         <h2 style="margin:0 0 6px">FaceLedger</h2>
-        <p style="margin:0 0 14px;color:#5b6570;font-size:13.5px">Enter your passcode to unlock this device. You can also type your recovery code.</p>
+        <p style="margin:0 0 14px;color:#5b6570;font-size:13.5px;line-height:1.5">এই ডিভাইস খুলতে পাসকোড দিন। রিকভারি কোডও দিতে পারেন।<br>Enter your passcode to unlock this device. You can also type your recovery code.</p>
         <input id="flPass" type="password" autocomplete="current-password" style="width:100%;padding:10px;border:1px solid #cfd6dd;border-radius:8px;font-size:16px;box-sizing:border-box">
         <div id="flPassErr" style="color:#b91c1c;font-size:13px;min-height:18px;margin:6px 0"></div>
-        <button style="width:100%;padding:11px;background:#1f272e;color:#fff;border:0;border-radius:8px;font-size:15px;font-weight:700;cursor:pointer">Unlock</button>
+        <button style="width:100%;padding:11px;background:#1f272e;color:#fff;border:0;border-radius:8px;font-size:15px;font-weight:700;cursor:pointer">খুলুন / Unlock</button>
       </form>`;
       document.body.appendChild(o);
       const f = o.querySelector('#flLockForm'), inp = o.querySelector('#flPass'), er = o.querySelector('#flPassErr');
@@ -391,7 +391,7 @@ function promptUnlock(vault) {
         e.preventDefault();
         er.textContent = ''; const btn = f.querySelector('button'); btn.disabled = true;
         try { const key = await VaultCrypto.unlock(vault, inp.value); o.remove(); resolve(key); }
-        catch (x) { er.textContent = 'Wrong passcode or recovery code'; btn.disabled = false; inp.select(); }
+        catch (x) { er.textContent = 'পাসকোড বা রিকভারি কোড ভুল / Wrong passcode or recovery code'; btn.disabled = false; inp.select(); }
       };
     };
     if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
@@ -493,6 +493,10 @@ function platformHandlers() {
     // Scan product: a high-resolution still + ML Kit Latin reading, on the phone (null where there is no native camera)
     'device.captureStill': (opts) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'captureStill', opts || {}) : null; },
     'device.readText': (opts) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'readText', opts || {}) : null; },
+    // voice input (🎤 on Sell search and amount fields): Android's speech recogniser in Bangla
+    // (the tests play the recogniser with window.__flSpeechStub)
+    'device.speechAvailable': () => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'speechAvailable', {}) : window.__flSpeechStub ? window.__flSpeechStub.available() : { available: false }; },
+    'device.listen': (opts) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'listen', opts || {}) : window.__flSpeechStub ? window.__flSpeechStub.listen(opts) : { cancelled: true }; },
     'device.setBackground': ({ color }) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'setBackground', { color: String(color || '#F5F5F5') }).then(() => true) : false; },
     'device.status': () => bg.status(),
     'device.openSettings': ({ what }) => bg.openSettings(String(what || 'app')),
@@ -625,7 +629,7 @@ function showFatal(msg) {
   const show = () => {
     const el = document.createElement('div');
     el.style.cssText = 'position:fixed;inset:0;background:#f3f0ea;display:flex;align-items:center;justify-content:center;padding:24px;z-index:9999;font:16px system-ui;text-align:center';
-    el.innerHTML = '<div style="max-width:460px"><h2 style="margin:0 0 10px">FaceLedger</h2><p></p><button style="padding:10px 18px;border-radius:8px;border:1px solid #ccc;background:#fff">Reload</button></div>';
+    el.innerHTML = '<div style="max-width:460px"><h2 style="margin:0 0 10px">FaceLedger</h2><p></p><button style="padding:10px 18px;border-radius:8px;border:1px solid #ccc;background:#fff">আবার খুলুন / Reload</button></div>';
     el.querySelector('p').textContent = msg;
     el.querySelector('button').onclick = () => location.reload();
     document.body.appendChild(el);
@@ -638,7 +642,8 @@ window.fl = {
   async call(name, args) {
     try { await ready; } catch (e) { throw { name: 'FaceLedgerError', message: e.message, code: e.code || 'error' }; }
     const r = await backend.invoke(name, args);
-    if (!r.ok) throw { name: 'FaceLedgerError', message: r.error, code: r.code };
+    // (the records engine writes its messages in English; the page shows them in its language)
+    if (!r.ok) throw { name: 'FaceLedgerError', message: window.I18N && window.I18N.tErr ? window.I18N.tErr(r.error) : r.error, code: r.code };
     return r.data;
   },
   on(event, cb) {

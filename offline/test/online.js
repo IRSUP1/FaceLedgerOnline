@@ -88,13 +88,13 @@ async function main() {
   const text = (sel) => p.textContent(sel);
 
   step('welcome screen');
-  await p.waitForSelector('#obNew', { timeout: 60000 });
+  await p.waitForSelector('#obNew, .lang-card', { timeout: 60000 }); if (await p.$('.lang-card')) { await p.click('#langGo'); await p.waitForSelector('#obNew', { timeout: 20000 }); } // (a new phone: the language screen first)
   must((await text('.ob-h1')) === 'দোকানের বাকির হিসাব, এখন ফোনেই', 'opens in Bangla with the headline');
   must((await text('#obNew b')) === 'নতুন দোকান খুলুন' && (await text('#obNew small')) === 'শুধু মোবাইল নম্বর লাগবে', 'primary card: নতুন দোকান খুলুন / শুধু মোবাইল নম্বর লাগবে');
   must((await text('#obLogin b')) === 'লগ ইন করুন' && (await text('#obLogin small')) === 'আগে থেকে অ্যাকাউন্ট আছে', 'second card: লগ ইন করুন / আগে থেকে অ্যাকাউন্ট আছে');
-  must((await text('.ob-helprow')).trim() === 'সাহায্য দরকার? কল করুন 01344-472497', 'help row keeps the number in English digits');
+  must((await text('.ob-helprow')).trim() === 'সাহায্য দরকার? কল করুন ০১৩৪৪-৪৭২৪৯৭' && (await p.getAttribute('.ob-helprow', 'href')) === 'tel:+8801344472497', 'help row: the number in Bangla digits on screen, dialled as +8801344472497');
   must(await p.getAttribute('.ob-helprow', 'href') === SUPPORT, 'the help row opens the dialer (tel:+8801344472497)');
-  must((await p.$$eval('.ob-benefits li', (l) => l.map((x) => x.textContent.trim()).join(' / '))) === 'বাকির হিসাব রাখুন / ক্রেতাকে মুখ দেখে চিনুন / কল বা মেসেজে তাগাদা দিন', 'three benefits');
+  must((await p.$$eval('.ob-benefits li', (l) => l.map((x) => x.textContent.trim()).join(' / '))) === 'বাকির হিসাব রাখুন / কাস্টমারকে মুখ দেখে চিনুন / কল বা মেসেজে তাগাদা দিন', 'three benefits');
   must(await p.$eval('.ob-lang [data-lang=bn]', (b) => b.classList.contains('on')), 'language pill shows বাংলা selected');
   must(!/email|ইমেইল/i.test(await text('#root')), 'no email wording');
   await fits(p, 'welcome (Bangla)'); await shot(p, 'online-01-welcome-bn');
@@ -288,7 +288,7 @@ async function main() {
     body: JSON.stringify({ shopName: 'Copy', ownerName: 'X', phone: '01811223344', password: 'abc123', deviceName: 'curl', appVersion: 'x', installId: 'other' }) });
   must(direct.status === 409 && (await direct.json()).code === 'phone_taken', 'calling the server directly: 409 phone_taken');
   const Z = await profile();
-  await Z.p.waitForSelector('#obNew', { timeout: 60000 });
+  await Z.p.waitForSelector('#obNew, .lang-card', { timeout: 60000 }); if (await Z.p.$('.lang-card')) { await Z.p.click('#langGo'); await Z.p.waitForSelector('#obNew', { timeout: 20000 }); } // (a new phone: the language screen first)
   await lang(Z.p, 'en');
   await Z.p.click('#obNew');
   await Z.p.fill('#suForm input[name=shop]', 'Copy'); await Z.p.fill('#suForm input[name=owner]', 'X'); await Z.p.fill('#suForm input[name=phone]', '+880 1811-223344');
@@ -304,7 +304,7 @@ async function main() {
   await Z.p.waitForSelector('#suForm');
   must(await Z.p.inputValue('#suForm input[name=shop]') === 'Copy' && await Z.p.inputValue('#suForm input[name=phone]') === '01911000099', 'step 2 -> back -> step 1, with what was typed');
   await Z.p.evaluate(() => history.back());
-  await Z.p.waitForSelector('#obNew');
+  await Z.p.waitForSelector('#obNew, .lang-card', { timeout: 60000 }); if (await Z.p.$('.lang-card')) { await Z.p.click('#langGo'); await Z.p.waitForSelector('#obNew', { timeout: 20000 }); } // (a new phone: the language screen first)
   ok('step 1 -> back -> welcome');
   await Z.p.click('#obLogin'); await Z.p.click('#obForgot');
   await Z.p.waitForSelector('#dlg[open]');
@@ -562,7 +562,7 @@ async function main() {
   srv.signup.on = false;
   const E = await profile();
   const v = E.p;
-  await v.waitForSelector('#obNew', { timeout: 60000 });
+  await v.waitForSelector('#obNew, .lang-card', { timeout: 60000 }); if (await v.$('.lang-card')) { await v.click('#langGo'); await v.waitForSelector('#obNew', { timeout: 20000 }); } // (a new phone: the language screen first)
   await lang(v, 'en'); await v.click('#obNew');
   await v.fill('#suForm input[name=shop]', 'Late Shop'); await v.fill('#suForm input[name=owner]', 'Late'); await v.fill('#suForm input[name=phone]', '01911000009');
   await v.click('#obNext');
@@ -595,7 +595,7 @@ async function main() {
   const phoneInit = (bio) => `(${phoneStub.toString()})(${JSON.stringify(bio)})`;
   const inApp = (pg) => pg.waitForFunction(() => window.__fl && window.__fl.S && window.__fl.S.screen === 'main', null, { timeout: 30000 });
   const signupOn = async (pg, phone) => {
-    await pg.waitForSelector('#obNew', { timeout: 60000 });
+    await pg.waitForSelector('#obNew, .lang-card', { timeout: 60000 }); if (await pg.$('.lang-card')) { await pg.click('#langGo'); await pg.waitForSelector('#obNew', { timeout: 20000 }); } // (a new phone: the language screen first)
     await lang(pg, 'en'); await pg.click('#obNew');
     await pg.fill('#suForm input[name=shop]', 'Phone Shop'); await pg.fill('#suForm input[name=owner]', 'Nasir'); await pg.fill('#suForm input[name=phone]', phone);
     await pg.click('#obNext'); await pg.waitForSelector('#suForm2');
@@ -626,7 +626,7 @@ async function main() {
 
   step('"Not now", Bangla, and phones without a usable fingerprint');
   const G = await profile(phoneInit('enrolled'));
-  await G.p.waitForSelector('#obNew', { timeout: 60000 });
+  await G.p.waitForSelector('#obNew, .lang-card', { timeout: 60000 }); if (await G.p.$('.lang-card')) { await G.p.click('#langGo'); await G.p.waitForSelector('#obNew', { timeout: 20000 }); } // (a new phone: the language screen first)
   await signupOn(G.p, '01911000012');
   await G.p.waitForSelector('#fpLater', { timeout: 20000 });
   await G.p.evaluate(async () => { await window.fl.call('local.set', { lang: 'bn' }); });

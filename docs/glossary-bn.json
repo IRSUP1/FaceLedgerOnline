@@ -1,0 +1,202 @@
+{
+  "_about": "FaceLedger's shop words, English -> everyday Bangla (চলিত). The same thing is always called the same word. offline/test/i18n-check.js fails the build when the Bangla text uses an 'avoid' word (except in the keys listed under 'except').",
+  "terms": [
+    {
+      "en": "Home",
+      "bn": "হোম"
+    },
+    {
+      "en": "Khata",
+      "bn": "খাতা"
+    },
+    {
+      "en": "Sell / Sale",
+      "bn": "বিক্রি",
+      "avoid": [
+        "বিক্রয়"
+      ]
+    },
+    {
+      "en": "Reports",
+      "bn": "রিপোর্ট"
+    },
+    {
+      "en": "More",
+      "bn": "আরও"
+    },
+    {
+      "en": "Today's sales",
+      "bn": "আজকের বিক্রি"
+    },
+    {
+      "en": "Today's entries",
+      "bn": "আজকের হিসাব"
+    },
+    {
+      "en": "See all",
+      "bn": "সব দেখুন"
+    },
+    {
+      "en": "History / all entries",
+      "bn": "সব হিসাব"
+    },
+    {
+      "en": "Entry / transaction",
+      "bn": "হিসাব",
+      "avoid": [
+        "লেনদেন",
+        "এন্ট্রি",
+        "ট্রানজ্যাকশন"
+      ]
+    },
+    {
+      "en": "Customer",
+      "bn": "কাস্টমার",
+      "avoid": [
+        "ক্রেতা",
+        "গ্রাহক",
+        "খদ্দের"
+      ]
+    },
+    {
+      "en": "Baki (credit given)",
+      "bn": "বাকি",
+      "avoid": [
+        "বকেয়া"
+      ]
+    },
+    {
+      "en": "Baki given",
+      "bn": "বাকি দিলাম"
+    },
+    {
+      "en": "Baki received / payment of baki",
+      "bn": "বাকি জমা",
+      "avoid": [
+        "আদায়",
+        "পরিশোধ"
+      ]
+    },
+    {
+      "en": "Cash (money in the drawer)",
+      "bn": "ক্যাশ",
+      "avoid": [
+        "নগদ"
+      ],
+      "except": [
+        "m_nagad",
+        "cd_digital",
+        "rep_digital"
+      ],
+      "note": "নগদ is the mobile-money brand Nagad; only 'নগদ বিক্রি' (cash sale, no customer) keeps the word"
+    },
+    {
+      "en": "Cash in (tile)",
+      "bn": "ক্যাশ পেলাম"
+    },
+    {
+      "en": "Cash sale (no customer)",
+      "bn": "নগদ বিক্রি"
+    },
+    {
+      "en": "Adjust baki",
+      "bn": "বাকি ঠিক করা",
+      "avoid": [
+        "সমন্বয়"
+      ]
+    },
+    {
+      "en": "Supplier dena (what the shop owes)",
+      "bn": "দেনা"
+    },
+    {
+      "en": "Pay supplier",
+      "bn": "সাপ্লায়ারকে টাকা দিন"
+    },
+    {
+      "en": "Accounts",
+      "bn": "হিসাব"
+    },
+    {
+      "en": "bKash",
+      "bn": "বিকাশ"
+    },
+    {
+      "en": "Nagad (mobile money)",
+      "bn": "নগদ"
+    },
+    {
+      "en": "Goods / product",
+      "bn": "মাল / পণ্য",
+      "avoid": [
+        "প্রোডাক্ট"
+      ]
+    },
+    {
+      "en": "Price",
+      "bn": "দাম",
+      "note": "মূল্য only inside 'MRP (সর্বোচ্চ খুচরা মূল্য)'"
+    },
+    {
+      "en": "Buying price",
+      "bn": "কেনা দাম"
+    },
+    {
+      "en": "Stock",
+      "bn": "স্টক"
+    },
+    {
+      "en": "Receipt",
+      "bn": "রসিদ",
+      "avoid": [
+        "রিসিট",
+        "ইনভয়েস"
+      ]
+    },
+    {
+      "en": "Return",
+      "bn": "ফেরত"
+    },
+    {
+      "en": "Void / cancelled",
+      "bn": "বাতিল"
+    },
+    {
+      "en": "Received (tag)",
+      "bn": "জমা"
+    },
+    {
+      "en": "Brand name",
+      "bn": "FaceLedger",
+      "avoid": [
+        "ফেসলেজার"
+      ]
+    },
+    {
+      "en": "Report, print, mobile, SMS, WhatsApp, PIN",
+      "bn": "রিপোর্ট, প্রিন্ট, মোবাইল, SMS, WhatsApp, PIN"
+    },
+    {
+      "en": "Brother / sister (to address a customer)",
+      "bn": "ভাই / আপা"
+    },
+    {
+      "en": "Day theme / Night theme / Like the phone",
+      "bn": "দিনের আলো / রাত / ফোনের মতো"
+    },
+    {
+      "en": "SMS",
+      "bn": "SMS",
+      "avoid": [
+        "এসএমএস"
+      ]
+    },
+    {
+      "en": "Register a customer (put on the khata)",
+      "bn": "খাতায় তুলুন",
+      "avoid": [
+        "নিবন্ধ"
+      ]
+    }
+  ]
+}

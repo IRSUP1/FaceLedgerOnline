@@ -7,6 +7,7 @@
 const crypto = require('node:crypto');
 const { validateRow, validateEntry, validatePurchase, summarize, summarizePurchases, dueDelta, toQtyMilli, fromQtyMilli, CASH_SALE_ID } = require('../shared/schema');
 const { normalizeBD, fillTemplate, smsParts } = require('../shared/phone');
+const TM = require('../shared/textmatch');
 const money = require('../shared/money');
 const { pruneDescriptors, distance } = require('../shared/matcher');
 const { isLook, parseLooks, addLook } = require('../shared/productmatch');
@@ -20,13 +21,22 @@ const str = (v, max) => String(v == null ? '' : v).trim().slice(0, max);
 const legacyNames = (n, ex) => { if (n.name === ex.name_en || n.name === ex.name_bn) return {}; const en = n.name_en || ex.name_en || '', bn = n.name_bn || ex.name_bn || ''; return { name: en || bn, name_en: en, name_bn: bn }; };
 const namesOf = (name) => { const n = str(name, 120); return /[\u0980-\u09FF]/.test(n) ? { name: n, name_en: '', name_bn: n } : { name: n, name_en: n, name_bn: '' }; };
 
-const OLD_TEMPLATE_BN = 'প্রিয় {name}, {shop} এ আপনার বকেয়া {due}। অনুগ্রহ করে পরিশোধ করুন। ধন্যবাদ।'.normalize('NFC');
+// built-in reminder texts of earlier versions: a shop that never edited them gets the new wording
+const OLD_TEMPLATES_BN = ['প্রিয় {name}, {shop} এ আপনার বকেয়া {due}। অনুগ্রহ করে পরিশোধ করুন। ধন্যবাদ।', 'প্রিয় {name}, {shop} এ আপনার বাকি {due}। অনুগ্রহ করে পরিশোধ করুন। ধন্যবাদ।'].map((x) => x.normalize('NFC'));
+const OLD_TEMPLATES_EN = ['Dear {name}, your due at {shop} is {due}. Please pay at your convenience. Thank you.'];
 const DEFAULT_SETTINGS = {
   catalog: { share: true }, // share barcode -> names / size / MRP / category with other shops (FaceLedger server only)
-  shop: { name: '', address: '', phone: '', receiptFooter: 'ধন্যবাদ / Thank you!' },
+  shop: { name: '', address: '', phone: '', receiptFooter: '' }, // (empty footer: "ধন্যবাদ, আবার আসবেন" / "Thank you, come again")
   sms: {
-    template_bn: 'প্রিয় {name}, {shop} এ আপনার বাকি {due}। অনুগ্রহ করে পরিশোধ করুন। ধন্যবাদ।',
-    template_en: 'Dear {name}, your due at {shop} is {due}. Please pay at your convenience. Thank you.',
+    // three tones (নরম / সাধারণ / জরুরি); template_bn / template_en is the সাধারণ one. Each fits one SMS
+    // for a usual name, amount and shop name ({ভাই} is ভাই or আপা, chosen per customer).
+    template_bn: '{নাম} {ভাই}, আপনার বাকি {বাকি}। এই সপ্তাহে দিবেন। – {দোকান}',
+    template_en: '{name}, your due is {due}. Please pay this week. - {shop}',
+    soft_bn: '{নাম} {ভাই}, আপনার {বাকি} বাকি আছে। সময় করে দিয়ে যাবেন। – {দোকান}',
+    soft_en: '{name}, you have {due} due. Please pay when you can. - {shop}',
+    urgent_bn: '{নাম} {ভাই}, {বাকি} বাকি অনেকদিন হলো। আজই দিবেন। – {দোকান}',
+    urgent_en: '{name}, {due} has been due for long. Please pay today. - {shop}',
+    tone: 'normal',
     lang: 'bn',
   },
   // Data-protection: face data (biometric) for customers not seen for this many months is
@@ -1116,10 +1126,11 @@ class Service {
   /** Is this name (either language, any case) or barcode already one of the shop's products? → that product, else null. */
   findDuplicate({ names, barcode } = {}) {
     this.session.require('customer.view');
-    const want = new Set((Array.isArray(names) ? names : [names]).map((n) => str(n, 120).toLowerCase()).filter(Boolean));
+    // same name typed another way (য় as one letter or two, ZWJ/ZWNJ, case, spaces) is the same product
+    const want = new Set((Array.isArray(names) ? names : [names]).map((n) => TM.sameKey(str(n, 120))).filter(Boolean));
     const bc = str(barcode, 40), bare = bc.replace(/^0+/, '');
     for (const p of this.db.all("SELECT id, name, name_en, name_bn, price, unit, barcode FROM products WHERE deleted = 0")) {
-      if ([p.name, p.name_en, p.name_bn].some((n) => n && want.has(String(n).toLowerCase()))) return p;
+      if ([p.name, p.name_en, p.name_bn].some((n) => n && want.has(TM.sameKey(n)))) return p;
       if (bc && p.barcode && (p.barcode === bc || (bare && p.barcode.replace(/^0+/, '') === bare))) return p;
     }
     return null;
@@ -1501,7 +1512,8 @@ class Service {
     }
     if (!out.shop.name) { const shop = this.db.kvGet('shop'); if (shop && shop.name) out.shop.name = shop.name; } // name given at activation
     // a shop that still has the old built-in Bangla reminder text (never edited) gets the new wording
-    if (typeof out.sms.template_bn === 'string' && out.sms.template_bn.normalize('NFC') === OLD_TEMPLATE_BN) out.sms.template_bn = DEFAULT_SETTINGS.sms.template_bn;
+    if (typeof out.sms.template_bn === 'string' && OLD_TEMPLATES_BN.includes(out.sms.template_bn.normalize('NFC'))) out.sms.template_bn = DEFAULT_SETTINGS.sms.template_bn;
+    if (OLD_TEMPLATES_EN.includes(out.sms.template_en)) out.sms.template_en = DEFAULT_SETTINGS.sms.template_en;
     return out;
   }
   saveSettings({ key, value }) {
@@ -1519,14 +1531,34 @@ class Service {
   }
 
   // ---------- SMS ----------
-  smsPreview({ customerId, lang }) {
+  smsPreview({ customerId, lang, tone }) {
     this.session.require('sms.send');
     const c = this.customerOrThrow(customerId);
     const s = this.getSettings();
-    const l = lang || s.sms.lang || 'bn';
+    const l = lang === 'en' || lang === 'bn' ? lang : s.sms.lang || 'bn';
+    const tn = ['soft', 'normal', 'urgent'].includes(tone) ? tone : s.sms.tone || 'normal';
     const due = summarize(this.entriesOf(customerId)).due;
-    const text = fillTemplate(l === 'bn' ? s.sms.template_bn : s.sms.template_en, { name: c.name, shop: s.shop.name || (l === 'bn' ? 'আমাদের দোকান' : 'our shop'), due: money.format(due, { lang: l, symbol: l === 'bn' ? '৳' : 'Tk' }), phone: s.shop.phone });
-    return { text, phone: c.phone, valid: !!normalizeBD(c.phone), optOut: !!c.sms_opt_out, due, ...smsParts(text) };
+    const tpl = tn === 'normal' ? (l === 'bn' ? s.sms.template_bn : s.sms.template_en) : s.sms[tn + '_' + l];
+    const honorOf = this.smsHonor({ customerId }).honor;
+    // ভাই / আপা after the name, unless the saved name already says it
+    const honor = l === 'bn' && !/(ভাই|আপা|ভাবী|বোন|চাচা|খালা|সাহেব|সাব)$/.test(String(c.name).trim()) ? (honorOf === 'apa' ? 'আপা' : 'ভাই') : '';
+    const text = fillTemplate(tpl, { name: c.name, honor, shop: s.shop.name || (l === 'bn' ? 'আমাদের দোকান' : 'our shop'), due: money.format(due, { lang: l, symbol: l === 'bn' ? '৳' : 'Tk' }), phone: s.shop.phone || '' });
+    return { text, phone: c.phone, valid: !!normalizeBD(c.phone), optOut: !!c.sms_opt_out, due, tone: tn, honor: honorOf, ...smsParts(text) };
+  }
+  /** ভাই or আপা for one customer's reminders (this shop's choice; default ভাই). */
+  smsHonor({ customerId, honor } = {}) {
+    const map = this.db.kvGet('sms.honor', {}) || {};
+    if (honor !== undefined) {
+      this.session.require('sms.send');
+      this.customerOrThrow(customerId);
+      map[customerId] = honor === 'apa' ? 'apa' : 'bhai';
+      this.db.kvSet('sms.honor', map);
+    }
+    if (map[customerId]) return { honor: map[customerId] };
+    // not chosen yet: ভাই, or আপা for a name that ends like a woman's (বেগম, খাতুন, আক্তার …)
+    const c = this.db.getRow('customers', customerId);
+    const woman = c && /(বেগম|খাতুন|আক্তার|আখতার|বিবি|নেছা|নেসা|সুলতানা|পারভীন|আপা|ভাবী)$/.test(String(c.name || '').normalize('NFC').trim());
+    return { honor: woman ? 'apa' : 'bhai' };
   }
   sendSms({ customerId, message }) {
     const staff = this.session.require('sms.send');

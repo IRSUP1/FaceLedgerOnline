@@ -27,7 +27,7 @@
   /** Bangla -> Latin letters, roughly as people type Banglish (সয়াবিন -> soyabin, চাল -> chal). */
   function bnToLatin(text) {
     // য় ড় ঢ় come as a letter + a dot (U+09BC): one letter each here
-    const s = String(text || '').normalize('NFC').replace(/\u09AF\u09BC/g, '\u09DF').replace(/\u09A1\u09BC/g, '\u09DC').replace(/\u09A2\u09BC/g, '\u09DD');
+    const s = normBn(text).replace(/\u09AF\u09BC/g, '\u09DF').replace(/\u09A1\u09BC/g, '\u09DC').replace(/\u09A2\u09BC/g, '\u09DD');
     let out = '';
     for (let i = 0; i < s.length; i++) {
       const ch = s[i], nx = s[i + 1];
@@ -55,7 +55,14 @@
       .replace(/(.)\1+/g, '$1');
   }
 
-  const norm = (s) => asciiDigits(String(s || '')).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+  /**
+   * One spelling for the same Bangla letters, before comparing or keeping as a key: য় / ড় / ঢ় typed as one
+   * letter or as letter + dot (NFC makes both letter + dot), ৎ typed as ত্ + ZWJ, and ZWJ / ZWNJ dropped.
+   */
+  const normBn = (s) => String(s || '').normalize('NFC').replace(/\u09A4\u09CD\u200D/g, '\u09CE').replace(/[\u200C\u200D]/g, '');
+  const norm = (s) => asciiDigits(normBn(s)).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+  /** The key two names are the same by (duplicate checks): "সয়াবিন তেল" typed either way, any case/spaces. */
+  const sameKey = (s) => norm(s).replace(/\s+/g, ' ');
 
   /** The words a product can be found by: both names as written, the Bangla one in Latin letters, and sound keys. */
   function keysOf(...names) {
@@ -93,5 +100,13 @@
     return e + (a.length - i) + (b.length - j) <= 1;
   }
 
-  return { bnToLatin, phonetic, keysOf, score, asciiDigits };
+  /** People (Khata, pickers): name in Bangla / English / Banglish, or part of the phone number in either digits. */
+  function matchPerson(q, name, phone) {
+    const qn = norm(q); if (!qn) return true;
+    const qd = qn.replace(/[^0-9]/g, '');
+    if (qd.length >= 3 && qd.length === qn.replace(/\s/g, '').length) return String(phone || '').replace(/[^0-9]/g, '').includes(qd) || norm(name).includes(qn);
+    return score(q, keysOf(name)) > 0;
+  }
+
+  return { bnToLatin, phonetic, keysOf, score, asciiDigits, norm, normBn, sameKey, matchPerson };
 });

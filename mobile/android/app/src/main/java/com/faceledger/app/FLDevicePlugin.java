@@ -355,6 +355,49 @@ public class FLDevicePlugin extends Plugin {
         instance.notifyListeners("update", o, true);
     }
 
+    // ---------- voice input: Android's own speech recogniser, Bangla (bn-BD), free ----------
+
+    private Intent speechIntent(String lang, String prompt) {
+        Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, lang);
+        i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
+        i.putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 5);
+        i.putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true); // on the phone when its Bangla voice pack is there
+        if (prompt != null && !prompt.isEmpty()) i.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, prompt);
+        return i;
+    }
+
+    /** Whether this phone can turn speech into text ({available}); the 🎤 buttons are hidden when it can't. */
+    @PluginMethod
+    public void speechAvailable(PluginCall call) {
+        JSObject o = new JSObject();
+        boolean ok = false;
+        try { ok = speechIntent("bn-BD", null).resolveActivity(getContext().getPackageManager()) != null; } catch (Throwable ignored) { }
+        o.put("available", ok);
+        call.resolve(o);
+    }
+
+    /** Listens once; resolves {texts: [best first]} or {cancelled: true}. */
+    @PluginMethod
+    public void listen(PluginCall call) {
+        try { startActivityForResult(call, speechIntent(call.getString("lang", "bn-BD"), call.getString("prompt", "")), "speechHeard"); }
+        catch (Throwable e) { call.reject("speech_unavailable", "speech_unavailable"); }
+    }
+
+    @ActivityCallback
+    private void speechHeard(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        JSObject o = new JSObject();
+        Intent data = result.getData();
+        java.util.ArrayList<String> texts = data == null ? null : data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+        if (result.getResultCode() != android.app.Activity.RESULT_OK || texts == null || texts.isEmpty()) { o.put("cancelled", true); call.resolve(o); return; }
+        com.getcapacitor.JSArray a = new com.getcapacitor.JSArray();
+        for (String x : texts) a.put(x);
+        o.put("texts", a);
+        call.resolve(o);
+    }
+
     // ---------- automatic backup to a folder the owner picks once (Android's own folder picker) ----------
 
     /** Opens Android's folder picker; resolves {uri, name}, or {} if the owner cancelled. */

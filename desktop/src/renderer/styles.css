@@ -3,7 +3,7 @@
      and warnings; green only for paid / no dues. */
   --bg:#F5F5F5; --panel:#FFFFFF; --soft:#F7F7F7; --line:#ECECEC; --line2:#F2F2F2;
   --ink:#212121; --muted:#55606C;
-  --navy:#1E3A5F; --navy-2:#152B47; --navy-tint:#E6EDF5;
+  --navy:#1E3A5F; --navy-2:#152B47; --navy-tint:#E6EDF5; --navy-text:var(--navy); --navy-fill:var(--navy); --rcv:#2563EB; --rcv-bg:#E6EEFC; --card-line:var(--line);
   --amber:#F5A524; --amber-2:#E0941A; --on-amber:#1E1E1E;
   --accent:var(--navy); --accent-2:var(--navy-2); --on-accent:#FFFFFF; --sel-soft:var(--navy-tint);
   --primary:var(--amber); --primary-2:var(--amber-2);
@@ -223,7 +223,7 @@ dialog label.check input{margin-top:3px}
 .it-bot{display:flex;align-items:baseline;justify-content:flex-end;gap:8px}
 .it-bot .lt{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
 /* first-letter tile: navy tint in light mode (amber tint in dark, further down) */
-.pph.th40{background:var(--navy-tint);color:var(--navy)}
+.pph.th40{background:var(--navy-tint);color:var(--navy-text)}
 .qsp .pph.qs{width:40px;height:40px;border-radius:8px;margin-right:8px;font-size:16px}
 .qsp .qsp-nm{flex:1;min-width:0;overflow-wrap:anywhere}
 .qsbar{display:flex;gap:8px;margin-bottom:8px}.qsbar #scan{flex:1}
@@ -1211,7 +1211,7 @@ html.phone .userbox button,html.phone .topbar .iconbtn,html.phone .topbar .pill,
 
 /* ---- bottom nav ---- */
 html.phone .nav button{color:var(--muted);font-weight:500;border-radius:14px}
-html.phone .nav button.on,html.phone .nav button.on:hover{background:var(--navy-tint);color:var(--navy)}
+html.phone .nav button.on,html.phone .nav button.on:hover{background:var(--navy-tint);color:var(--navy-text)}
 html.phone[data-theme="dark"] .nav button,[data-theme="dark"] .nav button{background:none;color:var(--muted)}
 html.phone[data-theme="dark"] .nav button.on,html.phone[data-theme="dark"] .nav button.on:hover{background:#2A2210;color:var(--amber)}
 html.phone .nav button.on .ni{color:inherit}
@@ -1222,7 +1222,7 @@ html.phone .nav button.on .ni{color:inherit}
 .setup-strip .ring,[data-theme="dark"] .setup-strip .ring{background:var(--amber);color:var(--on-amber)}
 .setup-strip .tx{font-weight:500}
 .setup-strip .chev{color:inherit;opacity:.7}
-.av,.staff-tiles .av{background:var(--navy-tint);color:var(--navy);font-weight:600}
+.av,.staff-tiles .av{background:var(--navy-tint);color:var(--navy-text);font-weight:600}
 [data-theme="dark"] .av,[data-theme="dark"] .staff-tiles .av{background:#2A2210;color:#FFC966}
 .cams,.cam-stage,.cams-wrap .cams{border-radius:16px}
 .cams-empty{background:var(--stage);border-radius:16px;color:rgba(255,255,255,.8)}
@@ -1778,7 +1778,7 @@ html.phone .reco-card{order:0}
 .ri:last-child{border-bottom:none}
 .ri-th{width:34px;height:34px}
 .ri-th .pimg,.ri-th .pph,.ri-pic{width:34px;height:34px;margin:0;border-radius:8px;font-size:14px}
-.ri-pic.pph{background:var(--navy-tint);color:var(--navy)}
+.ri-pic.pph{background:var(--navy-tint);color:var(--navy-text)}
 .ri-m{min-width:0;display:flex;flex-direction:column;gap:5px}
 .ri-m b{font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ri-m .bar{margin:0}
@@ -1939,7 +1939,7 @@ dialog#dlg.sheet.morph .sell-chips .chip{min-height:36px;padding:0 13px}
 .kh-acts button svg,.debt-row .da button svg{flex:none;width:17px;height:17px}
 .kh-acts button span{overflow:hidden;text-overflow:ellipsis}
 /* 9. quick baki: a clear dashed-outline person; the time stays on one line */
-.av.anon{border:1.5px dashed color-mix(in srgb,var(--navy) 55%,transparent);background:var(--navy-tint,#e9eef5);color:var(--navy)}
+.av.anon{border:1.5px dashed color-mix(in srgb,var(--navy) 55%,transparent);background:var(--navy-tint,#e9eef5);color:var(--navy-text)}
 .av.anon svg{width:60%;height:60%;stroke-width:2}
 .kq-card .av.anon{width:40px;height:40px}
 .kq-info small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1961,7 +1961,7 @@ dialog#dlg.sheet.morph .sell-chips .chip{min-height:36px;padding:0 13px}
 .stat.stat-hint em{font-style:normal;color:var(--muted);font-size:13px;font-weight:500;line-height:1.35;text-decoration:underline;text-underline-offset:3px;white-space:normal}
 .stat.stat-hint:hover{background:var(--panel)}
 /* 14. Home: Receive baki is a real outlined button */
-.home-actions .outline,html.phone .home-actions .outline{min-height:52px;background:var(--panel);border:1px solid var(--navy);color:var(--navy);border-radius:12px;font-size:16px;font-weight:700;box-shadow:none}
+.home-actions .outline,html.phone .home-actions .outline{min-height:52px;background:var(--panel);border:1px solid var(--navy);color:var(--navy-text);border-radius:12px;font-size:16px;font-weight:700;box-shadow:none}
 .home-actions .outline:hover{background:var(--panel)}
 [data-theme="dark"] .home-actions .outline,html.phone[data-theme="dark"] .home-actions .outline{background:transparent;border-color:#8fa0b5;color:var(--ink)}
 /* 16. Today's entries header on one row */
@@ -2035,12 +2035,12 @@ dialog#dlg.sheet.morph .sell-body{padding-bottom:28px}
 .reco-card .rc-info b{font-size:16.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .reco-card .rc-info .plus{color:var(--due);font-weight:700}
 .reco-card .ok-t,.ok-t{color:var(--ok);font-weight:700}
-.reco-card .rc-view{padding:2px 0;min-height:30px;font-size:13.5px;color:var(--navy);text-decoration:underline;text-underline-offset:3px;background:none;border:none}
+.reco-card .rc-view{padding:2px 0;min-height:30px;font-size:13.5px;color:var(--navy-text);text-decoration:underline;text-underline-offset:3px;background:none;border:none}
 [data-theme="dark"] .reco-card .rc-view{color:var(--ink)}
 .reco-card .rc-x{flex:none;width:36px;height:36px;min-height:36px;border-radius:10px;border:none;background:var(--soft);color:var(--muted);display:flex;align-items:center;justify-content:center;padding:0}
 .reco-card .rc-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .reco-card .rc-acts button{min-height:46px;border-radius:12px;font-weight:700;font-size:15px}
-.reco-card .rc-acts .outline{background:var(--panel);border:1px solid var(--navy);color:var(--navy)}
+.reco-card .rc-acts .outline{background:var(--panel);border:1px solid var(--navy);color:var(--navy-text)}
 [data-theme="dark"] .reco-card .rc-acts .outline{background:transparent;border-color:#8fa0b5;color:var(--ink)}
 .reco-card .rc-sell{background:var(--amber);color:var(--on-amber);border:none}
 /* history: ⋮ → Void, with a red confirm */
@@ -2074,7 +2074,7 @@ td .pt{font-style:normal;font-size:10.5px;font-weight:700;text-transform:upperca
 .pcard.archived{opacity:.6}
 .pc-top{display:flex;align-items:center;gap:10px;min-width:0}
 .pc-top .pimg.th44,.pc-top .pph.th44{width:44px;height:44px;border-radius:10px;margin:0;object-fit:cover;flex:none;font-size:17px}
-.pc-top .pph.th44{background:var(--navy-tint);color:var(--navy)}
+.pc-top .pph.th44{background:var(--navy-tint);color:var(--navy-text)}
 [data-theme="dark"] .pc-top .pph.th44{background:var(--sel-soft);color:var(--amber)}
 .pc-name{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
 .pc-name b{font-size:15.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2186,7 +2186,7 @@ dialog#dlg.sheet.closing .sheet-x{pointer-events:auto}
 .sc-frame{position:absolute;left:50%;top:50%;height:68%;aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid rgba(255,255,255,.92);border-radius:18px;box-shadow:0 0 0 999px rgba(0,0,0,.28)}
 .sc-busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:14px}
 .sc-hint{position:absolute;left:10px;bottom:10px;max-width:calc(100% - 20px);padding:5px 10px;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sc-done{position:absolute;top:10px;right:10px;min-height:36px;padding:0 16px;border:none;border-radius:999px;background:#fff;color:var(--navy);font-weight:800;font-size:14px;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.sc-done{position:absolute;top:10px;right:10px;min-height:36px;padding:0 16px;border:none;border-radius:999px;background:#fff;color:var(--navy-text);font-weight:800;font-size:14px;box-shadow:0 2px 8px rgba(0,0,0,.25)}
 /* "Not sure? Tap the right one" */
 .cam-sug{display:flex;flex-direction:column;gap:6px}
 .cam-sug.hidden{display:none}
@@ -2226,7 +2226,7 @@ dialog#dlg.sheet.closing .sheet-x{pointer-events:auto}
 .rs-add{flex:none;width:44px;height:44px;min-height:44px;padding:0;border:none;border-radius:12px;background:var(--amber);color:var(--on-amber);font-size:26px;font-weight:600;line-height:1;display:flex;align-items:center;justify-content:center}
 .rs.pulse{animation:rs-pulse .45s ease-out}
 @keyframes rs-pulse{0%{background:color-mix(in srgb,var(--amber) 28%,var(--panel))}100%{background:transparent}}
-.rs-new{display:block;width:100%;min-height:52px;text-align:left;padding:10px 12px;border:none;border-radius:0;background:transparent;color:var(--navy);font-weight:700;font-size:14.5px;line-height:1.35;white-space:normal!important}
+.rs-new{display:block;width:100%;min-height:52px;text-align:left;padding:10px 12px;border:none;border-radius:0;background:transparent;color:var(--navy-text);font-weight:700;font-size:14.5px;line-height:1.35;white-space:normal!important}
 [data-theme="dark"] .rs-new{color:var(--amber)}
 /* a new item: price (and name, for a new barcode) right here */
 .nw{display:flex;flex-direction:column;gap:8px;padding:12px;border:1.5px solid var(--amber);border-radius:14px;background:var(--panel)}
@@ -2282,7 +2282,7 @@ dialog#dlg.sheet.morph .sheet-head{flex:none}
 .ci.swiping{background:var(--due)}
 [data-theme="dark"] .camb{color:#fff}
 [data-theme="dark"] .camb.on{background:var(--amber);color:var(--on-amber)}
-[data-theme="dark"] .sc-done{background:#fff;color:var(--navy)}
+[data-theme="dark"] .sc-done{background:#fff;color:var(--navy-text)}
 /* ===== b034 camera layout: nothing tappable under the dock; shorter viewfinder; crisp one-line chips ===== */
 /* the sheet's content ends 12px above the dock (the dock no longer floats over it) */
 dialog#dlg.sheet.morph .sell-body{padding-bottom:calc(var(--dock-h,220px) + 12px)!important}
@@ -2308,7 +2308,7 @@ dialog#dlg.sheet.morph .sell-cam{height:auto;flex:0 1 32dvh;max-height:min(32dvh
 .cs-chip .cs-nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cs-chip b{flex:none;font-weight:800;color:inherit}
 .cs-more{display:none}
-.cam-sug.more .cs-more{display:flex;position:absolute;right:0;top:0;bottom:0;width:40px;align-items:center;justify-content:flex-end;padding-right:4px;font-size:24px;font-weight:700;color:var(--navy);pointer-events:none;background:linear-gradient(to right,color-mix(in srgb,var(--panel) 0%,transparent),var(--panel) 70%)}
+.cam-sug.more .cs-more{display:flex;position:absolute;right:0;top:0;bottom:0;width:40px;align-items:center;justify-content:flex-end;padding-right:4px;font-size:24px;font-weight:700;color:var(--navy-text);pointer-events:none;background:linear-gradient(to right,color-mix(in srgb,var(--panel) 0%,transparent),var(--panel) 70%)}
 [data-theme="dark"] .cam-sug.more .cs-more{color:var(--amber)}
 .ci-in{box-sizing:border-box;min-height:56px;padding:5px 8px}
 .ci-each{min-height:22px;padding:1px 0}
@@ -2444,18 +2444,18 @@ dialog.pscan-dlg.reviewing .ps-list{display:none}
 .flab{font-size:13.5px;color:var(--muted);margin:10px 0 6px;font-weight:600}
 .mpick{display:flex;gap:6px;flex-wrap:wrap}
 .mpick button{flex:1 1 0;min-width:62px;min-height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);font-weight:600;padding:6px 8px}
-.mpick button.on{border-color:var(--navy);background:var(--navy-tint);color:var(--navy)}
+.mpick button.on{border-color:var(--navy);background:var(--navy-tint);color:var(--navy-text)}
 [data-theme="dark"] .mpick button.on{border-color:var(--amber);background:#2A2210;color:var(--amber)}
 .mp-hint{display:block;margin-top:6px}
 .sell-meth{margin:2px 0 8px}
 button.amber{background:var(--amber);border-color:var(--amber);color:var(--on-amber);font-weight:700}
 button.amber:hover{background:var(--amber-2)}
-button.outline{background:transparent;border:1.5px solid var(--navy);color:var(--navy);font-weight:700}
+button.outline{background:transparent;border:1.5px solid var(--navy);color:var(--navy-text);font-weight:700}
 [data-theme="dark"] button.outline{border-color:#8fa0b5;color:var(--ink);background:transparent}
 button.navy{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:700}
 [data-theme="dark"] button.navy{background:#2C4F7C;border-color:#2C4F7C}
 button.big{min-height:52px;border-radius:12px;font-size:16px}
-.info-box{background:var(--navy-tint);color:var(--navy);border-radius:12px;padding:10px 12px;font-size:14px;margin:10px 0}
+.info-box{background:var(--navy-tint);color:var(--navy-text);border-radius:12px;padding:10px 12px;font-size:14px;margin:10px 0}
 [data-theme="dark"] .info-box{background:#1A2D47;color:#C9D7EA}
 .dena-total{display:flex;justify-content:space-between;align-items:baseline;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:6px 0 10px}
 .dena-total b{font-size:20px}
@@ -2562,11 +2562,11 @@ button.wa-btn .wa-logo{width:22px;height:22px}
 .lt-row{display:flex;align-items:center;gap:10px}
 .lt-row .prwrap{height:42px;width:120px}
 .lt-row .ci-taka{border:0;background:transparent;font-weight:800;font-size:17px;padding:0;min-width:0}
-.lt-eq{font-weight:700;color:var(--navy)}
+.lt-eq{font-weight:700;color:var(--navy-text)}
 [data-theme="dark"] .lt-eq{color:var(--amber)}
 .lt-chips{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
 .lt-chips button{min-height:36px;border-radius:999px;padding:4px 12px;font-weight:700}
-.lt-chips button.on{background:var(--navy-tint);border-color:var(--navy);color:var(--navy)}
+.lt-chips button.on{background:var(--navy-tint);border-color:var(--navy);color:var(--navy-text)}
 [data-theme="dark"] .lt-chips button.on{background:#2A2210;border-color:var(--amber);color:var(--amber)}
 .ci.taka .ci-step{visibility:hidden}
 .rs-taka{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:var(--warn-bg);border:1px solid #F5D9A0;border-radius:12px;padding:8px 10px;margin-bottom:6px}
@@ -2676,7 +2676,7 @@ html.phone #sbody{padding-bottom:40px}
 /* ===== b040: adding products ===== */
 .ach-sheet h2{margin-bottom:0}
 .ach{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:var(--panel);border:1.5px solid var(--line);border-radius:16px;padding:16px;min-height:84px;white-space:normal;position:relative}
-.ach-ic{flex:none;width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:var(--navy-tint);color:var(--navy)}
+.ach-ic{flex:none;width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:var(--navy-tint);color:var(--navy-text)}
 .ach-ic svg{width:26px;height:26px}
 .ach-t{display:flex;flex-direction:column;gap:2px}
 .ach-t b{font-size:17px}
@@ -2694,16 +2694,16 @@ html.phone #sbody{padding-bottom:40px}
 .qa-count{background:var(--ok-bg);color:var(--ok);font-weight:700;border-radius:999px;padding:3px 12px;font-size:14px}
 .qa-name input{font-size:18px;min-height:50px}
 .qa-hint{align-self:flex-start;font-size:13.5px;margin-top:-6px;color:var(--ok)}
-.qa-hint u{color:var(--navy)}
+.qa-hint u{color:var(--navy-text)}
 [data-theme="dark"] .qa-hint u{color:var(--amber)}
 .qa-row{display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:start}
 .qa-price .prwrap{height:50px}
 .qa-price input{border:0;background:transparent;font-size:18px;font-weight:700;padding:0;min-width:0}
 .unit-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .unit-chips button{min-height:36px;border-radius:999px;padding:4px 11px;font-size:14px}
-.unit-chips button.on{background:var(--navy-tint);border-color:var(--navy);color:var(--navy);font-weight:700}
+.unit-chips button.on{background:var(--navy-tint);border-color:var(--navy);color:var(--navy-text);font-weight:700}
 [data-theme="dark"] .unit-chips button.on{background:#2A2210;border-color:var(--amber);color:var(--amber)}
-.more-tgl{align-self:flex-start;background:none;border:0;color:var(--navy);font-weight:700;padding:4px 0}
+.more-tgl{align-self:flex-start;background:none;border:0;color:var(--navy-text);font-weight:700;padding:4px 0}
 [data-theme="dark"] .more-tgl{color:var(--amber)}
 .qa-more{display:flex;flex-direction:column;gap:10px;border-left:3px solid var(--line);padding-left:10px}
 .qa-photo{display:flex;align-items:center;gap:12px}
@@ -2762,7 +2762,7 @@ html.phone #sbody{padding-bottom:40px}
 .nf .nf-top img{width:72px;height:72px;border-radius:10px;object-fit:cover}
 .nf-chips{display:flex;flex-wrap:wrap;gap:6px}
 .nf-chip{min-height:38px;border-radius:999px;padding:4px 12px}
-.nf-chip.on{background:var(--navy-tint);border-color:var(--navy);color:var(--navy)}
+.nf-chip.on{background:var(--navy-tint);border-color:var(--navy);color:var(--navy-text)}
 .nf label{display:flex;flex-direction:column;gap:4px}
 .needs-chip{display:block;width:100%;text-align:left;background:var(--warn-bg);color:#8A5A00;border:1px solid #F5D9A0;border-radius:12px;padding:10px 12px;font-weight:700;margin-bottom:10px}
 [data-theme="dark"] .needs-chip{color:var(--amber);border-color:#4A3A15}
@@ -2799,7 +2799,7 @@ html.phone .qa-btns button{white-space:normal;overflow:visible;line-height:1.2}
 .hv-list{flex:1;padding:0 0 8px}
 .hv-day{margin:0}
 .hv-dh{position:sticky;top:var(--hv-top,150px);z-index:3;display:flex;justify-content:space-between;gap:8px;align-items:center;padding:9px 14px 7px;background:var(--bg);font-size:12.5px;color:var(--muted);letter-spacing:.02em;border-bottom:1px solid var(--line2)}
-.hv-dh b{color:var(--navy);font-weight:700}
+.hv-dh b{color:var(--navy-text);font-weight:700}
 [data-theme="dark"] .hv-dh b{color:var(--amber)}
 .hv-ds{font-weight:600;color:var(--ink);white-space:nowrap}
 .hrow{display:flex;align-items:center;gap:11px;width:100%;text-align:left;padding:10px 14px;border:0;border-bottom:1px solid var(--line2);border-radius:0;background:var(--panel);min-height:64px;box-shadow:none;font:inherit;color:var(--ink)}
@@ -2945,3 +2945,166 @@ form.editing .dock-hint{display:none !important}
 .fm-box p{margin:6px 0;font-size:14px}
 .fm-box details summary{cursor:pointer;font-weight:600;color:var(--accent);margin:4px 0}
 .fm-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line2)}
+
+/* ===== b055: first-launch language choice ===== */
+#root .lang-h{font-size:23px;line-height:1.45}
+#root .lang-h .lang-sep{color:var(--muted);font-weight:400}
+#root .lang-cards{display:grid;gap:14px;margin:18px 0 22px}
+#root .lang-card{display:flex;align-items:center;gap:14px;width:100%;text-align:left;white-space:normal;padding:18px 18px;border-radius:18px;border:2px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;min-height:84px}
+#root .lang-card .lc-t{flex:1;display:flex;flex-direction:column;gap:4px;line-height:1.5}
+#root .lang-card b{font-size:21px}
+#root .lang-card small{font-size:14.5px;color:var(--muted)}
+#root .lang-card .lc-tick{flex:0 0 30px;height:30px;border-radius:50%;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;color:transparent}
+#root .lang-card .lc-tick svg{width:18px;height:18px}
+#root .lang-card.on{border-color:var(--amber);box-shadow:0 0 0 3px rgba(245,165,36,.18)}
+#root .lang-card.on .lc-tick{background:var(--amber);border-color:var(--amber);color:var(--on-amber)}
+#root .lang-later{text-align:center;color:var(--muted);font-size:14px;margin:14px 0 0;line-height:1.5}
+/* big amounts in words under the figure */
+.bigw{display:block;font-size:12.5px;font-weight:500;color:var(--muted);line-height:1.5;margin-top:2px}
+.kh-words{font-size:13px;color:var(--muted);margin:6px 2px 0;line-height:1.5}
+.kh-words .bigw{display:inline;font-size:13px;color:var(--due);font-weight:600}
+/* More > Language & look */
+.look-sec{display:flex;flex-direction:column;gap:8px;margin:14px 0 18px}
+.look-sec>b{font-size:15px}
+.lseg{display:flex;gap:6px;flex-wrap:wrap}
+.lseg button{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;min-height:46px;padding:8px 10px;border-radius:12px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);white-space:normal;line-height:1.35;font-weight:500}
+.lseg button.on{border-color:var(--navy);background:var(--navy-tint);color:var(--navy-text);font-weight:700}
+[data-theme="dark"] .lseg button.on{border-color:var(--navy-fill);background:var(--navy-fill);color:var(--text)}
+
+/* 🎤 voice input */
+.micb{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:46px;height:46px;min-height:46px;padding:0;border-radius:14px;border:1.5px solid var(--line);background:var(--panel);color:var(--navy-text)}
+.micb.sm{width:40px;height:40px;min-height:40px;border-radius:10px}
+.mic-wrap{display:flex;gap:6px;align-items:center}
+.mic-wrap input{flex:1;min-width:0}
+.voice-box{background:var(--panel);border:1.5px solid var(--amber);border-radius:14px;padding:12px;margin:8px 0;display:flex;flex-direction:column;gap:10px;line-height:1.5}
+.voice-box .vb-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:17px}
+.voice-box .vb-qty{width:90px;font-size:17px;text-align:center}
+.voice-box .vb-alt{display:flex;gap:6px;flex-wrap:wrap}
+.voice-box .vb-acts{display:flex;gap:8px;flex-wrap:wrap}
+.voice-box .vb-acts button{min-height:44px;display:inline-flex;align-items:center;gap:6px;white-space:normal}
+
+/* ===== b055: reading comfort in Bangla ===== */
+/* a little bigger, more room above and below the line (ি ু ূ ্র and conjuncts never clipped) */
+html[lang="bn"] body{font-size:16px;line-height:1.5}
+/* no capitals or letter-spacing on Bangla (there are no capitals; spacing breaks the joined letters) */
+html[lang="bn"] *{text-transform:none!important;letter-spacing:normal!important}
+html[lang="bn"] #voiceBox:empty{display:none}
+#voiceBox{flex:none}
+.lseg button svg{flex:none}
+
+/* =====================================================================================================
+   b055: NIGHT THEME — high visibility (WCAG: main text 14:1, secondary 8.4:1, money colours ≥ 6.3:1).
+   Layers are told apart by a 1px outline and a slightly lighter fill (shadows don't show on dark).
+   Never pure white text, never a pure black page. Pictures that are paper (receipt, khata/statement
+   pictures, product photos) keep their own colours.
+   ===================================================================================================== */
+html[data-theme="dark"]{
+  --bg:#0A1019; --panel:#1A2638; --soft:#111A27; --line:#3A4C66; --line2:#2E3D54; --card-line:#2E3D54;
+  --ink:#F4F7FB; --muted:#B4C2D3;
+  --navy:#335C8F; --navy-2:#2B4670; --navy-tint:#2B4670; --navy-text:#A9C8F5; --navy-fill:#335C8F;
+  --amber:#F5A524; --amber-2:#FFB938; --on-amber:#12263F; --amber-text:#FFB938;
+  --accent:#335C8F; --accent-2:#3D6BA3; --on-accent:#F4F7FB; --sel-soft:#2B4670; --primary:#F5A524; --primary-2:#FFB938;
+  --bar:#1E3354; --stage:#1E3354; --dark:#1E3354; --field:#111A27; --field-line:#3A4C66;
+  --due:#FF8178; --due-bg:#4A2228; --ok:#4FE08F; --ok-bg:#173A28; --rcv:#8CB8FF; --rcv-bg:#1F3459;
+  --warn:#FFB938; --warn-bg:#2A2112; --shadow:none; --void:#B4C2D3; --void-bg:#26344A;
+  --nav-bar:#1A2638; --nav-line:#3A4C66; --pill-on:#2B4670; --pill-on-text:#A9C8F5;
+  color-scheme:dark;
+}
+:root{--amber-text:#B36B00; --void:#55606C; --void-bg:#ECEEF1; --nav-bar:#FFFFFF; --nav-line:#E3E7EC; --pill-on:#E3EBF5; --pill-on-text:#1E3A5F}
+[data-theme="dark"] body{background:var(--bg);color:var(--ink)}
+/* secondary text a little heavier, so thin Bangla strokes don't fade */
+[data-theme="dark"] .muted,[data-theme="dark"] small,[data-theme="dark"] .sub,[data-theme="dark"] .hint{color:var(--muted);font-weight:500}
+/* every card: outline + fill */
+[data-theme="dark"] .panel,[data-theme="dark"] .card,[data-theme="dark"] .stat,[data-theme="dark"] .tile,[data-theme="dark"] .ttile,[data-theme="dark"] .hv-day,
+[data-theme="dark"] .home-card,[data-theme="dark"] .rc,[data-theme="dark"] .kq,[data-theme="dark"] .acc-box,[data-theme="dark"] .fm-box,[data-theme="dark"] .look-sec .lseg button,
+[data-theme="dark"] .lang-card,[data-theme="dark"] .ob-choice.secondary,[data-theme="dark"] .menu-list,[data-theme="dark"] dialog#dlg{background:var(--panel);border:1px solid var(--card-line);box-shadow:none}
+[data-theme="dark"] .panel.detail,[data-theme="dark"] .panel.sbody,[data-theme="dark"] .panel.snav{border:1px solid var(--card-line)}
+/* the top bar */
+[data-theme="dark"] .topbar,html.phone[data-theme="dark"] .topbar{background:#1E3354;color:var(--ink);border-bottom:1px solid #2E3D54}
+/* inputs */
+[data-theme="dark"] input,[data-theme="dark"] select,[data-theme="dark"] textarea{background:#111A27;color:var(--ink);border:1px solid #3A4C66}
+[data-theme="dark"] input:focus,[data-theme="dark"] select:focus,[data-theme="dark"] textarea:focus{outline:2px solid #F5A524;outline-offset:0;border-color:#F5A524}
+[data-theme="dark"] input::placeholder,[data-theme="dark"] textarea::placeholder{color:#8797AB}
+/* buttons: navy fill for the navy actions, amber with dark navy text for the main action */
+[data-theme="dark"] button{background:var(--panel);color:var(--ink);border-color:#3A4C66}
+[data-theme="dark"] button.primary,[data-theme="dark"] .primary{background:#335C8F;color:#F4F7FB;border-color:#335C8F}
+[data-theme="dark"] .ob-main,[data-theme="dark"] .ob-choice.primary,[data-theme="dark"] button.amber,[data-theme="dark"] .dock-acts button.primary,[data-theme="dark"] #langGo{background:#F5A524;color:#12263F;border-color:#F5A524}
+[data-theme="dark"] a{color:#A9C8F5}
+/* money colours: baki red (bold at night), cash green, received blue */
+[data-theme="dark"] .plus,[data-theme="dark"] .bad b,[data-theme="dark"] .amt-baki,[data-theme="dark"] .due{color:#FF8178;font-weight:700}
+[data-theme="dark"] .minus,[data-theme="dark"] .good b,[data-theme="dark"] .amt-cash{color:#4FE08F}
+/* tag pills: text on tint */
+[data-theme="dark"] .tag.baki,[data-theme="dark"] .hv-tag.baki,[data-theme="dark"] .tg-baki{color:#FF8178;background:#4A2228}
+[data-theme="dark"] .tag.cash,[data-theme="dark"] .hv-tag.cash,[data-theme="dark"] .tg-cash{color:#4FE08F;background:#173A28}
+[data-theme="dark"] .tag.received,[data-theme="dark"] .hv-tag.received,[data-theme="dark"] .tg-received{color:#8CB8FF;background:#1F3459}
+[data-theme="dark"] .tag.voided,[data-theme="dark"] .hv-tag.voided,[data-theme="dark"] .tg-voided{color:#B4C2D3;background:#26344A}
+/* warnings */
+[data-theme="dark"] .banner.warn,[data-theme="dark"] .warnbox,[data-theme="dark"] .setup-strip,[data-theme="dark"] .home-tip{background:#2A2112;color:#FFB938;border:1px solid #F5A524}
+[data-theme="dark"] .banner.bad{background:#4A2228;color:#FF8178}
+[data-theme="dark"] .toast{background:#F4F7FB;color:#0A1019}
+[data-theme="dark"] .toast.bad{background:#4A2228;color:#FFD6D2;border:1px solid #FF8178}
+/* paper stays paper: receipt preview, khata / statement pictures, product photos */
+[data-theme="dark"] .receipt-paper,[data-theme="dark"] .rcpt-prev,[data-theme="dark"] .st-img,[data-theme="dark"] img.paper{background:#FFFFFF;color:#111827;filter:none}
+/* the WhatsApp button keeps WhatsApp green */
+[data-theme="dark"] .wa,[data-theme="dark"] .wa-btn{background:#25D366;color:#0A1019;border-color:#25D366}
+
+/* =====================================================================================================
+   b055: BOTTOM NAV — five equal columns, icon + label on one baseline; the active tab is a pill behind
+   the icon + a bold label; the amber + raised in a notch (ring = page colour), "বিক্রি" in amber under it.
+   ===================================================================================================== */
+html.phone .sidebar{background:var(--nav-bar);border-top:1px solid var(--nav-line);box-shadow:none}
+html.phone[data-theme="dark"] .sidebar{background:#1A2638;border-top:1px solid #3A4C66}
+html.phone .nav{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));gap:0!important}
+html.phone .nav button{width:auto!important;min-width:0;color:var(--muted);font-weight:500}
+html.phone .nav button .nl{font-size:13px;line-height:18px!important;height:18px!important;overflow:visible!important;white-space:nowrap}
+html.phone .nav button.on:not(.sellfab){color:var(--pill-on-text)}
+html.phone .nav button.on:not(.sellfab) .nl{font-weight:700;color:var(--pill-on-text)}
+html.phone .nav button.on:not(.sellfab) .ni{background:var(--pill-on)!important;color:var(--pill-on-text)}
+html.phone .nav button:not(.on):not(.sellfab) .ni{background:none!important}
+html.phone .nav .sellfab::before{background:var(--bg)!important}
+html.phone .nav .sellfab .ni{box-shadow:0 0 0 4px var(--bg),0 4px 12px rgba(0,0,0,.25)!important;background:#F5A524!important;color:#12263F!important}
+html.phone .nav .sellfab .nl{color:var(--amber-text)!important;font-weight:700;text-align:center;width:100%}
+html.phone[data-theme="dark"] .nav .sellfab .nl{color:#FFB938!important}
+/* (no pure white text at night: the light-on-navy texts use the night text colour) */
+[data-theme="dark"] .topbar,[data-theme="dark"] .topbar .crumbs,[data-theme="dark"] .topbar .crumbs span,[data-theme="dark"] .db-l,[data-theme="dark"] .db-l span,
+[data-theme="dark"] .seg button.on,[data-theme="dark"] .hs-sum,[data-theme="dark"] .hs-sum *,[data-theme="dark"] .hs-main,[data-theme="dark"] .hs-main *,[data-theme="dark"] .hs-split .c,[data-theme="dark"] .hs-split .c b{color:#F4F7FB}
+[data-theme="dark"] .seg button.on{background:#335C8F}
+[data-theme="dark"] .panel.snav,html.phone[data-theme="dark"] .panel.snav{border:1px solid #2E3D54!important}
+/* reminder: tone chips, ভাই / আপা, live SMS counter */
+.rm-tones{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+.rm-tones .chip{min-height:40px;padding:6px 16px;border-radius:999px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);font-weight:600;line-height:1.4}
+.rm-tones .chip.on{background:var(--navy-fill);border-color:var(--navy-fill);color:#fff}
+[data-theme="dark"] .rm-tones .chip.on{color:#F4F7FB}
+.rm-opts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sms-count{font-size:13.5px;font-weight:600;color:var(--ok);margin:-4px 0 6px}
+.sms-count.multi{color:var(--amber-text)}
+[data-theme="dark"] .sms-count.multi{color:#FFB938}
+/* receipt preview: paper stays white, also at night */
+.rc-prev-box{display:flex;flex-direction:column;gap:6px;margin-top:18px}
+.rc-prev{background:#E9ECEF;border-radius:12px;padding:12px;display:flex;justify-content:center}
+.rc-img{width:100%;max-width:300px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18);image-rendering:pixelated}
+.rc-img.w58{max-width:220px}
+[data-theme="dark"] .rc-prev{background:#26344A}
+/* first-use tips and the help screen's call row */
+.tip1{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;margin:4px 0 8px;border-radius:12px;background:var(--warn-bg);color:var(--ink);font-size:14px;line-height:1.5;border:1px solid color-mix(in srgb,var(--amber) 45%,transparent)}
+.tip1 span:nth-child(2){flex:1}
+.tip1-x{flex:none;min-height:32px;width:32px;padding:0;border:none;background:none;color:var(--muted);font-size:16px}
+.help-call{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;background:var(--ok-bg);color:var(--ink);text-decoration:none;margin:4px 0 12px;border:1px solid color-mix(in srgb,var(--ok) 40%,transparent)}
+.help-call svg{width:26px;height:26px;color:var(--ok);flex:none}
+.help-call>span{display:flex;flex-direction:column;line-height:1.45}
+.help-call .help-num{font-size:20px;font-weight:700;color:var(--ok)}
+[data-theme="dark"] .help-call{color:#F4F7FB}
+[data-theme="dark"] .rm-call,[data-theme="dark"] .rm-call span,[data-theme="dark"] .seg.sale-mode button.on,[data-theme="dark"] .hs-split span,[data-theme="dark"] .hs-split b{color:#F4F7FB!important}
+/* night: the navy actions in navy fill (the + and Save stay amber) */
+[data-theme="dark"] .kh-acts .dpay,[data-theme="dark"] .kh-acts .dpay:hover{background:#335C8F;color:#F4F7FB}
+[data-theme="dark"] .kq-acts .dpay{background:#1F7A4A;color:#F4F7FB}
+html[data-theme="dark"]{--recv:#8CB8FF;--recv-bg:#1F3459;--grey-tag:#B4C2D3;--grey-bg:#26344A}
+[data-theme="dark"] .hchip.on{background:#335C8F;border-color:#335C8F;color:#F4F7FB}
+[data-theme="dark"] .htag.baki{background:#4A2228;color:#FF8178}[data-theme="dark"] .htag.cash{background:#173A28;color:#4FE08F}
+[data-theme="dark"] .htag.received{background:#1F3459;color:#8CB8FF}[data-theme="dark"] .htag.voided,[data-theme="dark"] .htag.void{background:#26344A;color:#B4C2D3}
+[data-theme="dark"] .hr-a.k-baki{color:#FF8178;font-weight:700}[data-theme="dark"] .hr-a.k-cash{color:#4FE08F}[data-theme="dark"] .hr-a.k-received{color:#8CB8FF}
+/* Bangla: two-line names get room for the marks above and below (never cut) */
+html[lang="bn"] :is(.qp-nm,.ci-nm,.row .n>div:first-child,#custList .crow .n .cn b,#custList .crow .n .cl3,.ro-m b,.hr-n,.hr-s,.pc-name b,.sc-nm){line-height:1.5;padding-bottom:1px}
+html[lang="bn"] :is(button,.chip,.hchip,.tag,.htag,.pill,th,td,label,.nl){line-height:1.5}
+html[lang="bn"] .nav button .nl{line-height:18px}
+[data-theme="dark"] .home-tip .ht-t{background:transparent;border:none;color:#F4F7FB}
