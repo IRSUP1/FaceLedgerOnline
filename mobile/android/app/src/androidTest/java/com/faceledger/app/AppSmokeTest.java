@@ -48,7 +48,7 @@ public class AppSmokeTest {
             sc.onActivity(a -> wv.set(a.getBridge().getWebView()));
             WebView w = wv.get();
             String ready = "false";
-            for (int i = 0; i < 90 && !"true".equals(ready); i++) { Thread.sleep(1000); ready = js(w, "!!(window.fl && window.FLAssets && window.FLPackReader && document.querySelector('#root .card, #obNew, .pinpad'))"); }
+            for (int i = 0; i < 90 && !"true".equals(ready); i++) { Thread.sleep(1000); ready = js(w, "!!(window.fl && window.FLAssets && window.FLPackReader && document.querySelector('#obNew, #obLogin, .pinpad, #setupForm'))"); }
             Log.i("FLTEST", "SMOKE page ready: " + ready + " · WebView " + js(w, "navigator.userAgent.match(/Chrome\\/[\\d.]+/)[0]"));
             assertTrue("the page loads", "true".equals(ready));
             String code = "window.__smoke=null;(async()=>{const r={};const t=async(k,f)=>{const t0=performance.now();try{r[k]=await f();}catch(e){r[k]='ERROR '+(e&&e.message||e);}r[k+'Ms']=Math.round(performance.now()-t0);};"
@@ -57,8 +57,9 @@ public class AppSmokeTest {
                 + "await t('mlkit',async()=>{const c=document.createElement('canvas');c.width=900;c.height=300;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,900,300);g.fillStyle='#000';g.font='bold 80px sans-serif';g.fillText('TEER OIL 1L',60,180);const x=await fl.call('device.readText',{jpeg:c.toDataURL('image/jpeg',0.92)});return (x.lines||[]).map(l=>l.text).join('|');});"
                 + "await t('english',async()=>{const c=document.createElement('canvas');c.width=900;c.height=300;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,900,300);g.fillStyle='#000';g.font='bold 80px sans-serif';g.fillText('ACI SALT 1kg',60,180);const l=await FLPackReader.lines(c,'eng');return l.map(x=>x.text+':'+x.src).join('|');});"
                 + "await t('faceModels',async()=>Object.keys(await FLAssets.faceModels()).join(','));"
+                + "await t('bangla',async()=>FLPackReader.available()?String(await FLPackReader.start())+(FLPackReader.lastError?' '+FLPackReader.lastError:''):'no WebAssembly SIMD in this WebView');"
+                + "await t('banglaRead',async()=>{const c=document.createElement('canvas');c.width=900;c.height=300;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,900,300);g.fillStyle='#000';g.font='bold 90px sans-serif';g.fillText('\u099a\u09be\u09b2',60,190);const l=await FLPackReader.lines(c,'ben');return l.map(x=>x.text).join('|');});"
                 + "await t('product',async()=>{await FLProductEye.start();return FLProductEye.backend;});"
-                + "await t('bangla',async()=>FLPackReader.available()?String(await FLPackReader.start()):'no WebAssembly SIMD in this WebView');"
                 + "await t('drive',async()=>JSON.stringify(await fl.call('drive.status')));"
                 + "await t('summary',async()=>String(await fl.call('device.scheduleSummary',{on:false})));"
                 + "await t('device',async()=>JSON.stringify(Object.keys(await fl.call('device.status')||{})));"

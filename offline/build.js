@@ -43,7 +43,7 @@ function scramble(code) {
     target: 'browser', seed: 0,
   }).getObfuscatedCode();
 }
-async function minify(code) { return (await esbuild.transform(code, { minify: true, target: 'chrome100', legalComments: 'none' })).code; }
+async function minify(code) { return (await esbuild.transform(code, { minify: true, target: 'chrome80', legalComments: 'none' })).code; } // (older Android web views too)
 const b64 = (p) => fs.readFileSync(p).toString('base64');
 // The official WhatsApp logo for the "WhatsApp" button. The file must be the unmodified one from WhatsApp's
 // brand resources (meta.com/brand/resources/whatsapp), saved as offline/assets/whatsapp-logo.svg or .png.
@@ -63,7 +63,7 @@ async function bundle(entry, globalName) {
   const shim = (p) => path.join(ROOT, 'web', 'src', 'shims', p);
   const r = await esbuild.build({
     entryPoints: [entry], bundle: true, write: false, format: 'iife', globalName, platform: 'browser',
-    target: ['chrome100', 'edge100'], minify: true, legalComments: 'none', logLevel: 'warning', nodePaths: [NM],
+    target: ['chrome80', 'edge80'], minify: true, legalComments: 'none', logLevel: 'warning', nodePaths: [NM],
     // tests build against a stand-in server: swap the config module, never the real file
     plugins: TEST_CONFIG ? [{ name: 'test-config', setup(b) { b.onLoad({ filter: /online\.config\.json$/ }, () => ({ contents: JSON.stringify(config), loader: 'json' })); } }] : [],
     alias: { fs: shim('empty.js'), 'node:fs': shim('empty.js'), path: shim('empty.js'), 'node:path': shim('empty.js'), 'node:sqlite': shim('empty.js'), 'node:crypto': shim('crypto.js'), crypto: shim('crypto.js') },
@@ -92,8 +92,13 @@ async function main() {
   // reading packs: Tesseract for Bangla only (English is read by Google's ML Kit on the phone). Test builds
   // also carry English, because the test browser has no ML Kit.
   for (const f of ['tesseract-core-simd-lstm.js', 'tesseract-core-simd-lstm.wasm']) put('ocr/' + f, path.join(NM, 'tesseract.js-core', f));
-  put('ocr/ben.traineddata.gz', path.join(NM, '@tesseract.js-data', 'ben', '4.0.0_best_int', 'ben.traineddata.gz'));
-  if (TEST_CONFIG) put('ocr/eng.traineddata.gz', path.join(NM, '@tesseract.js-data', 'eng', '4.0.0_best_int', 'eng.traineddata.gz'));
+  // stored unpacked: Android's packager unpacks ".gz" files itself and drops the ending (the APK is
+  // compressed anyway), so the name must not end in .gz
+  const zlib = require('zlib');
+  put('ocr/ben.traineddata', null, zlib.gunzipSync(fs.readFileSync(path.join(NM, '@tesseract.js-data', 'ben', '4.0.0_best_int', 'ben.traineddata.gz'))));
+  if (TEST_CONFIG) put('ocr/eng.traineddata', null, zlib.gunzipSync(fs.readFileSync(path.join(NM, '@tesseract.js-data', 'eng', '4.0.0_best_int', 'eng.traineddata.gz'))));
+  // nothing the packager would rename: the page asks for these exact names
+  (function noGz(d) { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) noGz(p); else if (/\.gz$/i.test(f)) throw new Error('asset ending in .gz (Android renames it): ' + p); } })(ASSETS);
   for (const f of fs.readdirSync(path.join(__dirname, 'fonts'))) put('fonts/' + f, path.join(__dirname, 'fonts', f));
   const manifest = { faceClassic: true, productNet: true, ocr: { core: true, ben: true, eng: !!TEST_CONFIG } };
   const engine = scramble(await bundle(path.join(__dirname, 'src', 'main.js')));

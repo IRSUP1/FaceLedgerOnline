@@ -22,8 +22,9 @@
 self.onmessage = async (e) => { const m = e.data; try {
   if (m.type === 'init') {
     TM = await TesseractCore({ wasmBinary: m.wasm });
-    for (const [lang, gz] of m.langs) {
-      const raw = new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+    for (const [lang, data] of m.langs) {
+      const u = new Uint8Array(data);
+      const raw = u[0] === 0x1f && u[1] === 0x8b ? new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) : u;
       TM.FS.writeFile('./' + lang + '.traineddata', raw);
     }
     postMessage({ type: 'ready', ok: true });
@@ -41,7 +42,7 @@ self.onmessage = async (e) => { const m = e.data; try {
 
   const SIMD = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
   const el = (id) => document.getElementById(id);
-  let worker = null, ready = null, seq = 0, idle = null;
+  let worker = null, ready = null, seq = 0, idle = null, lastError = '';
   const waiting = new Map();
   const PS = () => window.FLProductScan;
 
@@ -58,22 +59,23 @@ self.onmessage = async (e) => { const m = e.data; try {
       try {
         // the reading engine and its Bangla model are read from the app's files only now (first scan)
         const [core, wasm, ben, eng] = await Promise.all([A().text('ocr/tesseract-core-simd-lstm.js'), A().bytes('ocr/tesseract-core-simd-lstm.wasm'),
-          A().bytes('ocr/ben.traineddata.gz'), A().has('ocr/eng') ? A().bytes('ocr/eng.traineddata.gz') : null]);
+          A().bytes('ocr/ben.traineddata'), A().has('ocr/eng') ? A().bytes('ocr/eng.traineddata') : null]);
         const url = URL.createObjectURL(new Blob([core, '\n', GLUE], { type: 'text/javascript' }));
         worker = new Worker(url);
         URL.revokeObjectURL(url);
         worker.onmessage = (e) => {
           const m = e.data;
           if (m.type === 'ready') { resolve(!!m.ok); return; }
+          if (m.type === 'error' && m.id == null) { lastError = m.error; resolve(false); stop(); return; } // could not start
           const w = waiting.get(m.id); if (!w) return;
           waiting.delete(m.id);
           if (m.type === 'text') w.ok(m.tsv); else w.no(new Error(m.error || 'read failed'));
         };
-        worker.onerror = () => { resolve(false); stop(); };
+        worker.onerror = (ev) => { lastError = 'worker: ' + ((ev && ev.message) || 'failed'); resolve(false); stop(); };
         const langs = [['ben', ben.slice(0)]];
         if (eng) langs.push(['eng', eng.slice(0)]);
         worker.postMessage({ type: 'init', langs, wasm: wasm.slice(0) });
-      } catch (e) { resolve(false); }
+      } catch (e) { lastError = String((e && e.message) || e); resolve(false); }
     });
     return ready;
   }
@@ -214,5 +216,5 @@ self.onmessage = async (e) => { const m = e.data; try {
     return out;
   }
 
-  window.FLPackReader = { available, start, lines, stop, rest };
+  window.FLPackReader = { available, start, lines, stop, rest, get lastError() { return lastError; } };
 })();
