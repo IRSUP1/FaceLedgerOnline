@@ -55,10 +55,6 @@ android {
     // the NDK that built the small OpenCV must build libflface.so too (link-time optimisation)
     ndkVersion System.getenv('FL_NDK_VERSION') ?: '27.2.12479018'
     externalNativeBuild { cmake { path file('../../native/CMakeLists.txt'); version '3.22.1' } }
-    packagingOptions {
-        // no extra C++ library: every native part links it in (or brings its own)
-        jniLibs { excludes += ['**/libc++_shared.so'] }
-    }
     buildTypes {
         debug {
             // developer / emulator builds only (Android's own per-machine debug key); never handed to shops
@@ -119,6 +115,8 @@ dependencies {
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test:runner:1.5.2"
+    // only in the test APK: b042's full OpenCV, to compare the new face engine with the old one on the phone
+    androidTestImplementation "org.opencv:opencv:4.10.0"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
 }

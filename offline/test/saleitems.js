@@ -65,6 +65,8 @@ async function main() {
 
   // every quantity is on screen, readable and not covered; every line has a thumbnail or a letter tile
   const qtyVisible = async (label) => {
+    // (a layout check: after the sheet has finished opening)
+    await p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), null, { timeout: 5000 }).catch(() => {});
     const bad = await p.evaluate(() => {
       const out = [];
       for (const r of document.querySelectorAll('#rows .ci')) {

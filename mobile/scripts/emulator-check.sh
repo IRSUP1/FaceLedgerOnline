@@ -17,8 +17,8 @@ for ABI in arm64-v8a armeabi-v7a; do
   adb logcat -c
   adb shell am instrument -w -r -e class com.faceledger.app.FaceEngineTest com.faceledger.online.debug.test/androidx.test.runner.AndroidJUnitRunner > "inst-$ABI.txt" 2>&1
   grep -E "stack=|Error|OK \(|FAILURES|Tests run" "inst-$ABI.txt" | head -12
-  adb logcat -d -s FLTEST:I | grep FLTEST | tail -2
-  grep -q "OK (1 test)" "inst-$ABI.txt" || fail "$ABI: face engine test failed (see inst-$ABI.txt)"
+  adb logcat -d -s FLTEST:I | grep FLTEST | tail -3
+  grep -qE "^OK \(2 tests\)" "inst-$ABI.txt" || fail "$ABI: face engine test failed (see inst-$ABI.txt)"
 
   adb uninstall com.faceledger.online > /dev/null 2>&1
   adb install -r --abi "$ABI" release.apk || { fail "$ABI: release APK did not install"; continue; }
