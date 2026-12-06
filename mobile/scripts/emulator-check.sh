@@ -31,7 +31,35 @@ for ABI in arm64-v8a armeabi-v7a; do
   if grep -E "FATAL EXCEPTION|UnsatisfiedLinkError|ClassNotFoundException|NoSuchMethodError|NoClassDefFoundError" "logcat-$ABI.txt" | grep -v "^--"; then fail "$ABI: the release app crashed or misses a class (see logcat-$ABI.txt)"; fi
   adb shell pidof com.faceledger.online > /dev/null || fail "$ABI: the release app is not running after start"
   grep -iE "Capacitor|chromium.*Console|FLFace" "logcat-$ABI.txt" | head -12
-  # what the page shows (the WebView's text, as Android's accessibility sees it)
-  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 && adb shell cat /sdcard/ui.xml | grep -oE 'text="[^"]+"' | head -20 | tr '\n' ' '; echo
+  # did the page draw? The first screen has FaceLedger's navy (#1E3A5F) and amber (#F5A524); a page
+  # that failed to load leaves only the plain background
+  python3 - "start-$ABI.png" <<'PY' || fail "$ABI: the release app's first screen is empty"
+import sys, zlib, struct
+d = open(sys.argv[1], 'rb').read(); assert d[:8] == b'\x89PNG\r\n\x1a\n'
+w, h, bd, ct = struct.unpack('>IIBB', d[16:26]); i, idat = 8, b''
+while i < len(d):
+    n, t = struct.unpack('>I4s', d[i:i + 8]); idat += d[i + 8:i + 8 + n] if t == b'IDAT' else b''; i += 12 + n
+raw = zlib.decompress(idat); bpp = 4 if ct == 6 else 3; stride = w * bpp; rows = []; prev = bytearray(stride)
+for y in range(h):
+    f = raw[y * (stride + 1)]; line = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+    for x in range(stride):
+        a = line[x - bpp] if x >= bpp else 0; b = prev[x]; c = prev[x - bpp] if x >= bpp else 0
+        if f == 1: line[x] = (line[x] + a) & 255
+        elif f == 2: line[x] = (line[x] + b) & 255
+        elif f == 3: line[x] = (line[x] + (a + b) // 2) & 255
+        elif f == 4:
+            p = a + b - c; pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+            line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+    rows.append(line); prev = line
+near = lambda px, c: all(abs(px[k] - c[k]) < 40 for k in range(3))
+navy = amber = 0
+for y in range(0, h, 2):
+    r = rows[y]
+    for x in range(0, w, 2):
+        px = r[x * bpp:x * bpp + 3]
+        navy += near(px, (30, 58, 95)); amber += near(px, (245, 165, 36))
+print(f"first screen {w}x{h}: navy pixels {navy}, amber pixels {amber}")
+sys.exit(0 if navy > 200 and amber > 200 else 1)
+PY
 done
 exit $FAILED
