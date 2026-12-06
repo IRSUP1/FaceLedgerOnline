@@ -63,11 +63,20 @@ PY
   # older one only the in-app checks (face engine, ML Kit) are run
   if [ "${WV:-0}" -ge 97 ]; then CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest,com.faceledger.app.AppSmokeTest; WANT=4
   else CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest; WANT=3; echo "(web view $WV: the page checks run on the Android 14 image)"; fi
-  adb shell am instrument -w -r -e class "$CLASSES" com.faceledger.online.test/androidx.test.runner.AndroidJUnitRunner > "inst-$ABI.txt" 2>&1
-  grep -E "stack=|OK \(|FAILURES|Tests run|INSTRUMENTATION_RESULT|INSTRUMENTATION_FAILED|shortMsg|longMsg" "inst-$ABI.txt" | head -12
-  tail -4 "inst-$ABI.txt"
-  adb logcat -d -s FLTEST:I | grep FLTEST | cut -c1-1500
-  grep -qE "^OK \($WANT tests\)" "inst-$ABI.txt" || fail "$ABI: phone checks failed"
+  : > "inst-$ABI.txt"; PASSED=0
+  for C in ${CLASSES//,/ }; do  # one class at a time, so one crash does not hide the others
+    adb logcat -c
+    adb shell am instrument -w -r -e class "$C" com.faceledger.online.test/androidx.test.runner.AndroidJUnitRunner > "inst-one.txt" 2>&1
+    cat inst-one.txt >> "inst-$ABI.txt"
+    R=$(grep -E "^OK \(|FAILURES|shortMsg" inst-one.txt | head -1)
+    echo "  ${C##*.}: ${R:-no result}"
+    grep -E "stack=" inst-one.txt | head -2 | cut -c1-400
+    if grep -q "shortMsg=Process crashed" inst-one.txt; then adb logcat -d -b crash | tail -25; fi
+    adb logcat -d -s FLTEST:I | grep FLTEST | cut -c1-1500
+    grep -qE "^OK \(" inst-one.txt && PASSED=$((PASSED + $(grep -oE "^OK \(([0-9]+)" inst-one.txt | grep -oE "[0-9]+")))
+  done
+  echo "OK ($PASSED tests)" >> "inst-$ABI.txt"
+  [ "$PASSED" -eq "$WANT" ] || fail "$ABI: phone checks failed ($PASSED of $WANT passed)"
   adb logcat -d | grep -E "FATAL EXCEPTION|UnsatisfiedLinkError|ClassNotFoundException|NoSuchMethodError" | grep -i faceledger | head -5
 done
 exit $FAILED
