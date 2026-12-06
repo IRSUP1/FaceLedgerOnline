@@ -64,12 +64,12 @@ async function main() {
     await p.waitForTimeout(300);
     const t1 = Date.now(); // (the tap on OK is what starts the clock below: taps take time of their own)
     for (const k of ['1', '2', '3', '4']) await p.click(`.pinpad [data-k="${k}"]`);
-    if (process.env.TRACE) await p.evaluate(() => { const o = window.fl.call; window.__tr = []; const T0 = performance.now(); window.__lt = []; new PerformanceObserver((l) => l.getEntries().forEach((e) => window.__lt.push([Math.round(e.startTime - T0), Math.round(e.duration)]))).observe({ entryTypes: ['longtask'] }); window.__skel = []; const mo = new MutationObserver(() => { const sk = [...document.querySelectorAll('#v-counter .home .skel')].map((e) => e.className); window.__skel.push([Math.round(performance.now() - T0), sk.join('|')]); }); mo.observe(document.body, { subtree: true, childList: true, attributes: true }); window.fl.call = function (n, a) { const t = performance.now(); const r = o.call(this, n, a); Promise.resolve(r).finally(() => window.__tr.push([n, Math.round(t - T0), Math.round(performance.now() - t)])); return r; }; });
+    if (process.env.TRACE) await p.evaluate(() => { const o = window.fl.call; window.__tr = []; const T0 = performance.now(); window.fl.call = function (n, a) { const t = performance.now(); const r = o.call(this, n, a); Promise.resolve(r).finally(() => window.__tr.push([n, Math.round(t - T0), Math.round(performance.now() - t)])); return r; }; });
     const t2 = Date.now();
     await p.click('.pinpad [data-k="ok"]');
     await p.waitForFunction(() => document.querySelector('#v-counter .home') && !document.querySelector('#v-counter .home .skel'), null, { timeout: 30000 });
     const tHome = Date.now() - t2;
-    if (process.env.TRACE && k === 2) console.log(JSON.stringify(await p.evaluate(() => window.__tr.sort((x, y) => x[1] - y[1])))); console.log('LT', JSON.stringify(await p.evaluate(() => window.__lt))); console.log('SK', JSON.stringify(await p.evaluate(() => window.__skel.filter((x, i, a) => !i || x[1] !== a[i - 1][1]))));
+    if (process.env.TRACE && k === 2) console.log(JSON.stringify(await p.evaluate(() => window.__tr.sort((x, y) => x[1] - y[1]))));
     runs.push({ tLock, fcp, tHome, read: read.slice() });
   }
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
@@ -82,6 +82,28 @@ async function main() {
     // (in this desktop browser the classic face engine is the PC's engine and starts after Home is shown; the
     // phone app uses its own engine and reads these only while some customer still has only old face codes)
     must(!big.some((f) => /product-net|ocr\//.test(f)), 'no product-model or OCR file is read at start');
+  }
+  if (split) {
+    console.log('\n▶ files read on first use');
+    const r = await p.evaluate(async () => {
+      const out = {};
+      const fm = await FLAssets.faceModels();
+      out.faceModels = Object.keys(fm).map((k) => `${k}:${fm[k].bin.byteLength}`).join(' ');
+      let t = performance.now(); out.ocrStart = await FLPackReader.start(); out.ocrMs = Math.round(performance.now() - t);
+      // English on the phone: ML Kit (stand-in here: the test browser has no ML Kit)
+      FL_ASSETS.ocr.eng = false;
+      const orig = window.fl.call;
+      window.fl.call = (n, a) => (n === 'device.readText' ? Promise.resolve({ lines: [{ text: 'Teer Soybean Oil', conf: 93, x: 100, y: 40, w: 300, h: 30 }] }) : orig(n, a));
+      const c = document.createElement('canvas'); c.width = 4800; c.height = 2400;
+      out.hasEng = FLAssets.has('ocr/eng');
+      let ls; try { ls = await FLPackReader.lines(c, 'eng'); } catch (e) { out.err = String(e.stack || e).slice(0, 400); ls = []; ls.all = []; }
+      window.fl.call = orig; FL_ASSETS.ocr.eng = true;
+      out.mlkit = ls.map((l) => `${l.text}@${l.x},${l.y},${l.w}x${l.h}:${l.src}`).join(';') + ' all=' + ls.all.length;
+      return out;
+    });
+    must(/face_recognition:6444032/.test(r.faceModels), 'classic face models read from files: ' + r.faceModels);
+    must(r.ocrStart === true, `Bangla OCR engine started from its files (${r.ocrMs} ms)`);
+    must(r.mlkit === 'Teer Soybean Oil@200,80,600x60:mlkit all=1', 'English goes to ML Kit when the app has no English model; lines come back in the picture\'s pixels: ' + r.mlkit);
   }
   must(!errs.length, 'no page errors ' + errs.slice(0, 3).join(' | '));
   fs.writeFileSync(path.join(OUT, `start-${label}.json`), JSON.stringify({ fcp: med('fcp'), lock: med('tLock'), home: med('tHome'), runs }, null, 1));

@@ -15,8 +15,8 @@ for ABI in arm64-v8a armeabi-v7a; do
   adb install -r app-debug-androidTest.apk || { fail "$ABI: test did not install"; continue; }
   adb shell dumpsys package com.faceledger.online.debug | grep -m1 primaryCpuAbi
   adb logcat -c
-  adb shell am instrument -w -r com.faceledger.online.debug.test/androidx.test.runner.AndroidJUnitRunner > "inst-$ABI.txt" 2>&1
-  tail -5 "inst-$ABI.txt"
+  adb shell am instrument -w -r -e class com.faceledger.app.FaceEngineTest com.faceledger.online.debug.test/androidx.test.runner.AndroidJUnitRunner > "inst-$ABI.txt" 2>&1
+  grep -E "stack=|Error|OK \(|FAILURES|Tests run" "inst-$ABI.txt" | head -12
   adb logcat -d -s FLTEST:I | grep FLTEST | tail -2
   grep -q "OK (1 test)" "inst-$ABI.txt" || fail "$ABI: face engine test failed (see inst-$ABI.txt)"
 
@@ -30,6 +30,8 @@ for ABI in arm64-v8a armeabi-v7a; do
   adb logcat -d > "logcat-$ABI.txt"
   if grep -E "FATAL EXCEPTION|UnsatisfiedLinkError|ClassNotFoundException|NoSuchMethodError|NoClassDefFoundError" "logcat-$ABI.txt" | grep -v "^--"; then fail "$ABI: the release app crashed or misses a class (see logcat-$ABI.txt)"; fi
   adb shell pidof com.faceledger.online > /dev/null || fail "$ABI: the release app is not running after start"
-  grep -iE "Capacitor.*(App started|Loading app)|chromium.*Console" "logcat-$ABI.txt" | head -5
+  grep -iE "Capacitor|chromium.*Console|FLFace" "logcat-$ABI.txt" | head -12
+  # what the page shows (the WebView's text, as Android's accessibility sees it)
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 && adb shell cat /sdcard/ui.xml | grep -oE 'text="[^"]+"' | head -20 | tr '\n' ' '; echo
 done
 exit $FAILED
