@@ -47,14 +47,15 @@ for y in range(h):
             line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
     rows.append(line); prev = line
 near = lambda px, c: all(abs(px[k] - c[k]) < 40 for k in range(3))
-navy = amber = 0
+navy = amber = black = total = 0
 for y in range(0, h, 2):
     r = rows[y]
     for x in range(0, w, 2):
         px = r[x * bpp:x * bpp + 3]
-        navy += near(px, (30, 58, 95)); amber += near(px, (245, 165, 36))
-print(f"first screen {w}x{h}: navy pixels {navy}, amber pixels {amber}")
-sys.exit(0 if navy > 200 and amber > 200 else 1)
+        navy += near(px, (30, 58, 95)); amber += near(px, (245, 165, 36)); black += all(v < 12 for v in px); total += 1
+print(f"first screen {w}x{h}: navy pixels {navy}, amber pixels {amber}, black {round(100 * black / max(1, total))}%")
+# a new install opens on "ভাষা বেছে নিন" (light page, amber choice and button); never a black screen
+sys.exit(0 if amber > 200 and black < 0.2 * total else 1)
 PY
   adb shell am force-stop com.faceledger.online
   # 2. the face engine (same codes as b042's engine) and the native features through the page (R8 build)
