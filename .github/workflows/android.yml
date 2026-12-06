@@ -151,9 +151,9 @@ jobs:
       - name: Build the phone-check files
         run: |
           cd mobile/android
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -q
+          ./gradlew :app:assembleReleaseAndroidTest --no-daemon -q
           mkdir -p "$GITHUB_WORKSPACE/phonecheck"
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$GITHUB_WORKSPACE/phonecheck/"
+          cp app/build/outputs/apk/androidTest/release/app-release-androidTest.apk "$GITHUB_WORKSPACE/phonecheck/test.apk"
           cp "$GITHUB_WORKSPACE/$APK_NAME" "$GITHUB_WORKSPACE/phonecheck/release.apk"
 
       - uses: actions/upload-artifact@v4

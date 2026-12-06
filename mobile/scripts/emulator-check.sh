@@ -2,37 +2,27 @@
 # Runs on an Android emulator that can run ARM apps (CI): for 64-bit (arm64-v8a) and 32-bit (armeabi-v7a)
 #  1. the face engine test (FaceEngineTest) inside the app: same faces and codes as OpenCV 4.10;
 #  2. the signed release APK (R8-shrunk) starts and shows its first screen, with no crash.
-# Files expected here: app-debug.apk, app-debug-androidTest.apk, release.apk
+# Files expected here: release.apk (the shipped APK) and test.apk (its phone checks, same key)
 set -uo pipefail
 fail() { echo "::error::$*"; FAILED=1; }
 FAILED=0
 adb wait-for-device
 echo "emulator ABIs: $(adb shell getprop ro.product.cpu.abilist | tr -d '\r')"
+echo "WebView: $(adb shell dumpsys package com.google.android.webview | grep -m1 versionName | tr -d '\r')"
 for ABI in arm64-v8a armeabi-v7a; do
   echo "=== $ABI ==="
-  adb uninstall com.faceledger.online.debug > /dev/null 2>&1; adb uninstall com.faceledger.online.debug.test > /dev/null 2>&1
-  adb install -r --abi "$ABI" app-debug.apk || { fail "$ABI: debug app did not install"; continue; }
-  adb install -r app-debug-androidTest.apk || { fail "$ABI: test did not install"; continue; }
-  adb shell dumpsys package com.faceledger.online.debug | grep -m1 primaryCpuAbi
-  adb logcat -c
-  adb shell am instrument -w -r -e class com.faceledger.app.FaceEngineTest com.faceledger.online.debug.test/androidx.test.runner.AndroidJUnitRunner > "inst-$ABI.txt" 2>&1
-  grep -E "stack=|Error|OK \(|FAILURES|Tests run" "inst-$ABI.txt" | head -12
-  adb logcat -d -s FLTEST:I | grep FLTEST | tail -3
-  grep -qE "^OK \(2 tests\)" "inst-$ABI.txt" || fail "$ABI: face engine test failed (see inst-$ABI.txt)"
-
-  adb uninstall com.faceledger.online > /dev/null 2>&1
-  adb install -r --abi "$ABI" release.apk || { fail "$ABI: release APK did not install"; continue; }
+  adb uninstall com.faceledger.online.test > /dev/null 2>&1; adb uninstall com.faceledger.online > /dev/null 2>&1
+  adb install -r --abi "$ABI" release.apk || { fail "$ABI: the release APK did not install"; continue; }
+  adb install -r --abi "$ABI" test.apk || { fail "$ABI: the test APK did not install"; continue; }
   adb shell dumpsys package com.faceledger.online | grep -m1 primaryCpuAbi
+  # 1. a plain start: the first screen is drawn, nothing crashes
   adb logcat -c
   adb shell am start -W -n com.faceledger.online/com.faceledger.app.MainActivity | grep -E "TotalTime|Status"
   sleep 30
   adb exec-out screencap -p > "start-$ABI.png"
   adb logcat -d > "logcat-$ABI.txt"
-  if grep -E "FATAL EXCEPTION|UnsatisfiedLinkError|ClassNotFoundException|NoSuchMethodError|NoClassDefFoundError" "logcat-$ABI.txt" | grep -v "^--"; then fail "$ABI: the release app crashed or misses a class (see logcat-$ABI.txt)"; fi
+  if grep -E "FATAL EXCEPTION|UnsatisfiedLinkError|ClassNotFoundException|NoSuchMethodError|NoClassDefFoundError" "logcat-$ABI.txt" | grep -v "^--"; then fail "$ABI: the release app crashed or misses a class"; fi
   adb shell pidof com.faceledger.online > /dev/null || fail "$ABI: the release app is not running after start"
-  grep -iE "Capacitor|chromium.*Console|FLFace" "logcat-$ABI.txt" | head -12
-  # did the page draw? The first screen has FaceLedger's navy (#1E3A5F) and amber (#F5A524); a page
-  # that failed to load leaves only the plain background
   python3 - "start-$ABI.png" <<'PY' || fail "$ABI: the release app's first screen is empty"
 import sys, zlib, struct
 d = open(sys.argv[1], 'rb').read(); assert d[:8] == b'\x89PNG\r\n\x1a\n'
@@ -61,5 +51,13 @@ for y in range(0, h, 2):
 print(f"first screen {w}x{h}: navy pixels {navy}, amber pixels {amber}")
 sys.exit(0 if navy > 200 and amber > 200 else 1)
 PY
+  adb shell am force-stop com.faceledger.online
+  # 2. the face engine (same codes as b042's engine) and the native features through the page (R8 build)
+  adb logcat -c
+  adb shell am instrument -w -r -e class com.faceledger.app.FaceEngineTest,com.faceledger.app.AppSmokeTest com.faceledger.online.test/androidx.test.runner.AndroidJUnitRunner > "inst-$ABI.txt" 2>&1
+  grep -E "stack=|OK \(|FAILURES|Tests run" "inst-$ABI.txt" | head -12
+  adb logcat -d -s FLTEST:I | grep FLTEST | cut -c1-1500
+  grep -qE "^OK \(3 tests\)" "inst-$ABI.txt" || fail "$ABI: phone checks failed"
+  adb logcat -d | grep -E "FATAL EXCEPTION|UnsatisfiedLinkError|ClassNotFoundException|NoSuchMethodError" | head -5
 done
 exit $FAILED

@@ -1,0 +1,82 @@
+package com.faceledger.app;
+
+import static org.junit.Assert.assertTrue;
+
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.Base64;
+import android.util.Log;
+import android.webkit.WebView;
+
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import org.json.JSONObject;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.io.ByteArrayOutputStream;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * The shipped app (R8-shrunk release build) opened for real: the page loads, and native features are
+ * called the way the page calls them (through the app's bridge): the face engine on a photo, ML Kit
+ * reading English, the page's files (face models, Bangla OCR), Drive and the night summary.
+ */
+@RunWith(AndroidJUnit4.class)
+public class AppSmokeTest {
+    private static String js(WebView w, String code) throws Exception {
+        AtomicReference<String> out = new AtomicReference<>();
+        CountDownLatch done = new CountDownLatch(1);
+        w.post(() -> w.evaluateJavascript(code, (v) -> { out.set(v); done.countDown(); }));
+        done.await(20, TimeUnit.SECONDS);
+        return out.get();
+    }
+
+    @Test
+    public void nativeFeaturesFromThePage() throws Exception {
+        android.content.Context test = InstrumentationRegistry.getInstrumentation().getContext();
+        Bitmap face = BitmapFactory.decodeStream(test.getAssets().open("faceref/messi.png"));
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        face.compress(Bitmap.CompressFormat.JPEG, 92, bo);
+        String faceJpeg = Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP);
+        try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+            AtomicReference<WebView> wv = new AtomicReference<>();
+            sc.onActivity(a -> wv.set(a.getBridge().getWebView()));
+            WebView w = wv.get();
+            String ready = "false";
+            for (int i = 0; i < 90 && !"true".equals(ready); i++) { Thread.sleep(1000); ready = js(w, "!!(window.fl && window.FLAssets && window.FLPackReader && document.querySelector('#root .card, #obNew, .pinpad'))"); }
+            Log.i("FLTEST", "SMOKE page ready: " + ready + " · WebView " + js(w, "navigator.userAgent.match(/Chrome\\/[\\d.]+/)[0]"));
+            assertTrue("the page loads", "true".equals(ready));
+            String code = "window.__smoke=null;(async()=>{const r={};const t=async(k,f)=>{const t0=performance.now();try{r[k]=await f();}catch(e){r[k]='ERROR '+(e&&e.message||e);}r[k+'Ms']=Math.round(performance.now()-t0);};"
+                + "await t('engine',async()=>{let s;for(let i=0;i<120;i++){s=await fl.faceNative('faceEngine',{});if(s&&(s.ready||s.error))break;await new Promise(z=>setTimeout(z,500));}return s&&s.ready?'ready':JSON.stringify(s);});"
+                + "await t('faces',async()=>{const x=await fl.faceNative('faces',{jpeg:'" + faceJpeg + "',width:640,score:0.6,features:true});return (x.faces||[]).map(f=>Math.round(f.w)+'px code '+(f.d||[]).length).join(',');});"
+                + "await t('mlkit',async()=>{const c=document.createElement('canvas');c.width=900;c.height=300;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,900,300);g.fillStyle='#000';g.font='bold 80px sans-serif';g.fillText('TEER OIL 1L',60,180);const x=await fl.call('device.readText',{jpeg:c.toDataURL('image/jpeg',0.92)});return (x.lines||[]).map(l=>l.text).join('|');});"
+                + "await t('english',async()=>{const c=document.createElement('canvas');c.width=900;c.height=300;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,900,300);g.fillStyle='#000';g.font='bold 80px sans-serif';g.fillText('ACI SALT 1kg',60,180);const l=await FLPackReader.lines(c,'eng');return l.map(x=>x.text+':'+x.src).join('|');});"
+                + "await t('faceModels',async()=>Object.keys(await FLAssets.faceModels()).join(','));"
+                + "await t('product',async()=>{await FLProductEye.start();return FLProductEye.backend;});"
+                + "await t('bangla',async()=>FLPackReader.available()?String(await FLPackReader.start()):'no WebAssembly SIMD in this WebView');"
+                + "await t('drive',async()=>JSON.stringify(await fl.call('drive.status')));"
+                + "await t('summary',async()=>String(await fl.call('device.scheduleSummary',{on:false})));"
+                + "await t('device',async()=>JSON.stringify(Object.keys(await fl.call('device.status')||{})));"
+                + "window.__smoke=JSON.stringify(r);})();";
+            js(w, code);
+            String res = "null";
+            for (int i = 0; i < 240 && "null".equals(res); i++) { Thread.sleep(1000); res = js(w, "window.__smoke"); }
+            String obj = new JSONObject("{\"v\":" + res + "}").getString("v");
+            Log.i("FLTEST", "SMOKE " + obj);
+            JSONObject r = new JSONObject(obj);
+            assertTrue("face engine ready: " + r.opt("engine"), "ready".equals(r.optString("engine")));
+            assertTrue("a face with a 128-number code: " + r.opt("faces"), r.optString("faces").contains("code 128"));
+            assertTrue("ML Kit reads English: " + r.opt("mlkit"), r.optString("mlkit").toUpperCase().contains("TEER"));
+            assertTrue("English from the pack reader goes to ML Kit: " + r.opt("english"), r.optString("english").contains("mlkit"));
+            assertTrue("classic face models read from the app's files: " + r.opt("faceModels"), r.optString("faceModels").contains("face_recognition"));
+            assertTrue("drive status answers: " + r.opt("drive"), r.optString("drive").startsWith("{"));
+            assertTrue("night summary can be scheduled: " + r.opt("summary"), "true".equals(r.optString("summary")));
+            assertTrue("Bangla OCR starts (or this WebView has no SIMD): " + r.opt("bangla"), !r.optString("bangla").startsWith("ERROR") && !"false".equals(r.optString("bangla")));
+        }
+    }
+}
