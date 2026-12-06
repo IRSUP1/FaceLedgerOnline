@@ -4019,7 +4019,7 @@
         };
         const startCam = async () => {
           if (cam) return;
-          camOn = true;
+          camOn = true; $$(".tip1", f).forEach((x) => x.remove()); // (the camera needs the room; the tip comes back next time)
           const nb = $('#nwBox'); if (!(nb && nb.dataset.code)) newOpen = false; // a new barcode's box (maybe just filled by a scan) stays
           const c0 = cam = { stop: false, last: null, feats: [], look: null, unsure: null, timer: null, stream: null };
           if (document.activeElement === scan) scan.blur();

@@ -235,7 +235,7 @@ async function main() {
   must((await text('.ob-helprow')).trim() === 'Forgot your password later? Call 01344-472497' && await p.getAttribute('.ob-helprow', 'href') === SUPPORT, 'bottom help row, opens the dialer');
   await fits(p, 'step 2 (English)'); await shot(p, 'online-10-step2-en');
   await lang(p, 'bn');
-  must((await text('#obCreate')) === 'দোকান খুলুন' && (await text('#obNum')) === '01811-223344', 'Bangla step 2: দোকান খুলুন; the number stays in English digits');
+  must((await text('#obCreate')) === 'দোকান খুলুন' && (await text('#obNum')) === '০১৮১১-২২৩৩৪৪', 'Bangla step 2: দোকান খুলুন; the number shown in Bangla digits (typed and sent in 0-9)');
   await fits(p, 'step 2 (Bangla)');
   await dark(p, true); await fits(p, 'step 2 (Bangla, dark)'); await shot(p, 'online-11-step2-bn-dark'); await dark(p, false);
   await lang(p, 'en');
@@ -376,7 +376,7 @@ async function main() {
 
   // Karim Store (basic plan) on its own phone, for the plan / expiry checks
   A = await profile(); p = A.p;
-  await p.waitForSelector('#obLogin', { timeout: 60000 });
+  await p.waitForSelector('#obLogin, .lang-card', { timeout: 60000 }); if (await p.$('.lang-card')) { await p.click('#langGo'); await p.waitForSelector('#obLogin', { timeout: 20000 }); } // (a new phone: the language screen first)
   await lang(p, 'en');
   await p.click('#obLogin');
   await tryLogin('+880 1711-000001', 'start-1234');
@@ -487,7 +487,7 @@ async function main() {
   step('first login on another device: PIN only (owner name from the server), then restore the backup');
   const C = await profile();
   const q0 = C.p;
-  await q0.waitForSelector('#obLogin', { timeout: 60000 });
+  await q0.waitForSelector('#obLogin, .lang-card', { timeout: 60000 }); if (await q0.$('.lang-card')) { await q0.click('#langGo'); await q0.waitForSelector('#obLogin', { timeout: 20000 }); } // (a new phone: the language screen first)
   await lang(q0, 'en');
   await q0.click('#obLogin');
   await q0.fill('#actForm input[name=phone]', '01711000001'); await q0.fill('#actForm input[name=password]', 'newpw123'); await q0.click('#obGo');
@@ -512,7 +512,7 @@ async function main() {
   step('a backup from another shop cannot be restored (one shop never sees another shop\'s data)');
   const X = await profile();
   const qx = X.p;
-  await qx.waitForSelector('#obLogin', { timeout: 60000 });
+  await qx.waitForSelector('#obLogin, .lang-card', { timeout: 60000 }); if (await qx.$('.lang-card')) { await qx.click('#langGo'); await qx.waitForSelector('#obLogin', { timeout: 20000 }); } // (a new phone: the language screen first)
   await lang(qx, 'en');
   await qx.click('#obNew');
   await qx.fill('#suForm input[name=shop]', 'Other Shop'); await qx.fill('#suForm input[name=owner]', 'Other'); await qx.fill('#suForm input[name=phone]', '01911000050');
@@ -541,7 +541,7 @@ async function main() {
   step('and the same shop\'s own backup still restores');
   const Y = await profile();
   const qy = Y.p;
-  await qy.waitForSelector('#obLogin', { timeout: 60000 });
+  await qy.waitForSelector('#obLogin, .lang-card', { timeout: 60000 }); if (await qy.$('.lang-card')) { await qy.click('#langGo'); await qy.waitForSelector('#obLogin', { timeout: 20000 }); } // (a new phone: the language screen first)
   await lang(qy, 'en');
   await qy.click('#obLogin');
   await qy.fill('#actForm input[name=phone]', '01711000001'); await qy.fill('#actForm input[name=password]', 'newpw123'); await qy.click('#obGo');

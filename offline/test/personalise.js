@@ -31,6 +31,7 @@ function personalise(templatePath, outPath, { trialDays = 0, plan = 'pro' } = {}
   // shop's number and password, on the PIN screen add the two boxes (shop, name) the older tests
   // fill in, and answer "Not now" to the fingerprint offer.
   const auto = `<script>/* TEST ONLY */setInterval(function(){
+    var lg=document.querySelector('#langGo'); if(lg&&!lg.dataset.auto){lg.dataset.auto='1';lg.click();return;}
     var w=document.querySelector('#obLogin'); if(w&&!w.dataset.auto){w.dataset.auto='1';w.click();return;}
     var f=document.querySelector('#actForm'); if(f&&!f.dataset.auto&&f.phone){f.dataset.auto='1';f.phone.value=${JSON.stringify(info.phone)};f.password.value=${JSON.stringify(info.password)};document.querySelector('#obGo').click();return;}
     var s=document.querySelector('#setupForm'); if(s&&!s.dataset.auto){s.dataset.auto='1';['shop','name'].forEach(function(n){if(!s[n]){var i=document.createElement('input');i.name=n;i.style.cssText='width:40px;height:20px;font-size:10px';s.insertBefore(i,s.firstChild);}});s.classList.add('primary-compat');var b=s.querySelector('button');b.classList.add('primary');}

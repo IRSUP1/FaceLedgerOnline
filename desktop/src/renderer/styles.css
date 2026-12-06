@@ -3016,7 +3016,7 @@ html[data-theme="dark"]{
 [data-theme="dark"] .muted,[data-theme="dark"] small,[data-theme="dark"] .sub,[data-theme="dark"] .hint{color:var(--muted);font-weight:500}
 /* every card: outline + fill */
 [data-theme="dark"] .panel,[data-theme="dark"] .card,[data-theme="dark"] .stat,[data-theme="dark"] .tile,[data-theme="dark"] .ttile,[data-theme="dark"] .hv-day,
-[data-theme="dark"] .home-card,[data-theme="dark"] .rc,[data-theme="dark"] .kq,[data-theme="dark"] .acc-box,[data-theme="dark"] .fm-box,[data-theme="dark"] .look-sec .lseg button,
+[data-theme="dark"] .home-card,[data-theme="dark"] .rc,[data-theme="dark"] .kq,[data-theme="dark"] .acc-box,[data-theme="dark"] .fm-box,
 [data-theme="dark"] .lang-card,[data-theme="dark"] .ob-choice.secondary,[data-theme="dark"] .menu-list,[data-theme="dark"] dialog#dlg{background:var(--panel);border:1px solid var(--card-line);box-shadow:none}
 [data-theme="dark"] .panel.detail,[data-theme="dark"] .panel.sbody,[data-theme="dark"] .panel.snav{border:1px solid var(--card-line)}
 /* the top bar */
@@ -3108,3 +3108,8 @@ html[lang="bn"] :is(.qp-nm,.ci-nm,.row .n>div:first-child,#custList .crow .n .cn
 html[lang="bn"] :is(button,.chip,.hchip,.tag,.htag,.pill,th,td,label,.nl){line-height:1.5}
 html[lang="bn"] .nav button .nl{line-height:18px}
 [data-theme="dark"] .home-tip .ht-t{background:transparent;border:none;color:#F4F7FB}
+/* Language & look: the choice is clear in both themes; icons above the words so long Bangla fits */
+.lseg button:has(svg){flex-direction:column;gap:4px;min-height:64px;padding:8px 4px}
+.lseg button.on{border-color:var(--navy);background:var(--navy-tint);color:var(--navy-text);font-weight:700;box-shadow:inset 0 0 0 1px var(--navy)}
+[data-theme="dark"] .lseg button{background:#111A27;border:1.5px solid #3A4C66;color:#F4F7FB}
+[data-theme="dark"] .lseg button.on{background:#335C8F;border-color:#A9C8F5;color:#F4F7FB;box-shadow:none}
