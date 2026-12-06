@@ -23,7 +23,9 @@ for ABI in arm64-v8a armeabi-v7a; do
   sleep 30
   adb exec-out screencap -p > "start-$ABI.png"
   adb logcat -d > "logcat-$ABI.txt"
-  if grep -E "FATAL EXCEPTION|UnsatisfiedLinkError|ClassNotFoundException|NoSuchMethodError|NoClassDefFoundError" "logcat-$ABI.txt" | grep -v "^--"; then fail "$ABI: the release app crashed or misses a class"; fi
+  # (only our app's lines: the emulator's own apps log warnings of their own)
+  PID=$(adb shell pidof com.faceledger.online | tr -d '\r')
+  if grep -E "FATAL EXCEPTION|Process: com\.faceledger|UnsatisfiedLinkError|ClassNotFoundException|NoSuchMethodError|NoClassDefFoundError" "logcat-$ABI.txt" | grep -E "com\.faceledger|faceledger|^.{19} +${PID:-NOPID} " ; then fail "$ABI: the release app crashed or misses a class"; fi
   adb shell pidof com.faceledger.online > /dev/null || fail "$ABI: the release app is not running after start"
   python3 - "start-$ABI.png" <<'PY' || fail "$ABI: the release app's first screen is empty"
 import sys, zlib, struct
@@ -60,6 +62,6 @@ PY
   grep -E "stack=|OK \(|FAILURES|Tests run" "inst-$ABI.txt" | head -12
   adb logcat -d -s FLTEST:I | grep FLTEST | cut -c1-1500
   grep -qE "^OK \(3 tests\)" "inst-$ABI.txt" || fail "$ABI: phone checks failed"
-  adb logcat -d | grep -E "FATAL EXCEPTION|UnsatisfiedLinkError|ClassNotFoundException|NoSuchMethodError" | head -5
+  adb logcat -d | grep -E "FATAL EXCEPTION|UnsatisfiedLinkError|ClassNotFoundException|NoSuchMethodError" | grep -i faceledger | head -5
 done
 exit $FAILED

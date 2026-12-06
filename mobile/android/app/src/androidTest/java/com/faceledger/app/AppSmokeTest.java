@@ -50,6 +50,7 @@ public class AppSmokeTest {
             String ready = "false";
             for (int i = 0; i < 90 && !"true".equals(ready); i++) { Thread.sleep(1000); ready = js(w, "!!(window.fl && window.FLAssets && window.FLPackReader && document.querySelector('#obNew, #obLogin, .pinpad, #setupForm'))"); }
             Log.i("FLTEST", "SMOKE page ready: " + ready + " · WebView " + js(w, "navigator.userAgent.match(/Chrome\\/[\\d.]+/)[0]"));
+            Log.i("FLTEST", "SMOKE page errors: " + js(w, "JSON.stringify(window.__flErrors||null)"));
             assertTrue("the page loads", "true".equals(ready));
             String code = "window.__smoke=null;(async()=>{const r={};const t=async(k,f)=>{const t0=performance.now();try{r[k]=await f();}catch(e){r[k]='ERROR '+(e&&e.message||e);}r[k+'Ms']=Math.round(performance.now()-t0);};"
                 + "await t('engine',async()=>{let s;for(let i=0;i<120;i++){s=await fl.faceNative('faceEngine',{});if(s&&(s.ready||s.error))break;await new Promise(z=>setTimeout(z,500));}return s&&s.ready?'ready':JSON.stringify(s);});"

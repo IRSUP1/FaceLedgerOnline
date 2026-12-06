@@ -129,6 +129,10 @@ async function main() {
     '<dialog id="dlg"><form id="dlgForm" method="dialog"></form></dialog>',
     '<datalist id="productList"></datalist>',
     `<script>window.FL_VERSION = ${JSON.stringify(pkg.version)};window.FL_ASSETS = ${JSON.stringify(manifest)};</script>`,
+    // the page's start-up errors are kept (Settings > About shows nothing of this; the phone checks read it)
+    script('window.__flErrors=[];addEventListener("error",function(e){if(window.__flErrors.length<20)window.__flErrors.push(String(e.message)+" @"+String(e.filename||"").slice(-24)+":"+e.lineno+":"+e.colno)});addEventListener("unhandledrejection",function(e){if(window.__flErrors.length<20)window.__flErrors.push("promise: "+String(e.reason&&e.reason.message||e.reason))});'),
+    // phones whose web view is older than Chrome 92 (not updated from Play): the one newer call the app needs at start
+    script('if(window.crypto&&!crypto.randomUUID){crypto.randomUUID=function(){var b=crypto.getRandomValues(new Uint8Array(16));b[6]=b[6]&15|64;b[8]=b[8]&63|128;var h=Array.prototype.map.call(b,function(x){return(x+256).toString(16).slice(1)}).join("");return h.slice(0,8)+"-"+h.slice(8,12)+"-"+h.slice(12,16)+"-"+h.slice(16,20)+"-"+h.slice(20)}}'),
     // the asset reader first, and the database engine's file starts loading at once (needed to open the books)
     script(await minify(read(path.join(DESK, 'renderer', 'assets.js')))),
     script('FLAssets.bytes("wasm/sql-wasm.wasm").catch(function(){});'),
