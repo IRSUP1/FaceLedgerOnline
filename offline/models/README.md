@@ -1,7 +1,8 @@
 # product-net.bin
 
-The picture network of the product camera (tells packaged goods apart without a barcode). It travels
-inside the app file and runs on the phone; see `docs/PRODUCT-CAMERA.md`.
+The picture network of the product camera (tells packaged goods apart without a barcode). It ships as a
+file of the app (`assets/models/product-net.bin`, read the first time the product camera is used) and
+runs on the phone; see `docs/PRODUCT-CAMERA.md`.
 
 - **Network:** ViT-Tiny/16, 224 px, ImageNet-21k weights (`vit_tiny_patch16_224.augreg_in21k`, from the
   "How to train your ViT?" checkpoints by Google Research, as published in `timm` and the ONNX model zoo).

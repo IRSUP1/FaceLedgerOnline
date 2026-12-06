@@ -9,7 +9,9 @@ FAILED=0
 adb wait-for-device
 echo "emulator ABIs: $(adb shell getprop ro.product.cpu.abilist | tr -d '\r')"
 echo "WebView: $(adb shell dumpsys package com.google.android.webview | grep -m1 versionName | tr -d '\r')"
+ABIS_HERE=$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')
 for ABI in arm64-v8a armeabi-v7a; do
+  case ",$ABIS_HERE," in *",$ABI,"*) ;; *) echo "=== $ABI: this emulator cannot run it ==="; continue;; esac
   echo "=== $ABI ==="
   adb uninstall com.faceledger.online.test > /dev/null 2>&1; adb uninstall com.faceledger.online > /dev/null 2>&1
   adb install -r --abi "$ABI" release.apk || { fail "$ABI: the release APK did not install"; continue; }

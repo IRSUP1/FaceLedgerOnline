@@ -189,6 +189,10 @@ jobs:
   arm-phones:
     needs: apk
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 34]   # Android 11 and 14 images (14: a recent WebView, like phones that update it from Play)
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -201,7 +205,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 30
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           ram-size: 3072M
@@ -210,7 +214,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: phonecheck-results
+          name: phonecheck-results-${{ matrix.api }}
           path: |
             phonecheck/*.txt
             phonecheck/*.png
