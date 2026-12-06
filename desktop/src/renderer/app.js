@@ -749,6 +749,7 @@
         <div class="view hidden" id="v-customers"></div>
         <div class="view hidden" id="v-reports"></div>
         <div class="view hidden" id="v-settings"></div>
+        <div class="view hidden" id="v-history"></div>
       </div>
     </div><div id="lockLayer"></div>`;
     if ($('#syncPill')) $('#syncPill').onclick = () => { S.settingsTab = 'about'; S.settingsOpen = true; setTab('settings'); };
@@ -825,10 +826,12 @@
     if (tab === 'reports' && !can('reports.view')) tab = 'counter';
     S.tab = tab;
     document.documentElement.dataset.tab = tab; // CSS keys Home-only pieces (the setup banner) on this
-    for (const v of ['counter', 'khata', 'customers', 'reports', 'settings']) $('#v-' + v).classList.toggle('hidden', v !== tab);
+    for (const v of ['counter', 'khata', 'customers', 'reports', 'settings', 'history']) $('#v-' + v).classList.toggle('hidden', v !== tab);
     $$('#nav [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
-    setCrumb(t({ counter: 'nav_home', khata: 'nav_khata', customers: 'nav_customers', reports: 'nav_reports', settings: 'nav_more' }[tab]));
+    setCrumb(t({ counter: 'nav_home', khata: 'nav_khata', customers: 'nav_customers', reports: 'nav_reports', settings: 'nav_more', history: 'hs_title' }[tab]));
+    if (tab !== 'customers') S.custBackHist = false;
     try {
+      if (tab === 'history') renderHistory();
       if (tab === 'reports') renderReports();
       if (tab === 'settings') renderSettings();
       if (tab === 'khata') renderKhata();
@@ -852,7 +855,9 @@
     const menuOpen = $('.menu.open');
     if ($('#dlg') && $('#dlg').open) closeDialog();
     else if (menuOpen) menuOpen.classList.remove('open');
+    else if (S.tab === 'customers' && S.custOpen && S.custBackHist) setTab('history');
     else if (S.tab === 'customers' && S.custOpen) { S.custOpen = false; renderDetail(); renderCustomerList(); }
+    else if (S.tab === 'history') histBack();
     else if (S.tab === 'settings' && S.settingsOpen && matchMedia('(orientation: portrait)').matches) { S.settingsOpen = false; renderSettings(); }
     else if (S.tab !== 'counter') setTab('counter');
     backGuard();
@@ -1949,6 +1954,7 @@
       if (tb.has('products') || tb.has('stock_moves')) { jobs.push(reloadProducts()); refreshReorderBadge(); } // the More badge follows the stock
       if (['suppliers', 'purchases'].some((x) => tb.has(x)) && S.tab === 'settings' && S.settingsTab === 'suppliers') jobs.push(Promise.resolve().then(renderSettings));
       if (tb.has('settings')) jobs.push(reloadSettings());
+      if (S.tab === 'history' && ['entries', 'customers'].some((x) => tb.has(x))) jobs.push(loadHistory(true));
       await Promise.all(jobs);
       if (S.current && ['customers', 'entries', 'visits', 'sms'].some((x) => tb.has(x))) await reloadDetail();
       if (tb.has('staff') && S.tab === 'settings' && S.settingsTab === 'staff') renderSettings();
@@ -2425,10 +2431,7 @@
     } catch (e) { el.innerHTML = `<div class="empty">— <button type="button" class="linkish" data-txretry>${t('try_again')}</button></div>`; const b = el.querySelector('[data-txretry]'); if (b) b.onclick = () => { todayFails = 0; updateTodayStrip(); }; }
   }
   // "See all" / all recent entries
-  async function entriesDialog() {
-    openDialog({ wide: true, html: `<h2>${t('todays_entries')}</h2><div class="tx-list" id="allTx"><div class="empty">…</div></div><div class="dlg-foot"><button type="button" data-close>${t('close')}</button></div>`,
-      onOpen() { renderTodayTx($('#allTx')); } });
-  }
+  function entriesDialog() { openHistory({ range: 'today' }); } // (there is one list of entries: History)
   // Home "Receive baki": pick a customer who owes, then the usual payment flow
   async function receiveBakiDialog() {
     const owing = (S.customers || []).filter((c) => c.due > 0).sort((a, b) => b.due - a.due);
@@ -2585,6 +2588,7 @@
       // phones: Home shows only the setup card (or nothing) — a customer's full profile lives on its own page
       el.innerHTML = PHONE && el.id === 'detail-counter' ? phoneHomeDetail() : detailHtml(); loadProdPhotos(el);
     }
+    if (S.current && S.detail && S.custView !== 'report') loadKhataTable();
     const cur = !!(S.current && S.detail);
     const g1 = $('#v-counter .counter-grid'); if (g1) g1.classList.toggle('has-cur', cur && !PHONE);
     const g2 = $('#v-customers .split'); if (g2) g2.classList.toggle('has-cur', cur && (!PHONE || !!S.custOpen));
@@ -2671,12 +2675,12 @@
       ${due > 0 && (d.seenSince || c.reminded_at) ? `<div class="seen-line ${isAvoiding(due, d.passedSince) ? 'avoid' : ''}">${isAvoiding(due, d.passedSince) ? `<b>${t('avoiding')}</b> · ` : ''}${seenLine(d.seenSince, d.lastPaid, d.passedSince)}${c.reminded_at ? `${d.seenSince ? ' · ' : ''}${remindedLine(c.reminded_at)}` : ''}</div>` : ''}
       ${c.no_answer_at && due > 0 && sameDay(c.no_answer_at, Date.now()) ? `<div class="dtags"><span class="dtag noans">${li(P_MISSED, 14)}${t('called_no_answer')}</span></div>` : ''}
       ${d.promise ? `<div class="promise-line ${d.promise.status}">${d.promise.status === 'missed' ? `<b>${t('promise_missed')}</b> · ` : ''}${t('promise_text', { amount: d.promise.amount ? amt(d.promise.amount) : t('promise_some'), date: fmtDay(d.promise.at) })}${d.promise.paid > 0 ? ' · ' + t('promise_paid_so_far', { amount: amt(d.promise.paid) }) : ''}${d.promise.note ? ` · <i>${esc(d.promise.note)}</i>` : ''}${can('payment.create') ? ` <button class="x" data-act="unpromise" title="${t('promise_clear')}">✕</button>` : ''}</div>` : ''}
-      <div class="due-box ${due > 0 ? 'owes' : 'clear'} ${S.flash ? 'flash' : ''}" ${amountsHidden() ? `data-act="revealDue" title="${t('tap_to_show')}" style="cursor:pointer"` : ''}><span>${due > 0 ? t('amount_due') : due < 0 ? t('advance') : t('no_dues')}</span><strong>${fmtDue(Math.abs(due), S.revealDetail)}</strong></div>
+      <div class="due-box navy ${due > 0 ? 'owes' : 'clear'} ${S.flash ? 'flash' : ''}"><div class="db-l" ${amountsHidden() ? `data-act="revealDue" title="${t('tap_to_show')}" style="cursor:pointer"` : ''}><span>${due > 0 ? t('hs_owes_now') : due < 0 ? t('advance') : t('no_dues')}</span><strong>${fmtDue(Math.abs(due), S.revealDetail)}</strong></div>${can('payment.create') ? `<button type="button" class="db-recv" data-act="pay">${t('receive')}</button>` : ''}</div>
       ${(() => { const own = Number(c.credit_limit) || 0, lim = limitOf({ credit_limit: own }), over = lim > 0 && due > lim;
         return `<div class="lim-line${over ? ' over' : ''}"><span>${t('baki_limit')}: <b>${lim > 0 ? fmt(lim) : t('no_limit')}</b>${!own && lim > 0 ? ` <small class="muted">(${t('shop_default')})</small>` : ''}${over ? ` · <span class="dtag overlim">${t('over_limit_tag')}</span>` : ''}</span>${can('customer.edit') ? `<button type="button" class="linkish" data-act="limit">${t(own ? 'edit' : 'set_limit')}</button>` : ''}</div>`; })()}
       <div class="actions">
         ${can('sale.create') ? `<button class="primary big" data-act="sale" ${ro ? 'disabled' : ''}>${t('new_sale')}<kbd>S</kbd></button>` : ''}
-        ${can('payment.create') ? `<button class="big" data-act="pay">${t(PHONE ? 'receive' : 'receive_payment')}<kbd>P</kbd></button>` : ''}
+        ${can('payment.create') && !PHONE ? `<button class="big" data-act="pay">${t('receive_payment')}<kbd>P</kbd></button>` : ''}
         ${can('payment.create') && due < 0 ? `<button data-act="changeback" class="primary">${t('change_give_back')}</button>` : ''}
         <div class="tiles">${can('payment.create') && due > 0 ? `<button data-act="promise">${t(d.promise ? 'promise_change' : 'act_promise')}</button>` : ''}
         ${can('sms.send') && due > 0 ? `<button data-act="sms" ${ro && !OFFLINE ? 'disabled' : ''}>${OFFLINE ? t('act_remind') : t('sms_reminder')}<kbd>R</kbd></button>` : ''}
@@ -2688,7 +2692,7 @@
       <div class="seg" role="tablist"><button data-act="view" data-view="account" class="${S.custView !== 'report' ? 'on' : ''}">${t('cv_account')}</button><button data-act="view" data-view="report" class="${S.custView === 'report' ? 'on' : ''}">${t('cv_report')}</button></div>
       ${S.custView === 'report' ? customerReportHtml(d) : `
       <div class="sec"><h4>${t('usually_buys')}</h4>${d.topItems.length ? `<div class="chips">${d.topItems.map((i) => `<button data-act="again" data-name="${esc(i.name)}" data-price="${i.price}">${prodPic(prodOf(i), i.name, 'sm')}${esc(i.name)} · ${esc(fmtNum(i.qty))}</button>`).join('')}</div>` : `<small class="muted">${t('no_purchases')}</small>`}</div>
-      <div class="sec"><h4>${t('history')}</h4>${rows ? `<table class="hist"><thead><tr><th>${t('col_date')}</th><th>${t('col_details')}</th><th class="num">${t('col_bill')}</th><th class="num">${t('col_paid')}</th><th class="num">${t('col_change')}</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : `<small class="muted">${t('no_tx')}</small>`}</div>
+      <div class="sec kh-sec" data-kh="${esc(c.id)}">${S.khFor === c.id && S.khHtml ? S.khHtml : `<h4>${t('hs_khata_h')}</h4><div class="hv-skel"><i></i><b></b></div>`}</div>
       ${d.sms.length ? `<div class="sec"><h4>${t('sms_history')}</h4><div class="sms-list">${d.sms.map((s) => `<div>${fmtDate(s.created_at)} — <b>${t('sms_status_' + s.status)}</b>${s.error ? ' · ' + esc(s.error) : ''}</div>`).join('')}</div></div>` : ''}`}
     </div>`;
   }
@@ -2772,7 +2776,7 @@
     switch (b.dataset.act) {
       case 'menu': b.parentElement.classList.toggle('open'); break;
       case 'revealDue': S.revealDetail = true; renderDetail(); setTimeout(() => { S.revealDetail = false; if (S.current) renderDetail(); }, 6000); break;
-      case 'back': S.custOpen = false; renderDetail(); renderCustomerList(); if (PHONE) { const v = $('#v-customers'); if (v) v.scrollTop = 0; } break;
+      case 'back': if (S.custBackHist) { setTab('history'); break; } S.custOpen = false; renderDetail(); renderCustomerList(); if (PHONE) { const v = $('#v-customers'); if (v) v.scrollTop = 0; } break;
       case 'close': S.current = null; S.detail = null; S.live = false; renderDetail(); renderCustomerList(); break;
       case 'sale': saleDialog(c); break;
       case 'view': S.custView = b.dataset.view; S.allVisits = false; renderDetail(); break;
@@ -3349,27 +3353,8 @@
     if (l) l.onclick = () => cashSalesDialog(0);
   }
   /** Cash sales of today (days = 0) or of the last 7 days: look, print again, cancel a wrong one. */
-  async function cashSalesDialog(days) {
-    const d0 = new Date(); d0.setHours(0, 0, 0, 0);
-    let r;
-    try { r = await call('svc.cashSales', { from: d0.getTime() - days * 86400000, limit: 300 }); } catch (e) { return; }
-    const line = (x) => `<div class="cs-row${x.voided ? ' voided' : ''}"><div class="cs-main"><b>${fmt(x.total)}</b><span class="muted">${esc(days ? fmtDateTime(x.at) : fmtTime(x.at))}${x.staff ? ' · ' + esc(x.staff) : ''}${x.voided ? ' · ' + t('cash_voided') : ''}</span>
-      <span class="cs-items">${esc(x.items.map((it) => it.name + (it.qty !== 1 ? ' ×' + fmtNum(it.qty) : '')).join(', '))}</span></div>
-      <div class="cs-btns">${can('receipt.print') ? `<button type="button" class="ghost sm" data-csprint="${esc(x.id)}">${t('cash_print')}</button>` : ''}${!x.voided && can('entry.void') ? `<button type="button" class="ghost sm danger" data-csvoid="${esc(x.id)}">${t('cancel_entry')}</button>` : ''}</div></div>`;
-    openDialog({
-      html: `<h2>${t('cash_sales_title')}</h2>
-        <div class="seg cs-range"><button type="button" data-days="0" class="${days ? '' : 'on'}">${t('cash_today')}</button><button type="button" data-days="7" class="${days ? 'on' : ''}">${t('cash_week')}</button></div>
-        <div class="sumrow"><span>${t('cash_sales_count', { n: digits(r.count) })}</span><b>${fmt(r.total)}</b></div>
-        <div class="cs-list">${r.list.length ? r.list.map(line).join('') : `<div class="empty">${t('cash_sales_none')}</div>`}</div>
-        <div class="dlg-foot"><button type="button" data-close>${t('close')}</button><div><button type="button" class="primary" id="csNew">${t('cash_sale')}</button></div></div>`,
-      onOpen(f) {
-        f.querySelectorAll('[data-days]').forEach((b) => (b.onclick = () => cashSalesDialog(Number(b.dataset.days))));
-        f.querySelectorAll('[data-csprint]').forEach((b) => (b.onclick = () => printEntry(b.dataset.csprint)));
-        f.querySelectorAll('[data-csvoid]').forEach((b) => (b.onclick = () => voidDialog(b.dataset.csvoid)));
-        $('#csNew').onclick = () => saleDialog(cashCustomer());
-      },
-    });
-  }
+  /** Cash sales: History with the Cash chip (one list of entries). */
+  function cashSalesDialog(days) { openHistory({ range: days ? 'week' : 'today', type: 'cash' }); }
 
   // the Sell flow: opened by the centre Sell button (cash by default), by a customer's "New sale",
   // or by a recognised customer on Home (baki, pre-set to them)
@@ -3968,6 +3953,12 @@
         f.addEventListener('input', (e) => { if (e.target.name === 'paid') paidTouched = true; if (['discount', 'paid'].includes(e.target.name)) recalc(); });
         $('#pFull').onclick = () => { paidTouched = false; paidFull = true; recalc(); };
         $('#pNone').onclick = () => { paidTouched = false; paidFull = false; recalc(); };
+        if (preset && preset.editOf) { // editing an earlier sale: same customer (or cash), same number
+          f.classList.add('editing');
+          const hb = $('#holdBill'); if (hb) hb.classList.add('hidden');
+          const ttl = document.createElement('div'); ttl.className = 'edit-ban'; ttl.textContent = t('hs_editing', { n: digits(preset.no || '') });
+          const top = f.querySelector('.sell-body') || f.firstElementChild; if (top) top.prepend(ttl);
+        }
         if (preset) {
           if (preset.discount) f.discount.value = M.toInputString(preset.discount);
           if (preset.method && f.method) { const mb = f.querySelector(`.sell-meth [data-m="${preset.method}"]`); if (mb) mb.click(); }
@@ -3985,6 +3976,15 @@
         const discount = f.discount.value.trim() === '' ? 0 : M.toPaisa(f.discount.value);
         if (Number.isNaN(discount) || discount < 0) fail(t('bad_number'));
         const total = roundNet(Math.max(0, gross - Math.min(gross, discount)));
+        if (preset && preset.editOf) { // save the corrected sale in the old one's place
+          const pd = cash ? total : f.paid.value.trim() === '' ? 0 : M.toPaisa(f.paid.value);
+          if (Number.isNaN(pd) || pd < 0) fail(t('bad_number'));
+          const r = await call('svc.editSale', { entryId: preset.editOf, items: its, paid: Math.min(pd, total), discount, note: f.note.value, method: f.method ? f.method.value : '' }, { quiet: true });
+          toast(t('hs_edit_saved'));
+          if (f.print.checked) printEntry(r.id);
+          setTimeout(() => entrySheet(r.id), 0);
+          return;
+        }
         if (cash) {
           const got = f.paid.value.trim() === '' ? total : M.toPaisa(f.paid.value);
           if (Number.isNaN(got) || got < 0) fail(t('bad_number'));
@@ -4151,15 +4151,7 @@
     });
   }
   async function editSale(entryId) {
-    let data;
-    try { data = await fl.call('svc.getEntry', { id: entryId }); } catch (e) { toast(e.message, 'bad'); return; }
-    const e = data.entry;
-    if (!confirm(t('edit_sale_confirm'))) return;
-    const cust = S.detail && S.detail.customer;
-    if (!cust) return;
-    await call('svc.voidEntry', { entryId, reason: t('edit_sale') }, { quiet: true });
-    const prefill = (e.items || []).map((i) => ({ name: i.name, qty: i.qty, price: i.price }));
-    saleDialog(cust, prefill, { discount: e.discount || 0, paid: e.paid || 0, method: e.method, note: e.note });
+    try { editSaleFlow(await fl.call('svc.entryDetail', { id: entryId })); } catch (e) { toast(e.message, 'bad'); }
   }
 
   function expenseDialog() {
@@ -4674,6 +4666,413 @@
     } catch (e) { toast(e.message, 'bad'); }
   }
 
+  // ---------- b042: History — one list of every sale, baki, payment and return ----------
+  S.hist = { range: 'today', from: 0, to: 0, type: 'all', q: '', staff: '', rows: [], days: {}, sum: null, count: 0, more: false, loading: false, seq: 0, back: 'counter', staffList: [] };
+  const HIST_TYPES = ['all', 'cash', 'baki', 'received', 'return'];
+  const ICON_CAL = '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>';
+  const ICON_SRCH = '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>';
+  function histRange(r) {
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    const today = d0.getTime();
+    if (r === 'yesterday') return [today - DAY, today];
+    if (r === 'week') return [today - ((d0.getDay() + 1) % 7) * DAY, today + DAY]; // the week starts on Saturday
+    if (r === 'month') return [new Date(d0.getFullYear(), d0.getMonth(), 1).getTime(), today + DAY];
+    if (r === 'custom') return [S.hist.from, S.hist.to];
+    return [today, today + DAY];
+  }
+  const shortDate = (ts) => fmtDate(ts, { day: 'numeric', month: 'short', year: new Date(ts).getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined });
+  const rangeText = (a, b) => (b - a <= DAY ? shortDate(a) : `${shortDate(a)} – ${shortDate(b - 1)}`);
+  /** An item's name in the app's language (the product's Bangla / English name when it is known). */
+  const itemName = (it) => { const p = it.p && (S.catalog || []).find((x) => x.id === it.p); return (p && p.name) || it.n || it.name || ''; };
+  const itemsShort = (items, n = 3) => { const l = (items || []).map(itemName).filter(Boolean); return l.slice(0, n).join(', ') + (l.length > n ? '…' : ''); };
+  const hTag = (kind, voided) => (voided ? `<span class="htag void">${t('hs_tag_voided')}</span>` : `<span class="htag ${kind}">${t('hs_tag_' + kind)}</span>`);
+
+  /** Open History (from Home, Reports, More or the Cash sales button); o: { range, from, to, type, q } */
+  function openHistory(o = {}) {
+    if (S.tab !== 'history') S.hist.back = ['counter', 'khata', 'reports', 'settings'].includes(S.tab) ? S.tab : 'counter';
+    Object.assign(S.hist, { range: o.range || 'today', type: o.type || 'all', q: o.q || '', staff: '' });
+    if (o.from != null) { S.hist.range = 'custom'; S.hist.from = o.from; S.hist.to = o.to; }
+    if ($('#dlg') && $('#dlg').open) closeDialog();
+    setTab('history');
+  }
+  function histBack() { setTab(S.hist.back || 'counter'); }
+
+  function renderHistory() {
+    const el = $('#v-history'); if (!el) return;
+    const H = S.hist;
+    setCrumb(t('hs_title'), histBack);
+    const chip = (k, on, label) => `<button type="button" data-hr="${k}" class="hchip${on ? ' on' : ''}">${label}</button>`;
+    el.innerHTML = `<div class="hv">
+      <div class="hv-top" id="hvTop">
+        <div class="hv-search"><span class="hv-si">${li(ICON_SRCH, 18)}</span><input id="hvQ" type="search" enterkeyhint="search" autocomplete="off" placeholder="${t('hs_search_ph')}" value="${esc(H.q)}">
+          <button type="button" class="hv-x${H.q ? '' : ' hidden'}" id="hvX" aria-label="${t('clear')}">✕</button>
+          <button type="button" class="hv-menu hidden" id="hvMenu" aria-label="${t('hs_by_staff')}">⋮</button></div>
+        <div class="hv-chips" id="hvRange">${['today', 'yesterday', 'week', 'month'].map((k) => chip(k, H.range === k, t('hs_' + k))).join('')}
+          ${chip('custom', H.range === 'custom', li(ICON_CAL, 16) + (H.range === 'custom' ? `<span>${esc(rangeText(H.from, H.to))}</span>` : ''))}</div>
+        <div class="hv-chips hv-types" id="hvTypes">${HIST_TYPES.map((k) => `<button type="button" data-ht="${k}" class="hchip t-${k}${H.type === k ? ' on' : ''}">${t('hs_t_' + k)}</button>`).join('')}</div>
+        <div class="hv-staff${H.staff ? '' : ' hidden'}" id="hvStaff"></div>
+      </div>
+      <div class="hv-list" id="hvList">${'<div class="hv-skel"><i></i><b></b></div>'.repeat(5)}</div>
+      <div class="hv-sentinel" id="hvMore"></div>
+      <div class="hv-sum" id="hvSum"></div>
+    </div>`;
+    const q = $('#hvQ');
+    let qT = null;
+    q.addEventListener('input', () => { $('#hvX').classList.toggle('hidden', !q.value); clearTimeout(qT); qT = setTimeout(() => { H.q = q.value.trim(); loadHistory(true); }, 250); });
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(qT); H.q = q.value.trim(); loadHistory(true); q.blur(); } });
+    $('#hvX').onclick = () => { q.value = ''; H.q = ''; $('#hvX').classList.add('hidden'); loadHistory(true); };
+    $$('#hvRange [data-hr]').forEach((b) => (b.onclick = () => { if (b.dataset.hr === 'custom') { histCalendar(); return; } H.range = b.dataset.hr; renderHistory(); }));
+    $$('#hvTypes [data-ht]').forEach((b) => (b.onclick = () => { H.type = b.dataset.ht; $$('#hvTypes [data-ht]').forEach((x) => x.classList.toggle('on', x === b)); loadHistory(true); }));
+    $('#hvMenu').onclick = histStaffPick;
+    const top = $('#hvTop'), putTop = () => el.style.setProperty('--hv-top', Math.ceil(top.getBoundingClientRect().height) + 'px');
+    if (window.ResizeObserver) { if (S.histRO) S.histRO.disconnect(); S.histRO = new ResizeObserver(putTop); S.histRO.observe(top); }
+    putTop();
+    if (window.IntersectionObserver) {
+      if (S.histIO) S.histIO.disconnect();
+      S.histIO = new IntersectionObserver((ents) => { if (ents.some((x) => x.isIntersecting) && H.more && !H.loading && S.tab === 'history') loadHistory(false); }, { rootMargin: '400px 0px' });
+      S.histIO.observe($('#hvMore'));
+    }
+    loadHistory(true);
+  }
+  async function loadHistory(reset) {
+    const H = S.hist;
+    if (!reset && (H.loading || !H.more)) return;
+    const seq = ++H.seq;
+    H.loading = true;
+    const [from, to] = histRange(H.range);
+    let r;
+    try { r = await fl.call('svc.history', { from, to, type: H.type, q: H.q, staffId: H.staff || undefined, offset: reset ? 0 : H.rows.length, limit: 50, tz: new Date().getTimezoneOffset() }); }
+    catch (e) { if (seq === H.seq) { H.loading = false; const l = $('#hvList'); if (l && reset) l.innerHTML = `<div class="empty">${esc(e.message || '')} <button type="button" class="linkish" id="hvRetry">${t('try_again')}</button></div>`; const b = $('#hvRetry'); if (b) b.onclick = () => loadHistory(true); } return; }
+    if (seq !== H.seq) return; // a newer search took over
+    H.loading = false;
+    if (reset) { H.rows = []; H.days = r.days; H.sum = r.summary; H.count = r.count; H.staffList = r.staff || []; }
+    H.rows = H.rows.concat(r.rows); H.more = r.more;
+    drawHistory();
+    window.__flHistory = { count: H.count, shown: H.rows.length, sum: H.sum, ids: H.rows.map((x) => x.id), more: H.more }; // (tests)
+    // one more page straight away if the list does not fill the screen yet
+    if (H.more) { const m = $('#hvMore'); if (m && m.getBoundingClientRect().top < window.innerHeight + 300) setTimeout(() => loadHistory(false), 0); }
+  }
+  function histDayHead(day) {
+    const H = S.hist, d = new Date(day + 'T00:00:00'), ts = d.getTime();
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    const rel = ts === d0.getTime() ? t('hs_today_cap') : ts === d0.getTime() - DAY ? t('hs_yesterday_cap') : '';
+    const label = fmtDate(ts, { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() !== d0.getFullYear() ? 'numeric' : undefined });
+    const s = H.days[day];
+    return `<div class="hv-dh"><span>${rel ? `<b>${rel}</b> · ` : ''}${esc(label)}</span>${s && s.count ? `<span class="hv-ds">${t('hs_day_sales', { a: amountsHidden() ? '•••' : fmt(s.sales), n: digits(s.count) })}</span>` : ''}</div>`;
+  }
+  function histRow(x) {
+    const c = x.customerId ? S.byId.get(x.customerId) : null;
+    const tile = x.cash ? `<span class="av sm ht-cash">৳</span>` : x.quick && !x.name ? `<span class="av sm ht-quick">?</span>` : avatar(c || { name: x.name }, 'av sm');
+    const who = x.cash ? t('cash_sale') : x.name ? x.name : x.tag ? t('hs_quick_tag', { tag: x.tag }) : t('quick_baki');
+    const time = fmtTime(x.at);
+    let sub;
+    if (x.type === 'payment') sub = [t('hs_baki_received'), methodName(x.method), time].join(' · ');
+    else if (x.type === 'return') sub = [t('hs_return'), itemsShort(x.items, 2), time].filter(Boolean).join(' · ');
+    else if (x.type === 'adjust') sub = [x.note === '#change-back' ? t('tx_change_back') : x.amount > 0 && x.kind === 'baki' ? t('hs_baki_added') : t('tx_adjust'), time].join(' · ');
+    else sub = [itemsShort(x.items, 3), time].filter(Boolean).join(' · ');
+    if (x.name && x.tag && x.quick === false && x.movedTo) sub = t('hs_quick_tag', { tag: x.tag }) + ' · ' + sub;
+    const money = amountsHidden() ? '•••' : (x.kind === 'received' ? '+' : '') + fmt(x.amount);
+    return `<button type="button" class="hrow${x.voided ? ' voided' : ''}" data-he="${esc(x.id)}">${tile}<span class="hr-m"><b>${esc(who)}</b><small>${esc(sub)}</small></span>
+      <span class="hr-r"><span class="hr-a k-${x.voided ? 'void' : x.kind}">${money}</span>${hTag(x.kind, x.voided)}</span></button>`;
+  }
+  function drawHistory() {
+    const H = S.hist, list = $('#hvList'); if (!list) return;
+    if (!H.rows.length) {
+      const filtered = H.type !== 'all' || H.q || H.staff;
+      list.innerHTML = `<div class="empty hv-empty"><span class="ico">${li(ICON_SRCH, 44)}</span><b>${t('hs_empty')}</b>
+        <div class="row-btns">${filtered ? `<button type="button" class="outline" id="hvClear">${t('hs_clear')}</button>` : ''}${H.q && H.range !== 'all' ? `<button type="button" class="ghost" id="hvAll">${t('hs_search_all')}</button>` : ''}</div></div>`;
+      const cl = $('#hvClear'); if (cl) cl.onclick = () => { H.type = 'all'; H.q = ''; H.staff = ''; renderHistory(); };
+      const al = $('#hvAll'); if (al) al.onclick = () => { H.range = 'custom'; H.from = 0; H.to = Date.now() + DAY; renderHistory(); };
+    } else {
+      let html = '', cur = '';
+      for (const x of H.rows) {
+        if (x.day !== cur) { if (cur) html += '</div>'; cur = x.day; html += `<div class="hv-day">${histDayHead(x.day)}`; }
+        html += histRow(x);
+      }
+      list.innerHTML = html + '</div>' + (H.more ? '<div class="hv-loading">…</div>' : '');
+      $$('[data-he]', list).forEach((b) => (b.onclick = () => entrySheet(b.dataset.he)));
+      loadProdPhotos(list);
+    }
+    const s = H.sum || { sales: 0, cash: 0, baki: 0, received: 0 }, m = (v) => (amountsHidden() ? '•••' : fmt(v));
+    $('#hvSum').innerHTML = `<div class="hs-main"><span>${t('hs_sales_total')}<small>${esc(H.range === 'custom' ? rangeText(H.from, H.to) : t('hs_' + H.range))}${H.count ? ' · ' + t(H.count === 1 ? 'hs_n_entry' : 'hs_n_entries', { n: digits(H.count) }) : ''}</small></span><b>${m(s.sales)}</b></div>
+      <div class="hs-split"><span class="c"><i></i>${t('cash')} <b>${m(s.cash)}</b></span><span class="b"><i></i>${t('baki')} <b>${m(s.baki)}</b></span><span class="r"><i></i>${t('hs_t_received')} <b>${m(s.received)}</b></span></div>`;
+    const menu = $('#hvMenu'); if (menu) menu.classList.toggle('hidden', !(H.staffList.length > 1));
+    const st = $('#hvStaff');
+    if (st) { const who = H.staffList.find((x) => x.id === H.staff); st.classList.toggle('hidden', !who); st.innerHTML = who ? `<span>${t('hs_staff_only', { name: esc(who.name) })}</span><button type="button" class="linkish" id="hvStaffX">${t('hs_everyone')}</button>` : ''; const x = $('#hvStaffX'); if (x) x.onclick = () => { H.staff = ''; loadHistory(true); }; }
+  }
+  function histStaffPick() {
+    const H = S.hist;
+    openDialog({ sheet: PHONE ? 'up' : false, html: `<h2>${t('hs_by_staff')}</h2><div class="pick-list">${[{ id: '', name: t('hs_everyone') }, ...H.staffList].map((s) => `<button type="button" class="pick-row${H.staff === s.id ? ' on' : ''}" data-sid="${esc(s.id)}">${esc(s.name)}</button>`).join('')}</div><div class="dlg-foot"><span></span><button type="button" data-close>${t('close')}</button></div>`,
+      onOpen(f) { $$('[data-sid]', f).forEach((b) => (b.onclick = () => { H.staff = b.dataset.sid; closeDialog(); loadHistory(true); })); } });
+  }
+  /** 📅: one day, or a from–to range */
+  function histCalendar(onPick) {
+    const H = S.hist, [a0, b0] = onPick ? [Date.now(), Date.now() + DAY] : histRange(H.range);
+    openDialog({ sheet: PHONE ? 'up' : false,
+      html: `<h2>${t('hs_pick_dates')}</h2>
+        <div class="hv-chips hv-cal-seg"><button type="button" data-cm="one" class="hchip${b0 - a0 <= DAY ? ' on' : ''}">${t('hs_one_day')}</button><button type="button" data-cm="range" class="hchip${b0 - a0 > DAY ? ' on' : ''}">${t('hs_from_to')}</button></div>
+        <div class="grid2"><label>${t('from')}<input type="date" name="from" value="${toDateInput(a0)}" max="${toDateInput(Date.now())}"></label><label class="hv-to${b0 - a0 > DAY ? '' : ' hidden'}">${t('to')}<input type="date" name="to" value="${toDateInput(b0 - DAY)}" max="${toDateInput(Date.now())}"></label></div>${foot(t('hs_show'))}`,
+      onOpen(f) { $$('[data-cm]', f).forEach((b) => (b.onclick = () => { $$('[data-cm]', f).forEach((x) => x.classList.toggle('on', x === b)); f.querySelector('.hv-to').classList.toggle('hidden', b.dataset.cm !== 'range'); })); },
+      onSubmit(f) {
+        if (!f.from.value) fail(t('sk_pick_dates'));
+        const one = !f.querySelector('.hv-to').offsetParent || f.querySelector('[data-cm=one]').classList.contains('on');
+        let a = new Date(f.from.value + 'T00:00:00').getTime(), b = one ? a + DAY : new Date((f.to.value || f.from.value) + 'T00:00:00').getTime() + DAY;
+        if (b <= a) [a, b] = [b - DAY, a + DAY];
+        if (onPick) { onPick(a, b); return; }
+        H.range = 'custom'; H.from = a; H.to = b;
+        setTimeout(renderHistory, 0);
+      } });
+  }
+
+  // ---------- one entry, in detail (tap any row in History, a khata line, …) ----------
+  async function entrySheet(id) {
+    let d;
+    try { d = await fl.call('svc.entryDetail', { id }); } catch (e) { toast(e.message, 'bad'); return; }
+    const e = d.entry, c = d.customer, m = (v) => fmt(v || 0);
+    const voided = !!d.voided || !!d.replaced;
+    const title = e.type === 'sale' ? t('hs_sale_no', { n: digits(d.no || '') }) : e.type === 'payment' ? t('hs_baki_received') : e.type === 'return' ? t('hs_return') : e.amount > 0 && e.note !== '#change-back' ? t('hs_baki_added') : e.note === '#change-back' ? t('tx_change_back') : t('tx_adjust');
+    const when = `${fmtDate(e.created_at, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} · ${fmtTime(e.created_at)}${d.staff ? ' · ' + t('hs_by', { name: d.staff }) : ''}`;
+    const cq = c ? S.byId.get(c.id) : null;
+    const custBox = d.cash ? `<div class="ed-cust cash"><span class="av sm ht-cash">৳</span><span class="ed-cm"><b>${t('cash_sale')}</b><small class="muted">${t('hs_no_customer')}</small></span></div>`
+      : c ? `<div class="ed-cust">${c.quick && !c.name ? '<span class="av sm ht-quick">?</span>' : avatar(cq || { name: c.name }, 'av sm')}
+          <span class="ed-cm"><b>${esc(c.name || (c.tag ? t('hs_quick_tag', { tag: c.tag }) : t('quick_baki')))}</b>${c.name && c.tag ? `<small class="muted">${esc(t('hs_quick_tag', { tag: c.tag }))}</small>` : ''}
+          <small class="${c.due > 0 ? 'plus' : 'minus'}">${c.due > 0 ? t('hs_now_owes', { a: m(c.due) }) : c.due < 0 ? t('advance') + ' ' + m(-c.due) : t('no_dues')}</small></span>
+          <span class="ed-cb">${c.quick && can('customer.edit') ? `<button type="button" class="ghost sm" id="edName">+ ${t('name')}</button>` : ''}<button type="button" class="linkish" id="edKhata">${t('hs_open_khata')} ›</button></span></div>` : '';
+    const back = d.returnable || [];
+    const its = (e.items || []).map((it, i) => {
+      const line = it.taka > 0 ? it.taka : Math.round(it.qty * it.price), ret = (Number(it.qty) || 0) - (back[i] == null ? it.qty : back[i]);
+      return `<div class="ed-it"><span><b>${esc(itemName({ n: it.name, p: it.product_id }))}</b><small class="muted">${it.taka > 0 ? t('hs_taka_line', { a: fmt(it.taka) }) + ' · ' : ''}${qtyFmt(it.qty)}${/^(pcs?|piece)$/i.test(it.unit || '') ? '' : unitShort(it.unit)} × ${fmt(it.price)}${ret > 0.0005 ? ` · <span class="ed-ret">${t('hs_n_returned', { n: qtyFmt(ret) })}</span>` : ''}</small></span><b>${m(line)}</b></div>`;
+    }).join('');
+    const gross = (e.items || []).reduce((s, it) => s + (it.taka > 0 ? it.taka : Math.round(it.qty * it.price)), 0);
+    const row = (l, v, cls = '') => `<div class="sumrow ${cls}"><span>${l}</span><b>${v}</b></div>`;
+    let body = '';
+    if (e.type === 'sale') {
+      const due = (e.total || 0) - (e.paid || 0);
+      body = `<div class="ed-h">${t('hs_items')}</div><div class="ed-items">${its}</div>
+        ${row(t('hs_items_total'), m(gross))}${e.discount > 0 ? row(t('discount'), '− ' + m(e.discount)) : ''}${e.roundoff ? row(t('rep_roundoff'), (e.roundoff > 0 ? '+' : '− ') + m(Math.abs(e.roundoff))) : ''}
+        ${(e.discount > 0 || e.roundoff ? row(t('total'), m(e.total), 'ed-big') : '')}
+        ${row(`${t('hs_paid_now')} · ${methodName(e.method)}`, m(d.cash ? e.total : e.paid))}
+        ${d.cash || due <= 0 ? `<div class="ed-full">${t('hs_paid_full')} ✓</div>` : row(t('hs_added_baki'), m(due), 'ed-red')}
+        ${d.returns.length ? `<div class="ed-h">${t('hs_returns')}</div>${d.returns.map((r) => `<button type="button" class="ed-rr${r.voided ? ' voided' : ''}" data-he="${esc(r.id)}"><span>${fmtDate(r.at, { day: 'numeric', month: 'short' })} · ${esc(itemsShort(r.items.map((x) => ({ n: x.name, p: x.product_id }))))}</span><b>− ${m(r.amount)}</b></button>`).join('')}` : ''}`;
+    } else if (e.type === 'payment') {
+      body = `${row(t('amount'), '+' + m(e.amount), 'ed-big ed-blue')}${row(t('method'), methodName(e.method))}${e.note && !e.note.startsWith('#') ? row(t('note'), esc(e.note)) : e.note === '#change' ? row(t('note'), t('note_change_kept')) : ''}
+        ${d.balance ? `<div class="ed-bal"><span>${t('hs_balance')}</span><b>${m(d.balance.before)} → ${m(d.balance.after)}</b></div>` : ''}`;
+    } else if (e.type === 'return') {
+      body = `${its ? `<div class="ed-h">${t('hs_items_back')}</div><div class="ed-items">${its}</div>` : ''}${row(t('amount'), m(e.amount), 'ed-big')}
+        ${e.refunded > 0 ? row(t('hs_cash_back'), m(e.refunded)) : ''}${(e.amount || 0) - (e.refunded || 0) > 0 ? row(t('hs_off_baki'), '− ' + m(e.amount - (e.refunded || 0)), 'ed-green') : ''}
+        ${d.sale ? `<button type="button" class="linkish ed-link" data-he="${esc(d.sale.id)}">${t('hs_from_sale', { n: digits(d.sale.no || '') })} ›</button>` : ''}
+        ${d.balance ? `<div class="ed-bal"><span>${t('hs_balance')}</span><b>${m(d.balance.before)} → ${m(d.balance.after)}</b></div>` : ''}`;
+    } else {
+      body = `${row(t('amount'), (e.amount > 0 ? '+' : '− ') + m(Math.abs(e.amount)), 'ed-big ' + (e.amount > 0 ? 'ed-red' : 'ed-green'))}${noteText(e.note) && !String(e.note).startsWith('#') ? row(t('note'), esc(noteText(e.note))) : ''}
+        ${d.balance ? `<div class="ed-bal"><span>${t('hs_balance')}</span><b>${m(d.balance.before)} → ${m(d.balance.after)}</b></div>` : ''}`;
+    }
+    const moved = c && c.movedFrom;
+    const live = !voided && !moved;
+    const hasRet = d.returns.some((r) => !r.voided);
+    const canEdit = live && e.type === 'sale' && can('entry.void') && !hasRet;
+    const canRet = live && e.type === 'sale' && can('entry.void') && back.some((q) => q > 0.0005);
+    const canVoid = live && can('entry.void');
+    const banner = d.voided ? `<div class="ed-ban void">${t('hs_voided_ban', { time: fmtDateTime(d.voided.at), name: d.voided.by || '—' })}${d.voided.reason ? ` · ${esc(d.voided.reason)}` : ''}</div>`
+      : d.replaced ? `<div class="ed-ban void">${t('hs_old_version', { time: fmtDateTime(d.replaced.at) })}${d.replaced.by ? ` <button type="button" class="linkish" data-he="${esc(d.replaced.by)}">${t('hs_see_current')} ›</button>` : ''}</div>` : '';
+    openDialog({
+      sheet: 'up', wide: true,
+      html: `<div class="sheet-body ed">
+        <div class="ed-top"><h2>${title}</h2>${hTag(d.kind, voided)}</div>
+        <div class="muted ed-when">${esc(when)}</div>
+        ${banner}${custBox}${body}
+        <div class="ed-acts">${(e.type === 'sale' || e.type === 'payment') && can('receipt.print') ? `<button type="button" id="edPrint">${li('<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/>', 18)}<span>${t('print')}</span></button>` : ''}
+          ${e.type === 'sale' || e.type === 'payment' ? `<button type="button" id="edShare">${li('<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/>', 18)}<span>${t('share')}</span></button>` : ''}
+          ${canEdit ? `<button type="button" id="edEdit">${li('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>', 18)}<span>${t('edit')}</span></button>` : ''}
+          ${canRet ? `<button type="button" id="edReturn">${li('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>', 18)}<span>${t('hs_return_btn')}</span></button>` : ''}</div>
+        ${canVoid ? `<button type="button" class="ed-void" id="edVoid">${e.type === 'sale' ? t('hs_void_sale') : t('hs_void_entry')}</button>` : ''}
+        ${moved ? `<p class="muted ed-note">${t('hs_moved_note')}</p>` : ''}
+        <div class="ed-foot muted">${d.edited ? `<div>${t('hs_edited_by', { time: fmtDateTime(d.edited.at), name: d.edited.by || '—' })} · <button type="button" class="linkish" data-he="${esc(d.edited.prevId)}">${t('hs_see_earlier')}</button></div>` : ''}<small>${t('hs_log_note')}</small></div>
+        <div class="dlg-foot"><span></span><button type="button" data-close>${t('close')}</button></div></div>`,
+      onOpen(f) {
+        $$('[data-he]', f).forEach((b) => (b.onclick = () => entrySheet(b.dataset.he)));
+        const k = $('#edKhata'); if (k) k.onclick = () => { closeDialog(); if (c.quick && cq) quickDetails(cq); else { if (S.tab === 'history') S.custBackHist = true; showCustomer(c.id, false, false); } };
+        const nm = $('#edName'); if (nm) nm.onclick = () => { if (cq) quickDetails(cq); };
+        const pr = $('#edPrint'); if (pr) pr.onclick = () => printEntry(e.id);
+        const sh = $('#edShare'); if (sh) sh.onclick = async () => { const blob = await receiptImage(d); await shareImage(blob, `receipt-${d.no || e.id.slice(0, 6)}.png`, (c && c.phone) || '', false); };
+        const ed = $('#edEdit'); if (ed) ed.onclick = () => editSaleFlow(d);
+        const rt = $('#edReturn'); if (rt) rt.onclick = () => returnSheet(d);
+        const vo = $('#edVoid'); if (vo) vo.onclick = () => voidSheet(d);
+        window.__flEntry = { id: e.id, no: d.no, kind: d.kind, due: c ? c.due : 0, balance: d.balance, returnable: d.returnable, voided }; // (tests)
+      },
+    });
+  }
+  /** Edit a sale in the Sell sheet; saving replaces it (the old one is kept as "edited"). */
+  function editSaleFlow(d) {
+    const e = d.entry;
+    const cust = d.cash ? cashCustomer() : (S.byId.get(d.customer.id) || { id: d.customer.id, name: d.customer.name, due: d.customer.due });
+    const prefill = (e.items || []).map((i) => ({ name: i.name, qty: i.qty, price: i.price, productId: i.product_id, taka: i.taka || undefined }));
+    saleDialog(cust, prefill, { discount: e.discount || 0, paid: d.cash ? null : e.paid || 0, method: e.method, note: e.note, editOf: e.id, no: d.no });
+  }
+  function voidSheet(d) {
+    const e = d.entry;
+    openDialog({ sheet: PHONE ? 'up' : false,
+      html: `<h2>${t('hs_void_q')}</h2><p class="muted">${t('hs_void_cant')}</p>${e.type === 'sale' ? `<p class="muted"><small>${t('hs_void_what')}</small></p>` : ''}
+        <label>${t('reason')}<input name="reason" autocomplete="off" placeholder="${t('hs_reason_ph')}"></label>${foot(t('hs_void_yes'))}`,
+      onOpen(f) { const b = f.querySelector('.dlg-foot button.primary'); if (b) b.classList.add('danger'); },
+      async onSubmit(f) {
+        await call('svc.voidEntry', { entryId: e.id, reason: f.reason.value.trim() || t('hs_void_default') }, { quiet: true });
+        toast(t('voided'));
+        setTimeout(() => entrySheet(e.id), 0);
+      } });
+  }
+  /** Return: pick which items (and how many) came back. */
+  function returnSheet(d) {
+    const e = d.entry, back = d.returnable || [];
+    const its = (e.items || []).map((it, i) => ({ i, it, max: back[i] || 0 })).filter((x) => x.max > 0.0005);
+    const gross = (e.items || []).reduce((s, it) => s + (it.taka > 0 ? it.taka : Math.round(it.qty * it.price)), 0), factor = gross > 0 ? e.total / gross : 1;
+    const due = d.customer ? d.customer.due : 0;
+    openDialog({ sheet: 'up', wide: true,
+      html: `<div class="sheet-body"><h2>${t('hs_return_title', { n: digits(d.no || '') })}</h2><p class="muted">${t('hs_return_hint')}</p>
+        <div class="rt-list">${its.map((x) => `<div class="rt-row" data-l="${x.i}"><span class="rt-n"><b>${esc(itemName({ n: x.it.name, p: x.it.product_id }))}</b><small class="muted">${t('hs_can_return', { n: qtyFmt(x.max) })} · ${fmt(x.it.price)}</small></span>
+          <span class="rt-q"><button type="button" class="ghost sm" data-d="-1">−</button><input inputmode="decimal" value="0" data-max="${x.max}" aria-label="${t('qty')}"><button type="button" class="ghost sm" data-d="1">+</button></span></div>`).join('')}</div>
+        <div class="sumrow ed-big"><span>${t('hs_return_value')}</span><b id="rtVal">${fmt(0)}</b></div>
+        ${d.cash ? `<p class="muted">${t('hs_cash_back_all')}</p>` : `<div class="seg rt-how"><button type="button" data-h="baki" class="${due > 0 ? 'on' : ''}">${t('hs_off_baki')}</button><button type="button" data-h="cash" class="${due > 0 ? '' : 'on'}">${t('hs_give_cash')}</button></div>`}
+        ${foot(t('hs_save_return'))}</div>`,
+      onOpen(f) {
+        const calc = () => { let v = 0; $$('.rt-row', f).forEach((r) => { const q = M.toQty(r.querySelector('input').value) || 0, it = e.items[+r.dataset.l]; v += Math.round(q * it.price); }); $('#rtVal').textContent = fmt(Math.round(v * factor)); return v; };
+        $$('.rt-row', f).forEach((r) => {
+          const inp = r.querySelector('input'), max = Number(inp.dataset.max);
+          r.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { const q = Math.max(0, Math.min(max, (M.toQty(inp.value) || 0) + Number(b.dataset.d))); inp.value = locDigits(Number(q.toFixed(3))); calc(); }));
+          inp.addEventListener('input', calc);
+        });
+        $$('.rt-how [data-h]', f).forEach((b) => (b.onclick = () => $$('.rt-how [data-h]', f).forEach((x) => x.classList.toggle('on', x === b))));
+      },
+      async onSubmit(f) {
+        const lines = $$('.rt-row', f).map((r) => ({ line: +r.dataset.l, qty: M.toQty(r.querySelector('input').value) || 0 })).filter((l) => l.qty > 0);
+        if (!lines.length) fail(t('hs_pick_back'));
+        for (const l of lines) if (l.qty > back[l.line] + 1e-9) fail(t('hs_too_many'));
+        const cashBack = d.cash || !!f.querySelector('.rt-how [data-h=cash].on');
+        const r = await call('svc.returnItems', { saleId: e.id, lines, refund: cashBack ? true : 0 }, { quiet: true });
+        toast(cashBack ? t('hs_returned_cash', { a: fmt(r.refunded) }) : t('hs_returned_baki', { a: fmt(r.amount) }));
+        setTimeout(() => entrySheet(e.id), 0);
+      } });
+  }
+  /** The receipt as a picture, for WhatsApp / the share sheet. */
+  async function receiptImage(d) {
+    try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (er) { /* fine */ }
+    const e = d.entry, shop = S.settings.shop || {}, items = e.type === 'sale' ? e.items || [] : [];
+    const W = 1080, P = 56, ROW = 96, H = 520 + items.length * ROW + 420;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const x = cv.getContext('2d');
+    const F = (w, sz) => `${w} ${sz}px Inter, "Noto Sans Bengali", system-ui, sans-serif`;
+    const cut = (s0, max) => { let s1 = String(s0 || ''); if (x.measureText(s1).width <= max) return s1; while (s1 && x.measureText(s1 + '…').width > max) s1 = s1.slice(0, -1); return s1 + '…'; };
+    const right = (s, y, color, font) => { x.textAlign = 'right'; x.fillStyle = color; x.font = font; x.fillText(s, W - P, y); x.textAlign = 'left'; };
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#1E3A5F'; x.fillRect(0, 0, W, 230); x.fillStyle = '#F5A524'; x.fillRect(0, 226, W, 8);
+    x.fillStyle = '#ffffff'; x.font = F(700, 58); x.fillText(cut(shop.name || (S.app.shop && S.app.shop.name) || 'FaceLedger', W - 2 * P), P, 112);
+    x.font = F(500, 36); x.fillStyle = 'rgba(255,255,255,.82)'; if (shop.phone) x.fillText(String(shop.phone), P, 172);
+    let y = 310;
+    x.fillStyle = '#1E3A5F'; x.font = F(700, 46);
+    x.fillText(e.type === 'sale' ? t('hs_sale_no', { n: digits(d.no || '') }) : t('hs_baki_received'), P, y);
+    y += 52; x.fillStyle = '#6b7280'; x.font = F(500, 32); x.fillText(`${fmtDateTime(e.created_at)}`, P, y);
+    if (d.customer) { y += 50; x.fillStyle = '#111827'; x.font = F(600, 34); x.fillText(cut(d.customer.name || t('quick_baki'), W - 2 * P), P, y); }
+    y += 36; x.strokeStyle = '#e5e7eb'; x.lineWidth = 2; x.beginPath(); x.moveTo(P, y); x.lineTo(W - P, y); x.stroke();
+    for (const it of items) {
+      y += ROW;
+      x.fillStyle = '#111827'; x.font = F(600, 34); x.fillText(cut(itemName({ n: it.name, p: it.product_id }), W - 2 * P - 260), P, y - 40);
+      x.fillStyle = '#6b7280'; x.font = F(500, 28); x.fillText(`${qtyFmt(it.qty)}${it.unit ? ' ' + unitText(it.unit) : ''} × ${fmt(it.price)}`, P, y - 4);
+      right(fmt(it.taka > 0 ? it.taka : Math.round(it.qty * it.price)), y - 24, '#111827', F(700, 34));
+    }
+    y += 40; x.strokeStyle = '#e5e7eb'; x.beginPath(); x.moveTo(P, y); x.lineTo(W - P, y); x.stroke();
+    const line = (l, v, color = '#111827', big) => { y += big ? 70 : 56; x.fillStyle = '#374151'; x.font = F(600, big ? 38 : 32); x.fillText(l, P, y); right(v, y, color, F(big ? 800 : 700, big ? 46 : 34)); };
+    if (e.type === 'sale') {
+      if (e.discount > 0) line(t('discount'), '− ' + fmt(e.discount));
+      line(t('total'), fmt(e.total), '#1E3A5F', true);
+      line(`${t('hs_paid_now')} · ${methodName(e.method)}`, fmt(d.cash ? e.total : e.paid), '#1B7F3B');
+      const due = d.cash ? 0 : e.total - e.paid;
+      if (due > 0) line(t('hs_added_baki'), fmt(due), '#C62828');
+    } else line(t('amount'), '+' + fmt(e.amount), '#1D4ED8', true);
+    if (d.customer && d.customer.due > 0) line(t('total_due_word'), fmt(d.customer.due), '#C62828', true);
+    x.fillStyle = '#9ca3af'; x.font = F(500, 26); x.fillText('FaceLedger', P, H - 28);
+    const out = document.createElement('canvas'); out.width = W; out.height = Math.min(H, y + 110);
+    out.getContext('2d').drawImage(cv, 0, 0);
+    out.getContext('2d').fillStyle = '#9ca3af';
+    return new Promise((res) => out.toBlob((b) => res(b), 'image/png'));
+  }
+
+  // ---------- running-balance statements (customer khata, supplier dena) ----------
+  /** Period chips + share for a statement. per: { k: month|3m|all|custom, from, to } */
+  function stmtRange(per) {
+    const now = new Date();
+    if (per.k === '3m') return [new Date(now.getFullYear(), now.getMonth() - 2, 1).getTime(), Date.now() + 60000];
+    if (per.k === 'all') return [0, Date.now() + 60000];
+    if (per.k === 'custom') return [per.from, per.to];
+    return [new Date(now.getFullYear(), now.getMonth(), 1).getTime(), Date.now() + 60000];
+  }
+  function stmtTools(per, share) {
+    return `<div class="kh-tools"><div class="hv-chips">${['month', '3m', 'all'].map((k) => `<button type="button" data-kp="${k}" class="hchip${per.k === k ? ' on' : ''}">${t('sk_' + k)}</button>`).join('')}
+      <button type="button" data-kp="custom" class="hchip${per.k === 'custom' ? ' on' : ''}">${li(ICON_CAL, 16)}${per.k === 'custom' ? `<span>${esc(rangeText(per.from, per.to))}</span>` : ''}</button></div>
+      ${share ? `<button type="button" class="ghost sm kh-share" data-kshare>${li('<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/>', 16)}<span>${t('share')}</span></button>` : ''}</div>`;
+  }
+  /** The table: Date · What · +/− · Balance, opening line first. */
+  function stmtTable(st, what, openLabel) {
+    const m = (v) => (amountsHidden() && !S.revealDetail ? '•••' : fmt(Math.abs(v)));
+    const bal = (v) => `<span class="${v > 0 ? 'plus' : v < 0 ? 'minus' : ''}">${v < 0 ? '−' : ''}${m(v)}</span>`;
+    const rows = st.rows.map((r) => `<tr class="${r.voided ? 'voided' : ''}" data-ke="${esc(r.id)}"><td class="kd">${fmtDate(r.at, { day: 'numeric', month: 'short' })}</td><td class="kw">${what(r)}</td>
+      <td class="num kc ${r.voided ? '' : r.delta > 0 ? 'plus' : r.delta < 0 ? 'minus' : ''}">${r.voided ? '—' : (r.delta > 0 ? '+' : r.delta < 0 ? '−' : '') + m(r.delta)}</td><td class="num kb">${bal(r.balance)}</td></tr>`).join('');
+    return `<table class="kh-tbl"><thead><tr><th>${t('col_date')}</th><th>${t('hs_what')}</th><th class="num">+/−</th><th class="num">${t('hs_balance')}</th></tr></thead><tbody>
+      <tr class="kh-open"><td></td><td>${openLabel}</td><td></td><td class="num kb">${bal(st.opening)}</td></tr>${rows || `<tr class="kh-none"><td></td><td colspan="3" class="muted">${t('hs_empty')}</td></tr>`}</tbody></table>`;
+  }
+  /** Items with their small product photos (as the customer page always showed them). */
+  const itemsPics = (items, n = 3) => (items || []).slice(0, n).map((i) => `<span class="hitem">${prodPic(prodOf({ product_id: i.p, name: i.n }), itemName(i), 'sm')}${esc(itemName(i))}</span>`).join(', ') + ((items || []).length > n ? '…' : '');
+  const khWhat = (r) => {
+    let w;
+    if (r.type === 'sale') w = itemsPics(r.items, 3) || t('hs_sale_no', { n: digits(r.no || '') });
+    else if (r.type === 'payment') w = t('hs_paid_m', { m: methodName(r.method) });
+    else if (r.type === 'return') w = t('hs_return') + (r.items.length ? ' · ' + itemsPics(r.items, 2) : '');
+    else w = r.note === '#change-back' ? t('tx_change_back') : r.note === 'Opening due' ? t('opening_due_note') : r.note === '#quick baki' ? t('hs_baki_added') : t('tx_adjust') + (r.note && !r.note.startsWith('#') ? ' · ' + esc(noteText(r.note)) : '');
+    if (r.fromQuick) w += `<small class="muted kq">${esc(t('hs_quick_tag', { tag: r.quickTag || '' }))}</small>`;
+    if (r.voided) w += ` <small class="htag void">${t('hs_tag_voided')}</small>`;
+    return w;
+  };
+  /** The customer page's khata: filled in after the page is drawn. */
+  async function loadKhataTable() {
+    const hosts = $$('.kh-sec[data-kh]'); if (!hosts.length) return;
+    const id = hosts[0].dataset.kh;
+    if (S.khFor !== id) { S.khFor = id; S.khPer = { k: 'month' }; S.khVoid = false; }
+    const [from, to] = stmtRange(S.khPer);
+    let st;
+    try { st = await fl.call('svc.khataStatement', { id, from, to, showVoided: S.khVoid }); } catch (e) { hosts.forEach((h) => { h.innerHTML = `<div class="err">${esc(e.message)}</div>`; }); return; }
+    if (S.current !== id) return;
+    const endsToday = to >= Date.now();
+    const net = st.net, m = (v) => (amountsHidden() && !S.revealDetail ? '•••' : fmt(Math.abs(v)));
+    const html = `<h4>${t('hs_khata_h')}</h4>${stmtTools(S.khPer, true)}
+      <div class="kh-sum"><span>${t('hs_took')} <b class="plus">${m(st.took)}</b> · ${t('hs_paid')} <b class="minus">${m(st.paid)}</b>${st.returned > 0 ? ` · ${t('hs_return')} <b>${m(st.returned)}</b>` : ''}</span><span class="kh-net ${net > 0 ? 'plus' : net < 0 ? 'minus' : ''}">${net > 0 ? '+' : net < 0 ? '−' : ''}${m(net)}</span></div>
+      <div class="kh-wrap">${stmtTable(st, khWhat, t('hs_opening'))}</div>
+      ${endsToday && st.closing !== st.owes ? `<div class="err kh-check" data-kcheck="bad">${t('hs_check_bad')}</div>` : ''}
+      <label class="check kh-void"><input type="checkbox" data-kvoid ${S.khVoid ? 'checked' : ''}> ${t('hs_show_voided')}</label>`;
+    S.khHtml = html;
+    hosts.forEach((h) => {
+      h.innerHTML = html;
+      $$('[data-kp]', h).forEach((b) => (b.onclick = () => { if (b.dataset.kp === 'custom') { histCalendar((a, z) => { S.khPer = { k: 'custom', from: a, to: z }; loadKhataTable(); }); return; } S.khPer = { k: b.dataset.kp }; loadKhataTable(); }));
+      $$('[data-ke]', h).forEach((r) => (r.onclick = () => entrySheet(r.dataset.ke)));
+      const sh = h.querySelector('[data-kshare]'); if (sh) sh.onclick = () => { const c = S.detail && S.detail.customer; if (c) shareKhataDialog(c, S.khPer.k === 'custom' ? 'month' : S.khPer.k); };
+      const v = h.querySelector('[data-kvoid]'); if (v) v.onchange = () => { S.khVoid = v.checked; loadKhataTable(); };
+      loadProdPhotos(h);
+    });
+    window.__flKhata = { id, opening: st.opening, closing: st.closing, owes: st.owes, rows: st.rows.length, took: st.took, paid: st.paid, last: st.rows.length ? st.rows[st.rows.length - 1].balance : st.opening }; // (tests)
+  }
+  /** A supplier's dena, the same way (bought +, paid −). */
+  async function loadSupplierTable(s, ledger, voided, owed) {
+    const h = $('#supKh'); if (!h) return;
+    if (S.supFor !== s.id) { S.supFor = s.id; S.supPer = { k: 'all' }; }
+    const [from, to] = stmtRange(S.supPer);
+    let st;
+    try { st = await fl.call('svc.supplierStatement', { id: s.id, from, to, showVoided: true }); } catch (e) { h.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+    const what = (r) => (r.type === 'purchase' ? esc(itemsShort(r.items, 3)) || t('hs_bought') : t('hs_paid_m', { m: methodName(r.method) })) + (r.voided ? ` <small class="htag void">${t('hs_tag_voided')}</small>` : '');
+    h.innerHTML = `<h4>${t('hs_dena_h')}</h4>${stmtTools(S.supPer, false)}
+      <div class="kh-sum"><span>${t('hs_bought')} <b class="plus">${fmt(st.bought)}</b> · ${t('hs_paid')} <b class="minus">${fmt(st.paid)}</b></span><span class="kh-net ${st.net > 0 ? 'plus' : st.net < 0 ? 'minus' : ''}">${st.net > 0 ? '+' : st.net < 0 ? '−' : ''}${fmt(Math.abs(st.net))}</span></div>
+      <div class="kh-wrap">${stmtTable(st, what, t('hs_opening_dena'))}</div>`;
+    $$('[data-kp]', h).forEach((b) => (b.onclick = () => { if (b.dataset.kp === 'custom') { histCalendar((a, z) => { S.supPer = { k: 'custom', from: a, to: z }; supplierLedger(s.id); }); return; } S.supPer = { k: b.dataset.kp }; loadSupplierTable(s, ledger, voided, owed); }));
+    $$('[data-ke]', h).forEach((r) => (r.onclick = () => supEntryDialog(s, ledger.find((x) => x.id === r.dataset.ke), voided.has(r.dataset.ke), owed)));
+    window.__flDena = { closing: st.closing, owed: st.owed, rows: st.rows.length }; // (tests)
+  }
+
   // ---------- Khata (who owes): credit tracking ----------
   S.khata = { sort: 'due', min: 0, q: '' };
   async function renderKhata() {
@@ -4857,6 +5256,7 @@
       ${chart}
       <section class="panel"><div class="panel-h"><h3>${t('rep_items')}</h3></div>${!rep.items.length ? none : `<div class="ri-list"><div class="ri ri-head"><span></span><span></span><span class="ri-q">${t('th_qty')}</span><span class="ri-a">${t('th_sales')}</span></div>${rep.items.map((i) => `<div class="ri"><span class="ri-th">${prodPic(prodOf(i), i.name, 'ri-pic')}</span><div class="ri-m"><b>${esc(i.name)}</b><div class="bar"><i style="width:${(i.amount / maxItem) * 100}%"></i></div></div><span class="ri-q">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</span><span class="ri-a">${fmt(i.amount, false)}</span></div>`).join('')}</div>`}</section>
       <section class="panel"><div class="panel-h"><h3>${t('rep_expenses')}</h3>${can('payment.create') ? `<button class="exp-add" id="addExp">+ ${t('add_expense')}</button>` : ''}</div>${rep.expenses.length ? `<div class="scroll"><table><tbody>${rep.expenses.map((x) => `<tr><td>${esc(x.category || '—')}<br><small class="muted">${esc([x.note, x.staff].filter(Boolean).join(' · '))}</small></td><td><small class="muted">${fmtDate(x.at)}</small></td><td class="num">${fmt(x.amount, false)}</td>${can('entry.void') ? `<td><button class="x" data-delexp="${esc(x.id)}" title="${t('cancel_entry')}">✕</button></td>` : ''}</tr>`).join('')}</tbody></table></div>` : `<div class="rep-none">${t('no_expenses')}</div>`}</section>
+      <button type="button" class="rep-note" id="goHist"><span>${t('hs_all_tx')}</span><i>›</i></button>
       <button type="button" class="rep-note" id="goKhata"><span>${t('rep_khata_note')}</span><i>›</i></button>
       <details class="rep-more"><summary>${t('more_details')}</summary><div class="rep-grid">
         ${T.sales && rep.items.length && hasFeature('profit') ? `<section class="panel"><div class="panel-h"><h3>${t('rep_profit_by_product')}</h3></div><div class="scroll"><table><thead><tr><th>${t('product')}</th><th class="num">${t('rep_sold')}</th><th class="num">${t('rep_revenue')}</th><th class="num">${t('rep_profit')}</th></tr></thead><tbody>${[...rep.items].sort((a, b) => (b.cost > 0) - (a.cost > 0) || b.profit - a.profit).slice(0, 20).map((i) => `<tr><td>${esc(i.name)}</td><td class="num">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</td><td class="num">${fmt(i.amount, false)}</td><td class="num"${i.cost > 0 ? ` style="color:${i.profit > 0 ? 'var(--ok)' : i.profit < 0 ? 'var(--due)' : 'var(--ink)'};font-weight:600"` : ' style="color:var(--muted)" title="' + t('add_cost_profit') + '"'}>${i.cost > 0 ? fmt(i.profit, false) + (i.costed < i.amount ? '*' : '') : '—'}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
@@ -4900,6 +5300,7 @@
     $$('[data-delexp]', el).forEach((b) => (b.onclick = async () => { if (confirm(t('exp_delete_confirm'))) { await call('svc.deleteExpense', { id: b.dataset.delexp }); renderReports(); } }));
     $$('[data-p]', el).forEach((b) => (b.onclick = () => { S.rep.preset = b.dataset.p; renderReports(); }));
     $('#goKhata').onclick = () => setTab('khata');
+    $('#goHist').onclick = () => { const map = { today: 'today', yesterday: 'yesterday', month: 'month' }; if (map[S.rep.preset]) openHistory({ range: map[S.rep.preset] }); else openHistory({ from, to }); };
     const rf = $('#rFrom'), rt = $('#rTo');
     if (rf) { const upd = () => { const a = new Date(rf.value + 'T00:00:00').getTime(), b = new Date(rt.value + 'T00:00:00').getTime() + DAY; if (b > a) { S.rep.from = a; S.rep.to = b; renderReports(); } }; rf.onchange = upd; rt.onchange = upd; }
     $('#rCsv').onclick = () => {
@@ -4919,13 +5320,14 @@
 
   // ---------- settings ----------
   function settingsTabs() {
-    const tabs = [['account', 'set_account', isOnline()], ['about', 'set_about', true], ['customers', 'nav_customers', true], ['shop', 'set_shop', can('settings.manage')], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('purchase.create') && hasFeature('inventory')], ['reorder', 'reorder_list', can('customer.view') && hasFeature('inventory')], ['cameras', 'set_cameras', can('cameras.manage')], ['recognition', 'set_recognition', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
+    const tabs = [['account', 'set_account', isOnline()], ['about', 'set_about', true], ['customers', 'nav_customers', true], ['history', 'hs_title', can('customer.view')], ['shop', 'set_shop', can('settings.manage')], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('purchase.create') && hasFeature('inventory')], ['reorder', 'reorder_list', can('customer.view') && hasFeature('inventory')], ['cameras', 'set_cameras', can('cameras.manage')], ['recognition', 'set_recognition', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
       ['staff', 'set_staff', can('staff.manage')], ['sms', 'set_sms', can('settings.manage')], ['printer', 'set_printer', can('cameras.manage')], ['backup', 'set_backup', can('backup.manage')], ['summary', 'set_summary', true], ['activity', 'set_activity', can('settings.manage')]];
     return tabs.filter((x) => x[2]);
   }
   // thin outline icons for the settings menu (drawn in the text colour)
   const sIcon = (d) => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const SET_ICON = {
+    history: sIcon('<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4"/><path d="M12 7.5V12l3 2"/>'),
     customers: sIcon('<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.5-3 2.7-4.6 5.5-4.6S14 16 14.5 19"/><path d="M16 5.2a3.2 3.2 0 0 1 0 6.1M15.5 14.6c2.3.3 3.8 1.8 4.2 4.4"/>'),
     account: sIcon('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.6-3.6 3.3-5.6 7-5.6s6.4 2 7 5.6"/>'),
     about: sIcon('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6v.1"/>'),
@@ -4953,13 +5355,13 @@
     const label = Object.fromEntries(tabs.map(([k, l]) => [k, l]));
     const attn = attnRows();
     const btn = (k) => `<button data-st="${k}" class="${k === S.settingsTab ? 'on' : ''}"><span class="si">${SET_ICON[k] || SET_ICON.about}</span><span class="sl">${t(label[k])}</span>${k === 'reorder' && S.reorderN > 0 ? `<i class="row-count">${digits(S.reorderN)}</i>` : attn.includes(k) ? `<i class="row-dot" aria-label="${t('needs_attention')}"></i>` : ''}</button>`;
-    const GROUPS = [['set_grp_shop', ['shop', 'products', 'suppliers', 'reorder', 'sms']], ['set_grp_people', ['customers', 'staff']],
+    const GROUPS = [['set_grp_shop', ['history', 'shop', 'products', 'suppliers', 'reorder', 'sms']], ['set_grp_people', ['customers', 'staff']],
       ['set_grp_devices', ['cameras', 'recognition', 'background', 'recordings', 'printer', 'summary']], ['set_grp_data', ['about', 'account', 'privacy', 'backup', 'activity']]];
     const grouped = new Set(GROUPS.flatMap(([, ks]) => ks));
     const navHtml = GROUPS.map(([gl, ks]) => { const present = ks.filter((k) => label[k]); return present.length ? `<div class="snav-h">${t(gl)}</div>${present.map(btn).join('')}` : ''; }).join('')
       + tabs.filter(([k]) => !grouped.has(k)).map(([k]) => btn(k)).join('');
     $('#v-settings').innerHTML = `<div class="settings ${S.settingsOpen ? 'open' : ''}"><nav class="panel snav">${navHtml}</nav><section class="panel sbody" id="sbody"></section></div>`;
-    $$('[data-st]').forEach((b) => (b.onclick = () => { if (attnRows().includes(b.dataset.st)) { attnOpened(b.dataset.st); renderBanners(); } if (b.dataset.st === 'customers') { S.custOpen = false; setTab('customers'); return; } S.settingsTab = b.dataset.st; S.settingsOpen = true; renderSettings(); backGuard(); }));
+    $$('[data-st]').forEach((b) => (b.onclick = () => { if (attnRows().includes(b.dataset.st)) { attnOpened(b.dataset.st); renderBanners(); } if (b.dataset.st === 'customers') { S.custOpen = false; setTab('customers'); return; } if (b.dataset.st === 'history') { openHistory({ range: 'today' }); return; } S.settingsTab = b.dataset.st; S.settingsOpen = true; renderSettings(); backGuard(); }));
     const body = $('#sbody');
     // phones: an open sub-page names itself in the header, with a back arrow to the More list
     const subTitle = label[S.settingsTab] ? t(label[S.settingsTab]) : t('set_' + S.settingsTab);
@@ -6181,7 +6583,6 @@
     try { d = await fl.call('svc.getSupplier', { id }); } catch (e) { toast(e.message, 'bad'); return; }
     const s = d.supplier, voided = new Set(d.voided || []);
     const owed = Math.max(0, d.owed);
-    const rows = d.ledger.filter((e) => e.type !== 'void');
     openDialog({
       wide: true, sheet: 'up',
       html: `<div class="sup-page sheet-body">
@@ -6192,15 +6593,13 @@
           ${s.visit || s.notes ? `<span class="dc-note">${esc(s.visit || s.notes)}</span>` : ''}</section>
         <div class="sup-btns">${can('purchase.create') ? `<button type="button" class="amber big" id="buyCr">+ ${t('buy_on_credit')}</button>` : ''}${can('payment.create') ? `<button type="button" class="outline big" id="paySup">${t('pay_supplier')}</button>` : ''}</div>
         <div class="info-box">${t('buy_info')}</div>
-        <div class="sec"><h4>${t('history')}</h4>${rows.length ? `<div class="sup-hist">${rows.map((e) => { const x = supRowText(e), v = voided.has(e.id);
-          return `<button type="button" class="sh-row${v ? ' voided' : ''}" data-e="${esc(e.id)}"><span class="sh-m"><b>${esc(x.title)}</b><small class="muted">${fmtDate(e.created_at, { day: 'numeric', month: 'short' })}${x.sub ? ' · ' + esc(x.sub) : ''}${v ? ` · <span class="chip warn">${t('voided')}</span>` : ''}</small></span>
-          <span class="sh-a ${x.sign === '+' ? 'plus' : 'minus'}">${x.amt != null ? x.sign + fmt(x.amt) : ''}${e.type === 'purchase' && e.paid > 0 ? `<small class="muted">${t('paid_now_short', { a: fmt(e.paid) })}</small>` : ''}</span></button>`; }).join('')}</div>` : `<small class="muted">${t('no_history')}</small>`}</div>
+        <div class="sec sup-kh" id="supKh"><div class="hv-skel"><i></i><b></b></div></div>
         <div class="dlg-foot"><span></span><button type="button" data-close>${t('close')}</button></div></div>`,
       onOpen() {
         const es = $('#editSup'); if (es) es.onclick = () => supplierDialog(s);
         const b = $('#buyCr'); if (b) b.onclick = () => buyDialog(s);
         const p = $('#paySup'); if (p) p.onclick = () => paySupplierDialog(s, owed);
-        $$('[data-e]').forEach((r) => (r.onclick = () => supEntryDialog(s, d.ledger.find((x) => x.id === r.dataset.e), voided.has(r.dataset.e), owed)));
+        loadSupplierTable(s, d.ledger, voided, owed);
       },
     });
   }

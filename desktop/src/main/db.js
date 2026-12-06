@@ -19,6 +19,9 @@ function ddl() {
   }
   out.push('CREATE INDEX IF NOT EXISTS entries_customer ON entries(customer_id, created_at)');
   out.push('CREATE INDEX IF NOT EXISTS entries_created ON entries(created_at)');
+  out.push('CREATE INDEX IF NOT EXISTS entries_type ON entries(type, created_at)'); // History: by kind and date
+  out.push('CREATE INDEX IF NOT EXISTS entries_staff ON entries(staff_id, created_at)');
+  out.push('CREATE INDEX IF NOT EXISTS purchases_supplier ON purchases(supplier_id, created_at)');
   out.push('CREATE INDEX IF NOT EXISTS entries_ref ON entries(ref_id) WHERE ref_id IS NOT NULL');
   out.push('CREATE INDEX IF NOT EXISTS visits_customer ON visits(customer_id, at)');
   out.push('CREATE INDEX IF NOT EXISTS visits_at ON visits(at)');

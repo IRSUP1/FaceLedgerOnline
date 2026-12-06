@@ -312,7 +312,7 @@ class Service {
     const due = summarize(this.entriesOf(fromId)).due;
     this.db.tx(() => {
       if (due !== 0) {
-        this.save('entries', { id: uid(), customer_id: toId, type: 'adjust', amount: due, note: '#merged from quick baki', staff_id: staff.id, device_id: this.ctx.deviceId() });
+        this.save('entries', { id: uid(), customer_id: toId, type: 'adjust', amount: due, ref_id: fromId, note: '#merged from quick baki', staff_id: staff.id, device_id: this.ctx.deviceId() });
         this.save('entries', { id: uid(), customer_id: fromId, type: 'adjust', amount: -due, note: '#merged into ' + (to.name || toId), staff_id: staff.id, device_id: this.ctx.deviceId() });
       }
       this.save('customers', { ...from, deleted: 1, quick: 0, descriptors: null, sface: null, photo: '', consent_at: null });
@@ -416,7 +416,7 @@ class Service {
   customerStatement({ id, from, to }) {
     this.session.require('customer.view');
     const c = this.customerOrThrow(id);
-    const rows = this.entriesOf(id);
+    const rows = this.khataEntries(id); // (with any quick baki linked to this customer)
     const voided = new Set(rows.filter((e) => e.type === 'void').map((e) => e.ref_id));
     const active = rows.filter((e) => e.type !== 'void' && !voided.has(e.id));
     const opening = active.filter((e) => e.created_at < from).reduce((s, e) => s + dueDelta(e), 0);
@@ -713,7 +713,9 @@ class Service {
   }
 
   // ---------- ledger ----------
-  createSale({ customerId, items, paid, note, method: how, discount, overLimit }) {
+  createSale(a) { return this._sale(a || {}, null); }
+  /** A sale; with `replaces` (an earlier sale, from editSale) it takes that sale's place, number and date. */
+  _sale({ customerId, items, paid, note, method: how, discount, overLimit }, replaces) {
     const staff = this.session.require('sale.create');
     const method = how;
     this.requireWritable('sale');
@@ -754,15 +756,21 @@ class Service {
     if (extra > 0) this.session.require('payment.create');
     paid = extra > 0 ? total : given;
     const entry = { id: uid(), customer_id: customerId, type: 'sale', items: clean, total, discount: disc, roundoff, paid: Number(paid) || 0, note: str(note, 300), method: method ? str(method, 30) : '', staff_id: staff.id, device_id: this.ctx.deviceId() };
+    if (replaces) { entry.ref_id = replaces.id; entry.created_at = replaces.created_at; }
     const e = validateEntry(entry);
     if (e) throw err(e, 'invalid');
     // baki limit: the app warns before saving; the Owner may stop Helpers from going over it anyway
-    if (!cash && entry.total > entry.paid) {
+    if (!cash && !replaces && entry.total > entry.paid) {
       const lim = this.limitCheck(customerId, entry.total - entry.paid);
       if (lim.over > 0 && !overLimit) throw Object.assign(err('Over the baki limit', 'over_limit'), { limit: lim });
       if (lim.over > 0 && lim.blocked) throw err('Only the owner can give baki over the limit', 'forbidden');
     }
     this.db.tx(() => {
+      if (replaces) { // the edited sale: voided as "#edited", its goods back on the shelf, then the new one
+        const ve = { id: uid(), customer_id: replaces.customer_id, type: 'void', ref_id: replaces.id, note: '#edited', staff_id: staff.id, device_id: this.ctx.deviceId() };
+        this.save('entries', ve);
+        for (const it of replaces.items || []) if (it.product_id) this.stockMove(it.product_id, toQtyMilli(it.qty), 'reverse', ve.id);
+      }
       this.save('entries', entry);
       for (const it of clean) { // learn the last-sold price without wiping managed cost/unit/barcode
         const ex = this.db.getRow('products', it.product_id);
@@ -897,11 +905,24 @@ class Service {
     if (target.type === 'void') throw err('This entry cannot be cancelled', 'invalid');
     if (this.db.get("SELECT 1 FROM entries WHERE type = 'void' AND ref_id = ? AND deleted = 0", entryId)) throw err('Already cancelled', 'invalid');
     if (!str(reason, 300)) throw err('Please give a reason', 'invalid');
+    if (this.mergeMap().has(target.customer_id)) throw err("This quick baki is now on a customer's khata", 'invalid');
     const entry = { id: uid(), customer_id: target.customer_id, type: 'void', ref_id: entryId, note: str(reason, 300), staff_id: staff.id, device_id: this.ctx.deviceId() };
+    const items = (e) => (typeof e.items === 'string' ? JSON.parse(e.items || '[]') : e.items) || [];
     this.db.tx(() => {
+      // a sale's returns go with it (their goods are counted back out first)
+      if (target.type === 'sale') {
+        for (const r of this.db.all("SELECT * FROM entries r WHERE r.type = 'return' AND r.ref_id = ? AND r.deleted = 0 AND NOT EXISTS (SELECT 1 FROM entries v WHERE v.type = 'void' AND v.ref_id = r.id AND v.deleted = 0)", entryId)) {
+          const rv = { id: uid(), customer_id: r.customer_id, type: 'void', ref_id: r.id, note: str(reason, 300), staff_id: staff.id, device_id: this.ctx.deviceId() };
+          this.save('entries', rv);
+          for (const it of items(r)) if (it.product_id) this.stockMove(it.product_id, -toQtyMilli(it.qty), 'reverse', rv.id);
+        }
+      }
       this.save('entries', entry);
       if (target.type === 'sale') for (const it of target.items || []) { // cancelling a sale puts the goods back
         if (it.product_id) this.stockMove(it.product_id, toQtyMilli(it.qty), 'reverse', entry.id);
+      }
+      if (target.type === 'return') for (const it of target.items || []) { // cancelling a return takes them out again
+        if (it.product_id) this.stockMove(it.product_id, -toQtyMilli(it.qty), 'reverse', entry.id);
       }
       this.audit('entry.void', entryId, { reason, type: target.type });
     });
@@ -1647,5 +1668,7 @@ class Service {
     return this.db.all('SELECT * FROM audit ORDER BY created_at DESC LIMIT ?', Math.min(1000, Number(limit) || 200)).map((a) => ({ ...a, staff: names[a.staff_id] || '' }));
   }
 }
+
+Object.assign(Service.prototype, require('./history'));
 
 module.exports = { Service, DEFAULT_SETTINGS, productId };

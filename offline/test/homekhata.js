@@ -126,7 +126,7 @@ async function main() {
   must(!!(await p.$('.rep-sales .rep-split')) && /Cash/.test(await p.textContent('.split-key')) && /Baki/.test(await p.textContent('.split-key')), 'sales hero with a cash/credit split bar');
   const cards = await p.$$eval('.cards .stat span', (s) => s.map((x) => x.textContent));
   must(['Cash collected', 'Total due now', 'Due received', 'Sold on credit', 'Customers recognised'].every((x) => cards.includes(x)), 'tiles: ' + cards.join(', '));
-  must(!!(await p.$('.rep-note')) && /Khata/.test(await p.textContent('.rep-note')), 'a note card links to Khata');
+  must(!!(await p.$('#goKhata')) && /Khata/.test(await p.textContent('#goKhata')) && /All transactions/.test(await p.textContent('#goHist')), 'note cards link to Khata and to All transactions (History)');
   const more = await p.$('details.rep-more');
   must(more && !(await p.$eval('details.rep-more', (e) => e.open)), 'a "More details" section, collapsed by default');
   await p.click('details.rep-more summary');
@@ -134,7 +134,7 @@ async function main() {
   must(!(await p.$('.debtors')) && !(await p.$('.rep-grid .debt-row')), 'the who-owes lists are no longer duplicated in Reports');
   await fits('Reports', '.rep-sales *, .cards *, .rep-note, .rep-more > summary');
   await shot('hk-04-reports');
-  await p.click('.rep-note');
+  await p.click('#goKhata');
   await p.waitForSelector('.khata');
   ok('the Khata note jumps to the Khata tab');
 

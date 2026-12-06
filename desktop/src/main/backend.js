@@ -425,7 +425,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     } catch (e) { log.warn('[privacy] purge failed: ' + e.message); }
   }
   const svcCalls = ['listStaff', 'saveStaff', 'listCustomers', 'photos', 'productPhotos', 'getCustomer', 'faces', 'createCustomer', 'updateCustomer', 'addFace', 'removeFace',
-    'deleteCustomer', 'recordVisit', 'learnFace', 'moveFace', 'setPromise', 'clearPromise', 'giveChange', 'logReminder', 'logCall', 'daySummary', 'correctRecognition', 'logRecording', 'deleteVisits', 'visitCount', 'createSale', 'createQuickBaki', 'mergeQuick', 'cashSales', 'createReturn', 'createPayment', 'adjustDue', 'voidEntry', 'getEntry', 'products', 'getSettings', 'saveSettings',
+    'deleteCustomer', 'recordVisit', 'learnFace', 'moveFace', 'setPromise', 'clearPromise', 'giveChange', 'logReminder', 'logCall', 'daySummary', 'correctRecognition', 'logRecording', 'deleteVisits', 'visitCount', 'createSale', 'createQuickBaki', 'mergeQuick', 'cashSales', 'createReturn', 'createPayment', 'adjustDue', 'voidEntry', 'getEntry', 'history', 'entryDetail', 'editSale', 'returnItems', 'khataStatement', 'supplierStatement', 'checkBalances', 'products', 'getSettings', 'saveSettings',
     'listProducts', 'sellPicks', 'barcodeInfo', 'productLooks', 'learnProductLook', 'findByBarcode', 'saveProduct', 'archiveProduct', 'deleteProduct',
     'stockLevels', 'adjustStock', 'stockReport', 'listSuppliers', 'getSupplier', 'saveSupplier', 'deleteSupplier', 'createPurchase', 'paySupplier', 'voidPurchase', 'editPurchase', 'reorderList', 'markOrdered',
     'dayCash', 'closeDay', 'reopenDay', 'dayClosings', 'todayNumbers', 'checkLimit', 'homeToday', 'logEvent', 'findDuplicate', 'addProducts', 'needsList', 'needsAdd', 'needsRemove',

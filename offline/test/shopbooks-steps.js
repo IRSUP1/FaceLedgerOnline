@@ -57,8 +57,9 @@ module.exports = async function (T) {
   must((await prod('ACI Salt 1kg')).supplier_id, 'salt now belongs to Rahim Traders');
   const card2 = await p.$eval('#dlg .dena-card', (e) => e.textContent.replace(/\s+/g, ' '));
   must(/1,090/.test(card2) && /Next due/.test(card2), 'dena ৳\s?1,090 with the next due date: ' + card2.trim());
-  const h1 = await p.$eval('#dlg .sh-row', (e) => e.textContent.replace(/\s+/g, ' '));
-  must(/Bought · 2 items · stock \+30/.test(h1) && /\+৳\s?1,290/.test(h1), 'history: ' + h1.trim());
+  await p.waitForSelector('#supKh tr[data-ke]');
+  const h1 = await p.$eval('#supKh tr[data-ke]:last-child', (e) => e.textContent.replace(/\s+/g, ' '));
+  must(/ACI Salt 1kg/.test(h1) && /\+৳\s?1,090/.test(h1), 'dena table: ' + h1.trim());
 
   step('Pay supplier by bKash: dena goes down; cash payment counts as cash out');
   await p.click('#paySup'); await dlgOpen();
@@ -66,19 +67,21 @@ module.exports = async function (T) {
   must(/Not from the drawer/.test(await p.textContent('#mpHint')), 'hint: bKash is not drawer money');
   await p.click('#dlg .dlg-foot .primary'); await p.waitForTimeout(700);
   await p.click('#paySup'); await dlgOpen(); await p.fill('#dlg [name=amount]', '100'); await p.click('#dlg .dlg-foot .primary'); await p.waitForTimeout(700);
-  const hist = await p.$$eval('#dlg .sh-row', (r) => r.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
-  must(/Paid · Cash/.test(hist[0]) && /−৳\s?100/.test(hist[0]) && /Paid · bKash/.test(hist[1]), 'history newest first: ' + hist.slice(0, 2).join(' | '));
+  await p.waitForFunction(() => document.querySelectorAll('#supKh tr[data-ke]').length >= 3);
+  const hist = (await p.$$eval('#supKh tr[data-ke]', (r) => r.map((e) => e.textContent.replace(/\s+/g, ' ').trim()))).reverse();
+  must(/Paid · Cash/.test(hist[0]) && /−৳\s?100/.test(hist[0]) && /690/.test(hist[0]) && /Paid · bKash/.test(hist[1]), 'running balance, last line first: ' + hist.slice(0, 2).join(' | '));
   must(/690/.test(await p.textContent('#dlg .dc-amt')), 'dena now ৳690');
   await shot('sb-04-supplier-en-light');
 
   step('Edit a purchase (cancel + corrected one), stock and dena follow');
-  await p.click('#dlg .sh-row:nth-child(3)'); await dlgOpen();
+  await p.click('#supKh tr[data-ke]:nth-child(2)'); await dlgOpen();
   await p.click('#seEdit'); await dlgOpen(); await p.waitForTimeout(300);
   await p.fill('#bLines .bl:nth-child(1) .bq', '18');
   await p.click('#dlg .dlg-foot .primary'); await p.waitForTimeout(800);
   must(await stock('ACI Salt 1kg') === salt0 + 18, 'salt stock now +18');
   must(/614/.test(await p.textContent('#dlg .dc-amt')), 'dena ৳614 after the edit (1,214 − 200 − 400)');
-  must(await p.$('#dlg .sh-row.voided'), 'the old purchase stays, marked cancelled');
+  await p.waitForSelector('#supKh tr[data-ke]');
+  must(await p.$('#supKh tr.voided'), 'the old purchase stays, marked cancelled');
 
   step('Sell: payment method chips; loose oil sold by taka ("oil 20" offers ৳20 of Soybean oil)');
   await toHome();
