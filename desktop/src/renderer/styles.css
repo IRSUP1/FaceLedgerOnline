@@ -3276,3 +3276,11 @@ html.phone .rep-periods button,html.phone .rep-tools button{min-height:48px}
 .who-foot button{min-height:56px!important}
 html[data-theme="dark"] .who-av.letter{color:#F4F7FB}
 form.cam-on .sell-modes{display:none}
+html[data-theme="dark"] .home-big.sell,html[data-theme="dark"] .home-big.sell b,html[data-theme="dark"] .home-big.sell small,html[data-theme="dark"] .home-big.sell .hb-ic{color:#12263F;font-weight:inherit}
+html[data-theme="dark"] .home-big.sell b{font-weight:800}
+html[data-theme="dark"] .home-big.joma small{color:#F4F7FB}
+/* টাকা on a short screen (5-inch, or বড় text): the amount stays in view at the top, ক্যাশ / বাকি at the bottom */
+.amt-disp{position:sticky;top:0;z-index:2}
+.amt-go{position:sticky;bottom:0;z-index:2;background:var(--panel);padding-top:6px}
+html[data-theme="dark"] .amt-go{background:#1A2638}
+@media (max-height:700px){.amt-disp{min-height:78px;padding:6px 12px}.amt-keys .ak{min-height:54px}.amt-go button{min-height:56px}.amt-note{min-height:40px}}
