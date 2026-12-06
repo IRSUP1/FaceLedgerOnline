@@ -763,7 +763,16 @@
     buildCustomers();
     updateChrome();
     setTab('counter');
-    loadAll().then(startVision);
+    // the camera and face engine start once Home is on screen (so they never hold up the first picture)
+    loadAll().then(() => afterHome(startVision));
+  }
+  /** Run fn when Home has drawn its numbers and the page is idle (at most 1.5 s later). */
+  function afterHome(fn) {
+    let done = false;
+    const go = () => { if (done) return; done = true; fn(); };
+    const idle = () => (window.requestIdleCallback ? requestIdleCallback(go, { timeout: 1500 }) : setTimeout(go, 200));
+    Promise.resolve(todayReq).catch(() => {}).then(() => requestAnimationFrame(() => setTimeout(idle, 0)));
+    setTimeout(go, 2500); // whatever happens, not later than this
   }
   function teardownMain() {
     if (vision) { vision.stop(); const host = $('#camGrid'); if (host) vision.setCameras([], host); }

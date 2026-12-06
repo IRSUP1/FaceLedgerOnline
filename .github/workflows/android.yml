@@ -90,14 +90,23 @@ jobs:
 
       - name: Small OpenCV (cache)
         id: cvcache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: mobile/native/opencv-slim
           key: opencv-slim-4.10.0-${{ env.FL_NDK_VERSION }}-${{ hashFiles('mobile/native/build-opencv.sh') }}
 
       - name: Small OpenCV (build)
         if: steps.cvcache.outputs.cache-hit != 'true'
-        run: bash mobile/native/build-opencv.sh
+        run: |
+          bash mobile/native/build-opencv.sh
+          ls mobile/native/opencv-slim/*/sdk/native/staticlibs/* mobile/native/opencv-slim/*/sdk/native/3rdparty/libs/* 2>/dev/null
+
+      - name: Small OpenCV (keep)
+        if: steps.cvcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: mobile/native/opencv-slim
+          key: opencv-slim-4.10.0-${{ env.FL_NDK_VERSION }}-${{ hashFiles('mobile/native/build-opencv.sh') }}
 
       - name: Build the page and the Android project
         run: |
@@ -138,6 +147,21 @@ jobs:
           echo "index.html: $PAGE bytes"; [ "$PAGE" -lt 3000000 ] || { echo "::error::index.html is over 3 MB"; exit 1; }
           ls -l "$APK_NAME"
 
+      # for the ARM phone check (next job): the face engine test and the APK under test
+      - name: Build the phone-check files
+        run: |
+          cd mobile/android
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -q
+          mkdir -p "$GITHUB_WORKSPACE/phonecheck"
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$GITHUB_WORKSPACE/phonecheck/"
+          cp "$GITHUB_WORKSPACE/$APK_NAME" "$GITHUB_WORKSPACE/phonecheck/release.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phonecheck
+          path: phonecheck
+          retention-days: 3
+
       - name: Remove the keystore copy
         if: always()
         run: rm -f "$FL_RELEASE_KEYSTORE"
@@ -159,3 +183,35 @@ jobs:
           if [ "${{ inputs.publish }}" = "true" ]; then DRAFT=""; else DRAFT="--draft"; fi
           gh release create "build-$FL_BUILD" "$APK_NAME" $DRAFT --target "${{ github.sha }}" \
             --title "FaceLedger Online $(node -p "require('./offline/package.json').version") (build $FL_BUILD)" --notes "FaceLedger Online build $FL_BUILD."
+
+  # 64-bit and 32-bit ARM apps on an emulator that runs ARM code: the face engine gives the same codes
+  # as OpenCV 4.10, and the shrunk release APK starts without a crash. (A check, not a real phone.)
+  arm-phones:
+    needs: apk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: phonecheck
+          path: phonecheck
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          ram-size: 3072M
+          disable-animations: true
+          script: cd phonecheck && bash ../mobile/scripts/emulator-check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phonecheck-results
+          path: |
+            phonecheck/*.txt
+            phonecheck/*.png
+          retention-days: 7
