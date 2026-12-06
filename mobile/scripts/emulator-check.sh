@@ -10,6 +10,7 @@ adb wait-for-device
 echo "emulator ABIs: $(adb shell getprop ro.product.cpu.abilist | tr -d '\r')"
 echo "WebView: $(adb shell dumpsys package com.google.android.webview | grep -m1 versionName | tr -d '\r')"
 ABIS_HERE=$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')
+WV=$(adb shell dumpsys package com.google.android.webview | grep -m1 versionName | sed 's/.*=\([0-9]*\).*/\1/' | tr -d '\r')
 for ABI in arm64-v8a armeabi-v7a; do
   case ",$ABIS_HERE," in *",$ABI,"*) ;; *) echo "=== $ABI: this emulator cannot run it ==="; continue;; esac
   echo "=== $ABI ==="
@@ -27,7 +28,7 @@ for ABI in arm64-v8a armeabi-v7a; do
   PID=$(adb shell pidof com.faceledger.online | tr -d '\r')
   if grep -E "FATAL EXCEPTION|Process: com\.faceledger|UnsatisfiedLinkError|ClassNotFoundException|NoSuchMethodError|NoClassDefFoundError" "logcat-$ABI.txt" | grep -E "com\.faceledger|faceledger|^.{19} +${PID:-NOPID} " ; then fail "$ABI: the release app crashed or misses a class"; fi
   adb shell pidof com.faceledger.online > /dev/null || fail "$ABI: the release app is not running after start"
-  python3 - "start-$ABI.png" <<'PY' || fail "$ABI: the release app's first screen is empty"
+  [ "${WV:-0}" -lt 97 ] || python3 - "start-$ABI.png" <<'PY' || fail "$ABI: the release app's first screen is empty"
 import sys, zlib, struct
 d = open(sys.argv[1], 'rb').read(); assert d[:8] == b'\x89PNG\r\n\x1a\n'
 w, h, bd, ct = struct.unpack('>IIBB', d[16:26]); i, idat = 8, b''
@@ -58,10 +59,14 @@ PY
   adb shell am force-stop com.faceledger.online
   # 2. the face engine (same codes as b042's engine) and the native features through the page (R8 build)
   adb logcat -c
-  adb shell am instrument -w -r -e class com.faceledger.app.FaceEngineTest,com.faceledger.app.AppSmokeTest com.faceledger.online.test/androidx.test.runner.AndroidJUnitRunner > "inst-$ABI.txt" 2>&1
+  # the page checks need a web view that allows WebAssembly under the page's rules (Chrome 97+); on an
+  # older one only the in-app checks (face engine, ML Kit) are run
+  if [ "${WV:-0}" -ge 97 ]; then CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest,com.faceledger.app.AppSmokeTest; WANT=4
+  else CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest; WANT=3; echo "(web view $WV: the page checks run on the Android 14 image)"; fi
+  adb shell am instrument -w -r -e class "$CLASSES" com.faceledger.online.test/androidx.test.runner.AndroidJUnitRunner > "inst-$ABI.txt" 2>&1
   grep -E "stack=|OK \(|FAILURES|Tests run" "inst-$ABI.txt" | head -12
   adb logcat -d -s FLTEST:I | grep FLTEST | cut -c1-1500
-  grep -qE "^OK \(3 tests\)" "inst-$ABI.txt" || fail "$ABI: phone checks failed"
+  grep -qE "^OK \($WANT tests\)" "inst-$ABI.txt" || fail "$ABI: phone checks failed"
   adb logcat -d | grep -E "FATAL EXCEPTION|UnsatisfiedLinkError|ClassNotFoundException|NoSuchMethodError" | grep -i faceledger | head -5
 done
 exit $FAILED
