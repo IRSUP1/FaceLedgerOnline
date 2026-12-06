@@ -18,3 +18,7 @@
 -dontwarn org.checkerframework.**
 -dontwarn javax.annotation.**
 -dontwarn com.google.errorprone.annotations.**
+# Play services module downloads (barcode scanner, English text reader) and the Tasks API: small, and
+# the phone checks (androidTest) wait on them with calls the app itself does not make
+-keep class com.google.android.gms.common.moduleinstall.** { *; }
+-keep class com.google.android.gms.tasks.Tasks { *; }

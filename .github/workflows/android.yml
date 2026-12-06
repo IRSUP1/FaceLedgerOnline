@@ -142,9 +142,9 @@ jobs:
           echo "ABIs: $ABIS"
           [ "$ABIS" = "arm64-v8a armeabi-v7a " ] || { echo "::error::the APK must hold exactly arm64-v8a and armeabi-v7a"; exit 1; }
           for a in arm64-v8a armeabi-v7a; do unzip -l "$APK_NAME" | grep -q "lib/$a/libflface.so" || { echo "::error::libflface.so missing for $a"; exit 1; }; done
-          if unzip -l "$APK_NAME" | grep -qE 'libopencv_java4|libc\+\+_shared|eng\.traineddata'; then echo "::error::an old library or the English OCR model is still in the APK"; exit 1; fi
+          if unzip -l "$APK_NAME" | grep -qE 'libopencv_java4|libc\+\+_shared|eng\.traineddata|libmlkit_google_ocr|assets/mlkit-google-ocr-models|assets/public/assets/models/face/'; then echo "::error::an old library, a bundled text reader or the old face engine's models are still in the APK"; exit 1; fi
           # every file the page reads must be in the APK under the exact name it asks for
-          for f in ocr/ben.traineddata ocr/tesseract-core-simd-lstm.js ocr/tesseract-core-simd-lstm.wasm wasm/sql-wasm.wasm models/product-net.bin models/face/face_recognition.bin lib/face-api.js fonts/inter-latin-400-normal.woff2; do
+          for f in ocr/ben.traineddata ocr/tesseract-core-simd-lstm.js ocr/tesseract-core-simd-lstm.wasm wasm/sql-wasm.wasm models/product-net.bin lib/face-api.js fonts/inter-latin-400-normal.woff2; do
             unzip -l "$APK_NAME" | grep -q " assets/public/assets/$f\$" || { echo "::error::assets/public/assets/$f is missing from the APK"; exit 1; }
           done
           PAGE=$(unzip -l "$APK_NAME" | awk '$4=="assets/public/index.html"{print $1}')

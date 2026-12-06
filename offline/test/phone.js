@@ -58,7 +58,7 @@ async function both(page, name, prep) {
 
 (async () => {
   const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome',
-    args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${Y4M}`, '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+    args: ['--no-sandbox', '--allow-file-access-from-files', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${Y4M}`, '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const ctx = await browser.newContext({ viewport: PORTRAIT, userAgent: UA, isMobile: true, hasTouch: true, deviceScaleFactor: 1, permissions: ['camera'] });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));

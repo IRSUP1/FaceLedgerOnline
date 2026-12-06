@@ -715,6 +715,12 @@
     fm_see_who: "See who",
     fm_banner: "{n} customers can’t be recognised until their face is added again.",
     // b043 (en) end
+    // b054 (en) begin
+    fm_banner_one: "1 customer can’t be recognised until their face is added again.",
+    fm_waiting_failed_one: "1 customer can’t be recognised on this phone until their face is added again. Tap “Add face” next to them below.",
+    face_engine_unavailable: "this phone’s face engine did not load. Close FaceLedger and open it again; if it keeps happening, install the latest version.",
+    ocr_eng_wait: "English on packs can’t be read yet: Google Play services is still downloading the reader. Keep the phone online for a few minutes. Bangla, barcodes and prices still work.",
+    // b054 (en) end
   };
 
   const bn = {
@@ -1425,6 +1431,12 @@
     fm_see_who: "কারা দেখুন",
     fm_banner: "{n} জন কাস্টমারকে চেনা যাবে না, যতক্ষণ না আবার মুখ যোগ করেন।",
     // b043 (bn) end
+    // b054 (bn) begin
+    fm_banner_one: "১ জন কাস্টমারকে চেনা যাবে না, যতক্ষণ না আবার মুখ যোগ করেন।",
+    fm_waiting_failed_one: "১ জন কাস্টমারকে এই ফোনে চেনা যাবে না, যতক্ষণ না আবার মুখ যোগ করেন। নিচে তাঁর পাশে “মুখ যোগ” চাপুন।",
+    face_engine_unavailable: "এই ফোনের ফেস ইঞ্জিন চালু হয়নি। FaceLedger বন্ধ করে আবার খুলুন; বারবার হলে সর্বশেষ সংস্করণ ইনস্টল করুন।",
+    ocr_eng_wait: "প্যাকেটের ইংরেজি লেখা এখনো পড়া যাচ্ছে না: Google Play services রিডারটি ডাউনলোড করছে। কয়েক মিনিট ফোনে ইন্টারনেট চালু রাখুন। বাংলা, বারকোড আর দাম এখনো কাজ করে।",
+    // b054 (bn) end
   };
 
   const dict = { en, bn };

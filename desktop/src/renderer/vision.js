@@ -119,6 +119,9 @@
       } catch (err) { self.postMessage({ type: m.type === 'init' ? 'failed' : 'result', id: m.id, error: String(err && err.message || err) }); }
     };`;
 
+  /** Whether this build carries the classic engine's models (the Android app no longer does; the test build and PCs do). */
+  const classicShipped = () => !root.__flNoClassic && (!root.FLAssets || root.FLAssets.has('faceClassic'));
+
   class WorkerEngine {
     async init() {
       const A = root.FLAssets;
@@ -501,8 +504,8 @@
       root.fl.on('cam-status', (id, st, detail) => { const v = this.views.get(id); if (v) v.setStatus(st === 'live' ? (v.ready ? 'live' : 'connecting') : st, detail); });
     }
     async init() {
-      // Android app: the phone's own face engine; if it cannot load (or the owner chose the classic
-      // engine), the classic engine in a worker; on a PC, the classic engine on the GPU
+      // Android app: the phone's own face engine (builds that still carry the classic engine fall back to
+      // it in a worker); on a PC, the classic engine on the GPU
       const want = (this.o.settings && this.o.settings()) || {};
       if (root.fl && root.fl.nativeDevice && root.fl.faceNative && want.engine !== 'classic' && !root.__flNoNativeFaces) {
         try { const n = new NativeFaceEngine(); await n.init(); this.engine = n; } catch (e) { console.warn('[vision] phone face engine unavailable, using the classic engine', e); }
@@ -510,8 +513,15 @@
       if (!this.engine && root.fl && root.fl.nativeDevice) {
         try { const w = new WorkerEngine(); await w.init(); this.engine = w; } catch (e) { console.warn('[vision] worker engine unavailable, using the page', e); }
       }
-      if (!this.engine) { const m = new MainEngine(); await m.init(); this.engine = m; }
+      if (!this.engine) {
+        // the Android app carries only the phone engine: nothing else to fall back to
+        if (root.fl && root.fl.nativeDevice && !classicShipped()) { const e = new Error('face_engine_unavailable'); e.code = 'face_engine_unavailable'; throw e; }
+        const m = new MainEngine(); await m.init(); this.engine = m;
+      }
       this.kind = this.engine.kind || 'classic';
+      // no classic engine in this build: customers saved only with it are moved from their saved photo,
+      // and the owner is told about anyone who must have their face added again (see the app)
+      if (this.kind === 'sface' && !classicShipped()) this.classicFailed = true;
       this.ready = true;
       this.backend = this.engine.backend;
       if (this.faces) this.setIndex(this.faces);
@@ -522,6 +532,7 @@
      */
     classic() {
       if (this.kind !== 'sface') return Promise.resolve(this.engine);
+      if (!classicShipped()) { this.classicFailed = true; return Promise.resolve(null); }
       if (!this.classicP) {
         this.classicP = (async () => { const w = new WorkerEngine(); await w.init(); this.classicReady = true; return w; })()
           .catch((e) => { console.warn('[vision] classic engine unavailable', e); this.classicFailed = true; return null; });

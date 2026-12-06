@@ -5,6 +5,8 @@
  *  - a customer registered earlier with the classic engine only is recognised and moved over automatically
  *  - two people at once, far away: recognised by the phone engine directly
  *  - a new customer registered on the phone keeps both kinds of face code
+ *  - the app as shipped (no classic engine): old customers moved from their saved photo; anyone who
+ *    can't be is shown to the owner (Home banner, Recognition settings); no face code is dropped
  *   xvfb-run -a node test/phone-engine.js <face_a.mp4> <face_b.mp4>   (face-server.py running)
  *
  * (from recognition.js:)
@@ -98,10 +100,12 @@ const FAKE = (pics) => {
 };
 
 (async () => {
-  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--allow-file-access-from-files', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true,
     userAgent: 'Mozilla/5.0 (Linux; Android 13; SM-A145F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36' });
   await ctx.addInitScript(FAKE, {});
+  await ctx.addInitScript(() => { try { localStorage.setItem('fl.homeCam', 'on'); } catch (e) {} }); // the Home camera is off until switched on
+  await ctx.addInitScript(() => { try { if (sessionStorage.getItem('flNoClassic')) window.__flNoClassic = true; } catch (e) {} });
   await ctx.addInitScript(() => {
     const real = window.fetch.bind(window);
     window.fetch = (u, o) => {
@@ -113,7 +117,7 @@ const FAKE = (pics) => {
     };
   });
   const page = await ctx.newPage();
-  const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  const errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => { if (m.text().startsWith('[t]')) console.log(m.text()); });
   let feed = null, fi = 0;
   const pump = setInterval(async () => {
     if (!feed) return;
@@ -143,17 +147,18 @@ const FAKE = (pics) => {
       const img = async (j) => { const i = new Image(); i.src = 'data:image/jpeg;base64,' + j; await i.decode(); const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; c.getContext('2d').drawImage(i, 0, 0); return c; };
       const classic = async (j) => Array.from((await eng.detect(await img(j), { inputSize: 416, scoreThreshold: 0.5 }))[0].descriptor);
       const phone = async (j) => Array.from((await v.engine.detect(await img(j), {}))[0].descriptor);
-      const k = await window.fl.call('svc.createCustomer', { name: 'Karim', descriptors: [await classic(a[0]), await classic(a[1])], photo: '', consent: true });
-      const s = await window.fl.call('svc.createCustomer', { name: 'Shirin', descriptors: [await classic(b[0])], sface: [await phone(b[0]), await phone(b[1])], photo: '', consent: true });
+      const ka = [await classic(a[0]), await classic(a[1])], sb = [await classic(b[0])];
+      const k = await window.fl.call('svc.createCustomer', { name: 'Karim', descriptors: ka, photo: '', consent: true });
+      const s = await window.fl.call('svc.createCustomer', { name: 'Shirin', descriptors: sb, sface: [await phone(b[0]), await phone(b[1])], photo: '', consent: true });
       v.setIndex(await window.fl.call('svc.faces'));
-      return { karim: k.id, shirin: s.id, toMove: v.stats.toMove };
+      return { karim: k.id, shirin: s.id, toMove: v.stats.toMove, codes: { ka, sb } };
     }, { a: FA.slice(0, 2), b: FB.slice(0, 2) });
     if (ids.toMove !== 1) throw new Error('Karim should be waiting to be moved: ' + JSON.stringify(ids));
 
     // ---- both in view: Shirin by the phone engine at once; Karim found by the classic engine, then moved ----
     feed = TWO;
     await until(async ({ karim, shirin }) => (await window.fl.call('svc.getCustomer', { id: karim })).visits > 0 && (await window.fl.call('svc.getCustomer', { id: shirin })).visits > 0, ids, 60000, 'both customers recorded');
-    await until(async (k) => ((await window.fl.call('svc.faces')).find((f) => f.id === k).sface || []).length > 0, ids.karim, 30000, 'Karim moved to the phone engine');
+    await until(async (k) => ((await window.fl.call('svc.faces')).find((f) => f.id === k).sface || []).length > 0, ids.karim, 30000, 'Karim moved to the phone engine').catch(async (e) => { console.log(JSON.stringify(await page.evaluate(() => ({ st: window.__fl.vision.stats, cf: window.__fl.vision.classicFailed, cr: window.__fl.vision.classicReady, mig: window.__flFaceMigrate })))); throw e; });
     const st = await page.evaluate(() => ({ ...window.__fl.vision.stats }));
     ok(`two customers in view: both recognised and recorded; Karim (classic code only) recognised by the classic engine and moved over automatically (${st.moved} moved, ${st.oldChecks} classic checks)`);
     // now the phone engine knows Karim by itself
@@ -194,6 +199,50 @@ const FAKE = (pics) => {
     const nw = await page.evaluate(async () => { const c = (await window.fl.call('svc.listCustomers')).find((x) => x.name === 'Shirin Akter'); return (await window.fl.call('svc.faces')).find((f) => f.id === c.id); });
     if (!nw || !nw.sface.length || (nw.descriptors || []).length) throw new Error('new customer face codes: ' + JSON.stringify(nw && { s: nw.sface.length, c: (nw.descriptors || []).length }));
     ok(`new customer registered on the phone: ${nw.sface.length} phone-engine codes and no classic codes (Android only: the old engine is not used for new faces)`);
+    if (errs.length) throw new Error('page errors: ' + errs.join(' | '));
+
+    // ---- the app as shipped: no classic engine. Customers saved only with it are moved from their saved
+    // photo; anyone who can't be is listed for the owner (Home banner + Recognition), never dropped silently ----
+    feed = null;
+    const pre = await page.evaluate(async ({ a, codes }) => {
+      const v = window.__fl.vision;
+      const img = async (j) => { const i = new Image(); i.src = 'data:image/jpeg;base64,' + j; await i.decode(); const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; c.getContext('2d').drawImage(i, 0, 0); return c; };
+      for (const c of await window.fl.call('svc.listCustomers')) await window.fl.call('svc.removeFace', { id: c.id }).catch(() => {});
+      const photo = (await v.describeImage(await img(a[0]))).photo; // the saved face photo, as registering keeps it
+      // classic face codes made by the classic engine earlier in this test
+      const k = await window.fl.call('svc.createCustomer', { name: 'Karim Old', descriptors: codes.ka, photo, consent: true });
+      const n = await window.fl.call('svc.createCustomer', { name: 'Nasir NoPhoto', descriptors: codes.sb, photo: '', consent: true });
+      return { karim: k.id, nasir: n.id };
+    }, { a: FA.slice(0, 2), codes: ids.codes });
+    await page.evaluate(() => sessionStorage.setItem('flNoClassic', '1'));
+    await sleep(2500); // (saved)
+    await page.reload();
+    await page.waitForSelector('.lockscreen .pinpad, #camGrid', { timeout: 60000 }); await sleep(500);
+    if (await page.$('.lockscreen .pinpad')) { for (const d of '1234') await page.click(`.pinpad [data-k="${d}"]`); await page.click('.pinpad [data-k=ok]').catch(() => {}); await page.waitForSelector('.lockscreen', { state: 'detached', timeout: 15000 }).catch(() => {}); }
+    await page.waitForFunction(() => window.__fl.vision && window.__fl.vision.ready, null, { timeout: 120000, polling: 250 });
+    const nc = await page.evaluate(() => ({ failed: !!window.__fl.vision.classicFailed, loading: !!window.__fl.vision.classicP, kind: window.__fl.vision.kind }));
+    if (!nc.failed || nc.loading || nc.kind !== 'sface') throw new Error('without the classic engine: ' + JSON.stringify(nc));
+    await until(() => !!window.__flFaceMigrate, null, 30000, 'moved from saved photos');
+    const mg = await page.evaluate(() => window.__flFaceMigrate);
+    if (mg.tried !== 2 || mg.moved !== 1) throw new Error('moving from photos: ' + JSON.stringify(mg));
+    const kf = await facesOf(pre.karim);
+    if (!kf.prov || !kf.sface.length || !kf.descriptors.length) throw new Error('Karim should have a provisional phone code and keep his old one: ' + JSON.stringify({ prov: kf.prov, s: kf.sface.length, c: kf.descriptors.length }));
+    ok(`no classic engine (the app as shipped): Karim moved from his saved photo (provisional, old code kept); Nasir has no photo (${JSON.stringify(mg)})`);
+    await until(() => [...document.querySelectorAll('#banners > *')].some((b) => /added again/.test(b.textContent)), null, 15000, 'Home banner about Nasir');
+    ok('Home banner: "1 customer can\'t be recognised until their face is added again" with "See who"');
+    // Karim walks in: the phone engine knows him from his photo; the sighting confirms it
+    feed = FA;
+    await until(async (k) => (await window.fl.call('svc.getCustomer', { id: k })).visits > 0, pre.karim, 60000, 'Karim recognised from his photo code');
+    await until(async (k) => !(await window.fl.call('svc.faces')).find((f) => f.id === k).prov, pre.karim, 30000, 'Karim confirmed live');
+    ok('Karim recognised live by the phone engine with the code from his photo, then confirmed');
+    feed = null;
+    // Recognition settings: Nasir listed, with "Add face"
+    const fm = await page.evaluate(async () => { const st = await window.fl.call('svc.faceMoveStatus'); return { waiting: st.waiting.map((c) => c.name), fromPhoto: st.fromPhoto.length }; });
+    if (fm.waiting.length !== 1 || fm.waiting[0] !== 'Nasir NoPhoto') throw new Error('waiting list: ' + JSON.stringify(fm));
+    const nf2 = await facesOf(pre.nasir);
+    if (!nf2 || !nf2.descriptors.length) throw new Error('Nasir\'s old face code must be kept');
+    ok(`Recognition settings list who needs their face added again: ${JSON.stringify(fm.waiting)}; their old face code is kept, nothing deleted`);
+    await page.screenshot({ path: path.join(OUT, 'pe-noclassic.png') });
     if (errs.length) throw new Error('page errors: ' + errs.join(' | '));
     console.log('PHONE ENGINE TEST PASSED');
   } catch (e) {

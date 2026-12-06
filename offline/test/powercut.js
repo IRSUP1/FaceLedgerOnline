@@ -33,7 +33,7 @@ const step = (m) => console.log('\n▶ ' + m);
 let chrome = null, browser = null;
 async function start() {
   const port = 9300 + Math.floor(Math.random() * 600);
-  chrome = spawn('/usr/bin/google-chrome', ['--headless=new', '--no-sandbox', '--no-first-run', `--user-data-dir=${PROFILE}`, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore', detached: true }); // own process group: killed as a whole
+  chrome = spawn('/usr/bin/google-chrome', ['--headless=new', '--no-sandbox', '--allow-file-access-from-files', '--no-first-run', `--user-data-dir=${PROFILE}`, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore', detached: true }); // own process group: killed as a whole
   for (let i = 0; i < 100; i++) { try { browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`); break; } catch (e) { await sleep(150); } }
   const ctx = browser.contexts()[0];
   const page = ctx.pages()[0] || await ctx.newPage();

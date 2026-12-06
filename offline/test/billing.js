@@ -13,7 +13,7 @@ const ok = (m) => console.log('  ✓ ' + m);
 const dueText = async (p, scope) => (await p.textContent(`${scope} .due-box strong`)).replace(/[^\d.]/g, '');
 
 (async () => {
-  const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--allow-file-access-from-files'] });
   const p = await b.newPage({ viewport: { width: 1280, height: 880 } });
   const errs = []; p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
   p.on('dialog', (d) => d.accept()); // accept confirm() prompts

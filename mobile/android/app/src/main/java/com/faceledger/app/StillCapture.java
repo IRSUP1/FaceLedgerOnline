@@ -49,9 +49,7 @@ import androidx.lifecycle.LifecycleOwner;
 import com.google.common.util.concurrent.ListenableFuture;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.text.Text;
-import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.TextRecognizer;
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -67,8 +65,8 @@ import java.util.concurrent.Executors;
  * A full-screen camera (CameraX) with the scan square, continuous autofocus, tap-to-focus and a torch.
  * It takes the picture by itself when the view is steady and sharp, or when the shutter is tapped. The
  * still is taken at the camera's highest resolution, kept in memory only (never written to a file),
- * cropped to the square as it was on screen, and read with ML Kit's Latin text model, which is bundled
- * in the app (works offline; nothing is sent anywhere). The full still is dropped right after; the
+ * cropped to the square as it was on screen, and read with Google's ML Kit text reader from Play services
+ * (downloaded once, then works offline; nothing is sent anywhere). The full still is dropped right after; the
  * page gets the cropped square (for the Bangla reading and the product photo) and the lines read.
  */
 final class StillCapture {
@@ -250,8 +248,12 @@ final class StillCapture {
         if (cs > 2400) { Bitmap d = Bitmap.createScaledBitmap(sq, 2400, 2400, true); sq.recycle(); sq = d; cs = 2400; }
         JSONObject out = new JSONObject();
         JSONArray lines = new JSONArray();
-        TextRecognizer rec = TextRecognition.getClient(new TextRecognizerOptions.Builder().build());
+        // English on the pack: Google's text reader from Play services. Not downloaded yet (or no Play
+        // services): the photo still comes back, without "lines" (the page then says English isn't read yet)
+        boolean read = false;
+        TextRecognizer rec = null;
         try {
+            rec = FLDevicePlugin.textReader();
             Text text = com.google.android.gms.tasks.Tasks.await(rec.process(InputImage.fromBitmap(sq, 0)));
             for (Text.TextBlock bl : text.getTextBlocks()) for (Text.Line ln : bl.getLines()) {
                 Rect r = ln.getBoundingBox(); if (r == null) continue;
@@ -261,14 +263,18 @@ final class StillCapture {
                 o.put("x", r.left); o.put("y", r.top); o.put("w", r.width()); o.put("h", r.height());
                 lines.put(o);
             }
-        } finally { rec.close(); }
+            read = true;
+        } catch (Throwable e) {
+            if (FLDevicePlugin.notReady(e)) out.put("textError", "ocr_not_ready");
+            else out.put("textError", String.valueOf(e.getMessage()));
+        } finally { if (rec != null) rec.close(); }
         ByteArrayOutputStream bo = new ByteArrayOutputStream();
         sq.compress(Bitmap.CompressFormat.JPEG, 90, bo);
         sq.recycle();
         out.put("status", "ok");
         out.put("jpeg", "data:image/jpeg;base64," + Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP));
         out.put("size", cs);
-        out.put("lines", lines);
+        if (read) out.put("lines", lines);
         return out;
     }
 

@@ -118,15 +118,31 @@ public class FLDevicePlugin extends Plugin {
 
     // ---------- barcode scanning with the phone's camera (Google's code scanner, Play services) ----------
 
-    /** Google downloads the scanner on first use; fetch it now, while the phone may be online, so the
-     *  first scan also works without internet later. */
+    /** Google downloads the scanner and the English text reader on first use; fetch both now, while the
+     *  phone may be online, so the first scan and the first pack read also work without internet later. */
     private void prefetchScanner() {
+        prefetch(com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(getContext()));
+        prefetch(textReader());
+    }
+    private void prefetch(Object api) {
         try {
-            com.google.android.gms.common.moduleinstall.ModuleInstallClient mi = com.google.android.gms.common.moduleinstall.ModuleInstall.getClient(getContext());
             com.google.android.gms.common.moduleinstall.ModuleInstallRequest req = com.google.android.gms.common.moduleinstall.ModuleInstallRequest.newBuilder()
-                    .addApi(com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(getContext())).build();
-            mi.installModules(req);
-        } catch (Throwable ignored) { /* no Play services: the scan button explains it when used */ }
+                    .addApi((com.google.android.gms.common.api.OptionalModuleApi) api).build();
+            com.google.android.gms.common.moduleinstall.ModuleInstall.getClient(getContext()).installModules(req);
+        } catch (Throwable ignored) { /* no Play services: the scan button explains it when used; English on packs is not read */ }
+    }
+    /** Google's English (Latin) text reader, from Play services. */
+    static com.google.mlkit.vision.text.TextRecognizer textReader() {
+        return com.google.mlkit.vision.text.TextRecognition.getClient(new com.google.mlkit.vision.text.latin.TextRecognizerOptions.Builder().build());
+    }
+    /** The reader's download has not finished (or the phone has no Play services): "ocr_not_ready". */
+    static boolean notReady(Throwable e) {
+        for (Throwable c = e; c != null; c = c.getCause()) {
+            if (c instanceof com.google.mlkit.common.MlKitException && ((com.google.mlkit.common.MlKitException) c).getErrorCode() == com.google.mlkit.common.MlKitException.UNAVAILABLE) return true;
+            String m = String.valueOf(c.getMessage()).toLowerCase(java.util.Locale.ROOT);
+            if (m.contains("download") || m.contains("module")) return true;
+        }
+        return false;
     }
 
     /** Opens the camera scanner; resolves {code, format} or {cancelled:true}. */
@@ -187,7 +203,7 @@ public class FLDevicePlugin extends Plugin {
 
     /**
      * Scan product: one high-resolution still of the pack (CameraX), cropped to the on-screen square and
-     * read with ML Kit's bundled Latin model, all on the phone. Resolves { status: ok|skipped|cancelled|error,
+     * read with Google's ML Kit text reader (Play services), all on the phone. Resolves { status: ok|skipped|cancelled|error,
      * jpeg (the square, data URL), size, lines: [{ text, conf, x, y, w, h }] }.
      */
     @PluginMethod
@@ -202,8 +218,8 @@ public class FLDevicePlugin extends Plugin {
     }
 
     /**
-     * English (Latin) words in a picture the page already has (JPEG, base64), read with ML Kit's bundled
-     * Latin model on the phone (nothing leaves it). Resolves { lines: [{ text, conf, x, y, w, h }] } in the
+     * English (Latin) words in a picture the page already has (JPEG, base64), read with Google's ML Kit text
+     * reader from Play services, on the phone (nothing leaves it). Resolves { lines: [{ text, conf, x, y, w, h }] } in the
      * picture's own pixels, the same as captureStill's lines.
      */
     @PluginMethod
@@ -217,7 +233,7 @@ public class FLDevicePlugin extends Plugin {
                 byte[] jpg = android.util.Base64.decode(data, android.util.Base64.DEFAULT);
                 bmp = android.graphics.BitmapFactory.decodeByteArray(jpg, 0, jpg.length);
                 if (bmp == null) { call.reject("bad picture"); return; }
-                rec = com.google.mlkit.vision.text.TextRecognition.getClient(new com.google.mlkit.vision.text.latin.TextRecognizerOptions.Builder().build());
+                rec = textReader();
                 com.google.mlkit.vision.text.Text text = com.google.android.gms.tasks.Tasks.await(rec.process(com.google.mlkit.vision.common.InputImage.fromBitmap(bmp, 0)));
                 com.getcapacitor.JSArray lines = new com.getcapacitor.JSArray();
                 for (com.google.mlkit.vision.text.Text.TextBlock bl : text.getTextBlocks()) for (com.google.mlkit.vision.text.Text.Line ln : bl.getLines()) {
@@ -232,7 +248,9 @@ public class FLDevicePlugin extends Plugin {
                 out.put("lines", lines);
                 call.resolve(out);
             } catch (Throwable e) {
-                call.reject(String.valueOf(e.getMessage()));
+                // not downloaded yet: ask for it again (it arrives in the background) and say so
+                if (notReady(e)) { prefetch(textReader()); call.reject("ocr_not_ready", "ocr_not_ready"); }
+                else call.reject(String.valueOf(e.getMessage()));
             } finally {
                 if (rec != null) rec.close();
                 if (bmp != null) bmp.recycle();

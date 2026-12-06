@@ -57,7 +57,7 @@ public class AppSmokeTest {
                 + "await t('faces',async()=>{const x=await fl.faceNative('faces',{jpeg:'" + faceJpeg + "',width:640,score:0.6,features:true});return (x.faces||[]).map(f=>Math.round(f.w)+'px code '+(f.d||[]).length).join(',');});"
                 + "await t('mlkit',async()=>{const c=document.createElement('canvas');c.width=900;c.height=300;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,900,300);g.fillStyle='#000';g.font='bold 80px sans-serif';g.fillText('TEER OIL 1L',60,180);const x=await fl.call('device.readText',{jpeg:c.toDataURL('image/jpeg',0.92)});return (x.lines||[]).map(l=>l.text).join('|');});"
                 + "await t('english',async()=>{const c=document.createElement('canvas');c.width=900;c.height=300;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,900,300);g.fillStyle='#000';g.font='bold 80px sans-serif';g.fillText('ACI SALT 1kg',60,180);const l=await FLPackReader.lines(c,'eng');return l.map(x=>x.text+':'+x.src).join('|');});"
-                + "await t('faceModels',async()=>Object.keys(await FLAssets.faceModels()).join(','));"
+                + "await t('faceClassic',async()=>String(FLAssets.has('faceClassic')));"
                 + "await t('bangla',async()=>FLPackReader.available()?String(await FLPackReader.start())+(FLPackReader.lastError?' '+FLPackReader.lastError:''):'no WebAssembly SIMD in this WebView');"
                 + "await t('banglaRead',async()=>{const c=document.createElement('canvas');c.width=900;c.height=300;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,900,300);g.fillStyle='#000';g.font='bold 90px sans-serif';g.fillText('\u099a\u09be\u09b2',60,190);const l=await FLPackReader.lines(c,'ben');return l.map(x=>x.text).join('|');});"
                 + "await t('product',async()=>{await FLProductEye.start();return FLProductEye.backend;});"
@@ -75,7 +75,8 @@ public class AppSmokeTest {
             assertTrue("a face with a 128-number code: " + r.opt("faces"), r.optString("faces").contains("code 128"));
             assertTrue("ML Kit reads English: " + r.opt("mlkit"), r.optString("mlkit").toUpperCase().contains("TEER"));
             assertTrue("English from the pack reader goes to ML Kit: " + r.opt("english"), r.optString("english").contains("mlkit"));
-            assertTrue("classic face models read from the app's files: " + r.opt("faceModels"), r.optString("faceModels").contains("face_recognition"));
+            assertTrue("the app carries only the phone face engine: " + r.opt("faceClassic"), "false".equals(r.optString("faceClassic")));
+            assertTrue("the product model still runs (its TensorFlow comes with the face library file): " + r.opt("product"), !r.optString("product").startsWith("ERROR") && r.optString("product").length() > 0);
             assertTrue("drive status answers: " + r.opt("drive"), r.optString("drive").startsWith("{"));
             assertTrue("night summary can be scheduled: " + r.opt("summary"), "true".equals(r.optString("summary")));
             assertTrue("Bangla OCR starts (or this WebView has no SIMD): " + r.opt("bangla"), !r.optString("bangla").startsWith("ERROR") && !"false".equals(r.optString("bangla")));

@@ -1458,6 +1458,7 @@
         if (!r || r.status === 'skipped') return { skipped: true };
         if (r.status !== 'ok') return { failed: true, error: r && r.error };
         const canvas = await toCanvas(r.jpeg); r.jpeg = null; // the still lives only in memory, and only until read
+        if (!r.lines) { engNotReady({ message: r.textError }); return { canvas, latin: [] }; } // English not read (the reader isn't on the phone yet)
         return { canvas, latin: (r.lines || []).map((l) => ({ text: l.text, conf: l.conf, x: l.x, y: l.y, w: l.w, h: l.h, src: 'mlkit' })) };
       }
       const g = grab(); if (!g) return { failed: true };
@@ -1478,7 +1479,7 @@
       if (!R.barcode) gotCode(await readCode(c));
       if (R.known || !canRead && !still.latin) return [];
       let latin = still.latin;
-      if (!latin && canRead) { try { latin = await READ.lines(c, 'eng'); } catch (e) { latin = []; } }
+      if (!latin && canRead) { try { latin = await READ.lines(c, 'eng'); } catch (e) { engNotReady(e); latin = []; } }
       const latinAll = (latin && latin.all) || latin || [];
       latin = (latin || []).filter((l) => PS.scriptOf(l.text) === 'latin');
       const hs = latin.filter((l) => l.conf >= 60).map((l) => l.h).sort((a, b) => a - b);
@@ -1763,7 +1764,7 @@
       // not set up yet: that is a setup task (the "Finish setup" line), not a banner
       else if (A.folder && S.backup.customers > 0 && Date.now() - lastAny > 7 * DAY) out.push(['warn', `${t('backup_reminder', { when: lastAny ? ago(lastAny) : t('never') })} <button data-backup-now>${t('backup_now')}</button>`]);
     }
-    if (vision && vision.kind === 'sface' && vision.classicFailed && facesWaiting() > 0) out.push(['warn', `${t('fm_banner', { n: digits(facesWaiting()) })} <button data-goto="recognition">${t('fm_see_who')}</button>`]);
+    if (vision && vision.kind === 'sface' && vision.classicFailed && S.faceMigrateDone && facesWaiting() > 0) out.push(['warn', `${t(facesWaiting() === 1 ? 'fm_banner_one' : 'fm_banner', { n: digits(facesWaiting()) })} <button data-goto="recognition">${t('fm_see_who')}</button>`]);
     if (S.newUpdate) out.push(['info', `${t('update_title')} <button id="updNow">${t('update_now')}</button>`]);
     if (S.update) out.push(['info', `${t('update_ready', { v: S.update.version })} <button id="updBtn">${t('restart_update')}</button>`]);
     // one-time setup tasks: one small line, not a banner each (real problems above stay banners)
@@ -2000,7 +2001,7 @@
       });
       setVisionMsg(t('models_loading'));
       vision.init().then(async () => { setVisionMsg(''); await reloadFaces(); if (!homeCamOff() && (!S.app.locked || keepWatching())) vision.start(); setTimeout(() => { migrateFromPhotos().catch(() => {}); }, 6000); })
-        .catch((e) => { console.error(e); setVisionMsg(t('models_failed') + ': ' + e.message); });
+        .catch((e) => { console.error(e); setVisionMsg(t('models_failed') + ': ' + (e.code === 'face_engine_unavailable' ? t('face_engine_unavailable') : e.message)); });
     }
     applyCameras();
     if (vision.ready && !homeCamOff() && (!S.app.locked || keepWatching())) { reloadFaces(); vision.start(); }
@@ -2014,7 +2015,7 @@
     if (!vision || vision.kind !== 'sface' || !vision.engine || S.faceMigrating) return;
     const has = (a) => Array.isArray(a) && a.length;
     const waiting = (vision.faces || []).filter((f) => !has(f.sface) && has(f.descriptors)).map((f) => f.id);
-    if (!waiting.length) return;
+    if (!waiting.length) { S.faceMigrateDone = true; return; }
     S.faceMigrating = true;
     let moved = 0;
     try {
@@ -2037,9 +2038,15 @@
         }
       }
     } finally { S.faceMigrating = false; }
+    S.faceMigrateDone = true; // only now are those still waiting really waiting (the Home banner)
     window.__flFaceMigrate = { tried: waiting.length, moved }; // (tests)
     if (moved) await reloadFaces();
     renderBanners();
+  }
+  /** Google's English reader is still downloading (Play services): say so, once per session. */
+  function engNotReady(e) {
+    if (!e || !/ocr_not_ready/.test(String(e.message || e)) || S.ocrWaitSaid) return;
+    S.ocrWaitSaid = true; toast(t('ocr_eng_wait'));
   }
   /** How many customers can only be recognised by the classic engine (the owner is told; see Recognition). */
   const facesWaiting = () => (vision && vision.kind === 'sface' && vision.oldIndex ? vision.oldIndex.entries.filter((e) => !(vision.prov && vision.prov.has(e.id))).length : 0);
@@ -6458,7 +6465,10 @@
             let cv = frames.get(id);
             if (!cv) { const img = new Image(); img.src = x.photo; await img.decode().catch(() => {}); cv = document.createElement('canvas'); cv.width = img.naturalWidth || 1; cv.height = img.naturalHeight || 1; cv.getContext('2d').drawImage(img, 0, 0); }
             let lines = [];
-            try { lines = (await READ.lines(cv, 'eng')).concat(await READ.lines(cv, 'ben')); } catch (e) { lines = []; }
+            let en = [], bn = [];
+            try { en = await READ.lines(cv, 'eng'); } catch (e) { engNotReady(e); }
+            try { bn = await READ.lines(cv, 'ben'); } catch (e) { /* none */ }
+            lines = en.concat(bn);
             if (!host.isConnected) return;
             const c = PS.candidates(lines);
             const chips = [...(c.en || []), ...(c.bn || [])].slice(0, 8);
@@ -7446,7 +7456,7 @@
     const failed = !!vision.classicFailed;
     const row = (c) => `<div class="fm-row"><span>${esc(c.name || t('quick_baki'))}</span>${can('customer.face') ? `<button type="button" class="ghost sm" data-fmface="${esc(c.id)}">${t('add_face')}</button>` : ''}</div>`;
     host.innerHTML = `<div class="fm-box${failed && st.waiting.length ? ' bad' : ''}"><b>${t('fm_title')}</b>
-      <p>${st.waiting.length ? t(failed ? 'fm_waiting_failed' : 'fm_waiting', { n: digits(st.waiting.length) }) : ''} ${st.fromPhoto.length ? t('fm_from_photo', { n: digits(st.fromPhoto.length) }) : ''}</p>
+      <p>${st.waiting.length ? t(failed ? (st.waiting.length === 1 ? 'fm_waiting_failed_one' : 'fm_waiting_failed') : 'fm_waiting', { n: digits(st.waiting.length) }) : ''} ${st.fromPhoto.length ? t('fm_from_photo', { n: digits(st.fromPhoto.length) }) : ''}</p>
       ${st.waiting.length ? `<details${failed ? ' open' : ''}><summary>${t('fm_see_who')}</summary>${st.waiting.map(row).join('')}</details>` : ''}</div>`;
     $$('[data-fmface]', host).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.fmface); if (c) addFaceDialog(c); }));
     window.__flFaceMove = { waiting: st.waiting.length, fromPhoto: st.fromPhoto.length, failed }; // (tests)

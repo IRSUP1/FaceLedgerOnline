@@ -79,8 +79,11 @@ async function main() {
   const fa = path.join(NM, '@vladmandic', 'face-api');
   fs.rmSync(ASSETS, { recursive: true, force: true });
   const put = (rel, src, data) => { const to = path.join(ASSETS, rel); fs.mkdirSync(path.dirname(to), { recursive: true }); if (data != null) fs.writeFileSync(to, data); else fs.copyFileSync(src, to); };
-  // the classic face engine (moves customers saved before the phone engine; see vision.js)
-  for (const name of ['tiny_face_detector', 'face_landmark_68', 'face_recognition']) {
+  // the classic face engine: test builds only (the test browser has no phone engine, and the tests move
+  // customers saved with it). The app carries only the phone engine; customers saved with the classic
+  // engine are moved from their saved photo, and the owner is told about anyone who can't be (see app.js).
+  // (The library itself stays: it carries TensorFlow.js, which runs the product model.)
+  if (TEST_CONFIG) for (const name of ['tiny_face_detector', 'face_landmark_68', 'face_recognition']) {
     // (already 8-bit: one byte per weight)
     put(`models/face/${name}.json`, null, JSON.stringify(JSON.parse(read(path.join(fa, 'model', `${name}_model-weights_manifest.json`)))));
     put(`models/face/${name}.bin`, path.join(fa, 'model', `${name}_model.bin`));
@@ -100,7 +103,7 @@ async function main() {
   // nothing the packager would rename: the page asks for these exact names
   (function noGz(d) { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) noGz(p); else if (/\.gz$/i.test(f)) throw new Error('asset ending in .gz (Android renames it): ' + p); } })(ASSETS);
   for (const f of fs.readdirSync(path.join(__dirname, 'fonts'))) put('fonts/' + f, path.join(__dirname, 'fonts', f));
-  const manifest = { faceClassic: true, productNet: true, ocr: { core: true, ben: true, eng: !!TEST_CONFIG } };
+  const manifest = { faceClassic: !!TEST_CONFIG, productNet: true, ocr: { core: true, ben: true, eng: !!TEST_CONFIG } };
   const engine = scramble(await bundle(path.join(__dirname, 'src', 'main.js')));
   // Fonts travel inside the file (the app is offline): Inter for Latin text, Noto Sans Bengali for Bangla.
   // Inter is listed first in font-family; Bangla letters (and the ৳ sign) fall through to Noto.

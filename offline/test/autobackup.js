@@ -36,7 +36,7 @@ const userDataDir = path.join(TMP, 'profile');
 async function launch() {
   const ctx = await chromium.launchPersistentContext(userDataDir, {
     executablePath: '/usr/bin/google-chrome', headless: false, viewport: null,
-    args: ['--no-sandbox', '--window-size=1280,900', '--window-position=0,0'],
+    args: ['--no-sandbox', '--allow-file-access-from-files', '--window-size=1280,900', '--window-position=0,0'],
     env: { ...process.env, HOME },
   });
   const page = ctx.pages()[0] || await ctx.newPage();
