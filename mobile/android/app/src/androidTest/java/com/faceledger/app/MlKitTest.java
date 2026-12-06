@@ -36,8 +36,12 @@ public class MlKitTest {
         long t0 = System.nanoTime();
         Text t = Tasks.await(rec.process(InputImage.fromBitmap(b, 0)));
         rec.close();
+        // the same calls the app makes (blocks → lines → text): R8 keeps exactly what the app uses
+        StringBuilder sb = new StringBuilder();
+        for (Text.TextBlock bl : t.getTextBlocks()) for (Text.Line ln : bl.getLines()) sb.append(ln.getText()).append('|');
+        String read = sb.toString();
         String libDir = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext().getApplicationInfo().nativeLibraryDir;
-        Log.i("FLTEST", "MLKIT on " + (libDir.endsWith("arm64") ? "arm64-v8a" : libDir.endsWith("/arm") ? "armeabi-v7a" : libDir) + ": \"" + t.getText().replace('\n', '|') + "\" in " + (System.nanoTime() - t0) / 1000000 + " ms");
-        assertTrue("ML Kit reads the words: " + t.getText(), t.getText().toUpperCase().contains("FRESH ATTA"));
+        Log.i("FLTEST", "MLKIT on " + (libDir.endsWith("arm64") ? "arm64-v8a" : libDir.endsWith("/arm") ? "armeabi-v7a" : libDir) + ": \"" + read + "\" in " + (System.nanoTime() - t0) / 1000000 + " ms");
+        assertTrue("ML Kit reads the words: " + read, read.toUpperCase().contains("FRESH ATTA"));
     }
 }

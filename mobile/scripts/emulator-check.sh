@@ -64,7 +64,8 @@ PY
   if [ "${WV:-0}" -ge 97 ]; then CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest,com.faceledger.app.AppSmokeTest; WANT=4
   else CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest; WANT=3; echo "(web view $WV: the page checks run on the Android 14 image)"; fi
   adb shell am instrument -w -r -e class "$CLASSES" com.faceledger.online.test/androidx.test.runner.AndroidJUnitRunner > "inst-$ABI.txt" 2>&1
-  grep -E "stack=|OK \(|FAILURES|Tests run" "inst-$ABI.txt" | head -12
+  grep -E "stack=|OK \(|FAILURES|Tests run|INSTRUMENTATION_RESULT|INSTRUMENTATION_FAILED|shortMsg|longMsg" "inst-$ABI.txt" | head -12
+  tail -4 "inst-$ABI.txt"
   adb logcat -d -s FLTEST:I | grep FLTEST | cut -c1-1500
   grep -qE "^OK \($WANT tests\)" "inst-$ABI.txt" || fail "$ABI: phone checks failed"
   adb logcat -d | grep -E "FATAL EXCEPTION|UnsatisfiedLinkError|ClassNotFoundException|NoSuchMethodError" | grep -i faceledger | head -5
