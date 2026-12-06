@@ -48,7 +48,7 @@ public class AppSmokeTest {
             sc.onActivity(a -> wv.set(a.getBridge().getWebView()));
             WebView w = wv.get();
             String ready = "false";
-            for (int i = 0; i < 90 && !"true".equals(ready); i++) { Thread.sleep(1000); ready = js(w, "!!(window.fl && window.FLAssets && window.FLPackReader && document.querySelector('#obNew, #obLogin, .pinpad, #setupForm'))"); }
+            for (int i = 0; i < 90 && !"true".equals(ready); i++) { Thread.sleep(1000); ready = js(w, "!!(window.fl && window.FLAssets && window.FLPackReader && document.querySelector('.lang-card, #obNew, #obLogin, .pinpad, #setupForm'))"); }
             Log.i("FLTEST", "SMOKE page ready: " + ready + " · WebView " + js(w, "navigator.userAgent.match(/Chrome\\/[\\d.]+/)[0]"));
             Log.i("FLTEST", "SMOKE page errors: " + js(w, "JSON.stringify(window.__flErrors||null)"));
             assertTrue("the page loads", "true".equals(ready));
