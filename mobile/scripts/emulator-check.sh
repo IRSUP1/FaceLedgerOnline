@@ -23,6 +23,9 @@ for ABI in arm64-v8a armeabi-v7a; do
   adb shell am start -W -n com.faceledger.online/com.faceledger.app.MainActivity | grep -E "TotalTime|Status"
   sleep 30
   adb exec-out screencap -p > "start-$ABI.png"
+  # (what is on the screen, for the log: the focused window, the texts it shows)
+  adb shell dumpsys window 2>/dev/null | grep -m2 -E "mCurrentFocus|mFocusedApp" || true
+  adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -oE '(text|content-desc)="[^"]+"' | head -25 | tr '\n' ' ' || true; echo
   adb logcat -d > "logcat-$ABI.txt"
   # (only our app's lines: the emulator's own apps log warnings of their own)
   PID=$(adb shell pidof com.faceledger.online | tr -d '\r')
@@ -54,6 +57,12 @@ for y in range(0, h, 2):
         px = r[x * bpp:x * bpp + 3]
         navy += near(px, (30, 58, 95)); amber += near(px, (245, 165, 36)); black += all(v < 12 for v in px); total += 1
 print(f"first screen {w}x{h}: navy pixels {navy}, amber pixels {amber}, black {round(100 * black / max(1, total))}%")
+from collections import Counter
+cc = Counter()
+for y in range(0, h, 4):
+    r = rows[y]
+    for x in range(0, w, 4): cc[tuple(v // 16 * 16 for v in r[x * bpp:x * bpp + 3])] += 1
+print("main colours:", ", ".join(f"#{c[0]:02X}{c[1]:02X}{c[2]:02X} {round(100 * n / sum(cc.values()))}%" for c, n in cc.most_common(6)))
 # a new install opens on "ভাষা বেছে নিন" (light page, amber choice and button); never a black screen
 sys.exit(0 if amber > 200 and black < 0.2 * total else 1)
 PY
