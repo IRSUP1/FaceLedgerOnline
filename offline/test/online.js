@@ -393,7 +393,7 @@ async function main() {
   await p.waitForSelector('[data-st=account]');
   const tabs = () => p.$$eval('[data-st]', (els) => els.map((e) => e.dataset.st));
   let tl = await tabs();
-  must(['account', 'about', 'shop', 'products', 'suppliers', 'cameras', 'recognition', 'privacy', 'staff', 'sms', 'printer', 'backup', 'activity'].every((x) => tl.includes(x)), 'Settings has every section, Products and Suppliers included: ' + tl.join(', '));
+  must(['account', 'about', 'shop', 'products', 'suppliers', 'cameras', 'privacy', 'staff', 'sms', 'printer', 'backup', 'activity'].every((x) => tl.includes(x)), 'Settings has every section, Products and Suppliers included: ' + tl.join(', '));
   await p.click('[data-st=account]'); await p.waitForSelector('#acLogout');
   must(!/Basic|Standard|Pro\b|Plan/.test(await text('#v-settings')) && /Valid until|Subscription/.test(await text('#v-settings')), 'the Account section shows the subscription date and no plan name');
   await shot(p, 'online-14-about');

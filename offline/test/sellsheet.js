@@ -37,7 +37,7 @@ async function main() {
   const cart = () => p.evaluate(() => window.__flSell.cart());
   const qtyOf = async (name) => { const c = await cart(); const l = c.find((x) => x.name === name); return l ? l.qty : 0; };
   const open = async () => { await p.click('#nav [data-sell]'); await p.waitForSelector('#dlg[open] #scan'); await p.waitForTimeout(450); };
-  const close = async () => { await p.evaluate(() => document.querySelector('#dlg .sheet-x').click()); await p.waitForFunction(() => !document.querySelector('#dlg[open]'), null, { timeout: 5000 }); };
+  const close = async () => { await p.evaluate(() => document.querySelector('#dlg .sh-x').click()); await p.waitForTimeout(200); if (await p.$('.dc-wrap')) await p.click('#dcDrop'); await p.waitForFunction(() => !document.querySelector('#dlg[open]'), null, { timeout: 5000 }); };
   // nothing the dokani must tap is under the dock or off screen
   const clearOfDock = (sel) => p.evaluate((s) => {
     const dock = document.querySelector('#dlg .sell-dock'), vh = window.visualViewport ? window.visualViewport.height : innerHeight;
@@ -71,7 +71,7 @@ async function main() {
   await open();
   must(!(await p.$('#dlg .it')) && !(await p.$('#addRow')) && !(await p.$('#dlg .sell-chips')), 'no "? Item" card, no "+ Add item", no Scan/Camera/Products chips');
   must(!!(await p.$('#dlg .sbox #scan')) && !!(await p.$('#dlg #camBtn')), 'search box with a camera button on its right');
-  must((await p.getAttribute('#scan', 'placeholder')) === 'Type or say a product name', 'placeholder: "Type or say a product name"');
+  must((await p.getAttribute('#scan', 'placeholder')) === 'Type or say a product', 'placeholder: "Type or say a product"');
   const camBg = await p.$eval('#camBtn', (b) => getComputedStyle(b).backgroundColor);
   must(camBg === 'rgb(30, 58, 95)', 'the camera button is navy (' + camBg + ')');
   must(await p.evaluate(() => document.activeElement && document.activeElement.id !== 'scan'), 'no keyboard on open (the picks stay visible)');

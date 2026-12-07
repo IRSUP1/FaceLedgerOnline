@@ -37,7 +37,7 @@ async function main() {
   p.on('pageerror', (e) => errs.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|rec_not_supported|play\(\)|NotAllowedError|NotSupportedError/.test(m.text())) errs.push(m.text()); });
   p.on('dialog', (d) => d.accept());
-  const home = () => p.waitForFunction(() => { const v = document.querySelector('#v-counter'); return v && !v.classList.contains('hidden') && document.querySelector('#homeSell'); }, null, { timeout: 30000 });
+  const home = () => p.waitForFunction(() => { const v = document.querySelector('#v-counter'); return v && !v.classList.contains('hidden') && document.querySelector('#nav .sellfab'); }, null, { timeout: 30000 });
   await p.goto('file://' + APP);
   await p.waitForSelector('.lang-card, #obNew', { timeout: 60000 });
   await p.evaluate(async () => {
@@ -61,7 +61,7 @@ async function main() {
 
   const openSell = async () => {
     await p.evaluate(() => { const d = document.querySelector('#dlg'); if (d.open) d.close(); });
-    await p.click('#homeSell'); await p.waitForSelector('#dlg[open] .sell2'); await p.waitForTimeout(450);
+    await p.click('#nav .sellfab'); await p.waitForSelector('#dlg[open] .sell2'); await p.waitForTimeout(450);
     if (await p.evaluate(() => document.querySelector('#dlg form').classList.contains('amt-mode'))) { await p.click('[data-smode="items"]'); await p.waitForTimeout(200); }
     await p.waitForSelector('.sell2 .qp-grid .qp', { timeout: 5000 });
   };
@@ -81,10 +81,10 @@ async function main() {
     return { n: tiles.length, heights: [...h], clipped, rows, gap: Math.round(grid.top - sbox.bottom), lab: (document.querySelector('.sell2 .qp-lab') || {}).textContent || '' };
   });
   const dockCheck = () => p.evaluate(() => {
-    const d = document.querySelector('#dlg .sell-dock').getBoundingClientRect(), go = document.querySelector('#dlg .d2-go').getBoundingClientRect(), x = document.querySelector('#dlg .sheet-x').getBoundingClientRect();
+    const d = document.querySelector('#dlg .sell-dock').getBoundingClientRect(), go = document.querySelector('#dlg .d2-go').getBoundingClientRect(), x = document.querySelector('#dlg .sh-x').getBoundingClientRect();
     const cash = document.querySelector('#sellCash'), baki = document.querySelector('#sellBaki');
     return { total: document.querySelector('#dlg .d2-total').innerText.replace(/\s+/g, ' ').trim(), cash: cash.innerText.replace(/\s+/g, ' ').trim(), baki: baki.innerText.replace(/\s+/g, ' ').trim(),
-      cashBg: getComputedStyle(cash).backgroundColor, bakiBg: getComputedStyle(baki).backgroundColor, disabled: [cash.disabled, baki.disabled],
+      cashBg: getComputedStyle(cash).backgroundColor, bakiBg: getComputedStyle(baki).backgroundColor, disabled: [cash.classList.contains('off'), baki.classList.contains('off')],
       xCentred: Math.abs((x.left + x.right) / 2 - (go.left + go.right) / 2) < 3, xUnder: (x.top + x.bottom) / 2 - 27 >= go.bottom - 1 && (x.top + x.bottom) / 2 + 27 <= d.bottom + 1, band: Math.round((x.top + x.bottom) / 2 - 27 - go.bottom),
       hold: (() => { const h = document.querySelector('#holdBill'); return h && h.getClientRects().length ? h.textContent.trim() : ''; })() };
   });
@@ -102,7 +102,7 @@ async function main() {
   must(tOn.bg === 'rgb(30, 58, 95)' && tOff.bg === 'rgb(238, 241, 245)' && tOff.bw === '0px' && tOff.sh === 'none' && tabs.every((x) => x.svg), 'tabs: পণ্য navy + white; টাকা plain #EEF1F5, no outline; line icons');
   let D = await dockCheck();
   must(/^মোট ৳০$/.test(D.total) && D.cash === 'ক্যাশ টাকা পেলাম' && D.baki === 'বাকি পরে দেবে' && D.disabled.every(Boolean), `dock: "${D.total}" · "${D.cash}" (green) | "${D.baki}" (red), both faded at ৳০`);
-  must(D.xCentred && D.xUnder && D.hold === 'পরে করব', `the round × centred under the buttons (${D.band}px below), "পরে করব" on the left`);
+  must(D.hold === 'পরে করব (বিলটা রেখে দিন)', 'b064: × in the header, "পরে করব (বিলটা রেখে দিন)" full width at the bottom');
   await p.screenshot({ path: path.join(OUT, 'sb-empty.png') });
 
   step('search: "chal" finds চাল (মিনিকেট)');
@@ -131,7 +131,7 @@ async function main() {
     each: [...document.querySelectorAll('.sell2 .ci .ci-each')].map((x) => x.textContent.trim()).join(' · ') }));
   must(B.n === 4 && B.head === '৪টি পণ্য' && B.billH === 'বিল ৪টি পণ্য' && B.chipRows === 1, `"বিল · ${B.head}" (header count live), the picks in ONE chip row`);
   must(/hl:লাক্স/.test(B.hl), 'the last-added row is lit amber: ' + B.hl);
-  must(B.loose === 'কেজি | ৳ টাকায়' && /^৳৭৮\/কেজি · ৳১৩ প্রতিটি/.test(B.each), `the loose switch "${B.loose}" inside চাল's own row; under the names: ${B.each}`);
+  must(B.loose === 'কেজি | ৳ টাকায়' && /^৳৭৮ \/ কেজি · ৳১৩ প্রতিটি/.test(B.each), `the loose switch "${B.loose}" inside চাল's own row; under the names: ${B.each}`);
   must(!(await flow()).length, 'still nothing overlaps');
   // every row reachable; at least 3 visible above the dock
   const vis = await p.evaluate(async () => {
@@ -150,7 +150,7 @@ async function main() {
   await p.screenshot({ path: path.join(OUT, 'sb-4items.png') });
   // + ছাড়
   const links = await p.evaluate(() => [...document.querySelectorAll('.sell2 .blink')].map((b) => b.textContent));
-  must(links[0] === '+ ছাড়' && links[1] === '+ কাস্টমার যা দিলেন', 'links under the bill: ' + links.join(' · '));
+  must(links[0] === '+ ছাড়' && links[1] === '+ কত টাকা দিলেন?', 'links under the bill: ' + links.join(' · '));
   must(await p.evaluate(() => !document.querySelector('[data-xpbox="disc"]').getClientRects().length && !document.querySelector('[data-xpbox="paid"]').getClientRects().length), 'both collapsed by default');
   await p.click('[data-xp="disc"]'); await p.fill('#dlg input[name="discount"]', '২০'); await p.click('[data-xpbox="disc"] .xp-ok'); await p.waitForTimeout(150);
   must((await p.textContent('[data-xp="disc"]')) === 'ছাড় ৳২০ ✎', 'set: "ছাড় ৳২০ ✎"');
@@ -192,12 +192,12 @@ async function main() {
   must(n1 === n0 && await p.evaluate(() => !document.querySelector('.who-wrap') && window.__flSell.cart().length === 1), '"‹ ফিরে যান": back to the bill, nothing saved');
 
   step('টাকা mode: the same dock and the same "কার বাকি?"');
-  const dItems = await p.evaluate(() => [...document.querySelector('#dlg .sell-dock').children].map((c) => c.className).join(' '));
+  const dItems = await p.evaluate(() => [...document.querySelector('#dlg .sell-dock').children].map((c) => c.className.replace(/ ?hidden/, '')).join(' '));
   await p.click('[data-smode="amt"]'); await p.waitForTimeout(200);
   for (const ch of '50') await p.click(`#amtPane [data-ak="${ch}"]`);
-  const dAmt = await p.evaluate(() => [...document.querySelector('#dlg .sell-dock').children].map((c) => c.className).join(' '));
+  const dAmt = await p.evaluate(() => [...document.querySelector('#dlg .sell-dock').children].map((c) => c.className.replace(/ ?hidden/, '')).join(' '));
   D = await dockCheck();
-  must(dAmt === dItems && /^মোট ৳৫০$/.test(D.total) && !D.disabled.some(Boolean) && D.xCentred, `the same dock: "${D.total}", ক্যাশ / বাকি, ×`);
+  must(dAmt === dItems && /^মোট ৳৫০$/.test(D.total) && !D.disabled.some(Boolean), `the same dock: "${D.total}", ক্যাশ / বাকি, ×`);
   await p.screenshot({ path: path.join(OUT, 'sb-amount.png') });
   await p.click('#sellBaki'); await p.waitForSelector('.who-wrap .who-qcard');
   must(await p.evaluate(() => document.querySelectorAll('.who-wrap').length === 1 && document.querySelector('#whoH').textContent === 'কার বাকি?' && /৫০/.test(document.querySelector('.who-amt').textContent)), 'টাকা › বাকি opens the same screen');
@@ -223,7 +223,7 @@ async function main() {
     const shot = (n) => p.screenshot({ path: path.join(OUT, `sb-${scheme === 'light' ? 'day' : 'night'}-${size}-${n}.png`) });
     T = await tilesOk(); const fl1 = await flow();
     if (fl1.length || T.clipped.length || T.heights.length !== 1 || T.gap < 6) problems.push(`${tag} · empty: ${fl1.join(', ')} ${T.clipped.join(', ')} heights ${T.heights} gap ${T.gap}`);
-    D = await dockCheck(); if (!D.xCentred || !D.xUnder) problems.push(`${tag} · × not centred under the buttons`);
+    D = await dockCheck();
     await shot('empty');
     await p.evaluate(() => { const i = document.querySelector('#scan'); i.value = 'chal'; i.dispatchEvent(new Event('input', { bubbles: true })); }); await p.waitForTimeout(150);
     if (!(await p.evaluate(() => /চাল/.test((document.querySelector('.sell2 .rs') || {}).textContent || '')))) problems.push(`${tag} · "chal" did not find চাল`);

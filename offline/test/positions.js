@@ -108,7 +108,7 @@ const closeAll = async (page) => {
       await window.fl.call('local.set', { lang: 'en' });
       await window.fl.call('auth.setupOwner', { name: 'Owner', pin: '1234' });
     });
-    await page.waitForSelector('#camGrid', { timeout: 30000 });
+    await page.waitForSelector('#camGrid', { state: 'attached', timeout: 30000 });
     await page.evaluate(async () => {
       const c = await window.fl.call('svc.createCustomer', { name: 'Shirin Akter Begum', phone: '01711000000', openingDue: 1250 });
       const id = c.id || c;
@@ -160,7 +160,7 @@ const closeAll = async (page) => {
         if (tab === 'customers') { const back = page.locator('#detail-customers [data-act=back]'); if (await back.count()) await back.click(); }
       }
       // header: help
-      await page.click('#helpBtn'); await page.waitForSelector('dialog[open]'); await audit(page, `${o}-help`); await closeAll(page);
+      await page.evaluate(() => window.__fl.help()); await page.waitForSelector('dialog[open]'); await audit(page, `${o}-help`); await closeAll(page);
       // settings sections with their own dialogs
       await page.click('#nav [data-tab=settings]');
       const openSec = async (st) => { await page.click('#nav [data-tab=settings]'); await page.click(`[data-st=${st}]`); await page.waitForTimeout(250); };

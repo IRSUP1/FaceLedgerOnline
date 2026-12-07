@@ -70,7 +70,7 @@ const FAKE = () => {
       if (r.chipImg.length !== 1 || r.chipImg[0][0][0] !== 28 || r.chipImg[0][0][1] !== 28 || !r.chipImg[0][1] || r.chipImg[0][2] !== 'cover') throw new Error(where + ' "Usually buys" photo must be a 28x28 square: ' + JSON.stringify(r.chipImg));
       if (r.chipPh.length !== 2 || r.chipPh.some((x) => x[1][0] !== 28 || x[1][1] !== 28)) throw new Error(where + ' "Usually buys" placeholders: ' + JSON.stringify(r.chipPh));
     };
-    await page.click('#nav [data-tab=settings]'); await page.click('.snav [data-st=customers]'); await page.click(`#v-customers [data-open="${karim}"]`);
+    await page.click('#nav [data-tab=khata]'); await page.evaluate((id) => window.__fl.showCustomer(id), karim); await sleep(600); // (b064: customers live in খাতা)
     await check('#detail-customers', 'Customers tab');
     await page.screenshot({ path: path.join(OUT, 'pp-customer.png'), fullPage: true });
     ok('after a cold start (locked, then PIN): photos show in History and "Usually buys" on the Customers tab');
@@ -92,7 +92,7 @@ const FAKE = () => {
 
     // ---- Bangla + dark
     await page.evaluate(() => window.fl.call('local.set', { lang: 'bn', theme: 'dark' })); await sleep(600);
-    await page.click('#nav [data-tab=settings]'); await page.click('.snav [data-st=customers]'); await page.evaluate((id) => window.__fl.showCustomer(id), karim); await sleep(600);
+    await page.click('#nav [data-tab=khata]'); await page.evaluate((id) => window.__fl.showCustomer(id), karim); await sleep(600);
     await check('#detail-customers', 'Bangla dark');
     const off = await page.evaluate(() => [...document.querySelectorAll('#detail-customers .hitem, #detail-customers .chips button')].filter((e) => e.offsetParent && e.getBoundingClientRect().right > innerWidth + 1).length);
     if (off) throw new Error('Bangla: ' + off + ' items run off the screen');

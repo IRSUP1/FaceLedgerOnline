@@ -179,7 +179,7 @@ async function main() {
   }
   await p.fill('#scan', ran.has('teer') ? 'সয়াবিন' : 'chini'); await p.waitForSelector('#pickArea .rs');
   await shot('ps2-04-sell-search');
-  await p.evaluate(() => document.querySelector('#dlg .sheet-x').click());
+  await p.evaluate(() => document.querySelector('#dlg .sh-x').click());
   await p.waitForFunction(() => !document.querySelector('#dlg[open]'), null, { timeout: 6000 });
 
   step('barcode memory: the same pack again → both names, size and MRP at once (no reading)');

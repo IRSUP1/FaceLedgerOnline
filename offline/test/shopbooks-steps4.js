@@ -24,7 +24,7 @@ module.exports = async function (T) {
   await shot('b39-01-home');
 
   step('Header: title, help and lock only (no days chip, no log-out icon)');
-  must(!(await p.$('#syncPill')) && !(await p.$('#logoutBtn')) && await p.$('#helpBtn') && await p.$('#lockBtn'), 'header trimmed');
+  must(!(await p.$('#syncPill')) && !(await p.$('#logoutBtn')) && !(await p.$('#helpBtn')) && await p.$('#lockBtn'), 'header trimmed (help is in আরও › সাহায্য now)');
 
   step('Bottom nav: ~64px + safe area, Sell label on the same line as the others, small pill behind the active icon');
   const nav = await p.evaluate(() => {
@@ -52,7 +52,8 @@ module.exports = async function (T) {
   const row = await p.evaluate(() => { const r = document.querySelector('#dlg .bill-links'); const ls = [...r.querySelectorAll('.blink')].map((l) => Math.round(l.getBoundingClientRect().top)); return { shown: getComputedStyle(r).display !== 'none', ls }; });
   must(row.shown && row.ls.length >= 2 && row.ls[0] === row.ls[1], 'with an item: "+ Discount" and "+ What the customer gave" as small links in one row');
   step('Sell sheet close: content fades out first, the empty sheet shrinks');
-  await p.evaluate(() => document.querySelector('#dlg .sheet-x').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })));
+  await p.click('#dlg .sh-x'); await p.waitForSelector('#dcDrop'); // (b064: a bill with items asks first)
+  await p.click('#dcDrop');
   await p.waitForTimeout(130);
   const op = await p.evaluate(() => [...document.querySelectorAll('#dlgForm > *:not(.sell-dock)')].map((e) => +getComputedStyle(e).opacity));
   must(op.length && op.every((o) => o < 0.05), 'content opacity after 130 ms: ' + op.join(','));

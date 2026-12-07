@@ -142,7 +142,7 @@ async function main() {
     const tiles = await p.$$eval('.today-tiles .tt-l, .tt span, .ttile span', (x) => x.map((e) => e.textContent.trim())).catch(() => []);
     if (tiles.length) ok('tiles: ' + tiles.join(' · '));
 
-    await p.click('#helpBtn'); await dlgOpen(); await p.waitForTimeout(400); await audit(p, theme, 'help', 'help (?)');
+    await p.evaluate(() => window.__fl.help()); await dlgOpen(); await p.waitForTimeout(400); await audit(p, theme, 'help', 'help (?)');
     must(/০১৩৪৪-৪৭২৪৯৭/.test(await p.textContent('.help-call')) && (await p.getAttribute('.help-call', 'href')) === 'tel:+8801344472497', 'help: ০১৩৪৪-৪৭২৪৯৭, tap to call (dials +8801344472497)');
     await closeDlg();
     await toTab('khata'); await audit(p, theme, 'khata', 'Khata');

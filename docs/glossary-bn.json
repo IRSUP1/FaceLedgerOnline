@@ -43,7 +43,11 @@
         "লেনদেন",
         "এন্ট্রি",
         "ট্রানজ্যাকশন"
-      ]
+      ],
+      "except": [
+        "todays_entries"
+      ],
+      "note": "Home's list heading is \"আজকের লেনদেন\" (b064)."
     },
     {
       "en": "Customer",
@@ -287,6 +291,30 @@
     {
       "en": "Face saved (green camera mark)",
       "bn": "মুখ চেনা আছে"
+    },
+    {
+      "en": "Home: today's list of entries (heading)",
+      "bn": "আজকের লেনদেন"
+    },
+    {
+      "en": "Khata row: when they last paid",
+      "bn": "টাকা দিয়েছে: আজ / গতকাল / N দিন আগে / কখনো না"
+    },
+    {
+      "en": "Khata filters",
+      "bn": "বাকি আছে · অনেক দিন বাকি · সবাই (N)"
+    },
+    {
+      "en": "Sell tabs",
+      "bn": "টাকা লিখুন · পণ্য বাছুন"
+    },
+    {
+      "en": "Cash tendered (change)",
+      "bn": "কত টাকা দিলেন?"
+    },
+    {
+      "en": "Lock (header)",
+      "bn": "তালা"
     }
   ]
 }

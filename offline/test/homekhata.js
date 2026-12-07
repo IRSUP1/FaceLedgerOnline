@@ -61,13 +61,15 @@ async function main() {
   must(/120/.test(await p.textContent('.ts-hero')) && /1 sales/.test(await p.textContent('.ts-hero')), 'Today’s sales ৳240 · 1 sales');
   const tiles = await p.$$eval('.ts-pill', (ts) => ts.map((t) => t.textContent.trim()));
   must(tiles.join() === 'Cash ৳120,Baki ৳0,Received ৳0', 'pills: ' + tiles.join(' | '));
-  must(!!(await p.$('#homeSell')) && !!(await p.$('#homeReceive')) && !!(await p.$('#nav .sellfab[data-sell]')), 'the two big buttons (Write a sale, Receive baki) and the centre + still');
+  must(!!(await p.$('#nav .sellfab')) && !!(await p.$('#homeReceive')) && !!(await p.$('#nav .sellfab[data-sell]')), 'the two big buttons (Write a sale, Receive baki) and the centre + still');
   must((await p.$$eval('#todayTx .txr', (r) => r.length)) === 1 && !!(await p.$('#todayTx .txr-amt.k-cash')), 'Today’s entries shows the cash sale, in green');
-  must(await p.$eval('#camDrawer', (e) => !e.classList.contains('on')) && /Camera is off/.test(await p.textContent('#cdTitle')), 'the camera starts off, with the "Camera is off" drawer closed');
+  must(await p.$eval('#camDrawer', (e) => !e.classList.contains('on')) && /Add a camera|Camera is off/.test(await p.textContent('#cdTitle')), 'no camera yet: "Add a camera", drawer closed');
   await fits('Home', '.home *');
   await shot('hk-01-home');
 
   step('the camera drawer turns on from the switch and the choice is remembered');
+  await p.evaluate(async () => { const L = await window.fl.call('local.set', { cameras: [{ id: 'c1', name: 'Phone', kind: 'webcam', deviceId: '', facing: 'environment', enabled: true }] }); window.__fl.S.app.local = L; window.dispatchEvent(new Event('resize')); });
+  await p.click('#nav [data-tab=khata]'); await p.waitForTimeout(300); await p.click('#nav [data-tab=counter]'); await p.waitForTimeout(400); // (b064: with no camera the button opens camera setup)
   await p.click('#cdSwitch');
   await p.waitForFunction(() => { const e = document.querySelector('#camDrawer'); return e && e.classList.contains('on'); }, null, { timeout: 8000 });
   must(await p.evaluate(() => localStorage.getItem('fl.homeCam') === 'on'), 'turning it on is saved per device');
@@ -104,7 +106,7 @@ async function main() {
   await p.click('#nav [data-tab=khata]');
   await p.waitForSelector('.khata');
   must(/130/.test(await p.textContent('.kh-hero')) && /1 people/.test(await p.textContent('.kh-hero')), 'Total owed ৳130 · 1 people');
-  must((await p.$$eval('.kh-row', (c) => c.length)) === 1 && /Shirin Akter/.test(await p.textContent('.kh-row')) && /never paid/.test(await p.textContent('.kh-row')), 'the owing customer row: name, "never paid", due');
+  must((await p.$$eval('.kh-row', (c) => c.length)) === 1 && /Shirin Akter/.test(await p.textContent('.kh-row')) && /Paid: Today/i.test(await p.textContent('.kh-row')), 'the owing customer row: name, "Paid: Today" (৳50 paid at the sale), due');
   must(/0–30 days/.test(await p.textContent('.kh-aging')) && /130/.test(await p.textContent('.kh-aging')), 'Dues by age: ৳130 in 0–30 days');
   await fits('Khata', '.khata .kh-hero *, .khata .kh-search *, .kh-sort *, .kh-row *');
   await shot('hk-03-khata');
@@ -136,15 +138,15 @@ async function main() {
   await p.waitForSelector('.khata');
   ok('the Khata note jumps to the Khata tab');
 
-  step('More holds the setup sections and a Customers entry');
+  step('More holds the setup sections (b064: customers live only in Khata)');
   await p.click('#nav [data-tab=settings]');
-  await p.waitForSelector('.snav [data-st=customers]');
+  await p.waitForSelector('.snav [data-st=shop]');
   const sset = await p.$$eval('.snav [data-st]', (b) => b.map((x) => x.dataset.st));
-  must(['customers', 'products', 'staff', 'sms', 'backup', 'shop'].every((x) => sset.includes(x)), 'More lists Customers plus the setup sections: ' + sset.join(', '));
-  await p.click('.snav [data-st=customers]');
+  must(!sset.includes('customers') && ['products', 'staff', 'sms', 'backup', 'shop'].every((x) => sset.includes(x)), 'More lists the setup sections, no Customers row: ' + sset.join(', '));
+  await p.click('#nav [data-tab=khata]');
   await p.waitForFunction(() => { const v = document.querySelector('#v-khata'); return v && !v.classList.contains('hidden'); }, null, { timeout: 8000 });
   await p.click('.kh-sort [data-ksort="all"]'); await p.waitForTimeout(200);
-  must(/Shirin Akter/.test(await p.textContent('#khList')), 'More → Customers opens Khata, the one customer list ("Everyone" shows those with no baki too)');
+  must(/Shirin Akter/.test(await p.textContent('#khList')), 'Khata is the one customer list ("Everyone" shows those with no baki too)');
 
   must(errs.length === 0, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   await browser.close(); await srv.close();

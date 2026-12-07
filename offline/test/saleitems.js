@@ -111,7 +111,7 @@ async function main() {
     must(await p.$eval('#rows .ci:nth-child(1) .ci-th img', (e) => !!e.getAttribute('src')).catch(() => false), 'a product with a photo shows its thumbnail');
     must(await p.$eval('#rows .ci:nth-child(3) .ci-th .pph', (e) => e.textContent.trim().length > 0).catch(() => false), 'a product without a photo shows a first-letter tile (never empty)');
     const each1 = await p.textContent('#rows .ci:nth-child(1) .ci-each'), each2 = await p.textContent('#rows .ci:nth-child(2) .ci-each');
-    must(/each|প্রতিটি/.test(each1) && /\/(kg|কেজি)/.test(each2), `the price line shows "৳X each" or "৳X/<unit>" (${each1.trim()} | ${each2.trim()})`);
+    must(/each|প্রতিটি/.test(each1) && /\/\s*(kg|কেজি)/.test(each2), `the price line shows "৳X each" or "৳X/<unit>" (${each1.trim()} | ${each2.trim()})`);
     await qtyVisible(`${lang}/${theme}`);
     await fits(`${lang}/${theme}`);
 

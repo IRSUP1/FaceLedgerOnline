@@ -53,7 +53,7 @@ async function main() {
   must(!H.strip && !H.welcome && !H.tip && /দোকান সাজানো: আর [০-৯]টি ধাপ/.test(H.card), 'one card: ' + H.card.trim());
   await p.screenshot({ path: path.join(OUT, 'dk-new-shop.png') });
   // a shop with 0 products opens Sell in টাকা
-  await p.click('#homeSell'); await p.waitForTimeout(500);
+  await p.click('#nav .sellfab'); await p.waitForTimeout(500);
   must(await p.evaluate(() => document.querySelector('#dlg form').classList.contains('amt-mode')), 'no products yet: Sell opens in 🧮 টাকা');
   await p.evaluate(() => document.querySelector('#dlg').close());
   await p.click('#setupGo'); await p.waitForTimeout(400);
@@ -99,23 +99,27 @@ async function main() {
       total: getComputedStyle(document.querySelector('.ts-hero>b')).fontSize, pills: [...document.querySelectorAll('.ts-pill')].map((x) => x.textContent.trim()),
       menu: !!document.querySelector('[data-tseye]'),
       cam: document.querySelector('#cdHandle').textContent.replace(/\s+/g, ' ').trim(), camH: Math.round(R('#cdHandle').height), sub: !!document.querySelector('.cd-sub'), sw: !!document.querySelector('.cd-switch'),
-      sell: document.querySelector('#homeSell').textContent.replace(/\s+/g, ' ').trim(), sellH: Math.round(R('#homeSell').height), sellR: getComputedStyle(document.querySelector('#homeSell')).borderTopLeftRadius,
+      sell: document.querySelector('#nav .sellfab').textContent.replace(/\s+/g, ' ').trim(), sellH: Math.round(R('#nav .sellfab .ni').height), sellR: getComputedStyle(document.querySelector('#nav .sellfab')).borderTopLeftRadius,
       joma: document.querySelector('#homeReceive').textContent.replace(/\s+/g, ' ').trim(), jomaH: Math.round(R('#homeReceive').height),
-      order: ['#todaySum', '#camDrawer', '#homeSell', '#homeReceive', '#todayTx'].map((s) => Math.round(R(s).top)),
+      order: ['#todaySum', '#camDrawer', '#homeReceive', '#todayTx'].map((s) => Math.round(R(s).top)),
       rows: [...document.querySelectorAll('#todayTx .txr.simple')].map((x) => x.textContent.replace(/\s+/g, ' ').trim()).slice(0, 3),
     };
   });
   must(H.crumb === 'জয়তুন স্টোর'.normalize('NFC') || H.crumb === 'জয়তুন স্টোর', 'header: the shop name on the left: ' + H.crumb);
   must(/^[০-৯]+ [^\s]+$/.test(H.date), 'and today in Bangla on the right: ' + H.date);
   must(parseFloat(H.total) >= 34 && H.pills.length >= 2 && /^ক্যাশ ৳/.test(H.pills[0]) && /^বাকি ৳/.test(H.pills[1]) && H.menu, `আজকের বিক্রি ${H.total}, pills: ${H.pills.join(' | ')}; the eye (টাকা লুকান) on the card`);
-  must(/ক্যামেরা বন্ধ/.test(H.cam) && /চালু করুন/.test(H.cam) && !H.sub && !H.sw && !/টানুন/.test(H.cam) && H.camH <= 72, `camera bar: one row "${H.cam}" (${H.camH}px), no "pull down" text, no tiny toggle`);
-  must(/বিক্রি লিখুন/.test(H.sell) && /শুধু টাকা লিখলেও চলবে/.test(H.sell) && H.sellH >= 76 && H.sellR === '18px', `big amber button: "${H.sell}" ${H.sellH}px`);
+  must(/ক্যামেরা যোগ করুন/.test(H.cam) && /যোগ করুন$/.test(H.cam) && !/টানুন/.test(H.cam) && H.camH <= 110, `no camera yet (b064): "ক্যামেরা যোগ করুন" + one line + যোগ করুন "${H.cam}" (${H.camH}px), no "pull down" text, no tiny toggle`);
+  must(/৳/.test(H.sell) && /বিক্রি/.test(H.sell) && H.sellH >= 60, `b064: the sale button is the ৳ in the bar: "${H.sell}" ${H.sellH}px`);
   must(/বাকি আদায়/.test(H.joma) && /মোট পাওনা ৳[০-৯,]+ · [০-৯]+ জন/.test(H.joma) && H.jomaH >= 76, `big navy button: "${H.joma}"`);
-  must(H.order.every((y, i) => i === 0 || y > H.order[i - 1]), 'order: sales card, camera bar, the two buttons, today\'s list');
+  must(H.order.every((y, i) => i === 0 || y > H.order[i - 1]), 'order: sales card, camera card, বাকি আদায়, today\'s list');
   must(H.rows.some((x) => /৳[০-৯,]+ বাকি$/.test(x)) && H.rows.some((x) => /\+৳[০-৯,]+ আদায়$/.test(x)), 'entries: name, time, "৳… বাকি" / "+৳… আদায়": ' + H.rows.join(' | '));
   // the camera: one tap
   await p.click('#cdSwitch'); await p.waitForTimeout(500);
-  must(await p.evaluate(() => document.querySelector('#camDrawer').classList.contains('on') && /বন্ধ করুন/.test(document.querySelector('#cdSwitch').textContent)), 'the camera turns on with one tap on "চালু করুন" (then "বন্ধ করুন")');
+  must(await p.evaluate(() => !!document.querySelector('#v-settings:not(.hidden) #cfCams, #cfCams')), 'with no camera, "যোগ করুন" opens camera setup');
+  await p.evaluate(async () => { const L = await window.fl.call('local.set', { cameras: [{ id: 'c1', name: 'ফোন', kind: 'webcam', deviceId: '', facing: 'environment', enabled: true }] }); window.__fl.S.app.local = L; });
+  await p.click('#nav [data-tab=counter]'); await p.waitForTimeout(500);
+  await p.click('#cdSwitch'); await p.waitForTimeout(500);
+  must(await p.evaluate(() => document.querySelector('#camDrawer').classList.contains('on') && /বন্ধ করুন/.test(document.querySelector('#cdSwitch').textContent)), 'with a camera: one tap on "চালু করুন" turns it on (then "বন্ধ করুন")');
   await p.click('#cdSwitch'); await p.waitForTimeout(300);
 
   step('🧮 টাকা: a cash sale and a baki sale, a few taps each');
@@ -123,7 +127,7 @@ async function main() {
   const before = await p.evaluate(() => window.fl.call('svc.homeToday', { from: new Date().setHours(0, 0, 0, 0), to: Date.now() + 1 }));
   let taps = 0;
   const t0 = Date.now();
-  await p.click('#homeSell'); taps++; await p.waitForSelector('#dlg[open] .sell-modes');
+  await p.click('#nav .sellfab'); taps++; await p.waitForSelector('#dlg[open] .sell-modes');
   if (!(await p.evaluate(() => document.querySelector('#dlg form').classList.contains('amt-mode')))) { await p.click('[data-smode="amt"]'); taps++; }
   await tapKeys('50+120+60'); taps += 9;
   const disp = await p.evaluate(() => ({ ex: document.querySelector('#amtExpr').textContent, tot: document.querySelector('#amtTotal').textContent, size: getComputedStyle(document.querySelector('#amtTotal')).fontSize, keyH: Math.round(document.querySelector('[data-ak="5"]').getBoundingClientRect().height) }));
@@ -192,9 +196,9 @@ async function main() {
   must(prevAfter > prevBefore * 1.1 && (await p.evaluate(() => document.documentElement.dataset.ts)) === 'l', `বড়: the live preview grows (${Math.round(prevBefore)} → ${Math.round(prevAfter)} px)`);
   await p.click('#seeSize [data-v="m"]'); await p.waitForTimeout(300);
   await p.evaluate(() => [...document.querySelectorAll('#nav button')].find((x) => x.dataset.tab === 'counter').click());
-  await p.click('#homeSell'); await p.waitForSelector('#dlg[open] .sell-modes'); await p.click('[data-smode="items"]'); await p.waitForTimeout(300);
+  await p.click('#nav .sellfab'); await p.waitForSelector('#dlg[open] .sell-modes'); await p.click('[data-smode="items"]'); await p.waitForTimeout(300);
   const dock = await p.evaluate(() => ({ hold: document.querySelector('#holdBill').textContent.trim(), cash: document.querySelector('#sellCash').innerText.replace(/\s+/g, ' ').trim(), baki: document.querySelector('#sellBaki').innerText.replace(/\s+/g, ' ').trim() }));
-  must(dock.hold === 'পরে করব' && dock.cash === 'ক্যাশ টাকা পেলাম' && dock.baki === 'বাকি পরে দেবে', `Sell: "${dock.hold}" · "${dock.cash}" · "${dock.baki}"`);
+  must(dock.hold === 'পরে করব (বিলটা রেখে দিন)' && dock.cash === 'ক্যাশ টাকা পেলাম' && dock.baki === 'বাকি পরে দেবে', `Sell: "${dock.hold}" · "${dock.cash}" · "${dock.baki}"`);
   must(await p.evaluate(() => localStorage.getItem('fl.sellMode')) === 'items', 'the last mode is remembered');
   await p.evaluate(() => document.querySelector('#dlg').close());
   // ---------- every screen, two phones, day and night, three sizes (the same phone, resized) ----------
@@ -211,9 +215,9 @@ async function main() {
     const shot = (n) => q.screenshot({ path: path.join(OUT, `dk-${phone}-${scheme === 'light' ? 'day' : 'night'}-${size}-${n}.png`) });
     const toTab = async (x) => { await q.evaluate((tb) => { const d = document.querySelector('#dlg'); if (d.open) d.close(); [...document.querySelectorAll('#nav button')].find((b) => b.dataset.tab === tb).click(); }, x); await q.waitForTimeout(500); };
     const screens = [['home', async () => {}],
-      ['amount', async () => { await q.click('#homeSell'); await q.waitForSelector('#dlg[open] .sell-modes'); await q.click('[data-smode="amt"]'); await q.waitForTimeout(300); for (const ch of '120') await q.click(`#amtPane [data-ak="${ch}"]`); }],
+      ['amount', async () => { await q.click('#nav .sellfab'); await q.waitForSelector('#dlg[open] .sell-modes'); await q.click('[data-smode="amt"]'); await q.waitForTimeout(300); for (const ch of '120') await q.click(`#amtPane [data-ak="${ch}"]`); }],
       ['who', async () => { await q.click('#sellBaki'); await q.waitForSelector('.who-card'); await q.waitForTimeout(300); }],
-      ['items', async () => { await q.evaluate(() => document.querySelector('#dlg').close()); await q.click('#homeSell'); await q.waitForSelector('#dlg[open] .sell-modes'); await q.click('[data-smode="items"]'); await q.waitForTimeout(300); }],
+      ['items', async () => { await q.evaluate(() => document.querySelector('#dlg').close()); await q.click('#nav .sellfab'); await q.waitForSelector('#dlg[open] .sell-modes'); await q.click('[data-smode="items"]'); await q.waitForTimeout(300); }],
       ['joma', async () => { await q.evaluate(() => document.querySelector('#dlg').close()); await q.click('#homeReceive'); await q.waitForSelector('.who-card'); await q.waitForTimeout(300); }],
       ['khata', async () => { await toTab('khata'); }],
       ['reports', async () => { await toTab('reports'); await q.waitForTimeout(500); }],

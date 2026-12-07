@@ -20,7 +20,14 @@ module.exports = async function (T) {
   await fl('svc.saveStaff', { name: 'Rina', role: 'cashier', pin: '5555' });
   await fl('svc.saveSettings', { key: 'credit', value: { defaultLimit: '0', helperBlock: 'true' } });
   await p.evaluate(async () => { const st = await window.fl.call('auth.staff'); await window.fl.call('auth.logout'); await window.fl.call('auth.login', { staffId: st.find((x) => x.name === 'Rina').id, pin: '5555' }); });
-  await p.reload(); await p.waitForTimeout(2500); await p.evaluate(async () => { try { const st = await window.fl.call('auth.staff'); await window.fl.call('auth.login', { staffId: st.find((x) => x.name === 'Rina').id, pin: '5555' }); } catch (e) {} }); await T.home(); await p.waitForTimeout(600);
+  // log in as Rina the way a person does: her tile, then her PIN
+  await p.reload(); await p.waitForFunction(() => document.querySelector('.staff-tiles') || document.querySelector('#v-counter .home'), null, { timeout: 30000 });
+  if (await p.$('.staff-tiles')) {
+    await p.evaluate(() => { const b = [...document.querySelectorAll('#root button, #root [role="button"]')].find((x) => /Rina/.test(x.textContent) && !x.closest('.pinpad')); if (b) b.click(); });
+    await p.waitForSelector('.pinpad [data-k="ok"]');
+    for (const k of ['5', '5', '5', '5', 'ok']) await p.click(`.pinpad [data-k="${k}"]`);
+  }
+  await T.home(); await p.waitForTimeout(600);
   await more('suppliers'); await p.click('.sup-row'); await dlgOpen();
   must(await p.$('#buyCr') && !(await p.$('#editSup')), 'Helper sees Buy on credit, not Edit supplier');
   await p.evaluate(() => document.querySelector('#dlg').close());

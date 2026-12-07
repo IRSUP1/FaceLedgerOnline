@@ -41,7 +41,7 @@ async function main() {
   p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|rec_not_supported|play\(\)|NotAllowedError|NotSupportedError/.test(m.text())) errs.push(m.text()); });
   p.on('dialog', (d) => d.accept());
   const shot = (n) => p.screenshot({ path: path.join(OUT, `nav-${n}.png`) });
-  const home = () => p.waitForFunction(() => { const v = document.querySelector('#v-counter'); return v && !v.classList.contains('hidden') && document.querySelector('#todaySum .ts-pills') && document.querySelector('#homeSell'); }, null, { timeout: 30000 });
+  const home = () => p.waitForFunction(() => { const v = document.querySelector('#v-counter'); return v && !v.classList.contains('hidden') && document.querySelector('#todaySum .ts-pills') && document.querySelector('#nav .sellfab'); }, null, { timeout: 30000 });
   const toTab = async (x) => { await p.evaluate((tb) => { const d = document.querySelector('#dlg'); if (d.open) d.close(); [...document.querySelectorAll('#nav button')].find((b) => b.dataset.tab === tb).click(); }, x); await p.waitForTimeout(700); };
   const tapKeys = async (s) => { for (const ch of s) await p.click(`#amtPane [data-ak="${ch}"]`); };
 
@@ -73,9 +73,9 @@ async function main() {
   });
   const near = (a, sel) => p.evaluate(([r, s]) => { const t = document.querySelector(s).getBoundingClientRect(); return Math.abs(t.left - r[0]) < 16 && Math.abs(t.top - r[1]) < 16; }, [a, sel]);
   let T = await tourAt();
-  must(T.step === 'ধাপ ১/৩' && T.h === 'এখানে চাপ দিয়ে বিক্রি লিখুন' && T.b === 'শুধু টাকার অঙ্ক লিখে ক্যাশ বা বাকি চাপুন।', `${T.step} "${T.h}": ${T.b} / ${T.s}`);
+  must(T.step === 'ধাপ ১/৩' && T.h === 'বিক্রি লিখতে এই ৳ বোতাম চাপুন' && T.b === 'শুধু টাকার অঙ্ক লিখে ক্যাশ বা বাকি চাপলেই হবে।', `${T.step} "${T.h}": ${T.b} / ${T.s}`);
   must(T.next === 'পরের ধাপ ›' && T.skip === 'বাদ দিন' && T.dots === 3 && T.on === 0 && T.dim && T.cardIn, 'পরের ধাপ › (amber) and বাদ দিন, 3 dots, the screen dimmed, the card on screen');
-  must(await near(T.ring, '#homeSell'), 'the white ring is on "বিক্রি লিখুন"');
+  must(await near(T.ring, '#nav .sellfab .ni'), 'the ring is on the ৳ button');
   await shot('tour-1');
   await p.click('#tourNext'); await p.waitForTimeout(400);
   T = await tourAt();
@@ -111,7 +111,7 @@ async function main() {
   await p.click('#todaySum .ts-eye'); await p.waitForTimeout(400);
 
   step('A cash sale, a baki sale, a নাম ছাড়া বাকি, then বাকি আদায় — as a new dokani would');
-  await p.click('#homeSell'); await p.waitForSelector('#dlg[open] .sell-modes'); await p.waitForTimeout(500);
+  await p.click('#nav .sellfab'); await p.waitForSelector('#dlg[open] .sell-modes'); await p.waitForTimeout(500);
   const tabs = await p.evaluate(() => [...document.querySelectorAll('.sell-modes button')].map((b) => ({ on: b.classList.contains('on'), bg: getComputedStyle(b).backgroundColor, fg: getComputedStyle(b).color, svg: !!b.querySelector('svg'), txt: b.textContent.trim() })));
   const on = tabs.find((x) => x.on), off = tabs.find((x) => !x.on);
   must(on && off && on.fg === 'rgb(255, 255, 255)' && /rgb\(30, 58, 95\)/.test(on.bg) && /rgb\(238, 241, 245\)/.test(off.bg) && tabs.every((x) => x.svg), `the Sell tabs: chosen navy + white (${on.txt}), the other light grey (${off.txt}); line icons, no emoji`);
@@ -171,9 +171,9 @@ async function main() {
       oldBtns: !!document.querySelector('#khSmsAll, #khCsv'), menu: !document.querySelector('#hdrMenu').classList.contains('hidden') };
   });
   must(KO.order.every((v, i, a) => v > 0 && (!i || v > a[i - 1])), 'navy total · search · sort chips · named list · নাম ছাড়া বাকি group');
-  must(KO.ph === 'নাম বা ফোন খুঁজুন…' && KO.chips.join(' · ') === 'বেশি বাকি* · অনেক দিন · নাম · সবাই', `"${KO.ph}", chips ${KO.chips.join(' · ')}`);
-  must(KO.rows.length === 2 && KO.rows[0].n === 'ক্ষিতিশ দাস' && /^কখনো আদায় হয়নি|^শেষ আদায়/.test(KO.rows[0].s) && KO.rows.every((r) => [...r.av].length <= 3), 'named list, most baki first: ' + KO.rows.map((r) => `[${r.av}] ${r.n} ${r.d} (${r.s})`).join(', '));
-  must(/^নাম ছাড়া বাকি · ১টি\s*৳৮০/.test(KO.qhead) && KO.qopen, `the group: "${KO.qhead}" (open: 3 or fewer)`);
+  must(KO.ph === 'নাম বা মোবাইল দিয়ে খুঁজুন' && /^বাকি আছে\* · অনেক দিন বাকি · সবাই \([০-৯]+\)$/.test(KO.chips.join(' · ')), `"${KO.ph}", chips ${KO.chips.join(' · ')}`);
+  must(KO.rows.length === 2 && KO.rows[0].n === 'ক্ষিতিশ দাস' && /^টাকা দিয়েছে: /.test(KO.rows[0].s) && KO.rows.every((r) => [...r.av].length <= 3), 'named list, most baki first: ' + KO.rows.map((r) => `[${r.av}] ${r.n} ${r.d} (${r.s})`).join(', '));
+  must(/^নাম ছাড়া বাকি · ১টি\s*·?\s*৳৮০/.test(KO.qhead) && KO.qopen, `the group: "${KO.qhead}" (open: 3 or fewer)`);
   must(!KO.oldBtns && KO.menu, 'no big SMS / CSV buttons; the header ⋮ is there');
   await p.click('#kqToggle'); await p.waitForTimeout(200);
   must(await p.evaluate(() => !document.querySelector('#khQuick').classList.contains('open')), 'the group folds');
@@ -183,8 +183,8 @@ async function main() {
   await p.evaluate(() => history.back()); await p.waitForTimeout(400);
   must(await p.evaluate(() => !document.querySelector('#dlg').open && !document.querySelector('#v-khata').classList.contains('hidden')), 'Android back closes it (still on খাতা)');
   await p.click('#hdrMenuBtn'); await p.waitForTimeout(200);
-  const km = await p.evaluate(() => { const b = document.querySelector('#hdrMenuBtn').getBoundingClientRect(), h = document.querySelector('#helpBtn').getBoundingClientRect(); return { items: [...document.querySelectorAll('#hdrMenuList button')].map((x) => x.textContent.trim()), left: b.right <= h.left + 1, top: b.top < 60 }; });
-  must(km.items.join(' | ') === 'আজ এসেছেন | কমপক্ষে বাকি | যাদের বাকি সবাইকে মেসেজ | ফাইল (CSV) ডাউনলোড' && km.left && km.top, '⋮ (top right, left of ?): ' + km.items.join(' | '));
+  const km = await p.evaluate(() => { const b = document.querySelector('#hdrMenuBtn').getBoundingClientRect(), h = document.querySelector('#lockBtn').getBoundingClientRect(); return { items: [...document.querySelectorAll('#hdrMenuList button')].map((x) => x.textContent.trim()), left: b.right <= h.left + 1, top: b.top < 60 }; });
+  must(km.items.join(' | ') === 'আজ এসেছেন | কমপক্ষে বাকি | যাদের বাকি সবাইকে মেসেজ | ফাইল (CSV) ডাউনলোড' && km.left && km.top, '⋮ আরও (top right, left of তালা): ' + km.items.join(' | '));
   await shot('khata-menu');
   await p.click('#hdrMenuList button:nth-child(3)'); await p.waitForSelector('#dlg[open]');
   const sm = await p.textContent('#dlg');
@@ -249,7 +249,7 @@ async function main() {
     await toTab('counter'); await home(); await p.waitForTimeout(500);
     const screens = [
       ['home', async () => {}],
-      ['sell', async () => { await p.click('#homeSell'); await p.waitForSelector('#dlg[open] .sell-modes'); await p.waitForTimeout(300); }],
+      ['sell', async () => { await p.click('#nav .sellfab'); await p.waitForSelector('#dlg[open] .sell-modes'); await p.waitForTimeout(300); }],
       ['who', async () => { await p.click('[data-smode="amt"]'); await tapKeys('20'); await p.click('#sellBaki'); await p.waitForSelector('.who-card'); await p.waitForTimeout(300); }],
       ['joma', async () => { await p.evaluate(() => document.querySelector('#dlg').close()); await p.click('#homeReceive'); await p.waitForSelector('.who-card'); await p.waitForTimeout(300); }],
       ['khata', async () => { await toTab('khata'); }],
@@ -257,7 +257,7 @@ async function main() {
       ['reports', async () => { await toTab('reports'); await p.waitForTimeout(400); }],
       ['history', async () => { await toTab('counter'); await p.click('#seeAllTx'); await p.waitForTimeout(800); }],
       ['more', async () => { await toTab('settings'); }],
-      ['help', async () => { await p.click('#helpBtn'); await p.waitForSelector('#dlg[open] #helpTour'); }],
+      ['help', async () => { await p.evaluate(() => window.__fl.help()); await p.waitForSelector('#dlg[open] #helpTour'); }],
       ['tour', async () => { await p.click('#helpTour'); await p.waitForSelector('#tour .tour-card', { timeout: 5000 }); await p.waitForTimeout(400); }],
     ];
     for (const [n, go] of screens) {
@@ -275,7 +275,7 @@ async function main() {
     }
     // the replayed tour, at night and in বড় too: the card on screen, the ring on the button
     const tt = await tourAt();
-    if (!(tt.cardIn && tt.dim && await near(tt.ring, '#homeSell'))) problems.push(`${tag} · tour: card or ring out of place`);
+    if (!(tt.cardIn && tt.dim && await near(tt.ring, '#nav .sellfab .ni'))) problems.push(`${tag} · tour: card or ring out of place`);
     else ok('tour replays from Help › "আবার দেখান": ring on বিক্রি লিখুন, card on screen');
     await p.evaluate(() => history.back()); await p.waitForTimeout(300);
     if (await p.evaluate(() => !!document.querySelector('#tour'))) problems.push(`${tag} · Android back does not close the tour`);

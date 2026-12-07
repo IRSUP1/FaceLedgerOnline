@@ -102,7 +102,7 @@ async function main() {
   const camOpen = async () => { await p.click('#camBtn'); await p.waitForSelector('#sellCam:not(.hidden)'); await p.waitForFunction(() => !document.querySelector('#sellCam .sc-busy'), null, { timeout: 60000 }); };
   const camClose = async () => { await p.click('#sellCam .sc-done'); await p.waitForFunction(() => !window.__flSell.camOn()); };
   const camDecision = () => p.evaluate(() => document.querySelector('#sellCam').dataset.decision || 'none');
-  const closeSheet = async () => { await p.click('#dlg [data-close]'); await p.waitForFunction(() => !document.querySelector('#dlg[open]')); };
+  const closeSheet = async () => { await p.click('#dlg [data-close]'); await p.waitForTimeout(200); if (await p.$('.dc-wrap')) await p.click('#dcDrop'); await p.waitForFunction(() => !document.querySelector('#dlg[open]')); };
   const products = () => p.evaluate(async () => Object.fromEntries((await window.fl.call('svc.listProducts', { includeArchived: true })).map((x) => [x.name, x.lk])));
   const decision = () => p.getAttribute('dialog.see-dlg', 'data-decision');
   const answered = () => p.waitForFunction(() => { const d = document.querySelector('dialog.see-dlg'); return d && d.dataset.decision; }, null, { timeout: 60000 });

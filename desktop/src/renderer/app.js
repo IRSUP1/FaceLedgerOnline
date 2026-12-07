@@ -874,7 +874,7 @@
     if (can('reports.view')) tabs.push(['reports', 'nav_reports', 'reports']);
     tabs.push(['settings', 'nav_more', 'more']);
     const navBtn = ([k, l, ic]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="ni">${NAV_ICONS[ic] || ''}</span><span class="nl">${t(l)}</span></button>`;
-    const sellFab = can('sale.create') ? `<button class="sellfab" data-sell aria-label="${t('nav_sell')}"><span class="ni">${NAV_ICONS.sell}</span><span class="nl">${t('nav_sell')}</span></button>` : '';
+    const sellFab = can('sale.create') ? `<button class="sellfab" data-sell aria-label="${t('nav_sell')}"><span class="ni">${PHONE ? '<b class="taka-ic" aria-hidden="true">৳</b>' : NAV_ICONS.sell}</span><span class="nl">${t('nav_sell')}</span></button>` : '';
     // on phones Sell sits in the middle of the bar; on desktop it leads the sidebar
     $('#nav').innerHTML = PHONE
       ? navBtn(tabs[0]) + navBtn(tabs[1]) + sellFab + tabs.slice(2).map(navBtn).join('')
@@ -887,10 +887,10 @@
     const sf = $('#nav [data-sell]'); if (sf) sf.onclick = () => { $('#sidebar').classList.remove('open'); startSell(); };
     const cur = tabs.find((x) => x[0] === S.tab) || tabs[0];
     setCrumb(t(cur[1]));
-    $('#userBox').innerHTML = `<div class="menu hdr-menu hidden" id="hdrMenu"><button type="button" class="iconbtn" id="hdrMenuBtn" aria-label="${t('more_actions')}">${li('<circle cx="12" cy="5" r="1.600" fill="currentColor"/><circle cx="12" cy="12" r="1.600" fill="currentColor"/><circle cx="12" cy="19" r="1.600" fill="currentColor"/>', 22)}</button><div class="menu-list" id="hdrMenuList"></div></div>`
-      + `<button class="helpbtn" id="helpBtn" title="${t('help')}">?</button>` + (WEB ? '<button id="installTop" class="hidden">' + li('<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/>') + ' ' + t('install_app') + '</button>' : '') + (PHONE ? `<button class="iconbtn" id="lockBtn" title="${t('lock')}" aria-label="${t('lock')}">${ICON.lock}</button>`
+    $('#userBox').innerHTML = `<div class="menu hdr-menu hidden" id="hdrMenu"><button type="button" class="iconbtn lbl" id="hdrMenuBtn" aria-label="${t('more_actions')}">${li('<circle cx="12" cy="5" r="1.600" fill="currentColor"/><circle cx="12" cy="12" r="1.600" fill="currentColor"/><circle cx="12" cy="19" r="1.600" fill="currentColor"/>', 20)}<small>${t('hdr_more')}</small></button><div class="menu-list" id="hdrMenuList"></div></div>`
+      + (PHONE ? '' : `<button class="helpbtn" id="helpBtn" title="${t('help')}">?</button>`) + (WEB ? '<button id="installTop" class="hidden">' + li('<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/>') + ' ' + t('install_app') + '</button>' : '') + (PHONE ? `<button class="iconbtn lbl" id="lockBtn" title="${t('lock')}" aria-label="${t('lock')}">${ICON.lock}<small>${t('lock_short')}</small></button>`
         : `<span>${esc(a.me.name)} · <small>${t('role_' + a.me.role)}</small></span><button id="lockBtn">${t('lock')}</button><button id="logoutBtn">${t('logout')}</button>`);
-    $('#helpBtn').onclick = openHelp;
+    if ($('#helpBtn')) $('#helpBtn').onclick = openHelp;
     $('#hdrMenuBtn').onclick = (e) => { e.stopPropagation(); const m = $('#hdrMenu'); $$('.menu.open').forEach((x) => x !== m && x.classList.remove('open')); m.classList.toggle('open'); };
     $('#lockBtn').onclick = () => fl.call('auth.lock').then(refreshState);
     if ($('#logoutBtn')) $('#logoutBtn').onclick = () => openDialog({
@@ -975,6 +975,7 @@
     if (S.tour) { endTour(); backGuard(); return; }
     const who = $('.who-wrap');
     if (who && who.__close) { who.__close(); backGuard(); return; }
+    const ov = $('.dc-wrap'); if (ov && ov.__close) { ov.__close(); backGuard(); return; }
     if ($('#dlg') && $('#dlg').open) closeDialog();
     else if (menuOpen) menuOpen.classList.remove('open');
     else if (S.tab === 'customers' && S.custOpen) custBack();
@@ -1797,10 +1798,11 @@
   }
   // ONE list of open setup steps — the Welcome card, the Home banner, the "Finish setting up" sheet and
   // the red dot on More all read it, so their counts can never disagree.
+  const shopNameOf = () => ((S.settings && S.settings.shop && S.settings.shop.name) || (S.app && S.app.shop && S.app.shop.name) || '').trim();
   function setupSteps() {
     const out = [];
     if (!S.hideGettingStarted) {
-      const hasShop = !!(S.settings && S.settings.shop && S.settings.shop.name);
+      const hasShop = !!shopNameOf(); // (the same name the header shows)
       const hasCam = ((S.app.local && S.app.local.cameras) || []).some((c) => c.enabled);
       const hasCust = S.customers.length > 0;
       const hasProd = !can('product.manage') || !S.catalogOk || (S.catalog || []).length > 0;
@@ -2166,6 +2168,7 @@
   /** How many customers can only be recognised by the classic engine (the owner is told; see Recognition). */
   const facesWaiting = () => (vision && vision.kind === 'sface' && vision.oldIndex ? vision.oldIndex.entries.filter((e) => !(vision.prov && vision.prov.has(e.id))).length : 0);
   function applyCameras() {
+    renderCamCard();
     if (hdOnce()) return; // saved; the cameras restart with the new setting
     const host = $('#camGrid');
     if (!host || !vision) return;
@@ -2452,7 +2455,7 @@
     const drawer = () => $('#camDrawer'), body = () => $('#cdBody');
     let y0 = null, full = 0, startOn = false, moved = false;
     const begin = (y) => {
-      const b = body(); if (!b) return;
+      const b = body(); if (!b || !hasHomeCam()) return; // (no camera yet: nothing to pull open)
       y0 = y; moved = false; startOn = !homeCamOff();
       b.style.maxHeight = 'none'; full = b.scrollHeight || 1; b.style.maxHeight = startOn ? full + 'px' : '0px';
       drawer().classList.add('cd-dragging');
@@ -2674,7 +2677,7 @@
           <div class="cd-handle" id="cdHandle">
             <span class="cd-grab"></span>
             <span class="cd-ic" aria-hidden="true">${li('<path d="M3.500 8h3.200l1.600-2.500h7.400L17.300 8h3.200v11h-17z"/><circle cx="12" cy="13.200" r="3.400"/>', 22)}</span>
-            <span class="cd-status"><b class="cd-title" id="cdTitle">${t(expanded ? 'cam_on_reco' : 'cam_is_off')}</b></span>
+            <span class="cd-status"><b class="cd-title" id="cdTitle">${t(expanded ? 'cam_on_reco' : 'cam_is_off')}</b><small class="cd-sub hidden" id="cdSub">${t('cam_add_sub')}</small></span>
             <button type="button" class="cd-btn${expanded ? ' on' : ''}" id="cdSwitch" aria-pressed="${expanded ? 'true' : 'false'}">${t(expanded ? 'cam_turn_off' : 'cam_turn_on')}</button>
           </div>
           <div class="cd-body" id="cdBody">
@@ -2692,25 +2695,25 @@
         <div class="reco-card hidden" id="recoCard"></div>
         ${PHONE ? '' : `<section class="today-sum" id="todaySum">${todaySumHtml(null)}</section>`}
         <div class="home-actions">
-          ${PHONE && can('sale.create') ? `<button type="button" class="home-big sell" id="homeSell"><span class="hb-ic">৳</span><span class="hb-t"><b>${t('hb_sell')}</b><small>${t('hb_sell_sub')}</small></span></button>` : ''}
           ${can('payment.create') ? (PHONE ? `<button type="button" class="home-big joma" id="homeReceive"><span class="hb-ic">${li('<path d="M12 4v12"/><path d="m6.500 10.500 5.500 5.500 5.500-5.500"/><path d="M5 20h14"/>', 26)}</span><span class="hb-t"><b>${t('receive_baki')}</b><small id="hbOwe">&nbsp;</small></span></button>` : `<button type="button" class="big outline" id="homeReceive">${t('receive_baki')}</button>`) : ''}
           <span id="homeClose" class="home-close"></span>
         </div>
         <div id="homeTip"></div>
+        ${PHONE ? '<div id="setupCard"></div>' : ''}
         <section class="panel today-entries" style="display:flex;flex-direction:column;flex:1;min-height:0">
           <div class="panel-h"><h3>${t('todays_entries')}</h3><span style="flex:1"></span>${PHONE ? '' : '<button class="ghost" id="hideAmtBtn" style="font-size:13px"></button>'}<button type="button" class="see-all-pill" id="seeAllTx">${t('see_all')} ›</button></div>
           <div class="tx-list" id="todayTx">${[0, 1, 2].map(() => `<div class="txr skel-row"><span class="av sm skel-av"></span><div class="txr-m"><b><i class="skel" style="width:9ch"></i></b><small><i class="skel" style="width:6ch"></i></small></div><div class="txr-r"><span class="txr-amt"><i class="skel" style="width:4ch"></i></span></div></div>`).join('')}</div>
         </section>
-        <div id="setupCard"></div>
+        ${PHONE ? '' : '<div id="setupCard"></div>'}
       </div>
       <aside class="panel detail" id="detail-counter"></aside>
     </div>`;
     // the camera drawer (notification-shade style): drag the handle to open/close, or tap the switch
     attachCamDrag($('#cdHandle'));
-    $('#cdSwitch').onclick = (e) => { e.stopPropagation(); setHomeCam(homeCamOff()); };
+    $('#cdSwitch').onclick = (e) => { e.stopPropagation(); if (!hasHomeCam()) { openCamSetup(); return; } setHomeCam(homeCamOff()); };
+    renderCamCard();
     renderSetupCard(); renderHomeOwe();
     $('#cdFoot').onclick = () => setHomeCam(false);
-    const hs = $('#homeSell'); if (hs) hs.onclick = () => startSell();
     const hr = $('#homeReceive'); if (hr) hr.onclick = receiveBakiDialog;
     $('#seeAllTx').onclick = entriesDialog;
     renderHomeTip();
@@ -2737,6 +2740,27 @@
     $('#unkDis').onclick = hideUnknown;
     wireHideAmtBtn();
     renderDetail();
+  }
+  /** A camera to watch the shop with is set up (the phone's own, or a Wi-Fi one) */
+  const hasHomeCam = () => ((S.app.local && S.app.local.cameras) || []).some((c) => c.enabled);
+  const openCamSetup = () => { S.settingsTab = 'cameras'; S.settingsOpen = true; setTab('settings'); };
+  /** No camera yet: the card says so and offers to add one (no switch that does nothing). With one: on / off. */
+  function renderCamCard() {
+    const d = $('#camDrawer'), sw = $('#cdSwitch'); if (!d || !sw || !$('#cdSub')) return;
+    const none = !hasHomeCam();
+    d.classList.toggle('nocam', none);
+    $('#cdSub').classList.toggle('hidden', !none);
+    if (none) {
+      d.classList.remove('on');
+      $('#cdTitle').textContent = t('cam_add_title');
+      sw.textContent = t('cam_add_btn'); sw.classList.remove('on'); sw.classList.add('add'); sw.setAttribute('aria-pressed', 'false');
+      if (!can('cameras.manage')) sw.classList.add('hidden');
+    } else {
+      sw.classList.remove('add', 'hidden');
+      const on = !homeCamOff();
+      $('#cdTitle').textContent = t(on ? 'cam_on_reco' : 'cam_is_off');
+      sw.textContent = t(on ? 'cam_turn_off' : 'cam_turn_on'); sw.classList.toggle('on', on); sw.setAttribute('aria-pressed', String(on));
+    }
   }
   function wireHideAmtBtn() {
     const b = $('#hideAmtBtn');
@@ -2821,7 +2845,7 @@
     if (!PHONE || !tourHere()) return;
     if ($('#tour')) $('#tour').remove();
     const steps = [
-      { sel: '#homeSell', h: 'tour1_h', b: 'tour1_b' },
+      { sel: '#nav .sellfab .ni', h: 'tour1_h', b: 'tour1_b', round: true },
       { sel: '#homeReceive', h: 'tour2_h', b: 'tour2_b' },
       { sel: '#nav [data-tab="khata"]', h: 'tour3_h', b: 'tour3_b' },
     ].filter((x) => $(x.sel));
@@ -2863,7 +2887,8 @@
     const T = S.tour; if (!T) return;
     if (!tourHere()) { endTour(); return; }
     const tg = $(T.steps[T.i].sel), ring = $('#tourRing'), card = $('#tourCard'); if (!tg || !ring || !card) return;
-    const r = tg.getBoundingClientRect(), pad = 6;
+    const r = tg.getBoundingClientRect(), pad = T.steps[T.i].round ? 5 : 6;
+    ring.classList.toggle('round', !!T.steps[T.i].round);
     // (the body may be zoomed for the text size: rects are in zoomed pixels, fixed boxes are not)
     const z = parseFloat(getComputedStyle(document.body).zoom) || 1;
     Object.assign(ring.style, { left: (r.left - pad) / z + 'px', top: (r.top - pad) / z + 'px', width: (r.width + pad * 2) / z + 'px', height: (r.height + pad * 2) / z + 'px' });
@@ -3256,6 +3281,7 @@
 
   function openDialog({ html, onSubmit, onOpen, onClose, wide, sheet, noFocus }) {
     if (S.tour) endTour(); // a sheet over Home ends the tour
+    dlg._beforeClose = null;
     if (dlg.open) { const c = dlgClose; dlgClose = null; dlg.classList.remove('closing'); dlg.close(); if (c) { try { c(); } catch (e) { /* the old dialog's clean-up */ } } }
     if (sheetAnims) { sheetAnims.forEach((a) => a.cancel()); sheetAnims = null; }
     dlg.className = (wide ? 'wide' : '') + (sheet ? ' sheet' : '') + (sheet === 'morph' ? ' morph' : '');
@@ -3364,8 +3390,10 @@
     dlg.classList.remove('closing');
     sheetAnims = sheetRun(sheetKind, now, sheetEnds(sheetKind, true), Math.max(170, (sheetKind === 'morph' ? 300 : 240) * (1 - now.bd)), SHEET_TURN_EASE);
   }
-  function closeDialog() {
+  function closeDialog(force) {
     if (!dlg.open) return;
+    // a sheet may ask first (the Sell sheet with items on the bill: "বিলটা বাদ দেবেন?")
+    if (!force && dlg._beforeClose && !dlg.classList.contains('closing')) { try { if (dlg._beforeClose() === false) return; } catch (e) { /* close anyway */ } }
     if (dlg.classList.contains('sheet') && sheetAnims) {
       if (dlg.classList.contains('closing')) return;
       const now = sheetNow();                  // starts on this same tap, from where the sheet is now
@@ -3890,7 +3918,7 @@
     openDialog({
       sheet: 'morph', noFocus: true,
       html: `<div class="sell-body sell2">
-        <div class="sheet-head"><h2>${t('sell_title')}</h2><span class="sheet-count" id="sellCount">${t('n_items', { n: digits(0) })}</span></div>
+        <div class="sheet-head"><h2>${t('sell_title')}</h2><span class="sheet-count" id="sellCount">${t('n_items', { n: digits(0) })}</span><button type="button" class="sh-x" data-close aria-label="${t('close')}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
         <div class="sell-modes" role="tablist">${['amt', 'items'].map((m) => `<button type="button" role="tab" data-smode="${m}"><span class="sm-ic" aria-hidden="true">${m === 'amt' ? li('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M11 11h2M14 11h2M8 14h2M11 14h2M14 14h2M8 17h2M11 17h2M14 17h2"/>', 20) : li('<path d="M3 4h2l2.400 11.200a1 1 0 0 0 1 .800h8.800a1 1 0 0 0 1-.800L20 8H6"/><circle cx="9" cy="20" r="1.300"/><circle cx="17" cy="20" r="1.300"/>', 20)}</span><span>${t(m === 'amt' ? 'smode_amt' : 'smode_items')}</span></button>`).join('')}</div>
         ${amountPaneHtml()}
         <div class="sell-stick">
@@ -3927,11 +3955,11 @@
       </div>
       <div id="sellBar" class="sell-bar hidden" role="status" aria-live="polite"></div>
       <div class="sell-dock dock2">
+        ${editing ? '' : `<div class="d2-hint" id="sellHint" role="note">${li('<path d="M12 21V5"/><path d="m6.500 10.500 5.500-5.500 5.500 5.500"/>', 22)}<span>${t('sell_hint0')}</span></div>`}
         <div class="d2-total"><span>${t('total')}</span><b id="sTotal">${fmt(0)}</b></div>
         ${editing ? `<div class="d2-go one"><button type="submit" class="d2-save" id="sellSave">${t('save')}</button></div>`
-          : `<div class="d2-go"><button type="button" class="d2-cash" id="sellCash" disabled>${li(P_CASH, 24)}<span><b>${t('cash')}</b><small>${t('cash_got')}</small></span></button><button type="button" class="d2-baki" id="sellBaki" disabled>${li(P_BAKI, 24)}<span><b>${t('baki')}</b><small>${t('baki_later')}</small></span></button></div>`}
-        <div class="d2-foot">${editing ? '' : `<button type="button" class="d2-hold" id="holdBill">${t('hold')}</button>`}</div>
-        <button type="button" class="sheet-x" data-close aria-label="${t('cancel')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+          : `<div class="d2-go"><button type="button" class="d2-cash off" id="sellCash" aria-disabled="true">${li(P_CASH, 24)}<span><b>${t('cash')}</b><small>${t('cash_got')}</small></span></button><button type="button" class="d2-baki off" id="sellBaki" aria-disabled="true">${li(P_BAKI, 24)}<span><b>${t('baki')}</b><small>${t('baki_later')}</small></span></button></div>`}
+        ${editing ? '' : `<button type="button" class="d2-hold" id="holdBill">${t('hold_keep')}</button>`}
       </div>`,
       onOpen(f) {
         // two ways to sell: 🧮 টাকা (just the amount, like a calculator) and 🛒 পণ্য (item by item).
@@ -3942,9 +3970,13 @@
           f.classList.toggle('amt-mode', m === 'amt');
           $$('[data-smode]', f).forEach((b) => { b.classList.toggle('on', b.dataset.smode === m); b.setAttribute('aria-selected', String(b.dataset.smode === m)); });
           try { localStorage.setItem('fl.sellMode', m); } catch (e) { /* storage off */ }
+          if (f._updateDock) f._updateDock(); // (the total, the hint and পরে করব follow the mode)
         };
         $$('[data-smode]', f).forEach((b) => (b.onclick = () => setSellMode(b.dataset.smode)));
         setSellMode(prefill && prefill.length ? 'items' : mode0 || (noProducts ? 'amt' : 'items'));
+        // the body's bottom padding = the footer's real height (hint, buttons, পরে করব), so nothing hides under it
+        { const dk = f.querySelector('.sell-dock'); const setDH = () => { if (dk && dk.offsetHeight) f.style.setProperty('--dock-h', dk.offsetHeight + 'px'); };
+          setDH(); if (window.ResizeObserver && dk) new ResizeObserver(setDH).observe(dk); }
         let dockReady = false; // (the calculator reports its first ৳০ before the dock is wired)
         const AP = wireAmountPane(f, () => cur, () => { if (dockReady) updateDock(); });
         const isAmt = () => f.classList.contains('amt-mode');
@@ -3966,8 +3998,8 @@
           const tot = isAmt() ? AP.total() : billTotal();
           $('#sTotal').textContent = fmt(tot);
           const c1 = $('#sellCash'), b1 = $('#sellBaki');
-          if (c1) c1.disabled = !(tot > 0);
-          if (b1) b1.disabled = !(tot > 0);
+          for (const b of [c1, b1]) if (b) { b.classList.toggle('off', !(tot > 0)); b.setAttribute('aria-disabled', String(!(tot > 0))); b.disabled = false; }
+          const hn = $('#sellHint'); if (hn) hn.classList.toggle('hidden', tot > 0);
           const hb = $('#holdBill'); if (hb) hb.classList.toggle('hidden', isAmt());
         }
         f._updateDock = updateDock;
@@ -4029,14 +4061,33 @@
           whoPicker(f, { baki: true, amount: Math.max(0, tot.total - (tot.paid || 0)), onPick: (c0) => saveBaki(c0), onQuick: (tag) => saveBaki(null, tag),
             onNew: (c0) => saveBaki(c0) });
         };
+        const shakeHint = () => { const hn = $('#sellHint'); if (!hn) return; hn.classList.remove('shake'); void hn.offsetWidth; hn.classList.add('shake'); };
+        const nothingYet = (b) => b.classList.contains('off');
         if (!editing) {
-          $('#sellCash').onclick = () => (isAmt() ? AP.cash() : saveCash());
-          $('#sellBaki').onclick = () => (isAmt() ? AP.baki() : cur ? saveBaki(cur) : askWho());
+          $('#sellCash').onclick = (e) => { if (nothingYet(e.currentTarget)) { shakeHint(); return; } isAmt() ? AP.cash() : saveCash(); };
+          $('#sellBaki').onclick = (e) => { if (nothingYet(e.currentTarget)) { shakeHint(); return; } isAmt() ? AP.baki() : cur ? saveBaki(cur) : askWho(); };
+          // closing with items on the bill: ask first — throw it away, keep it for later, or go back
+          dlg._beforeClose = () => {
+            if (!cart.length || !f.isConnected) return true;
+            discardAsk();
+            return false;
+          };
+        }
+        function discardAsk() {
+          const old = f.querySelector('.dc-wrap'); if (old) old.remove();
+          const w = document.createElement('div'); w.className = 'dc-wrap';
+          w.innerHTML = `<div class="dc-sheet" role="alertdialog" aria-labelledby="dcH"><h3 id="dcH">${t('discard_title')}</h3><p class="muted">${t('discard_sub', { n: digits(cart.length) })}</p>
+            <button type="button" class="dc-keep primary big" id="dcKeep">${t('hold_keep')}</button><button type="button" class="dc-drop big outline" id="dcDrop">${t('discard_go')}</button><button type="button" class="linkish" id="dcBack">${t('go_back_bill')}</button></div>`;
+          f.appendChild(w);
+          $('#dcBack').onclick = () => w.remove();
+          $('#dcDrop').onclick = () => { w.remove(); cart = []; closeDialog(true); };
+          $('#dcKeep').onclick = () => { w.remove(); const hb = $('#holdBill'); if (hb) hb.click(); };
+          w.__close = () => w.remove();
         }
         // ---- + ছাড় · + কাস্টমার যা দিলেন · + নোট: small links that open a field only when tapped ----
         const setXp = (open) => {
           const disc = M.toPaisa(f.discount.value) || 0, paidV = f.paid.value.trim() ? M.toPaisa(f.paid.value) || 0 : 0, nt = f.note.value.trim();
-          const lab = { disc: disc ? `${t('discount')} ${fmt(disc)} ✎` : '+ ' + t('discount'), paid: paidV ? `${t('cust_gave')} ${fmt(paidV)} ✎` : '+ ' + t('cust_gave'), note: nt ? `${t('note')}: ${nt.length > 14 ? nt.slice(0, 14) + '…' : nt} ✎` : '+ ' + t('note') };
+          const lab = { disc: disc ? `${t('discount')} ${fmt(disc)} ✎` : '+ ' + t('discount'), paid: paidV ? `${t('cust_gave_set', { amt: fmt(paidV) })} ✎` : '+ ' + t('cust_gave'), note: nt ? `${t('note')}: ${nt.length > 14 ? nt.slice(0, 14) + '…' : nt} ✎` : '+ ' + t('note') };
           $$('[data-xp]', f).forEach((b) => { b.textContent = lab[b.dataset.xp]; b.classList.toggle('set', !!({ disc, paid: paidV, note: nt })[b.dataset.xp]); b.classList.toggle('hidden', b.dataset.xp === open); });
           $$('[data-xpbox]', f).forEach((x) => x.classList.toggle('hidden', x.dataset.xpbox !== open));
         };
@@ -4071,7 +4122,7 @@
             <div class="lt-chips">${[1000, 2000, 5000, 10000].map((v) => `<button type="button" data-tk="${v}" class="${l.taka === v ? 'on' : ''}">${fmt(v)}</button>`).join('')}</div>` : ''}</div>`;
         };
         // "৳১৩ প্রতিটি" for pieces, "৳৭৮/কেজি" for anything sold by a unit
-        const eachText = (l) => (l.unit && !/^(pcs?|pieces?|পিস)$/i.test(String(l.unit).trim()) ? esc(fmt(l.price) + '/' + unitText(l.unit)) : esc(t('each_price', { price: fmt(l.price) })));
+        const eachText = (l) => (l.unit && !/^(pcs?|pieces?|পিস)$/i.test(String(l.unit).trim()) ? esc(fmt(l.price) + ' / ' + unitText(l.unit)) : esc(t('each_price', { price: fmt(l.price) })));
         const inCart = (pid) => cart.reduce((s, l) => s + (l.pid === pid ? l.qty : 0), 0);
         const rowHtml = (l) => {
           const p = byPid(l.pid);
@@ -4189,7 +4240,7 @@
           const hc = cur ? { id: cur.id, name: cur.name, phone: cur.phone, credit_limit: cur.credit_limit } : cashCustomer();
           held.unshift({ id: 'h' + Date.now(), customer: hc, items: its, discount: M.toPaisa(f.discount.value) || 0, paid: M.toPaisa(f.paid.value) || 0, method: f.method ? f.method.value : '', note: f.note.value, at: Date.now() });
           setHeld(held);
-          closeDialog();
+          closeDialog(true);
           toast(t('bill_held'));
         };
         let hadItems = null;
@@ -4275,7 +4326,7 @@
             const priceTxt = (p) => fmt(p.price || 0) + (p.loose && p.unit ? '/' + unitText(p.unit) : '');
             if (cart.length) { // the bill has items: one row of small chips, so the bill gets the room
               area.className = 'pick-area chips';
-              area.innerHTML = list.length ? `<div class="qc-row">${list.map((p) => `<button type="button" class="qc" data-id="${esc(p.id)}">${prodPic(p, p.name, 'qs qc-img')}<span class="qc-nm">${esc(p.name)}</span>${qBadge(p.id)}</button>`).join('')}</div>` : '';
+              area.innerHTML = list.length ? `<div class="qc-lab">${t('sell_add_more')}</div><div class="qc-row">${list.map((p) => `<button type="button" class="qc" data-id="${esc(p.id)}">${prodPic(p, p.name, 'qs qc-img')}<span class="qc-nm">${esc(p.name)}</span>${qBadge(p.id)}</button>`).join('')}</div>` : '';
             } else {
               area.className = 'pick-area picks';
               area.innerHTML = list.length ? `<div class="qp-lab">${t('sell_picks_lab')}</div><div class="qp-grid">${list.map((p) => `<button type="button" class="qp" data-id="${esc(p.id)}">${prodPic(p, p.name, 'qs qp-img')}<span class="qp-nm">${esc(p.name)}</span><span class="qp-pr">${esc(priceTxt(p))}</span>${qBadge(p.id)}</button>`).join('')}</div>`
@@ -5777,6 +5828,7 @@
     const ag = rep.dueAging;
     const aging = [['aging_0', 'd0', 'n0'], ['aging_30', 'd30', 'n30'], ['aging_60', 'd60', 'n60'], ['aging_90', 'd90', 'n90']];
     if (S.khata.quickOpen === undefined) S.khata.quickOpen = quickList.length <= 3;
+    if (!['due', 'long', 'all'].includes(S.khata.sort)) S.khata.sort = 'due';
     const lastPay = Object.fromEntries(rep.debtors.map((d) => [d.id, d.lastPayment]));
     const sinceText = (ts) => relDays(ts);
     const canCall = PHONE;
@@ -5784,15 +5836,15 @@
       <div class="kh-hero"><div class="kh-hero-l"><span>${t('total_due_now')}</span><b>${amountsHidden() ? '•••' : fmt(o.total)}</b></div>
         <div class="kh-hero-n"><b>${t('n_people', { n: digits(o.named) })}</b>${o.quick ? `<span>+ ${t('n_nameless', { n: digits(o.quick) })}</span>` : ''}</div></div>
       <div class="kh-search"><span class="ks-ic" aria-hidden="true">${li('<circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.200-4.200"/>', 20)}</span><input id="khSearch" type="search" placeholder="${t('kh_search_ph')}" autocomplete="off" inputmode="search" value="${esc(S.khata.q)}"><button type="button" class="micb sm hidden" id="khMic" aria-label="${t('voice_say_item')}">${MIC}</button></div>
-      <div class="kh-sort" role="radiogroup">${[['due', 'sort_most_baki'], ['long', 'sort_longest'], ['name', 'sort_name'], ['all', 'sort_all']].map(([v, k]) => `<button type="button" role="radio" class="kchip${S.khata.sort === v ? ' on' : ''}" data-ksort="${v}" aria-checked="${S.khata.sort === v}">${t(k)}</button>`).join('')}</div>
+      <div class="kh-sort" role="radiogroup">${[['due', t('kf_owing')], ['long', t('kf_long')], ['all', t('kf_all', { n: digits(S.customers.filter((c) => !c.quick).length) })]].map(([v, lab]) => `<button type="button" role="radio" class="kchip${S.khata.sort === v ? ' on' : ''}" data-ksort="${v}" aria-checked="${S.khata.sort === v}">${esc(lab)}</button>`).join('')}</div>
       ${S.khata.min || S.khata.today ? `<div class="kh-minnote">${[S.khata.today ? t('kh_today_on') : '', S.khata.min ? t('kh_min_on', { amt: fmt(S.khata.min) }) : ''].filter(Boolean).join(' · ')} <button type="button" class="linkish" id="khMinOff">${t('kh_min_off')}</button></div>` : ''}
       <div class="kh-list" id="khList"></div>
       ${quickList.length ? `<section class="kh-quick${S.khata.quickOpen ? ' open' : ''}" id="khQuick">
-        <button type="button" class="kq-head" id="kqToggle" aria-expanded="${S.khata.quickOpen}"><span class="kq-ttl">${t('quick_baki')} · ${t('n_nameless_short', { n: digits(quickList.length) })}${staleN ? `<span class="kq-badge">${digits(staleN)}</span>` : ''}</span><b class="kq-sum">${amountsHidden() ? '•••' : fmt(quickSum)}</b><span class="kq-chev" aria-hidden="true">▾</span></button>
+        <button type="button" class="kq-head" id="kqToggle" aria-expanded="${S.khata.quickOpen}"><span class="kq-ttl"><span>${t('quick_baki')} · ${t('n_nameless_short', { n: digits(quickList.length) })} · <b class="kq-sum">${amountsHidden() ? '•••' : fmt(quickSum)}</b>${staleN ? `<span class="kq-badge">${digits(staleN)}</span>` : ''}</span><small class="kq-sub">${t('kq_tap_sub')}</small></span><span class="kq-chev" aria-hidden="true">▾</span></button>
         ${staleN && !nudgeOff ? `<div class="kq-nudge" id="kqNudge"><span>${t('quick_stale_nudge', { n: digits(staleN) })}</span><button type="button" class="kq-x" id="kqDismiss" aria-label="${t('dismiss')}">×</button></div>` : ''}
         <div class="kq-rows">${quickList.map((c) => `<button type="button" class="kq-row" data-qsheet="${esc(c.id)}"><span class="av sm anon q">?</span><span class="kq-m"><b>${esc(quickTitle(c))}</b><small>${esc(quickSub(c, qinfo[c.id]))}</small></span><b class="kq-amt">${fmtDue(c.due)}</b></button>`).join('')}</div>
       </section>` : ''}
-      ${can('customer.create') ? `<button type="button" class="kh-new" id="khNew"><span class="kn-ic">+</span><span class="kn-t"><b>${t('new_customer')}</b><small>${t('kh_new_sub')}</small></span></button>` : ''}
+      ${can('customer.create') ? `<button type="button" class="kh-new2 big outline" id="khNew">+ ${t('new_customer')}</button>` : ''}
       <p class="kh-legend">${li('<path d="M4 8h3l2-2.500h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.200"/>', 14)}<span>${t('kh_legend')}</span></p>
       <section class="panel kh-aging"><div class="panel-h"><h3>${t('dues_by_age')}</h3></div><div class="scroll"><table><tbody>
         ${aging.map(([lbl, dk, nk]) => `<tr><td>${t(lbl)} <small class="muted">(${fmtNum(ag[nk])})</small></td><td class="num ${dk === 'd90' && ag[dk] ? 'plus' : ''}">${fmt(ag[dk], false)}</td></tr>`).join('')}
@@ -5805,17 +5857,20 @@
       const box = $('#khList'); if (!box) return;
       const q = S.khata.q.trim();
       const all = S.khata.sort === 'all';
+      const paidAt = (c) => lastPay[c.id] || c.last_paid || 0;
+      const since = (c) => paidAt(c) || c.created_at || 0;
       let list = S.customers.filter((c) => !c.quick && (all || q || S.khata.today ? true : c.due > 0) && (!S.khata.min || c.due >= S.khata.min));
+      if (S.khata.sort === 'long' && !q) list = list.filter((c) => c.due > 0 && Date.now() - since(c) >= 30 * DAY);
       if (S.khata.today) list = list.filter((c) => c.last_visit && sameDay(c.last_visit, Date.now()));
       if (q) list = list.filter((c) => FLTextMatch.matchPerson(q, c.name, c.phone));
-      const since = (c) => lastPay[c.id] || c.created_at || 0;
-      list.sort((a, b) => S.khata.sort === 'name' ? a.name.localeCompare(b.name, 'bn') : S.khata.sort === 'long' ? since(a) - since(b) : (b.due || 0) - (a.due || 0) || (b.last_visit || 0) - (a.last_visit || 0) || a.name.localeCompare(b.name, 'bn'));
-      const second = (c) => c.due > 0 ? (lastPay[c.id] ? t('kh_last_paid', { ago: sinceText(lastPay[c.id]) }) : t('never_paid')) : c.last_visit && relDays(c.last_visit) ? t('kh_was_here', { day: relDays(c.last_visit) }) : '';
+      list.sort((a, b) => S.khata.sort === 'long' ? since(a) - since(b) : (b.due || 0) - (a.due || 0) || (b.last_visit || 0) - (a.last_visit || 0) || a.name.localeCompare(b.name, 'bn'));
+      // "টাকা দিয়েছে: আজ / গতকাল / N দিন আগে / কখনো না" (never "NaN")
+      const second = (c) => t('kh_paid_when', { when: relDays(paidAt(c)) || t('never_word') });
       box.innerHTML = list.length ? list.map((c) => `<div class="kh-row" data-open="${esc(c.id)}" role="button" tabindex="0"><span class="avw">${avatar(c, 'av')}${faceBadge(c)}</span>
         <span class="kh-m"><b>${esc(c.name)}</b><small>${esc(second(c))}</small></span>
-        <span class="kh-r">${c.due > 0 ? `<b class="kh-due">${fmtDue(c.due)}</b>` : `<b class="kh-clear">${t('no_baki')}</b>`}${c.due > 0 && overLimit(c) ? `<small class="kh-over">${t('over_limit_tag')}</small>` : ''}</span>
+        <span class="kh-r">${c.due > 0 ? `<b class="kh-due pill">${fmtDue(c.due)}</b>` : `<b class="kh-clear pill">${t('no_baki')}</b>`}${c.due > 0 && overLimit(c) ? `<small class="kh-over">${t('over_limit_tag')}</small>` : ''}</span>
         ${canCall && c.phone ? `<button type="button" class="kh-call" data-kcall="${esc(c.id)}" aria-label="${t('call_word')}">${li(P_PHONE, 18)}</button>` : ''}</div>`).join('')
-        : `<div class="empty"><span class="ico">${ICON_USER}</span>${t(S.khata.q || S.khata.min || S.khata.today ? 'no_matches' : 'khata_none')}</div>`;
+        : `<div class="empty"><span class="ico">${ICON_USER}</span>${t(S.khata.q || S.khata.min || S.khata.today ? 'no_matches' : S.khata.sort === 'long' ? 'kf_long_none' : 'khata_none')}</div>`;
       $$('[data-open]', box).forEach((b) => { b.onclick = (e) => { if (e.target.closest('[data-kcall]')) return; showCustomer(b.dataset.open, false, false); }; b.onkeydown = (e) => { if (e.key === 'Enter') b.click(); }; });
       $$('[data-kcall]', box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.kcall); if (c) callCustomer(c); }));
     };
@@ -6027,7 +6082,7 @@
 
   // ---------- settings ----------
   function settingsTabs() {
-    const tabs = [['account', 'set_account', isOnline()], ['see', 'set_see', true], ['look', 'set_look', true], ['about', 'set_about', true], ['customers', 'nav_customers', true], ['history', 'hs_title', can('customer.view')], ['shop', 'set_shop', can('settings.manage')], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('purchase.create') && hasFeature('inventory')], ['reorder', 'reorder_list', can('customer.view') && hasFeature('inventory')], ['cameras', 'set_cameras', can('cameras.manage')], ['recognition', 'set_recognition', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
+    const tabs = [['account', 'set_account', isOnline()], ['see', 'set_see', true], ['look', 'set_look', true], ['about', 'set_about', true], ['help', 'help', true], ['history', 'hs_title', can('customer.view')], ['shop', 'set_shop_info', can('settings.manage')], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('purchase.create') && hasFeature('inventory')], ['reorder', 'reorder_list', can('customer.view') && hasFeature('inventory')], ['cameras', 'set_cam_face', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
       ['staff', 'set_staff', can('staff.manage')], ['sms', 'set_sms', can('settings.manage')], ['printer', 'set_printer', can('cameras.manage')], ['backup', 'set_backup', can('backup.manage')], ['summary', 'set_summary', true], ['activity', 'set_activity', can('settings.manage')]];
     return tabs.filter((x) => x[2]);
   }
@@ -6060,19 +6115,28 @@
     const tabs = settingsTabs();
     if (NATIVE) await refreshBio();
     const bioPage = S.settingsTab === 'fingerprint' && S.bio && S.bio.supported;
+    if (S.settingsTab === 'recognition') { S.settingsTab = 'cameras'; S.camFaceJump = true; } // (one page now)
     if (!bioPage && !tabs.find((x) => x[0] === S.settingsTab)) S.settingsTab = 'about';
     const label = Object.fromEntries(tabs.map(([k, l]) => [k, l]));
     const attn = attnRows();
     // a red dot always says why, in one line under the row's name
-    const why = (k) => (attn.includes(k) ? `<small class="row-why">${t({ shop: 'dot_shop', cameras: 'dot_cameras', backup: 'dot_backup', background: 'dot_background' }[k] || 'dot_other')}</small>` : '');
+    // every row says in one line what it is for; a red dot says why it wants attention instead
+    const camN = ((S.app.local && S.app.local.cameras) || []).filter((c) => c.enabled).length;
+    const subOf = (k) => k === 'cameras' ? (camN ? t('sub_cameras_on', { n: digits(camN) }) : t('sub_cameras_none')) : (I18N.dict.en['sub_' + k] ? t('sub_' + k) : '');
+    const why = (k) => (attn.includes(k) ? `<small class="row-why">${k === 'cameras' ? subOf(k) : t({ shop: 'dot_shop', backup: 'dot_backup', background: 'dot_background' }[k] || 'dot_other')}</small>`
+      : subOf(k) ? `<small class="row-sub">${esc(subOf(k))}</small>` : '');
     const btn = (k) => `<button data-st="${k}" class="${k === S.settingsTab ? 'on' : ''}"><span class="si">${SET_ICON[k] || SET_ICON.about}</span><span class="sl">${t(label[k])}${why(k)}</span>${k === 'reorder' && S.reorderN > 0 ? `<i class="row-count">${digits(S.reorderN)}</i>` : attn.includes(k) ? `<i class="row-dot" aria-label="${t('needs_attention')}"></i>` : ''}</button>`;
-    const GROUPS = [['set_grp_shop', ['history', 'shop', 'products', 'suppliers', 'reorder', 'sms']], ['set_grp_people', ['customers', 'staff']],
-      ['set_grp_devices', ['cameras', 'recognition', 'background', 'recordings', 'printer', 'summary']], ['set_grp_data', ['see', 'look', 'about', 'account', 'privacy', 'backup', 'activity']]];
+    const GROUPS = [['set_grp_shop', ['shop', 'products', 'sms', 'staff']], ['set_grp_devices', ['cameras', 'printer']], ['set_grp_other', ['summary', 'help']],
+      ['set_grp_more', ['history', 'suppliers', 'reorder', 'backup', 'look', 'see', 'background', 'recordings', 'account', 'privacy', 'activity', 'about']]];
     const grouped = new Set(GROUPS.flatMap(([, ks]) => ks));
     const navHtml = GROUPS.map(([gl, ks]) => { const present = ks.filter((k) => label[k]); return present.length ? `<div class="snav-h">${t(gl)}</div>${present.map(btn).join('')}` : ''; }).join('')
       + tabs.filter(([k]) => !grouped.has(k)).map(([k]) => btn(k)).join('');
-    $('#v-settings').innerHTML = `<div class="settings ${S.settingsOpen ? 'open' : ''}"><nav class="panel snav">${navHtml}</nav><section class="panel sbody" id="sbody"></section></div>`;
-    $$('[data-st]').forEach((b) => (b.onclick = () => { if (attnRows().includes(b.dataset.st)) { attnOpened(b.dataset.st); renderBanners(); } if (b.dataset.st === 'customers') { S.custOpen = false; setTab(PHONE ? 'khata' : 'customers'); return; } if (b.dataset.st === 'history') { openHistory({ range: 'today' }); return; } S.settingsTab = b.dataset.st; S.settingsOpen = true; renderSettings(); backGuard(); }));
+    // for two weeks after this update: where the customer list went
+    let movedAt = 0; try { movedAt = +localStorage.getItem('fl.custMovedAt') || 0; if (!movedAt) { movedAt = Date.now(); localStorage.setItem('fl.custMovedAt', String(movedAt)); } } catch (e) { movedAt = Date.now(); }
+    const strip = PHONE && Date.now() - movedAt < 14 * DAY ? `<button type="button" class="moved-strip" id="movedStrip">${li('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.600v.1"/>', 18)}<span>${t('cust_moved')}</span></button>` : '';
+    $('#v-settings').innerHTML = `<div class="settings ${S.settingsOpen ? 'open' : ''}"><nav class="panel snav">${navHtml}${strip}</nav><section class="panel sbody" id="sbody"></section></div>`;
+    const ms = $('#movedStrip'); if (ms) ms.onclick = () => setTab('khata');
+    $$('[data-st]').forEach((b) => (b.onclick = () => { if (attnRows().includes(b.dataset.st)) { attnOpened(b.dataset.st); renderBanners(); } if (b.dataset.st === 'customers') { S.custOpen = false; setTab(PHONE ? 'khata' : 'customers'); return; } if (b.dataset.st === 'help') { openHelp(); return; } if (b.dataset.st === 'history') { openHistory({ range: 'today' }); return; } S.settingsTab = b.dataset.st; S.settingsOpen = true; renderSettings(); backGuard(); }));
     const body = $('#sbody');
     // phones: an open sub-page names itself in the header, with a back arrow to the More list
     const subTitle = label[S.settingsTab] ? t(label[S.settingsTab]) : t('set_' + S.settingsTab);
@@ -6084,7 +6148,7 @@
       bar.onclick = () => { S.settingsOpen = false; renderSettings(); };
       body.before(bar);
     }
-    const fn = { see: setSee, look: setLook, reorder: setReorder, summary: setSummary, account: setAccount, about: setAbout, shop: setShop, products: setProducts, suppliers: setSuppliers, cameras: setCameras, background: setBackground, recordings: setRecordings, recognition: setRecognition, privacy: setPrivacy, fingerprint: setFingerprint, staff: setStaff, sms: setSms, printer: setPrinter, backup: setBackup, activity: setActivity }[S.settingsTab];
+    const fn = { see: setSee, look: setLook, reorder: setReorder, summary: setSummary, account: setAccount, about: setAbout, shop: setShop, products: setProducts, suppliers: setSuppliers, cameras: setCamFace, background: setBackground, recordings: setRecordings, recognition: setRecognition, privacy: setPrivacy, fingerprint: setFingerprint, staff: setStaff, sms: setSms, printer: setPrinter, backup: setBackup, activity: setActivity }[S.settingsTab];
     try { await fn(body); } catch (e) { body.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
   }
   // ---------- More > দেখতে সুবিধা: text size (with a live preview) and the sound after a save ----------
@@ -7991,6 +8055,13 @@
     });
   }
 
+  /** আরও › ক্যামেরা ও মুখ চেনা: the cameras, then how faces are recognised — one page */
+  async function setCamFace(body) {
+    body.innerHTML = '<div id="cfCams"></div><div id="cfReco" class="cf-reco"></div>';
+    await setCameras($('#cfCams', body));
+    if ($('#cfReco', body)) setRecognition($('#cfReco', body));
+    if (S.camFaceJump) { S.camFaceJump = false; const r = $('#cfReco', body); if (r) r.scrollIntoView({ block: 'start' }); }
+  }
   async function setCameras(body) {
     let devices = [];
     try {
@@ -8487,5 +8558,5 @@
   // ---------- start ----------
   window.addEventListener('error', (e) => console.error('[ui]', e.error || e.message));
   refreshState().catch((e) => { document.body.innerHTML = '<pre>' + esc(e.stack || e.message) + '</pre>'; });
-  window.__fl = { S, visitWhen, markSeen: (id) => S.lastVisit.set(id, { visitId: null, at: Date.now() }), showReco: (id) => { const c = S.byId.get(id); if (c) showReco(c); }, get vision() { return vision; }, showCustomer: (id) => showCustomer(id, false, false), recognized: (id, cam) => onRecognized(id, cam, true), maybeSendStats, statsNotice, maybeCheckUpdate }; // for diagnostics/tests
+  window.__fl = { S, visitWhen, help: () => openHelp(), markSeen: (id) => S.lastVisit.set(id, { visitId: null, at: Date.now() }), showReco: (id) => { const c = S.byId.get(id); if (c) showReco(c); }, get vision() { return vision; }, showCustomer: (id) => showCustomer(id, false, false), recognized: (id, cam) => onRecognized(id, cam, true), maybeSendStats, statsNotice, maybeCheckUpdate }; // for diagnostics/tests
 })();
