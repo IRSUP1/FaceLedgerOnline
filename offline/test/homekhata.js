@@ -76,31 +76,29 @@ async function main() {
   await p.waitForFunction(() => !document.querySelector('#camDrawer').classList.contains('on'));
   must(await p.evaluate(() => localStorage.getItem('fl.homeCam') === 'off'), 'and turning it off again is saved');
 
-  step('Sell: Cash is the default; a partly-paid Baki sale leaves the right remaining baki');
+  step('Sell: one bill, then ক্যাশ or বাকি; a partly-paid baki sale leaves the right remaining baki');
   await p.click('#nav [data-sell]');
-  await p.waitForSelector('#dlg[open] .sale-mode');
-  must(!!(await p.$('#saleMode [data-m=cash].on')) && await p.$eval('#saleCust', (e) => e.classList.contains('hidden')), 'opens in Cash mode, no customer shown');
-  await p.click('#saleMode [data-m=baki]');
-  // Baki: "Whose baki?" opens by itself — pick by picture (a customer is optional: "Baki without a name")
-  await p.waitForSelector('.who-wrap .who-card');
-  must((await p.textContent('#whoH')) === 'Whose baki?' && /Baki without a name/.test(await p.textContent('.who-foot')), '"Whose baki?" with pictures, and "Baki without a name"');
-  await p.fill('#whoQ', 'Shirin'); await p.waitForTimeout(200);
-  await p.click('.who-card[data-wid]');
-  must((await p.textContent('#paidLab')) === 'Paid now' && (await p.textContent('#sDueL')) === 'Remaining baki', 'Baki mode: "Paid now" and "Remaining baki"');
-  await p.waitForSelector('.sc-strip');
-  must(/Shirin Akter/.test(await p.textContent('.sc-strip')), 'the chosen customer shows in the strip with a "Not him?" link');
-  await fits('Sell (baki)', '#dlg .sale-mode, #dlg .sale-cust *, #dlg .sell-top *');
+  await p.waitForSelector('#dlg[open] .sell2'); await p.waitForTimeout(300);
+  if (await p.evaluate(() => document.querySelector('#dlg form').classList.contains('amt-mode'))) await p.click('[data-smode="items"]');
+  must(await p.$eval('#saleCust', (e) => e.classList.contains('hidden')) && !!(await p.$('#sellCash')) && !!(await p.$('#sellBaki')), 'no customer shown; the dock has Cash and Baki');
+  await fits('Sell', '#dlg .sell-modes *, #dlg .sell-top *, #dlg .d2-go *');
   await p.fill('#scan', 'Rice'); await p.waitForSelector('.rs .rs-add');
   for (let i = 0; i < 3; i++) await p.click('.rs .rs-add');
   await p.fill('#scan', '');
   await p.waitForFunction(() => /180/.test(document.querySelector('#sTotal').textContent));
-  await p.fill('#dlg input[name=paid]', '50');
+  await p.click('[data-xp="paid"]'); await p.fill('#dlg input[name=paid]', '50');
   await p.waitForFunction(() => /130/.test(document.querySelector('#sDue').textContent));
-  must(await p.$eval('#sDue', (e) => e.classList.contains('plus')), 'remaining baki ৳130 shown in red');
+  must(await p.$eval('#sDue', (e) => e.classList.contains('plus')) && (await p.textContent('#sDueL')) === 'Remaining baki', '"Remaining baki" ৳130 shown in red');
   await shot('hk-02-sell-baki');
-  await p.click('#dlg button[type=submit]');
-  await p.waitForFunction(() => !document.querySelector('#dlg[open]'), null, { timeout: 10000 });
+  await p.click('#sellBaki');
+  await p.waitForSelector('.who-wrap .who-card');
+  must((await p.textContent('#whoH')) === 'Whose baki?' && /Baki without a name/.test(await p.textContent('.who-qcard')), '"Whose baki?" with pictures, and "Baki without a name"');
+  await p.fill('#whoQ', 'Shirin'); await p.waitForTimeout(200);
+  await p.click('.who-card[data-wid]');
+  await p.waitForFunction(async () => true);
+  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /Shirin/.test(x.textContent)), null, { timeout: 10000 });
   must((await p.evaluate(async () => (await window.fl.call('svc.listCustomers')).find((c) => c.name === 'Shirin Akter').due)) === 13000, 'the baki sale added ৳130 to Shirin’s account');
+  await p.evaluate(() => document.querySelector('#dlg').close());
 
   step('Khata: total baki, the owing customer, Receive, and dues by age');
   await p.click('#nav [data-tab=khata]');

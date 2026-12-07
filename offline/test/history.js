@@ -249,7 +249,7 @@ async function main() {
   must(/Editing Sale #/.test(await p.textContent('#dlg .edit-ban')), 'the Sell sheet says "Editing Sale #' + before2.no + '"');
   await shot('hs-08-edit-en');
   await p.click('#rows .ci:nth-child(1) .plus'); await p.waitForTimeout(150);
-  await p.click('#dlg .dock-acts .primary'); await p.waitForTimeout(900); await dlgOpen(); await dlgSettled();
+  await p.click('#sellSave'); await p.waitForTimeout(900); await dlgOpen(); await dlgSettled();
   const E2 = await p.evaluate(() => window.__flEntry);
   const add = d2.entry.items[0].price;
   must(E2.no === before2.no && /Edited ·/.test(await p.textContent('#dlg .ed-foot')), `same number #${E2.no}, "Edited · time · by Karim"`);

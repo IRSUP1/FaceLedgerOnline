@@ -114,21 +114,21 @@ async function main() {
   await p.click('#homeSell'); await p.waitForSelector('#dlg[open] .sell-modes'); await p.waitForTimeout(500);
   const tabs = await p.evaluate(() => [...document.querySelectorAll('.sell-modes button')].map((b) => ({ on: b.classList.contains('on'), bg: getComputedStyle(b).backgroundColor, fg: getComputedStyle(b).color, svg: !!b.querySelector('svg'), txt: b.textContent.trim() })));
   const on = tabs.find((x) => x.on), off = tabs.find((x) => !x.on);
-  must(on && off && on.fg === 'rgb(255, 255, 255)' && /rgb\(30, 58, 95\)/.test(on.bg) && /rgb\(236, 239, 243\)/.test(off.bg) && tabs.every((x) => x.svg), `the Sell tabs: chosen navy + white (${on.txt}), the other light grey (${off.txt}); line icons, no emoji`);
+  must(on && off && on.fg === 'rgb(255, 255, 255)' && /rgb\(30, 58, 95\)/.test(on.bg) && /rgb\(238, 241, 245\)/.test(off.bg) && tabs.every((x) => x.svg), `the Sell tabs: chosen navy + white (${on.txt}), the other light grey (${off.txt}); line icons, no emoji`);
   if (!(await p.evaluate(() => document.querySelector('#dlg form').classList.contains('amt-mode')))) await p.click('[data-smode="amt"]');
   await shot('sell');
-  await tapKeys('150'); await p.click('#amtCash');
+  await tapKeys('150'); await p.click('#sellCash');
   await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /৳১৫০/.test(x.textContent)), null, { timeout: 5000 });
   ok('cash sale ৳১৫০');
-  await tapKeys('465'); await p.click('#amtBaki'); await p.waitForSelector('.who-wrap .who-card');
+  await tapKeys('465'); await p.click('#sellBaki'); await p.waitForSelector('.who-wrap .who-card');
   const who = await p.evaluate(() => [...document.querySelectorAll('.who-card .who-av')].map((a) => a.textContent.trim()));
   await shot('who');
   await p.click(`.who-card[data-wid="${C[1]}"]`);
   await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /৳৪৬৫ বাকি/.test(x.textContent)), null, { timeout: 5000 });
   ok('baki sale ৳৪৬৫ for ক্ষিতিশ দাস (by tapping the picture)');
-  await tapKeys('300'); await p.click('#amtBaki'); await p.waitForSelector('.who-card'); await p.click(`.who-card[data-wid="${C[0]}"]`);
+  await tapKeys('300'); await p.click('#sellBaki'); await p.waitForSelector('.who-card'); await p.click(`.who-card[data-wid="${C[0]}"]`);
   await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /৳৩০০ বাকি/.test(x.textContent)), null, { timeout: 5000 });
-  await tapKeys('80'); await p.click('#amtBaki'); await p.waitForSelector('#whoQuick'); await p.click('#whoQuick');
+  await tapKeys('80'); await p.click('#sellBaki'); await p.waitForSelector('#whoQuick'); await p.click('#whoQuick');
   await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /৳৮০ বাকি/.test(x.textContent)), null, { timeout: 5000 });
   ok('baki ৳৩০০ for রহিমা বেগম and a নাম ছাড়া বাকি ৳৮০');
   // Android back closes the sheet first
@@ -250,7 +250,7 @@ async function main() {
     const screens = [
       ['home', async () => {}],
       ['sell', async () => { await p.click('#homeSell'); await p.waitForSelector('#dlg[open] .sell-modes'); await p.waitForTimeout(300); }],
-      ['who', async () => { await p.click('[data-smode="amt"]'); await tapKeys('20'); await p.click('#amtBaki'); await p.waitForSelector('.who-card'); await p.waitForTimeout(300); }],
+      ['who', async () => { await p.click('[data-smode="amt"]'); await tapKeys('20'); await p.click('#sellBaki'); await p.waitForSelector('.who-card'); await p.waitForTimeout(300); }],
       ['joma', async () => { await p.evaluate(() => document.querySelector('#dlg').close()); await p.click('#homeReceive'); await p.waitForSelector('.who-card'); await p.waitForTimeout(300); }],
       ['khata', async () => { await toTab('khata'); }],
       ['customer', async () => { await p.click('#khList .kh-row'); await p.waitForTimeout(700); }],

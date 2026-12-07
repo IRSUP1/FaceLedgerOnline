@@ -26,10 +26,9 @@ module.exports = async function (T) {
   await p.evaluate(() => document.querySelector('#dlg').close());
   await toTab('counter');
   await p.click('#nav [data-sell]'); await dlgOpen(); await p.waitForTimeout(300);
-  await p.click('#saleMode [data-m=baki]'); await p.waitForSelector('.who-wrap #whoQ'); await p.fill('#whoQ', 'Jamal'); await p.waitForTimeout(150); await p.click('.who-card[data-wid]');
   await p.fill('#scan', 'rice'); await p.waitForTimeout(150); await p.click('#pickArea .rs'); await p.fill('#scan', '');
   await p.click('#rows .ci-qty'); await p.keyboard.type('3'); await p.keyboard.press('Enter');
-  await p.click('#dlg .dock-acts .primary'); await p.waitForSelector('.lim-sheet');
+  await p.click('#sellBaki'); await p.waitForSelector('.who-wrap #whoQ'); await p.fill('#whoQ', 'Jamal'); await p.waitForTimeout(150); await p.click('.who-card[data-wid]'); await p.waitForSelector('.lim-sheet');
   must(await p.$('#limAny[disabled]') && /Only the owner/.test(await p.textContent('.lim-sheet')), 'Give baki anyway is off for the Helper');
   await p.waitForTimeout(400); await shot('sb-18-limit-helper');
   await p.click('#limBack'); await p.evaluate(() => document.querySelector('#dlg').close()); await p.waitForTimeout(300);
@@ -79,10 +78,9 @@ module.exports = async function (T) {
   await theme('dark'); await p.waitForTimeout(200);
   await p.click('#nav [data-sell]'); await dlgOpen(); await p.waitForTimeout(400);
   await p.fill('#scan', 'oil 50'); await p.waitForTimeout(250); await p.click('#pickArea .rs-taka'); await p.fill('#scan', '');
-  await p.click('#saleMode [data-m=baki]'); await p.waitForSelector('.who-wrap #whoQ'); await p.fill('#whoQ', 'Jamal'); await p.waitForTimeout(150); await p.click('.who-card[data-wid]');
   await p.fill('#scan', 'rice'); await p.waitForTimeout(150); await p.click('#pickArea .rs'); await p.fill('#scan', '');
   await shot('sb-32-sell-dark');
-  await p.click('#dlg .dock-acts .primary'); await p.waitForSelector('.lim-sheet').catch(() => null);
+  await p.click('#sellBaki'); await p.waitForSelector('.who-wrap #whoQ'); await p.fill('#whoQ', 'Jamal'); await p.waitForTimeout(150); await p.click('.who-card[data-wid]'); await p.waitForSelector('.lim-sheet').catch(() => null);
   await p.waitForTimeout(400); await shot('sb-33-limit-dark');
   await p.evaluate(() => { const w = document.querySelector('.lim-wrap'); if (w) w.remove(); document.querySelector('#dlg').close(); });
   await more('reorder'); await shot('sb-34-reorder-dark');

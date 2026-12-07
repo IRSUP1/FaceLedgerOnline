@@ -71,7 +71,7 @@ async function main() {
   await open();
   must(!(await p.$('#dlg .it')) && !(await p.$('#addRow')) && !(await p.$('#dlg .sell-chips')), 'no "? Item" card, no "+ Add item", no Scan/Camera/Products chips');
   must(!!(await p.$('#dlg .sbox #scan')) && !!(await p.$('#dlg #camBtn')), 'search box with a camera button on its right');
-  must((await p.getAttribute('#scan', 'placeholder')) === 'Type product name…', 'placeholder: "Type product name…"');
+  must((await p.getAttribute('#scan', 'placeholder')) === 'Type or say a product name', 'placeholder: "Type or say a product name"');
   const camBg = await p.$eval('#camBtn', (b) => getComputedStyle(b).backgroundColor);
   must(camBg === 'rgb(30, 58, 95)', 'the camera button is navy (' + camBg + ')');
   must(await p.evaluate(() => document.activeElement && document.activeElement.id !== 'scan'), 'no keyboard on open (the picks stay visible)');
@@ -82,18 +82,18 @@ async function main() {
   await shot('sell-01-open');
 
   step('quick picks: one tap = +1, again = +1, with a pulse');
-  for (const n of ['Egg', 'Noodles', 'Biscuit', 'চা পাতা', 'Lux soap']) await p.tap(`.qp:has(.qp-nm:text-is("${n}"))`);
-  await p.tap('.qp:has(.qp-nm:text-is("Egg"))');
+  for (const n of ['Egg', 'Noodles', 'Biscuit', 'চা পাতা', 'Lux soap']) await p.tap(`:is(.qp:has(.qp-nm:text-is("${n}")), .qc:has(.qc-nm:text-is("${n}")))`);
+  await p.tap('.qc:has(.qc-nm:text-is("Egg"))');
   must((await cart()).length === 5 && (await qtyOf('Egg')) === 2, '5 items by 6 taps (Egg twice → qty 2)');
   must(/5 items/.test(await p.textContent('#sellCount')), 'the header counts "5 items"');
   must((await p.$$('#rows .ci.hl')).length >= 1, 'the row just added is highlighted');
   await p.waitForTimeout(1150);
   must((await p.$$('#rows .ci.hl')).length === 0, 'and the highlight is gone after ~1 s');
-  must(await p.$eval('.qp:has(.qp-nm:text-is("Egg")) .inq', (e) => e.textContent === '×2' && !e.classList.contains('hidden')), 'the Egg tile shows ×2');
+  must(await p.$eval('.qc:has(.qc-nm:text-is("Egg")) .inq', (e) => e.textContent === '×2' && !e.classList.contains('hidden')), 'the Egg chip shows ×2');
   const tot = await p.textContent('#sTotal');
   must(/226/.test(tot), 'total ৳226 = 2×13 + 25 + 20 + 90 + 65 (' + tot.trim() + ')');
-  must((await clearOfDock('#rows .ci')).length === 0 || await p.$eval('#cartWrap', (w) => w.scrollHeight > w.clientHeight), 'cart rows are above the dock (or the cart scrolls)');
-  await p.$eval('#cartWrap', (w) => { w.scrollTop = w.scrollHeight; }); await p.waitForTimeout(100);
+  must((await clearOfDock('#rows .ci')).length === 0 || await p.$eval('#dlg .sell-body', (w) => w.scrollHeight > w.clientHeight), 'cart rows are above the dock (or the sheet scrolls)');
+  await p.$eval('#dlg .sell-body', (w) => { w.scrollTop = w.scrollHeight; }); await p.waitForTimeout(100);
   must((await clearOfDock('#rows .ci:last-child')).length === 0, 'scrolled to the end, the last row is clear of the dock');
   await shot('sell-02-picks');
 
@@ -102,7 +102,7 @@ async function main() {
   await p.waitForSelector('.rs');
   const rs = await p.$$eval('.rs', (r) => r.map((x) => x.querySelector('.rs-nm').textContent));
   must(rs.length <= 5 && rs.includes('Rice 1kg') && rs.includes('Red lentils'), 'up to 5 rows from one letter (' + rs.join(', ') + ')');
-  must(/Not in list\? Add “r” as new item/.test(await p.textContent('#rsNew')), 'last row: Not in list? Add "r" as new item');
+  must(/^\+ Add “r” as a new product$/.test(await p.textContent('#rsNew')), 'last row: + Add "r" as a new product');
   await p.keyboard.type('i');
   await p.waitForFunction(() => document.querySelectorAll('.rs').length === 1 && /Rice/.test(document.querySelector('.rs').textContent));
   must(await p.$eval('.rs .stk', (e) => e.classList.contains('ok') && /40/.test(e.textContent)), 'stock 40 shown in green');
@@ -123,7 +123,7 @@ async function main() {
   must((await clearOfDock('.rs, #rsNew')).length === 0, 'results are not under the dock / keyboard');
   await shot('sell-03-typing');
   await p.tap('#scanClear');
-  must((await p.inputValue('#scan')) === '' && !!(await p.$('.qp')), 'the clear (×) empties the box and the picks come back');
+  must((await p.inputValue('#scan')) === '' && !!(await p.$('.qp, .qc')), 'the clear (×) empties the box and the picks come back');
 
   step('"Not in list": a price box (number pad), Enter → into the bill and into Products');
   await p.fill('#scan', 'Mystery soap'); await p.waitForSelector('#rsNew');
@@ -204,8 +204,8 @@ async function main() {
     const rowEl = document.querySelector('#camSug .cs-chips'), rowR = rowEl ? R(rowEl).right : innerWidth;
     const chips = [...document.querySelectorAll('#camSug .cs-chip')].map((c) => { const r = R(c), cs = getComputedStyle(c), x = Math.min(r.right - 6, innerWidth - 8), ys = [r.top + 4, r.top + r.height / 2, r.bottom - 4];
       return { h: Math.round(r.height), bottom: r.bottom, bg: cs.backgroundColor, op: cs.opacity, lines: Math.round(c.querySelector('.cs-nm').getBoundingClientRect().height / parseFloat(getComputedStyle(c).lineHeight || 18)), covered: ys.some((y) => [r.left + r.height / 2, (r.left + Math.min(r.right, rowR)) / 2].filter((x) => x < rowR - 44).some((x) => { const e = document.elementFromPoint(x, y); return !(e && c.contains(e)); })) }; });
-    const w = document.querySelector('#cartWrap'); w.scrollTop = 0; const wr = R(w), clear = Math.min(wr.bottom - 16, dock.top);
-    const last = document.querySelector('#rows .ci:last-child'); if (last) w.scrollTop = Math.max(0, R(last).bottom - clear); // the newest row at the bottom, as after an add
+    const w = document.querySelector('#dlg .sell-body'); const wr = R(w), clear = dock.top;
+    const last = document.querySelector('#rows .ci:last-child'); if (last) w.scrollTop = Math.max(0, w.scrollTop + R(last).bottom - clear + 4); // the newest row just above the dock, as after an add
     const rows = [...document.querySelectorAll('#rows .ci')].filter((r) => { const b = R(r); return b.top >= wr.top - 1 && b.bottom <= clear + 1; }).length;
     const ancestorsOpaque = (() => { let e = document.querySelector('#camSug'), o = 1; while (e && e !== document.body) { o *= +getComputedStyle(e).opacity; e = e.parentElement; } return o; })();
     return { vh: innerHeight, camH: Math.round(camR.height), camFrac: camR.height / innerHeight, done: R(document.querySelector('#sellCam .sc-done')).bottom <= camR.bottom, hint: R(document.querySelector('#sellCam .sc-hint')).bottom <= camR.bottom + 1, sugShown: getComputedStyle(sug).display !== 'none', chips, gapToDock: chips.length ? Math.round(dock.top - Math.max(...chips.map((c) => c.bottom))) : null, rowsVisible: rows, more: sug.classList.contains('more'), ancestorsOpaque, dockBefore: getComputedStyle(document.querySelector('#dlg .sell-dock'), '::before').content };
@@ -257,16 +257,16 @@ async function main() {
   await p.evaluate(() => { window.__flSellCode = ''; });
   await p.tap('#sellCam .sc-done');
   await p.waitForFunction(() => !window.__flSell.camOn() && document.querySelector('#sellCam').classList.contains('hidden'));
-  must(await p.evaluate(() => !!document.querySelector('.qp')), '"Done" closes the viewfinder; the picks come back');
+  must(await p.evaluate(() => !!document.querySelector('.qp, .qc')), '"Done" closes the viewfinder; the picks come back');
 
-  step('Cash or Baki: the same items, Save');
-  await p.tap('#saleMode [data-m=baki]');
-  await p.waitForSelector('.who-wrap'); // "Whose baki?" opens by itself; closing it leaves the bill as it was
-  await p.tap('.who-x');
-  must((await cart()).length >= 8, 'switching to Baki keeps the bill');
-  await p.tap('#saleMode [data-m=cash]');
-  await p.click('#dlg button[type=submit]');
-  await p.waitForFunction(() => !document.querySelector('#dlg[open]'), null, { timeout: 10000 });
+  step('Cash or Baki: one tap at the end');
+  await p.tap('#sellBaki');
+  await p.waitForSelector('.who-wrap'); // "Whose baki?"; going back leaves the bill as it was
+  await p.tap('#whoBack');
+  must((await cart()).length >= 8, '"‹ Go back" keeps the bill');
+  await p.tap('#sellCash');
+  await p.waitForFunction(() => window.__flSell.cart().length === 0, null, { timeout: 10000 });
+  await close();
   const last = await p.evaluate(async () => { const r = await window.fl.call('svc.cashSales', { from: 0, limit: 1 }); return r.list[0]; });
   must(last && last.items.some((i) => i.name === 'Mango juice' && i.qty === 2) && last.items.some((i) => i.name === 'Egg' && i.qty === 2.5), 'saved as one cash sale with every line');
   must(await p.evaluate(async () => (await window.fl.call('svc.listProducts')).find((x) => x.name === 'Biscuit').price === 2000), 'the one-off Biscuit price did not change the product');
@@ -283,15 +283,15 @@ async function main() {
   await p.waitForFunction(() => /বিক্রি/.test((document.querySelector('#nav [data-sell]') || {}).textContent || ''), null, { timeout: 15000 });
   await p.waitForTimeout(600);
   await open();
-  must((await p.getAttribute('#scan', 'placeholder')) === 'পণ্যের নাম লিখুন…', 'Bangla placeholder');
+  must((await p.getAttribute('#scan', 'placeholder')) === 'পণ্যের নাম লিখুন বা বলুন', 'Bangla placeholder');
   must(/[০-৯]/.test(await p.textContent('.qp .qp-pr')), 'prices in Bangla digits');
-  for (const n of ['Egg', 'Noodles', 'Biscuit', 'চা পাতা', 'Lux soap']) await p.tap(`.qp:has(.qp-nm:text-is("${n}"))`);
+  for (const n of ['Egg', 'Noodles', 'Biscuit', 'চা পাতা', 'Lux soap']) await p.tap(`:is(.qp:has(.qp-nm:text-is("${n}")), .qc:has(.qc-nm:text-is("${n}")))`);
   must(/৫টি পণ্য/.test(await p.textContent('#sellCount')) && /[০-৯]/.test(await p.textContent('#rows .ci-qty')), '৫টি পণ্য, quantities in Bangla digits');
   await shot('sell-06-bn-light');
   await p.evaluate(() => { document.documentElement.dataset.theme = 'dark'; }); await p.waitForTimeout(150);
   await shot('sell-07-bn-dark');
   await p.tap('#scan'); await p.keyboard.type('রাইস'); await p.waitForSelector('#rsNew');
-  must(/তালিকায় নেই\?/.test(await p.textContent('#rsNew')), 'Bangla "not in list" row');
+  must(/নামে নতুন পণ্য যোগ করুন/.test(await p.textContent('#rsNew')), 'Bangla "add as a new product" row');
   await p.setViewportSize({ width: 360, height: 480 }); await p.waitForTimeout(400); // the keyboard takes the bottom
   must(await p.evaluate(() => document.documentElement.classList.contains('kb-open')), 'keyboard open → the dock is hidden');
   must((await clearOfDock('#rsNew, .sbox')).length === 0, 'the search box and results stay visible above the keyboard');

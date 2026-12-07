@@ -187,10 +187,13 @@ async function main() {
       await p.click('#vbAdd'); await p.waitForTimeout(400);
       must(/চাল/.test(await p.textContent('#rows')), '… and Add puts চাল × ২ on the bill');
       // Bangla digits typed into a number field (Gboard Bangla)
+      await p.click('[data-xp="paid"]'); await p.waitForTimeout(100);
       await p.focus('input[name="paid"]'); await p.keyboard.type('৫০০');
       must((await p.inputValue('input[name="paid"]')) === '500', 'typing ৫০০ in "দিলেন" gives 500');
+      await p.click('[data-xp="disc"]'); await p.waitForTimeout(100);
       await p.fill('input[name="discount"]', ''); await p.focus('input[name="discount"]'); await p.keyboard.type('১২।৫');
       must((await p.inputValue('input[name="discount"]')) === '12.5', 'typing ১২।৫ in a decimal field gives 12.5');
+      await p.click('[data-xp="paid"]'); await p.waitForTimeout(100);
       const mic = await p.$('.mic-wrap input[name="paid"] + .micb');
       must(!!mic, '🎤 next to the amount fields');
       await mic.click(); await p.waitForTimeout(400);

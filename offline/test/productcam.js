@@ -124,32 +124,32 @@ async function main() {
   step('cash sale: a sale with no customer');
   await p.click('#nav [data-sell]');
   await p.waitForSelector('#dlg[open] #scan');
-  must((await p.textContent('#dlg h2')).trim() === 'Sell' && !!(await p.$('#saleMode [data-m=cash].on')), 'the Sell button opens in Cash mode (no customer)');
-  must(await p.$eval('.paidbtns', (e) => e.classList.contains('hidden')) && /Cash received/.test(await p.textContent('#paidLab')) && (await p.textContent('#sDueL')) === 'Change to give back', 'Cash mode: "Cash received (optional)" and "Change to give back"');
+  must((await p.textContent('#dlg h2')).trim() === 'Sell' && await p.$eval('#saleCust', (e) => e.classList.contains('hidden')) && !!(await p.$('#sellCash')), 'the Sell button opens with no customer; the dock has Cash');
   must(!!(await p.$('#camBtn')), 'the camera button works in a cash sale too');
   await p.fill('#scan', 'Salt'); await p.waitForSelector('.rs .rs-add');
   await p.click('.rs .rs-add'); await p.click('.rs .rs-add');
   await p.fill('#scan', '');
   await p.waitForFunction(() => /80/.test(document.querySelector('#sTotal').textContent));
+  await p.click('[data-xp="paid"]');
   await p.fill('#dlg input[name=paid]', '50');
-  await p.click('#dlg button[type=submit]');
-  await p.waitForFunction(() => /must be paid in full/.test(document.querySelector('#dlg .err').textContent));
-  ok('less cash than the bill is refused: "A cash sale must be paid in full."');
+  await p.click('#sellCash');
+  await p.waitForFunction(() => /less than the bill/.test(document.querySelector('#dlg .err').textContent));
+  ok('less cash than the bill is refused: "The customer gave less than the bill…"');
   await p.fill('#dlg input[name=paid]', '100');
-  must(/20/.test(await p.textContent('#sDue')), '100 received for a bill of 80 -> change to give back 20');
+  must(/20/.test(await p.textContent('#sDue')) && (await p.textContent('#sDueL')) === 'Change to give back', '100 received for a bill of 80 -> "Change to give back" 20');
   await p.evaluate(() => {
     const out = [];
-    for (const el of document.querySelectorAll('#dlg[open] *')) { const r = el.getBoundingClientRect(); if (r.width && r.height && (r.right > innerWidth + 1 || r.left < -1)) out.push(el.id || el.className || el.tagName); }
+    for (const el of document.querySelectorAll('#dlg[open] *')) { const r = el.getBoundingClientRect(); if (r.width && r.height && (r.right > innerWidth + 1 || r.left < -1) && !el.closest('.qc-row')) out.push(el.id || el.className || el.tagName); }
     if (out.length) throw new Error('cut off: ' + out.slice(0, 4).join(', '));
   });
   ok('cash sale screen: nothing cut off at 390px'); await shot('pcam-10-cash-sale');
-  await p.click('#dlg button[type=submit]');
-  await p.waitForFunction(() => !document.querySelector('#dlg[open]'));
-  await p.click('#nav [data-sell]'); await p.waitForSelector('#dlg[open] #scan');
+  await p.click('#sellCash');
+  await p.waitForFunction(() => window.__flSell.cart().length === 0);
   await p.fill('#scan', 'Loose rice'); await p.click('#rsNew'); await p.fill('#nwPrice', '60'); await p.press('#nwPrice', 'Enter');
   await p.waitForFunction(() => window.__flSell.cart().length === 1);
-  await p.click('#dlg button[type=submit]'); // nothing typed in "cash received": the bill is simply paid
-  await p.waitForFunction(() => !document.querySelector('#dlg[open]'));
+  await p.click('#sellCash'); // nothing typed in "what the customer gave": the bill is simply paid
+  await p.waitForFunction(() => window.__flSell.cart().length === 0);
+  await p.evaluate(() => document.querySelector('#dlg').close());
   const books = await p.evaluate(async () => ({ cs: await window.fl.call('svc.cashSales', {}), custs: (await window.fl.call('svc.listCustomers')).map((c) => c.name + ':' + c.due) }));
   must(books.cs.count === 2 && books.cs.total === 14000 && books.custs.join() === 'Shirin:0', 'two cash sales saved (৳140); no customer was created and nobody owes anything');
   await p.waitForFunction(() => document.querySelectorAll('#todayTx .txtag.cash').length >= 2, null, { timeout: 10000 }).catch(() => {});

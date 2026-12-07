@@ -129,7 +129,7 @@ async function main() {
   const disp = await p.evaluate(() => ({ ex: document.querySelector('#amtExpr').textContent, tot: document.querySelector('#amtTotal').textContent, size: getComputedStyle(document.querySelector('#amtTotal')).fontSize, keyH: Math.round(document.querySelector('[data-ak="5"]').getBoundingClientRect().height) }));
   must(disp.ex.replace(/\s/g, '') === '৫০+১২০+৬০' && disp.tot === '৳২৩০' && parseFloat(disp.size) >= 40 && disp.keyH >= 54, `display "${disp.ex}" = ${disp.tot} (${disp.size}), keys ${disp.keyH}px`);
   await p.screenshot({ path: path.join(OUT, 'dk-amount.png') });
-  await p.click('#amtCash'); taps++;
+  await p.click('#sellCash'); taps++;
   await p.waitForSelector('.toast.undo', { timeout: 5000 });
   const cashMs = Date.now() - t0;
   const toastTxt = await p.textContent('.toast.undo');
@@ -138,7 +138,7 @@ async function main() {
   await p.waitForFunction(() => (window.__flTung || 0) > 0, null, { timeout: 3000 }).catch(() => {});
   must(await p.evaluate(() => (window.__flTung || 0) > 0), '"টুং" played after the save (sound on by default)');
   // Undo
-  await tapKeys('99'); await p.click('#amtCash');
+  await tapKeys('99'); await p.click('#sellCash');
   await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /৳৯৯/.test(x.textContent)), null, { timeout: 5000 });
   await p.evaluate(() => [...document.querySelectorAll('.toast.undo')].find((x) => /৳৯৯/.test(x.textContent)).querySelector('.t-undo').click()); await p.waitForTimeout(800);
   must(await p.evaluate(() => [...document.querySelectorAll('.toast')].some((x) => /ফেরত নেওয়া হলো/.test(x.textContent))), '"ফেরত নিন" takes a sale back');
@@ -146,15 +146,15 @@ async function main() {
   await p.evaluate((id) => { window.__fl && window.__fl.markSeen ? window.__fl.markSeen(id) : null; }, seed.C[4]);
   const t1 = Date.now(); taps = 0;
   await tapKeys('465'); taps += 3;
-  await p.click('#amtBaki'); taps++;
+  await p.click('#sellBaki'); taps++;
   await p.waitForSelector('.who-wrap .who-card', { timeout: 5000 });
-  const W = await p.evaluate(() => ({ title: document.querySelector('#whoH').textContent, sub: document.querySelector('.who-head small').textContent, n: document.querySelectorAll('.who-grid .who-card').length,
+  const W = await p.evaluate(() => ({ title: document.querySelector('#whoH').textContent, sub: document.querySelector('.who-head small').textContent, amt: document.querySelector('.who-amt').textContent, q: document.querySelector('.who-qcard').textContent, n: document.querySelectorAll('.who-grid .who-card').length,
     cols: new Set([...document.querySelectorAll('.who-grid .who-card')].slice(0, 6).map((c) => Math.round(c.getBoundingClientRect().left))).size,
     av: Math.round(document.querySelector('.who-card .who-av').getBoundingClientRect().width), foot: document.querySelector('.who-foot').textContent.replace(/\s+/g, ' ').trim(),
     just: (document.querySelector('.who-card.just') || {}).textContent || '', colors: new Set([...document.querySelectorAll('.who-av.letter')].map((x) => x.style.background)).size }));
-  must(W.title === 'কার বাকি?' && /৳৪৬৫ বাকি · ছবি দেখে চাপুন/.test(W.sub), `"${W.title}" ${W.sub}`);
+  must(W.title === 'কার বাকি?' && W.sub === 'ছবিতে চাপ দিলেই বাকি লেখা হবে' && /৪৬৫/.test(W.amt), `"${W.title}" ${W.sub} · ${W.amt}`);
   must(W.n >= 9 && W.n <= 12 && W.cols === 3 && W.av >= 64 && W.colors >= 3, `${W.n} customers, 3 across, photos ${W.av}px, letters in ${W.colors} colours`);
-  must(/নাম ছাড়া বাকি/.test(W.foot) && /নতুন কাস্টমার/.test(W.foot), 'then "? নাম ছাড়া বাকি" and "+ নতুন কাস্টমার"');
+  must(/নাম ছাড়া বাকি/.test(W.q) && /নতুন কাস্টমার/.test(W.foot) && /ফিরে যান/.test(W.foot), 'then the "নাম ছাড়া বাকি" card, "+ নতুন কাস্টমার" and "‹ ফিরে যান"');
   if (W.just) ok('just recognised, first, amber ring: ' + W.just.replace(/\s+/g, ' ').trim());
   await p.screenshot({ path: path.join(OUT, 'dk-who.png') });
   await p.click(`.who-card[data-wid="${seed.C[0]}"]`); taps++;
@@ -162,7 +162,7 @@ async function main() {
   const bakiMs = Date.now() - t1;
   ok(`বাকি: tap the photo → saved on রহিমা বেগম's khata (${taps} taps after the keypad opened, ${bakiMs} ms here)`);
   // নাম ছাড়া বাকি
-  await tapKeys('80'); await p.click('#amtBaki'); await p.waitForSelector('#whoQuick'); await p.click('#whoQuick');
+  await tapKeys('80'); await p.click('#sellBaki'); await p.waitForSelector('#whoQuick'); await p.click('#whoQuick');
   await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /৳৮০ বাকি/.test(x.textContent)), null, { timeout: 5000 });
   ok('"নাম ছাড়া বাকি" saves a quick baki sale');
   await p.evaluate(() => document.querySelector('#dlg').close()); await p.waitForTimeout(300);
@@ -193,8 +193,8 @@ async function main() {
   await p.click('#seeSize [data-v="m"]'); await p.waitForTimeout(300);
   await p.evaluate(() => [...document.querySelectorAll('#nav button')].find((x) => x.dataset.tab === 'counter').click());
   await p.click('#homeSell'); await p.waitForSelector('#dlg[open] .sell-modes'); await p.click('[data-smode="items"]'); await p.waitForTimeout(300);
-  const dock = await p.evaluate(() => ({ hold: document.querySelector('#holdBill').textContent.trim(), save: document.querySelector('.dock-acts .primary').textContent.trim(), hint: getComputedStyle(document.querySelector('.dock-hint')).fontSize }));
-  must(dock.hold === 'পরে করব' && dock.save === 'বিক্রি শেষ' && parseFloat(dock.hint) >= 13, `Sell: "${dock.hold}" · "${dock.save}", hint ${dock.hint}`);
+  const dock = await p.evaluate(() => ({ hold: document.querySelector('#holdBill').textContent.trim(), cash: document.querySelector('#sellCash').innerText.replace(/\s+/g, ' ').trim(), baki: document.querySelector('#sellBaki').innerText.replace(/\s+/g, ' ').trim() }));
+  must(dock.hold === 'পরে করব' && dock.cash === 'ক্যাশ টাকা পেলাম' && dock.baki === 'বাকি পরে দেবে', `Sell: "${dock.hold}" · "${dock.cash}" · "${dock.baki}"`);
   must(await p.evaluate(() => localStorage.getItem('fl.sellMode')) === 'items', 'the last mode is remembered');
   await p.evaluate(() => document.querySelector('#dlg').close());
   // ---------- every screen, two phones, day and night, three sizes (the same phone, resized) ----------
@@ -212,7 +212,7 @@ async function main() {
     const toTab = async (x) => { await q.evaluate((tb) => { const d = document.querySelector('#dlg'); if (d.open) d.close(); [...document.querySelectorAll('#nav button')].find((b) => b.dataset.tab === tb).click(); }, x); await q.waitForTimeout(500); };
     const screens = [['home', async () => {}],
       ['amount', async () => { await q.click('#homeSell'); await q.waitForSelector('#dlg[open] .sell-modes'); await q.click('[data-smode="amt"]'); await q.waitForTimeout(300); for (const ch of '120') await q.click(`#amtPane [data-ak="${ch}"]`); }],
-      ['who', async () => { await q.click('#amtBaki'); await q.waitForSelector('.who-card'); await q.waitForTimeout(300); }],
+      ['who', async () => { await q.click('#sellBaki'); await q.waitForSelector('.who-card'); await q.waitForTimeout(300); }],
       ['items', async () => { await q.evaluate(() => document.querySelector('#dlg').close()); await q.click('#homeSell'); await q.waitForSelector('#dlg[open] .sell-modes'); await q.click('[data-smode="items"]'); await q.waitForTimeout(300); }],
       ['joma', async () => { await q.evaluate(() => document.querySelector('#dlg').close()); await q.click('#homeReceive'); await q.waitForSelector('.who-card'); await q.waitForTimeout(300); }],
       ['khata', async () => { await toTab('khata'); }],

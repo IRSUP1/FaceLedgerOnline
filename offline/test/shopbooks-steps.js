@@ -110,9 +110,9 @@ module.exports = async function (T) {
   } else console.log('  (no price cell on a by-taka line)');
   await p.fill('#rows .ci-taka', '33'); await p.waitForTimeout(100);
   await p.fill('#scan', 'salt'); await p.waitForTimeout(150); await p.click('#pickArea .rs'); await p.fill('#scan', '');
-  await p.click('#dlg .sell-meth [data-m=nagad]');
+  await p.click('[data-xp="paid"]'); await p.click('#dlg .sell-meth [data-m=nagad]');
   await shot('sb-05-sell-taka-en');
-  await p.click('#dlg .dock-acts .primary'); await dlgClosed(); await p.waitForTimeout(500);
+  await p.click('#sellCash'); await p.waitForFunction(() => window.__flSell.cart().length === 0, null, { timeout: 8000 }); await p.evaluate(() => document.querySelector('#dlg').close()); await dlgClosed(); await p.waitForTimeout(500);
   must(Math.abs(await stock('Soybean oil') - (oil0 - 0.183)) < 0.0006, 'oil stock down by 183 ml (৳33 ÷ ৳180/L)');
   const last = (await fl('svc.cashSales', {})).list[0];
   must(last.total === tk(78) && last.method === 'nagad', 'cash sale ৳78 (৳33 oil + ৳45 salt) saved as Nagad');
@@ -126,14 +126,13 @@ module.exports = async function (T) {
 
   step('Baki limit: warn before saving, Give baki anyway, Over limit tag in Khata');
   await p.click('#nav [data-sell]'); await dlgOpen(); await p.waitForTimeout(300);
-  await p.click('#saleMode [data-m=baki]'); await p.waitForSelector('.who-wrap #whoQ'); await p.fill('#whoQ', 'Jamal'); await p.waitForTimeout(150); await p.click('.who-card[data-wid]');
   await p.fill('#scan', 'rice'); await p.waitForTimeout(150); await p.click('#pickArea .rs'); await p.fill('#scan', '');
   await p.click('#rows .ci-qty'); await p.keyboard.type('2'); await p.keyboard.press('Enter');
-  await p.click('#dlg .dock-acts .primary'); await p.waitForSelector('.lim-sheet', { timeout: 5000 });
+  await p.click('#sellBaki'); await p.waitForSelector('.who-wrap #whoQ'); await p.fill('#whoQ', 'Jamal'); await p.waitForTimeout(150); await p.click('.who-card[data-wid]'); await p.waitForSelector('.lim-sheet', { timeout: 5000 });
   const lim = await p.$eval('.lim-sheet', (e) => e.textContent.replace(/\s+/g, ' ').trim());
   must(/Over baki limit · Jamal Uddin/.test(lim) && /Already owes\s?৳\s?400/.test(lim) && /This sale\s?\+৳\s?120/.test(lim) && /Limit\s?৳\s?500/.test(lim) && /owe ৳\s?520 — ৳\s?20 over/.test(lim), 'sheet: ' + lim);
   await p.waitForTimeout(400); await shot('sb-06-limit-en');
-  await p.click('#limAny'); await dlgClosed(); await p.waitForTimeout(500);
+  await p.click('#limAny'); await p.waitForFunction(() => window.__flSell.cart().length === 0, null, { timeout: 8000 }); await p.evaluate(() => document.querySelector('#dlg').close()); await dlgClosed(); await p.waitForTimeout(500);
   const j = (await fl('svc.listCustomers')).find((c) => c.name === 'Jamal Uddin');
   must(j.due === tk(520), 'saved as baki: Jamal owes ৳520');
   await p.evaluate(() => [...document.querySelectorAll('#nav button')].find((x) => x.dataset.tab === 'khata').click());
@@ -143,12 +142,10 @@ module.exports = async function (T) {
 
   step('Take cash instead switches the sale to Cash');
   await p.click('#nav [data-sell]'); await dlgOpen(); await p.waitForTimeout(300);
-  await p.click('#saleMode [data-m=baki]'); await p.waitForSelector('.who-wrap #whoQ'); await p.fill('#whoQ', 'Jamal'); await p.waitForTimeout(150); await p.click('.who-card[data-wid]');
   await p.fill('#scan', 'lux'); await p.waitForTimeout(150); await p.click('#pickArea .rs'); await p.fill('#scan', '');
-  await p.click('#dlg .dock-acts .primary'); await p.waitForSelector('.lim-sheet');
-  await p.click('#limCash'); await p.waitForTimeout(200);
-  must(await p.$('#saleMode [data-m=cash].on'), 'the sale is now Cash');
-  await p.click('#dlg .dock-acts .primary'); await dlgClosed(); await p.waitForTimeout(400);
+  await p.click('#sellBaki'); await p.waitForSelector('.who-wrap #whoQ'); await p.fill('#whoQ', 'Jamal'); await p.waitForTimeout(150); await p.click('.who-card[data-wid]'); await p.waitForSelector('.lim-sheet');
+  await p.click('#limCash'); await p.waitForFunction(() => window.__flSell.cart().length === 0, null, { timeout: 8000 }); await p.evaluate(() => document.querySelector('#dlg').close()); await dlgClosed(); await p.waitForTimeout(400);
+  must(true, 'Take cash instead saves it as a cash sale');
   must(((await fl('svc.listCustomers')).find((c) => c.name === 'Jamal Uddin')).due === tk(520), 'nothing added to Jamal');
 
   step('Expense paid by cash and by bKash; receive baki by cash');

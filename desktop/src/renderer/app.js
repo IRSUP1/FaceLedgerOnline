@@ -3650,17 +3650,16 @@
       <div class="amt-disp" aria-live="polite"><div class="amt-expr" id="amtExpr">&nbsp;</div><div class="amt-total" id="amtTotal">${fmt(0)}</div></div>
       <input class="amt-note" id="amtNote" autocomplete="off" placeholder="${t('amt_note_ph')}" aria-label="${t('note')}">
       <div class="amt-keys">${KEYS.map((k) => `<button type="button" class="ak${/^[0-9.]|00/.test(k) ? '' : ' op'}${k === 'C' ? ' clr' : ''}" data-ak="${k}" aria-label="${k === 'bk' ? t('amt_backspace') : k === 'C' ? t('amt_clear') : lab(k)}">${lab(k)}</button>`).join('')}</div>
-      <div class="amt-go"><button type="button" class="amt-cash" id="amtCash">${t('cash')}</button><button type="button" class="amt-baki" id="amtBaki">${t('baki')}</button></div>
     </div>`;
   }
   /** "50+120+60" -> paisa total (every part rounded to paisa; never below 0), or 0 */
   const exprTotal = (ex) => { const parts = String(ex).match(/[+-]?[^+-]+/g) || []; let p = 0; for (const x of parts) { const v = Number(x); if (Number.isFinite(v)) p += Math.round(v * 100); } return Math.max(0, p); };
-  function wireAmountPane(f, getCur) {
+  function wireAmountPane(f, getCur, onChange) {
     let ex = '';
     const show = () => {
       $('#amtExpr', f).textContent = ex ? locDigits(ex.replace(/([+-])/g, ' $1 ').replace(/-/g, '−')) : '\u00a0';
       const p = exprTotal(ex); $('#amtTotal', f).textContent = fmt(p);
-      $('#amtCash', f).disabled = $('#amtBaki', f).disabled = !(p > 0);
+      if (onChange) onChange();
     };
     const press = (k) => {
       const last = ex.slice(-1), num = ex.split(/[+-]/).pop();
@@ -3679,32 +3678,31 @@
       if (f.isConnected) { ex = ''; $('#amtNote', f).value = ''; show(); }
       reloadCustomers(); if (S.tab === 'khata') renderKhata(); else updateTodayStrip();
     };
-    $('#amtCash', f).onclick = async () => {
+    const cash = async () => {
       const p = exprTotal(ex); if (!(p > 0)) return;
-      const b = $('#amtCash', f); b.disabled = true;
+      const b = $('#sellCash', f); if (b) b.disabled = true;
       try {
         const r = await call('svc.createSale', { customerId: CASH_ID, amount: p, amountName: t('amount_sale'), note: noteOf(), paid: p, method: 'cash' }, { quiet: true });
         done(t('amt_cash_saved', { amt: fmt(p) }), r.id);
       } catch (e) { toast(e.message, 'bad'); show(); }
     };
-    $('#amtBaki', f).onclick = () => {
+    const baki = () => {
       const p = exprTotal(ex); if (!(p > 0)) return;
       const save = async (c, quick) => {
         try {
-          if (quick) { const r = await call('svc.createQuickBaki', { amountSale: true, amount: p, amountName: t('amount_sale'), paid: 0, note: noteOf() }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: t('quick_baki') }), r.entryId); return; }
+          if (quick) { const r = await call('svc.createQuickBaki', { amountSale: true, amount: p, amountName: t('amount_sale'), paid: 0, note: noteOf(), tag: quick === true ? '' : quick }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: quick === true || !quick ? t('quick_baki') : quick }), r.entryId); return; }
           let lim = null; try { lim = await fl.call('svc.checkLimit', { customerId: c.id, add: p }); } catch (e) { lim = null; }
           const go = async (overOk) => { const r = await call('svc.createSale', { customerId: c.id, amount: p, amountName: t('amount_sale'), note: noteOf(), paid: 0, overLimit: !!overOk }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: c.name }), r.id); };
-          if (lim && lim.over > 0) { limitSheet(f, lim, { cash: () => $('#amtCash', f).click(), anyway: () => go(true) }); return; }
+          if (lim && lim.over > 0) { limitSheet(f, lim, { cash: () => cash(), anyway: () => go(true) }); return; }
           await go(false);
         } catch (e) { toast(e.message, 'bad'); }
       };
       const cur = getCur();
       if (cur) { save(cur); return; }
-      whoPicker(f, { title: t('who_baki'), sub: t('who_baki_sub', { amt: fmt(p) }), onPick: (c) => save(c), onQuick: () => save(null, true),
-        // a new customer: add them (name, phone, face), then the baki goes on their khata
-        onNew: () => { closeDialog(); registerDialog(null, true, async (cid) => { await reloadCustomers(); save(S.byId.get(cid) || { id: cid, name: '' }); }); } });
+      whoPicker(f, { baki: true, amount: p, onPick: (c) => save(c), onQuick: (tag) => save(null, tag || true), onNew: (c) => save(c) });
     };
     show();
+    return { cash, baki, total: () => exprTotal(ex) };
   }
   /** "টুং" + a short vibration after every successful save (More › দেখতে সুবিধা can turn it off). */
   let tungUrl = null;
@@ -3734,24 +3732,33 @@
     el.querySelector('.t-undo').onclick = () => { if (used) return; used = true; el.remove(); onUndo(); };
     setTimeout(() => el.remove(), 5000);
   }
-  // ---------- "কার বাকি?" — pick a customer by their picture ----------
+  // ---------- "কার বাকি?" — the ONE screen that asks whose baki (and who is paying) ----------
   /**
-   * The picker, drawn over a sheet (host = the open form): search (Bangla / Banglish / phone, 🎤), the
-   * customers who come most as big photos (3 across), just-recognised ones first with an amber ring,
-   * then "? নাম ছাড়া বাকি" and "+ নতুন কাস্টমার". opts: { title, sub, onPick(c), onQuick?, onNew?, owingOnly? }
+   * Drawn over the open sheet (host = its form). Search (Bangla / Banglish / phone, mic), the people as big
+   * photos 3 across (just recognised by the camera first, amber ring), a "নাম ছাড়া বাকি" card with an
+   * optional tag, then "+ নতুন কাস্টমার" (typed right here, so the bill is kept) and "‹ ফিরে যান".
+   * opts: { baki: true, amount } for "কার বাকি?" — or { title, sub, owingOnly, withQuick } for other questions;
+   * onPick(c) · onQuick(tag)? · onNew(c)? (the customer just made) · onClose()?
    */
   function whoPicker(host, opts) {
     const old = host.querySelector('.who-wrap'); if (old) old.remove();
     const w = document.createElement('div'); w.className = 'who-wrap';
+    const title = opts.baki ? t('who_baki') : opts.title, sub = opts.baki ? t('who_baki_tap') : opts.sub || '';
     w.innerHTML = `<div class="who-sheet" role="dialog" aria-labelledby="whoH">
-      <div class="who-head"><div><h3 id="whoH">${esc(opts.title)}</h3><small>${esc(opts.sub || '')}</small></div><button type="button" class="who-x" aria-label="${t('close')}">✕</button></div>
-      <div class="who-search"><input type="search" id="whoQ" placeholder="${t('who_search_ph')}" autocomplete="off" inputmode="search"><button type="button" class="micb sm hidden" id="whoMic" aria-label="${t('voice_say_item')}">${MIC}</button></div>
+      <div class="who-head"><div class="who-ht"><h3 id="whoH">${esc(title)}</h3><small>${esc(sub)}</small></div>${opts.amount != null ? `<b class="who-amt">${fmt(opts.amount)}</b>` : ''}</div>
+      <div class="who-search"><span class="ws-ic" aria-hidden="true">${li('<circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.200-4.200"/>', 20)}</span><input type="search" id="whoQ" placeholder="${t('who_search_ph2')}" autocomplete="off" inputmode="search"><button type="button" class="micb sm hidden" id="whoMic" aria-label="${t('voice_say_item')}">${MIC}</button></div>
       <div class="who-body" id="whoBody"></div>
-      <div class="who-foot">${opts.onQuick ? `<button type="button" class="who-quick" id="whoQuick"><span>?</span>${t('who_quick')}</button>` : ''}${opts.onNew ? `<button type="button" class="who-new" id="whoNew"><span>+</span>${t('new_customer')}</button>` : ''}</div></div>`;
+      ${opts.onQuick ? `<div class="who-qcard"><div class="wq-h"><span class="wq-av">?</span><b>${t('who_quick')}</b></div>
+        <div class="wq-row"><input id="whoTag" autocomplete="off" maxlength="60" placeholder="${t('who_tag_ph')}" enterkeyhint="done"><button type="button" class="wq-go" id="whoQuick">${t('who_write')}</button></div>
+        <small class="wq-cap">${t('who_tag_cap')}</small></div>` : ''}
+      <div class="who-new-box hidden" id="whoNewBox"><b>${t('new_customer')}</b><input id="whoNewName" autocomplete="off" placeholder="${t('name_nickname_ph')}" enterkeyhint="next"><input id="whoNewPhone" inputmode="tel" autocomplete="off" placeholder="${t('phone_optional')}" enterkeyhint="done">
+        <small class="muted">${t('who_new_photo_later')}</small><div class="wn-acts"><button type="button" class="linkish" id="whoNewNo">${t('cancel')}</button><button type="button" class="wq-go" id="whoNewOk">${t(opts.baki ? 'who_new_save_baki' : 'save')}</button></div><div class="err" id="whoNewErr"></div></div>
+      <div class="who-foot">${opts.onNew ? `<button type="button" class="who-link" id="whoNew">+ ${t('new_customer')}</button>` : '<span></span>'}<button type="button" class="who-link back" id="whoBack">‹ ${t('go_back')}</button></div></div>`;
     host.appendChild(w);
     const close = () => { w.remove(); };
-    w.querySelector('.who-x').onclick = () => { close(); if (opts.onClose) opts.onClose(); };
-    w.__close = () => { close(); if (opts.onClose) opts.onClose(); }; // (Android back)
+    const back = () => { close(); if (opts.onClose) opts.onClose(); };
+    w.querySelector('#whoBack').onclick = back;
+    w.__close = back; // (Android back)
     const now = Date.now();
     const recent = (c) => { const v = S.lastVisit && S.lastVisit.get(c.id); return v && now - v.at < 120000; };
     const people = (S.customers || []).filter((c) => (opts.withQuick || !c.quick) && (!opts.owingOnly || c.due > 0));
@@ -3762,6 +3769,7 @@
       return `<button type="button" class="who-card${recent(c) ? ' just' : ''}" data-wid="${esc(c.id)}">${recent(c) ? `<span class="who-just">${t('who_just_seen')}</span>` : ''}${pic}<span class="who-nm">${esc(nameOf(c))}</span>
         <span class="who-due ${c.due > 0 ? 'owes' : 'clear'}">${c.due > 0 ? (amountsHidden() ? '•••' : fmt(c.due)) : t('no_baki')}</span></button>`;
     };
+    const pick = (c) => { close(); opts.onPick(c); };
     const draw = () => {
       const q = w.querySelector('#whoQ').value.trim();
       let list, head;
@@ -3769,18 +3777,40 @@
       else {
         const just = people.filter(recent).sort((a, b) => (S.lastVisit.get(b.id).at - S.lastVisit.get(a.id).at));
         const often = people.filter((c) => !recent(c)).sort((a, b) => (opts.owingOnly ? (b.due || 0) - (a.due || 0) : 0) || (b.visits || 0) - (a.visits || 0) || (b.last_tx || 0) - (a.last_tx || 0)).slice(0, Math.max(9, 12 - just.length));
-        list = just.concat(often); head = `<div class="who-h">${t(opts.owingOnly ? 'who_owing' : 'who_often')}</div>`;
+        list = just.concat(often); head = `<div class="who-h">${t(opts.owingOnly ? 'who_owing' : 'who_seen_often')}</div>`;
       }
       w.querySelector('#whoBody').innerHTML = list.length ? `${head}<div class="who-grid">${list.map(card).join('')}</div>` : `<div class="empty">${t('no_match')}</div>`;
-      $$('[data-wid]', w).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.wid); if (!c) return; close(); opts.onPick(c); }));
+      $$('[data-wid]', w).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.wid); if (c) pick(c); }));
       // pictures not loaded yet: fetch, then put them in
       const need = list.filter((c) => c.has_photo !== 0 && !getPhoto(c)).map((c) => c.id);
       if (need.length) fl.call('svc.photos', { ids: need }).then((res) => { for (const [id, v] of Object.entries(res || {})) { S.photos.set(id, v); const b = w.querySelector(`[data-wid="${id}"] .who-av`); if (b && v.photo) b.outerHTML = `<img class="who-av" src="${esc(v.photo)}" alt="">`; } }).catch(() => {});
     };
     w.querySelector('#whoQ').addEventListener('input', draw);
     speechReady().then((ok) => { const m = w.querySelector('#whoMic'); if (!ok || !m) return; m.classList.remove('hidden'); m.onclick = async () => { const said = await listenOnce(); if (said) { w.querySelector('#whoQ').value = said; draw(); } }; });
-    const qb = w.querySelector('#whoQuick'); if (qb) qb.onclick = () => { close(); opts.onQuick(); };
-    const nb = w.querySelector('#whoNew'); if (nb) nb.onclick = () => { close(); opts.onNew(); };
+    const qb = w.querySelector('#whoQuick');
+    if (qb) {
+      const tag = w.querySelector('#whoTag');
+      qb.onclick = () => { const v = tag.value.trim(); close(); opts.onQuick(v); };
+      tag.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); qb.click(); } });
+    }
+    // + নতুন কাস্টমার: name (and phone) right here — the photo can be taken later from their page
+    const nb = w.querySelector('#whoNew');
+    if (nb) {
+      const box = w.querySelector('#whoNewBox'), nm = w.querySelector('#whoNewName'), ph = w.querySelector('#whoNewPhone'), er = w.querySelector('#whoNewErr');
+      nb.onclick = () => { box.classList.remove('hidden'); nb.classList.add('hidden'); w.querySelector('.who-sheet').scrollTop = 1e6; setTimeout(() => nm.focus(), 30); };
+      w.querySelector('#whoNewNo').onclick = () => { box.classList.add('hidden'); nb.classList.remove('hidden'); };
+      const ok = async () => {
+        const name = nm.value.trim(); if (!name) { er.textContent = t('name_required'); nm.focus(); return; }
+        try {
+          const r = await call('svc.createCustomer', { name, phone: ph.value.trim() }, { quiet: true });
+          await reloadCustomers();
+          close(); opts.onNew(S.byId.get(r.id) || { id: r.id, name, due: 0 });
+        } catch (e) { er.textContent = e.message || String(e); }
+      };
+      w.querySelector('#whoNewOk').onclick = ok;
+      nm.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ph.focus(); } });
+      ph.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } });
+    }
     draw();
   }
   function startSell(customer) { saleDialog(customer && customer.id !== CASH_ID ? customer : cashCustomer()); }
@@ -3807,46 +3837,53 @@
     if (prefill && prefill.length) cart = prefill.filter((x) => x && String(x.name || '').trim()).map(mkLine);
     let picks = { top: [], stock: {} };
 
+    const P_CASH = '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.600"/><path d="M6.500 9.500v5M17.500 9.500v5"/>';
+    const P_BAKI = '<path d="M5 4h11l3 3v13H5z"/><path d="M8.500 10h7M8.500 14h7M8.500 18h4"/>';
+    const editing = !!(preset && preset.editOf);
     openDialog({
       sheet: 'morph', noFocus: true,
-      html: `<div class="sell-body">
+      html: `<div class="sell-body sell2">
         <div class="sheet-head"><h2>${t('sell_title')}</h2><span class="sheet-count" id="sellCount">${t('n_items', { n: digits(0) })}</span></div>
-        <div class="sell-modes" role="tablist">${['amt', 'items'].map((m) => `<button type="button" role="tab" data-smode="${m}"><span class="sm-ic" aria-hidden="true">${m === 'amt' ? li('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M11 11h2M14 11h2M8 14h2M11 14h2M14 14h2M8 17h2M11 17h2M14 17h2"/>', 20) : li('<path d="M3 4h2l2.400 11.200a1 1 0 0 0 1 .800h8.800a1 1 0 0 0 1-.800L20 8H6"/><circle cx="9" cy="20" r="1.300"/><circle cx="17" cy="20" r="1.300"/>', 20)}</span> ${t(m === 'amt' ? 'smode_amt' : 'smode_items')}</button>`).join('')}</div>
+        <div class="sell-modes" role="tablist">${['amt', 'items'].map((m) => `<button type="button" role="tab" data-smode="${m}"><span class="sm-ic" aria-hidden="true">${m === 'amt' ? li('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M11 11h2M14 11h2M8 14h2M11 14h2M14 14h2M8 17h2M11 17h2M14 17h2"/>', 20) : li('<path d="M3 4h2l2.400 11.200a1 1 0 0 0 1 .800h8.800a1 1 0 0 0 1-.800L20 8H6"/><circle cx="9" cy="20" r="1.300"/><circle cx="17" cy="20" r="1.300"/>', 20)}</span><span>${t(m === 'amt' ? 'smode_amt' : 'smode_items')}</span></button>`).join('')}</div>
         ${amountPaneHtml()}
-        <div class="items-only">${tipLine('sell')}${cash ? '' : tipLine('baki')}</div>
         <div class="sell-stick">
-          <div class="sell-top"><div class="sbox"><svg class="sbox-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="scan" placeholder="${t('sell_search')}" autocomplete="off" autocorrect="off" spellcheck="false" inputmode="search" enterkeyhint="search" aria-label="${t('sell_search')}"><button type="button" class="sclear hidden" id="scanClear" aria-label="${t('clear')}">✕</button></div>${camOk ? `<button type="button" class="camb" id="camBtn" aria-pressed="false" aria-label="${t('sell_cam')}">${ICON.camera}</button>` : ''}</div>
+          <div class="sell-top"><div class="sbox"><svg class="sbox-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="scan" placeholder="${t('sell_search2')}" autocomplete="off" autocorrect="off" spellcheck="false" inputmode="search" enterkeyhint="search" aria-label="${t('sell_search2')}"><button type="button" class="sclear hidden" id="scanClear" aria-label="${t('clear')}">${li('<path d="M6 6l12 12M18 6 6 18"/>', 18)}</button><button type="button" class="smic hidden" id="micBtn" aria-label="${t('voice_say_item')}">${MIC}</button></div>${camOk ? `<button type="button" class="camb" id="camBtn" aria-pressed="false" aria-label="${t('sell_cam')}">${ICON.camera}</button>` : ''}</div>
+          <div class="s-hint hidden" id="scanHint">${t('sell_type_hint')}</div>
           <div id="sellCam" class="sell-cam hidden"></div>
           <div id="camSug" class="cam-sug hidden"></div>
         </div>
+        <div id="voiceBox" class="hidden"></div>
         <div id="pickArea" class="pick-area"></div>
         <div class="cart-wrap" id="cartWrap">
-          <div class="sale-cust${cash ? ' hidden' : ''}" id="saleCust"></div>
+          <div class="sale-cust hidden" id="saleCust"></div>
+          <div class="bill-h" id="billH"><b>${t('bill')}</b><span id="billN"></span></div>
           <div id="rows" class="cart"></div>
-          <div class="sell-more${cart.length ? '' : ' empty'}">
-            <div class="sm-row"><label>${t('discount')}<input name="discount" inputmode="decimal" placeholder="0" autocomplete="off"></label>
+          <div class="bill-sums">
             <div class="sumrow" id="discRow" style="display:none"><span>${t('discount')}</span><b id="sDisc">${fmt(0)}</b></div>
             <div class="sumrow" id="roundRow" style="display:none"><span>${t('round_off')}</span><b id="sRound">${fmt(0)}</b></div>
-            <label><span id="paidLab">${t(cash ? 'cash_received' : 'paid_now')}</span><input name="paid" inputmode="decimal"></label></div>
-            <div class="sell-meth"><div class="flab">${t('paid_by')}</div>${methodPick('cash')}</div>
-            <div class="paidbtns${cash ? ' hidden' : ''}"><button type="button" id="pFull">${t('full')}</button><button type="button" id="pNone">${t('none')}</button></div>
-            <div class="sumrow"><span id="sDueL">${t(cash ? 'change_to_give' : 'remaining_baki')}</span><b id="sDue" class="${cash ? '' : 'plus'}">${fmt(0)}</b></div>
+            <div class="sumrow" id="dueRow" style="display:none"><span id="sDueL"></span><b id="sDue">${fmt(0)}</b></div>
             <div id="sExtra" class="extra-note hidden"></div>
-            <div id="creditWarn" style="color:var(--warn);font-size:13.5px"></div>
-            <label>${t('note')}<input name="note" autocomplete="off"></label>
-            <label class="check"><input type="checkbox" name="print" ${S.app.local.printer.autoPrint ? 'checked' : ''}> ${t('print_receipt')}</label>
+            <div id="creditWarn" class="credit-warn"></div>
           </div>
+          <div class="bill-links" id="billLinks">
+            <button type="button" class="blink" data-xp="disc"></button>
+            <button type="button" class="blink" data-xp="paid"></button>
+            <button type="button" class="blink" data-xp="note"></button>
+          </div>
+          <div class="xp hidden" data-xpbox="disc"><label>${t('discount')}<input name="discount" inputmode="decimal" placeholder="0" autocomplete="off" enterkeyhint="done"></label><button type="button" class="linkish xp-ok">${t('done_word')}</button></div>
+          <div class="xp hidden" data-xpbox="paid"><label>${t('cust_gave')}<input name="paid" inputmode="decimal" placeholder="0" autocomplete="off" enterkeyhint="done"></label>
+            <div class="sell-meth"><div class="flab">${t('paid_by')}</div>${methodPick('cash')}</div><button type="button" class="linkish xp-ok">${t('done_word')}</button></div>
+          <div class="xp hidden" data-xpbox="note"><label>${t('note')}<input name="note" autocomplete="off" enterkeyhint="done"></label>
+            <label class="check"><input type="checkbox" name="print" ${S.app.local.printer.autoPrint ? 'checked' : ''}> ${t('print_receipt')}</label><button type="button" class="linkish xp-ok">${t('done_word')}</button></div>
           <div class="err"></div>
         </div>
       </div>
       <div id="sellBar" class="sell-bar hidden" role="status" aria-live="polite"></div>
-      <div class="sell-dock">
-        <div class="seg sale-mode" id="saleMode"><button type="button" data-m="cash" class="${cash ? 'on' : ''}">${t('cash')}</button><button type="button" data-m="baki" class="${cash ? '' : 'on'}">${t('baki')}</button></div>
-        <div class="dock-hint">${t('dock_hint')}</div>
-        <div class="dock-row">
-          <div class="dock-total"><span>${t('total')}</span><b id="sTotal" class="${cash ? 'amt-cash' : 'amt-baki'}">${fmt(0)}</b></div>
-          <div class="dock-acts"><button type="button" class="ghost" id="holdBill">${t('hold')}</button><button class="primary" type="submit">${t('save_short')}</button></div>
-        </div>
+      <div class="sell-dock dock2">
+        <div class="d2-total"><span>${t('total')}</span><b id="sTotal">${fmt(0)}</b></div>
+        ${editing ? `<div class="d2-go one"><button type="submit" class="d2-save" id="sellSave">${t('save')}</button></div>`
+          : `<div class="d2-go"><button type="button" class="d2-cash" id="sellCash" disabled>${li(P_CASH, 24)}<span><b>${t('cash')}</b><small>${t('cash_got')}</small></span></button><button type="button" class="d2-baki" id="sellBaki" disabled>${li(P_BAKI, 24)}<span><b>${t('baki')}</b><small>${t('baki_later')}</small></span></button></div>`}
+        <div class="d2-foot">${editing ? '' : `<button type="button" class="d2-hold" id="holdBill">${t('hold')}</button>`}</div>
         <button type="button" class="sheet-x" data-close aria-label="${t('cancel')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
       </div>`,
       onOpen(f) {
@@ -3861,63 +3898,105 @@
         };
         $$('[data-smode]', f).forEach((b) => (b.onclick = () => setSellMode(b.dataset.smode)));
         setSellMode(prefill && prefill.length ? 'items' : mode0 || (noProducts ? 'amt' : 'items'));
-        wireAmountPane(f, () => cur);
-        let paidTouched = false;
-        let paidFull = cur ? true : false; // baki defaults to unpaid (due = the full bill); cash fills in full
+        let dockReady = false; // (the calculator reports its first ৳০ before the dock is wired)
+        const AP = wireAmountPane(f, () => cur, () => { if (dockReady) updateDock(); });
+        const isAmt = () => f.classList.contains('amt-mode');
         const dlgEl = f.closest('dialog');
         const live = () => f.isConnected && dlgEl && dlgEl.open && !dlgEl.classList.contains('closing');
-        // ---- Cash / Baki toggle, the customer strip and the pick-a-customer search (as before) ----
-        const paidLab = $('#paidLab'), dueL = $('#sDueL'), pbtns = f.querySelector('.paidbtns'), custBox = $('#saleCust'), modeSeg = $('#saleMode');
+        // a sale opened for one customer (their page, or recognised on Home): a small strip at the top of the
+        // bill; বাকি then goes straight onto their khata. × takes them off (বাকি then asks "কার বাকি?").
+        const custBox = $('#saleCust');
         const renderCust = () => {
-          if (cash) { custBox.classList.add('hidden'); custBox.innerHTML = ''; return; }
+          if (!cur) { custBox.classList.add('hidden'); custBox.innerHTML = ''; return; }
           custBox.classList.remove('hidden');
-          if (!cur) { // baki with no customer: picking one is optional (Quick Baki needs no name)
-            custBox.innerHTML = `<button type="button" class="linkish sc-add" id="scAdd">${t('pick_customer_optional')}</button>`;
-            $('#scAdd').onclick = openPicker; return;
-          }
-          custBox.innerHTML = `<div class="sc-strip">${avatar(cur, 'av sm')}<div class="sc-info"><b>${esc(cur.name)}</b>${cur.due > 0 ? `<small class="plus">${t('amount_due')} ${fmt(cur.due)}</small>` : `<small class="muted">${t('no_dues')}</small>`}</div><button type="button" class="linkish" id="scChange">${t('not_him')}</button></div>`;
-          $('#scChange').onclick = openPicker;
+          custBox.innerHTML = `<div class="sc-strip">${avatar(cur, 'av sm')}<div class="sc-info"><b>${esc(cur.name)}</b>${cur.due > 0 ? `<small class="plus">${t('amount_due')} ${fmt(cur.due)}</small>` : `<small class="ok-t">${t('no_baki')}</small>`}</div>${editing ? '' : `<button type="button" class="sc-x" id="scX" aria-label="${t('remove')}">${li('<path d="M6 6l12 12M18 6 6 18"/>', 18)}</button>`}</div>`;
+          const x = $('#scX'); if (x) x.onclick = () => { cur = null; renderCust(); recalc(); };
         };
-        // "কার বাকি?": choose by picture (the typed search stays inside it); "+ নতুন কাস্টমার" types a name
-        function openPicker() {
-          whoPicker(f, { title: t('who_baki'), sub: t('who_pick_sub'), onPick: (c0) => { cur = c0; setMode('baki'); }, onQuick: () => { cur = null; setMode('baki'); }, onNew: namePicker });
-        }
-        function namePicker() {
-          custBox.classList.remove('hidden');
-          custBox.innerHTML = `<div class="sc-pick"><input id="scSearch" placeholder="${t('search_customer')}" autocomplete="off" inputmode="search"><div class="sc-list" id="scList"></div></div>`;
-          const inp = $('#scSearch'), list = $('#scList');
-          const draw = () => {
-            const q = inp.value.trim().toLowerCase();
-            const all = S.customers || [];
-            const found = (q ? all.filter((c0) => FLTextMatch.matchPerson(q, c0.name, c0.phone)) : all.slice().sort((a, b) => (b.last_visit || 0) - (a.last_visit || 0))).slice(0, 30);
-            list.innerHTML = (found.map((c0) => `<button type="button" class="sc-item" data-cid="${esc(c0.id)}">${avatar(c0, 'av sm')}<span class="sc-nm">${esc(c0.name)}</span>${c0.due > 0 ? `<span class="plus">${fmtDue(c0.due)}</span>` : ''}</button>`).join('')
-              + (inp.value.trim() && can('customer.edit') ? `<button type="button" class="sc-item sc-new">＋ ${esc(t('add_customer_named', { name: inp.value.trim() }))}</button>` : '')) || `<div class="empty sm">${t(all.length ? 'no_matches' : 'no_customers_yet')}</div>`;
-            list.querySelectorAll('[data-cid]').forEach((b) => (b.onclick = () => { cur = S.byId.get(b.dataset.cid) || cur; setMode('baki'); }));
-            const nw = list.querySelector('.sc-new');
-            if (nw) nw.onclick = async () => {
-              try { const r = await fl.call('svc.createCustomer', { name: inp.value.trim(), phone: '' }); await reloadCustomers(); cur = S.byId.get(r.id) || { id: r.id, name: inp.value.trim(), due: 0 }; setMode('baki'); }
-              catch (e) { toast(e.message || String(e), 'bad'); }
-            };
-          };
-          inp.addEventListener('input', draw); draw(); setTimeout(() => inp.focus(), 30);
-        }
-        function setMode(m) {
-          const was = cash;
-          cash = m === 'cash';
-          modeSeg.querySelectorAll('[data-m]').forEach((b) => b.classList.toggle('on', b.dataset.m === m));
-          paidLab.textContent = t(cash ? 'cash_received' : 'paid_now');
-          dueL.textContent = t(cash ? 'change_to_give' : 'remaining_baki');
-          $('#sDue').classList.toggle('plus', !cash);
-          const tot = $('#sTotal'); if (tot) { tot.classList.toggle('amt-cash', cash); tot.classList.toggle('amt-baki', !cash); }
-          if (pbtns) pbtns.classList.toggle('hidden', cash);
-          if (was !== cash && !paidTouched) paidFull = cash;
-          renderCust();
-          recalc();
-        }
-        modeSeg.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { setMode(b.dataset.m); if (b.dataset.m === 'baki' && !cur && PHONE) openPicker(); }));
-        f._setMode = setMode;
         renderCust();
-
+        // ---- the dock: মোট, then ক্যাশ / বাকি (one tap each), the same in টাকা and পণ্য ----
+        const billTotal = () => { const gross = cart.reduce((s0, l) => s0 + lineTotal(l), 0); const disc = Math.min(gross, M.toPaisa(f.discount.value) || 0); return roundNet(Math.max(0, gross - disc)); };
+        function updateDock() {
+          const tot = isAmt() ? AP.total() : billTotal();
+          $('#sTotal').textContent = fmt(tot);
+          const c1 = $('#sellCash'), b1 = $('#sellBaki');
+          if (c1) c1.disabled = !(tot > 0);
+          if (b1) b1.disabled = !(tot > 0);
+          const hb = $('#holdBill'); if (hb) hb.classList.toggle('hidden', isAmt());
+        }
+        f._updateDock = updateDock;
+        // the bill as the service wants it
+        const billArgs = () => {
+          const its = cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, productId: l.pid || undefined, oneOff: l.oneOff || undefined, taka: l.taka || undefined }));
+          if (!its.length) throw new Error(t('need_item'));
+          if (its.some((x) => Number.isNaN(x.qty) || !(x.qty > 0) || Number.isNaN(x.price) || x.price < 0)) throw new Error(t('bad_number'));
+          const discount = f.discount.value.trim() === '' ? 0 : M.toPaisa(f.discount.value);
+          if (Number.isNaN(discount) || discount < 0) throw new Error(t('bad_number'));
+          const paid = f.paid.value.trim() === '' ? null : M.toPaisa(f.paid.value);
+          if (paid != null && (Number.isNaN(paid) || paid < 0)) throw new Error(t('bad_number'));
+          return { items: its, discount, paid, note: f.note.value, method: f.method ? f.method.value : 'cash', print: !!(f.print && f.print.checked), total: billTotal() };
+        };
+        const showErr = (e) => { const er = f.querySelector('.err'); if (er) er.textContent = e.message || String(e); toast(e.message || String(e), 'bad'); };
+        // after a save: clear the bill (the sheet stays open for the next customer), টুং + ফেরত নিন
+        const billDone = (msg, entryId, print) => {
+          savedUndo(msg, entryId);
+          if (print && entryId) printEntry(entryId);
+          cart = []; drawCart(); f.discount.value = ''; f.paid.value = ''; f.note.value = ''; setXp(); scan.value = ''; draw(); afterChange();
+          if (!c || c.id === CASH_ID) { cur = null; renderCust(); }
+          reloadCustomers().then(() => { if (S.tab === 'khata') renderKhata(); else updateTodayStrip(); }).catch(() => {});
+        };
+        let busy = false;
+        const saveCash = async () => {
+          if (busy) return;
+          let a; try { a = billArgs(); } catch (e) { showErr(e); return; }
+          const got = a.paid == null ? a.total : a.paid;
+          if (got < a.total) { showErr(new Error(t('cash_short2'))); return; }
+          busy = true;
+          try {
+            const r = await call('svc.createSale', { customerId: cur ? cur.id : CASH_ID, items: a.items, paid: a.total, discount: a.discount, note: a.note, method: a.method }, { quiet: true });
+            billDone(got > a.total ? t('cash_saved_change', { amount: fmt(got - a.total) }) : t('amt_cash_saved', { amt: fmt(a.total) }), r.id, a.print);
+          } catch (e) { showErr(e); } finally { busy = false; }
+        };
+        /** বাকি on the bill: to c0 (after the baki-limit warning), or as নাম ছাড়া বাকি with an optional tag. */
+        const saveBaki = async (c0, tag, overOk) => {
+          if (busy) return;
+          let a; try { a = billArgs(); } catch (e) { showErr(e); return; }
+          const paid = a.paid || 0;
+          if (paid > a.total && !can('payment.create')) { showErr(new Error(t('bad_number'))); return; }
+          busy = true;
+          try {
+            if (!c0) {
+              const r = await call('svc.createQuickBaki', { items: a.items, paid, discount: a.discount, note: a.note, method: a.method, tag: tag || '', phone: '' }, { quiet: true });
+              billDone(t('amt_baki_saved', { amt: fmt(Math.max(0, a.total - paid)), name: tag || t('quick_baki') }), r.entryId, a.print);
+              return;
+            }
+            if (a.total - paid > 0 && !overOk) {
+              let lim = null; try { lim = await fl.call('svc.checkLimit', { customerId: c0.id, add: a.total - paid }); } catch (e) { lim = null; }
+              if (lim && lim.over > 0) { busy = false; limitSheet(f, lim, { cash: () => saveCash(), anyway: () => saveBaki(c0, '', true) }); return; }
+            }
+            const r = await call('svc.createSale', { customerId: c0.id, items: a.items, paid, discount: a.discount, note: a.note, method: a.method, overLimit: !!overOk }, { quiet: true });
+            billDone(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : t('amt_baki_saved', { amt: fmt(r.due), name: c0.name }), r.id, a.print);
+          } catch (e) { showErr(e); } finally { busy = false; }
+        };
+        const askWho = () => {
+          let tot; try { tot = billArgs(); } catch (e) { showErr(e); return; }
+          whoPicker(f, { baki: true, amount: Math.max(0, tot.total - (tot.paid || 0)), onPick: (c0) => saveBaki(c0), onQuick: (tag) => saveBaki(null, tag),
+            onNew: (c0) => saveBaki(c0) });
+        };
+        if (!editing) {
+          $('#sellCash').onclick = () => (isAmt() ? AP.cash() : saveCash());
+          $('#sellBaki').onclick = () => (isAmt() ? AP.baki() : cur ? saveBaki(cur) : askWho());
+        }
+        // ---- + ছাড় · + কাস্টমার যা দিলেন · + নোট: small links that open a field only when tapped ----
+        const setXp = (open) => {
+          const disc = M.toPaisa(f.discount.value) || 0, paidV = f.paid.value.trim() ? M.toPaisa(f.paid.value) || 0 : 0, nt = f.note.value.trim();
+          const lab = { disc: disc ? `${t('discount')} ${fmt(disc)} ✎` : '+ ' + t('discount'), paid: paidV ? `${t('cust_gave')} ${fmt(paidV)} ✎` : '+ ' + t('cust_gave'), note: nt ? `${t('note')}: ${nt.length > 14 ? nt.slice(0, 14) + '…' : nt} ✎` : '+ ' + t('note') };
+          $$('[data-xp]', f).forEach((b) => { b.textContent = lab[b.dataset.xp]; b.classList.toggle('set', !!({ disc, paid: paidV, note: nt })[b.dataset.xp]); b.classList.toggle('hidden', b.dataset.xp === open); });
+          $$('[data-xpbox]', f).forEach((x) => x.classList.toggle('hidden', x.dataset.xpbox !== open));
+        };
+        $$('[data-xp]', f).forEach((b) => (b.onclick = () => { setXp(b.dataset.xp); const inp = f.querySelector(`[data-xpbox="${b.dataset.xp}"] input`); if (inp) setTimeout(() => inp.focus(), 30); }));
+        $$('.xp-ok', f).forEach((b) => (b.onclick = () => setXp()));
+        $$('[data-xpbox] input', f).forEach((inp) => inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); setXp(); } }));
+        setXp();
         // ---- the bar above the dock: "✓ Added … · Undo" and "Removed … · Undo" ----
         const bar = $('#sellBar');
         let barTimer = null;
@@ -3940,16 +4019,18 @@
         const looseRow = (l) => {
           if (!isLoose(l)) return '';
           const tk = l.taka > 0;
-          return `<div class="ci-loose"><div class="seg sm lmode" role="tablist"><button type="button" data-lm="qty" class="${tk ? '' : 'on'}">${t('by_qty')}</button><button type="button" data-lm="taka" class="${tk ? 'on' : ''}" ${l.price > 0 ? '' : 'disabled'}>${t('by_taka')}</button></div>
+          return `<div class="ci-loose"><div class="seg sm lmode" role="tablist"><button type="button" data-lm="qty" class="${tk ? '' : 'on'}">${esc(l.unit ? unitText(l.unit) : t('by_qty'))}</button><button type="button" data-lm="taka" class="${tk ? 'on' : ''}" ${l.price > 0 ? '' : 'disabled'}>${t('by_taka2')}</button></div>
             ${tk ? `<div class="lt-row"><span class="prwrap"><span class="cur">৳</span><input class="ci-taka" inputmode="decimal" enterkeyhint="done" value="${esc(locDigits(M.toInputString(l.taka)))}" aria-label="${t('by_taka')}"></span><span class="lt-eq">= ${esc(looseQtyText(l.qty, l.unit))}</span></div>
             <div class="lt-chips">${[1000, 2000, 5000, 10000].map((v) => `<button type="button" data-tk="${v}" class="${l.taka === v ? 'on' : ''}">${fmt(v)}</button>`).join('')}</div>` : ''}</div>`;
         };
+        // "৳১৩ প্রতিটি" for pieces, "৳৭৮/কেজি" for anything sold by a unit
+        const eachText = (l) => (l.unit && !/^(pcs?|pieces?|পিস)$/i.test(String(l.unit).trim()) ? esc(fmt(l.price) + '/' + unitText(l.unit)) : esc(t('each_price', { price: fmt(l.price) })));
         const inCart = (pid) => cart.reduce((s, l) => s + (l.pid === pid ? l.qty : 0), 0);
         const rowHtml = (l) => {
           const p = byPid(l.pid);
           return `<div class="ci${l.taka > 0 ? ' taka' : ''}" data-k="${l.k}"><div class="ci-in">
             <span class="ci-th">${prodPic(p, l.name, 'qs th40')}</span>
-            <div class="ci-mid"><b class="ci-nm">${esc(l.name)}</b><button type="button" class="ci-each${l.oneOff ? ' changed' : ''}">${t('each_price', { price: fmt(l.price) })}${l.unit ? `<small> /${esc(unitText(l.unit))}</small>` : ''}</button></div>
+            <div class="ci-mid"><b class="ci-nm">${esc(l.name)}</b><button type="button" class="ci-each${l.oneOff ? ' changed' : ''}">${eachText(l)}</button></div>
             <span class="ci-step"><button type="button" class="stp minus" aria-label="−">−</button><button type="button" class="ci-qty" aria-label="${t('qty')}">${qtyText(l.qty)}</button><button type="button" class="stp plus" aria-label="+">+</button></span>
             <b class="ci-lt">${fmt(lineTotal(l))}</b></div>${looseRow(l)}</div>`;
         };
@@ -3957,15 +4038,17 @@
         const rowEl = (k) => rows.querySelector(`.ci[data-k="${k}"]`);
         const redrawRow = (l) => { const r = rowEl(l.k); if (!r) return drawCart(); const tmp = document.createElement('div'); tmp.innerHTML = rowHtml(l); r.replaceWith(tmp.firstElementChild); loadProdPhotos(rowEl(l.k)); };
         const setTaka = (l, v, redraw) => { l.taka = Math.max(0, Math.round(v) || 0); l.qty = l.price > 0 && l.taka > 0 ? l.taka / l.price : l.qty; if (l.taka > 0) looseMem(l.pid, 'taka', l.taka); if (redraw) redrawRow(l); else { const r = rowEl(l.k); if (r) { r.querySelector('.ci-lt').textContent = fmt(lineTotal(l)); const eq = r.querySelector('.lt-eq'); if (eq) eq.textContent = '= ' + looseQtyText(l.qty, l.unit); r.querySelectorAll('[data-tk]').forEach((b) => b.classList.toggle('on', Number(b.dataset.tk) === l.taka)); } } afterChange(); };
-        const refreshRow = (l) => { const r = rowEl(l.k); if (!r) return drawCart(); r.querySelector('.ci-qty').textContent = qtyText(l.qty); r.querySelector('.ci-lt').textContent = fmt(lineTotal(l)); const e = r.querySelector('.ci-each'); e.firstChild.textContent = t('each_price', { price: fmt(l.price) }); e.classList.toggle('changed', l.oneOff); };
+        const refreshRow = (l) => { const r = rowEl(l.k); if (!r) return drawCart(); r.querySelector('.ci-qty').textContent = qtyText(l.qty); r.querySelector('.ci-lt').textContent = fmt(lineTotal(l)); const e = r.querySelector('.ci-each'); e.innerHTML = eachText(l); e.classList.toggle('changed', l.oneOff); };
         const flash = (l, scroll = true) => {
           const r = rowEl(l.k); if (!r) return;
           r.classList.remove('hl'); void r.offsetWidth; r.classList.add('hl');
           setTimeout(() => r.classList.remove('hl'), 1000);
           // bring it into view inside the cart, which scrolls on its own (search, picks and the camera stay put)
-          if (scroll) { const wrap = $('#cartWrap'); const rr = r.getBoundingClientRect(), wr = wrap.getBoundingClientRect(); const pad = parseFloat(getComputedStyle(wrap).paddingBottom) || 0;
-            if (rr.bottom > wr.bottom - pad) wrap.scrollTo({ top: wrap.scrollTop + rr.bottom - (wr.bottom - pad) + 8, behavior: 'smooth' });
-            else if (rr.top < wr.top) wrap.scrollTo({ top: wrap.scrollTop - (wr.top - rr.top) - 8, behavior: 'smooth' }); }
+          // bring it into view above the dock (the whole sheet body scrolls)
+          if (scroll) { const body = f.querySelector('.sell-body'), dock = f.querySelector('.sell-dock'); const rr = r.getBoundingClientRect(), br = body.getBoundingClientRect();
+            const bottom = Math.min(br.bottom, dock ? dock.getBoundingClientRect().top : br.bottom);
+            if (rr.bottom > bottom - 6) body.scrollTo({ top: body.scrollTop + rr.bottom - bottom + 12, behavior: 'smooth' });
+            else if (rr.top < br.top) body.scrollTo({ top: body.scrollTop - (br.top - rr.top) - 8, behavior: 'smooth' }); }
         };
         const afterChange = () => { recalc(); badges(); };
         /** Add a product (+1, or +qty). Returns the line, so the camera can undo just this add. */
@@ -4052,7 +4135,7 @@
         rows.addEventListener('pointerup', endSwipe);
         rows.addEventListener('pointercancel', () => { if (sw && sw.on) sw.r.querySelector('.ci-in').style.transform = ''; if (sw) sw.r.classList.remove('swiping'); sw = null; });
 
-        $('#holdBill').onclick = () => {
+        if ($('#holdBill')) $('#holdBill').onclick = () => {
           const its = cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, productId: l.pid || undefined, taka: l.taka || undefined }));
           if (!its.length) { toast(t('need_item'), 'bad'); return; }
           const held = heldBills();
@@ -4062,10 +4145,13 @@
           closeDialog();
           toast(t('bill_held'));
         };
+        let hadItems = null;
         const recalc = () => {
-          const sm = f.querySelector('.sell-more'); if (sm) sm.classList.toggle('empty', !cart.length);
-          const cnt = $('#sellCount'); if (cnt) cnt.textContent = t(cart.length === 1 ? 'n_items_1' : 'n_items', { n: digits(cart.length) });
-          const gross = cart.reduce((s, l) => s + lineTotal(l), 0);
+          const n = cart.length;
+          const cnt = $('#sellCount'); if (cnt) cnt.textContent = t(n === 1 ? 'n_items_1' : 'n_items', { n: digits(n) });
+          $('#billN').textContent = t(n === 1 ? 'n_items_1' : 'n_items', { n: digits(n) });
+          f.classList.toggle('has-items', n > 0);
+          const gross = cart.reduce((s0, l) => s0 + lineTotal(l), 0);
           const disc = Math.min(gross, M.toPaisa(f.discount.value) || 0);
           const net = Math.max(0, gross - disc);
           $('#discRow').style.display = disc > 0 ? '' : 'none';
@@ -4073,27 +4159,24 @@
           const total = roundNet(net);
           $('#roundRow').style.display = total !== net ? '' : 'none';
           $('#sRound').textContent = (total - net > 0 ? '+' : '') + fmt(total - net, false);
-          if (cash) {
-            const got = M.toPaisa(f.paid.value) || 0;
-            f.paid.placeholder = total ? M.toInputString(total) : '';
-            $('#sTotal').textContent = fmt(total);
-            $('#sDue').textContent = fmt(Math.max(0, got - total));
-            const er = f.querySelector('.err'); if (er && (!f.paid.value.trim() || got >= total)) er.textContent = '';
-            return;
-          }
-          if (!paidTouched) f.paid.value = paidFull && total ? M.toInputString(total) : '';
-          const paid = M.toPaisa(f.paid.value) || 0;
-          $('#sTotal').textContent = fmt(total);
-          $('#sDue').textContent = fmt(Math.max(0, total - paid));
-          const extra = total > 0 && paid > total && can('payment.create') ? paid - total : 0;
-          const cc = cur || c || {}; const old = Math.max(0, ((S.detail && S.detail.customer && S.detail.customer.id === cc.id) ? S.detail.due : (S.byId.get(cc.id) || {}).due) || 0), toOld = Math.min(extra, old), owe = extra - toOld;
-          $('#sExtra').classList.toggle('hidden', !extra);
-          if (extra) $('#sExtra').innerHTML = (toOld ? `<div>${t('extra_to_old_due', { amount: amt(toOld) })}</div>` : '') + (owe > 0 ? `<div class="owe">${t('extra_change_later', { amount: amt(owe) })}</div>` : '');
+          // what the customer gave: change to hand back, or what stays as baki
+          const paidV = f.paid.value.trim() ? M.toPaisa(f.paid.value) || 0 : 0;
+          const dr = $('#dueRow');
+          if (paidV > 0 && total > 0 && paidV !== total) {
+            dr.style.display = '';
+            $('#sDueL').textContent = t(paidV > total ? 'change_to_give' : 'remaining_baki');
+            $('#sDue').textContent = fmt(Math.abs(paidV - total));
+            $('#sDue').className = paidV > total ? '' : 'plus';
+          } else dr.style.display = 'none';
           const limit = cur ? limitOf(S.byId.get(cur.id) || cur) : 0;
           const curDue = cur ? Math.max(0, ((S.byId.get(cur.id) || cur).due) || 0) : 0;
-          const projected = curDue + Math.max(0, total - paid);
+          const projected = curDue + Math.max(0, total - paidV);
           $('#creditWarn').textContent = limit > 0 && projected > limit ? t('credit_warn', { due: fmt(projected), limit: fmt(limit) }) : '';
+          updateDock();
+          // the picks: a 3×2 grid on an empty bill, one row of small chips once the bill has items
+          if (hadItems !== (n > 0)) { hadItems = n > 0; if (drawReady && !scan.value.trim()) draw(); }
         };
+        let drawReady = false;
 
         // ---- search box, quick picks and results ----
         const scan = $('#scan'), clearBtn = $('#scanClear'), area = $('#pickArea');
@@ -4120,15 +4203,23 @@
         let newOpen = false; // the "add as new item" price box is open
         const draw = () => {
           clearBtn.classList.toggle('hidden', !scan.value);
+          const mbt = $('#micBtn'); if (mbt && f.classList.contains('has-mic')) mbt.classList.toggle('hidden', !!scan.value);
           if (newOpen && $('#nwBox')) return; // the "new item" box stays until it is saved or cancelled
           newOpen = false;
           const q = scan.value.trim();
           if (camOn && !q) { area.innerHTML = ''; area.className = 'pick-area'; return; }
+          $('#scanHint').classList.toggle('hidden', !q);
           if (!q) {
             const list = pickList();
-            area.className = 'pick-area picks';
-            area.innerHTML = list.length ? `<div class="qp-grid">${list.map((p) => `<button type="button" class="qp" data-id="${esc(p.id)}">${prodPic(p, p.name, 'qs qp-img')}<span class="qp-nm">${esc(p.name)}</span><span class="qp-pr">${fmt(p.price || 0)}</span>${qBadge(p.id)}</button>`).join('')}</div>`
-              : `<div class="qp-hint">${t('sell_pick_hint')}</div>`;
+            const priceTxt = (p) => fmt(p.price || 0) + (p.loose && p.unit ? '/' + unitText(p.unit) : '');
+            if (cart.length) { // the bill has items: one row of small chips, so the bill gets the room
+              area.className = 'pick-area chips';
+              area.innerHTML = list.length ? `<div class="qc-row">${list.map((p) => `<button type="button" class="qc" data-id="${esc(p.id)}">${prodPic(p, p.name, 'qs qc-img')}<span class="qc-nm">${esc(p.name)}</span>${qBadge(p.id)}</button>`).join('')}</div>` : '';
+            } else {
+              area.className = 'pick-area picks';
+              area.innerHTML = list.length ? `<div class="qp-lab">${t('sell_picks_lab')}</div><div class="qp-grid">${list.map((p) => `<button type="button" class="qp" data-id="${esc(p.id)}">${prodPic(p, p.name, 'qs qp-img')}<span class="qp-nm">${esc(p.name)}</span><span class="qp-pr">${esc(priceTxt(p))}</span>${qBadge(p.id)}</button>`).join('')}</div>`
+                : `<div class="qp-hint">${t('sell_pick_hint')}</div>`;
+            }
             loadProdPhotos(area);
             return;
           }
@@ -4136,8 +4227,8 @@
           area.className = 'pick-area results';
           const tq = takaQuery(q);
           const takaRows = tq ? find(tq.name).filter((p) => p.loose && p.price > 0).slice(0, 3) : [];
-          area.innerHTML = takaRows.map((p) => `<button type="button" class="rs-taka" data-tid="${esc(p.id)}" data-tk="${tq.paisa}">${prodPic(p, p.name, 'qs th40')}<span class="rs-mid"><span class="rs-nm">${esc(t('taka_of', { a: fmt(tq.paisa), name: p.name }))}</span><span class="rs-sub">= ${esc(looseQtyText(tq.paisa / p.price, p.unit))} · ${fmt(p.price)}<small>/${esc(unitText(p.unit))}</small></span></span><span class="rs-add" aria-hidden="true">+</span></button>`).join('') + list.filter((p) => !takaRows.includes(p)).map((p) => `<div class="rs" data-id="${esc(p.id)}" role="button" tabindex="0">${prodPic(p, p.name, 'qs th40')}<span class="rs-mid"><span class="rs-nm">${markMatch(p.name, q)}</span>${pname2(p) ? `<span class="rs-alt">${markMatch(pname2(p), q)}</span>` : ''}<span class="rs-sub"><b>${fmt(p.price || 0)}</b>${p.unit ? `<small>/${esc(unitText(p.unit))}</small>` : ''}${stockTag(p)}</span></span>${qBadge(p.id)}<button type="button" class="rs-add" aria-label="${t('sell_add')}">+</button></div>`).join('')
-            + `<button type="button" class="rs-new" id="rsNew">${esc(t('sell_not_in_list', { name: q }))}</button>`;
+          area.innerHTML = takaRows.map((p) => `<button type="button" class="rs-taka" data-tid="${esc(p.id)}" data-tk="${tq.paisa}">${prodPic(p, p.name, 'qs th40')}<span class="rs-mid"><span class="rs-nm">${esc(t('taka_of', { a: fmt(tq.paisa), name: p.name }))}</span><span class="rs-sub">= ${esc(looseQtyText(tq.paisa / p.price, p.unit))} · ${fmt(p.price)}<small>/${esc(unitText(p.unit))}</small></span></span><span class="rs-add" aria-hidden="true">+</span></button>`).join('') + list.filter((p) => !takaRows.includes(p)).map((p) => { const bn = I18N.getLang() === 'bn', main = bn ? p.name_bn || p.name : p.name, other = bn ? (p.name_en && p.name_en !== main ? p.name_en : '') : pname2(p); return `<div class="rs" data-id="${esc(p.id)}" role="button" tabindex="0">${prodPic(p, p.name, 'qs th40')}<span class="rs-mid"><span class="rs-nm">${markMatch(main, q)}</span><span class="rs-alt">${esc([other, p.unit ? unitText(p.unit) : ''].filter(Boolean).join(' · '))}</span></span><span class="rs-pr">${fmt(p.price || 0)}${stockTag(p)}</span>${qBadge(p.id)}<button type="button" class="rs-add" aria-label="${t('sell_add')}">+</button></div>`; }).join('')
+            + `<button type="button" class="rs-new" id="rsNew">${esc(t('sell_new_named', { name: q }))}</button>`;
           loadProdPhotos(area);
         };
         const badges = () => area.querySelectorAll('[data-id]').forEach((b) => { const i = b.querySelector('.inq'); if (!i) return; const q = inCartText(b.dataset.id); i.textContent = q; i.classList.toggle('hidden', !q); });
@@ -4147,7 +4238,7 @@
         area.addEventListener('click', (e) => {
           const tr = e.target.closest('.rs-taka');
           if (tr) { const p = byPid(tr.dataset.tid); if (p) { addProduct(p, 1, Number(tr.dataset.tk)); looseMem(p.id, 'taka', Number(tr.dataset.tk)); scan.value = ''; draw(); } return; }
-          const tile = e.target.closest('.qp,.rs');
+          const tile = e.target.closest('.qp,.rs,.qc');
           if (tile) { const p = byPid(tile.dataset.id); if (p) { addProduct(p); pulse(tile); } return; }
           if (e.target.closest('#rsNew')) openNew(scan.value.trim());
         });
@@ -4214,16 +4305,16 @@
         scan.addEventListener('input', () => { newOpen = false; draw(); });
         // 🎤 "দুই কেজি চাল" -> চাল × ২ কেজি: what was understood is shown first; Add puts it on the bill
         speechReady().then((ok) => {
-          if (!ok || !live() || $('#micBtn')) return;
-          const mb = document.createElement('button'); mb.type = 'button'; mb.className = 'micb'; mb.id = 'micBtn'; mb.innerHTML = MIC; mb.setAttribute('aria-label', t('voice_say_item'));
-          scan.closest('.sbox').after(mb);
+          const mb = $('#micBtn');
+          if (!ok || !live() || !mb) return;
+          f.classList.add('has-mic'); mb.classList.toggle('hidden', !!scan.value);
           mb.onclick = async () => {
             const said = await listenOnce(); if (!said || !live()) return;
             const v = FLVoice.parse(said) || {};
             const name = v.name || '';
             const ranked = name ? active().map((p) => ({ p, s: TM.score(name, p._keys || (p._keys = TM.keysOf(p.name_en || p.name, p.name_bn))) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s) : [];
             let box = $('#voiceBox');
-            if (!box) { box = document.createElement('div'); box.id = 'voiceBox'; box.className = 'hidden'; scan.closest('.sell-stick').after(box); }
+            if (!box) return;
             if (!ranked.length) { scan.value = name || said; newOpen = false; draw(); toast(t('voice_no_product', { said })); return; }
             const p = ranked[0].p;
             const byTaka = v.amount != null && p.loose;
@@ -4429,9 +4520,7 @@
           if (list) S.catalog = list; if (pk) picks = pk;
           if (f.isConnected && !newOpen) draw();
         });
-        f.addEventListener('input', (e) => { if (e.target.name === 'paid') paidTouched = true; if (['discount', 'paid'].includes(e.target.name)) recalc(); });
-        $('#pFull').onclick = () => { paidTouched = false; paidFull = true; recalc(); };
-        $('#pNone').onclick = () => { paidTouched = false; paidFull = false; recalc(); };
+        f.addEventListener('input', (e) => { if (['discount', 'paid'].includes(e.target.name)) recalc(); });
         if (preset && preset.editOf) { // editing an earlier sale: same customer (or cash), same number
           f.classList.add('editing');
           const hb = $('#holdBill'); if (hb) hb.classList.add('hidden');
@@ -4442,12 +4531,14 @@
           if (preset.discount) f.discount.value = M.toInputString(preset.discount);
           if (preset.method && f.method) { const mb = f.querySelector(`.sell-meth [data-m="${preset.method}"]`); if (mb) mb.click(); }
           if (preset.note) f.note.value = preset.note;
-          if (preset.paid != null && !(cash && !preset.paid)) { paidTouched = true; f.paid.value = M.toInputString(preset.paid); }
+          if (preset.paid != null && !(cash && !preset.paid)) f.paid.value = M.toInputString(preset.paid);
+          setXp();
         }
-        drawCart(); draw(); recalc();
+        drawReady = true; dockReady = true; drawCart(); draw(); recalc();
         window.__flSell = { cart: () => cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, pid: l.pid, oneOff: l.oneOff })), camOn: () => !!cam, chips: (names) => cam && camChips(names.map((n) => (S.catalog || []).find((x) => x.name === n)).filter(Boolean)) }; // (tests)
       },
       async onSubmit(f) {
+        if (!(preset && preset.editOf)) return false; // (ক্যাশ / বাকি save by themselves; Enter in a box never sells)
         const its = cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, productId: l.pid || undefined, oneOff: l.oneOff || undefined, taka: l.taka || undefined }));
         if (!its.length) fail(t('need_item'));
         if (its.some((i) => Number.isNaN(i.qty) || !(i.qty > 0) || Number.isNaN(i.price) || i.price < 0)) fail(t('bad_number'));
@@ -4455,70 +4546,13 @@
         const discount = f.discount.value.trim() === '' ? 0 : M.toPaisa(f.discount.value);
         if (Number.isNaN(discount) || discount < 0) fail(t('bad_number'));
         const total = roundNet(Math.max(0, gross - Math.min(gross, discount)));
-        if (preset && preset.editOf) { // save the corrected sale in the old one's place
-          const pd = cash ? total : f.paid.value.trim() === '' ? 0 : M.toPaisa(f.paid.value);
-          if (Number.isNaN(pd) || pd < 0) fail(t('bad_number'));
-          const r = await call('svc.editSale', { entryId: preset.editOf, items: its, paid: Math.min(pd, total), discount, note: f.note.value, method: f.method ? f.method.value : '' }, { quiet: true });
-          toast(t('hs_edit_saved'));
-          if (f.print.checked) printEntry(r.id);
-          setTimeout(() => entrySheet(r.id), 0);
-          return;
-        }
-        if (cash) {
-          const got = f.paid.value.trim() === '' ? total : M.toPaisa(f.paid.value);
-          if (Number.isNaN(got) || got < 0) fail(t('bad_number'));
-          if (got < total) fail(t('cash_short'));
-          const cr = await call('svc.createSale', { customerId: CASH_ID, items: its, paid: total, discount, note: f.note.value, method: f.method ? f.method.value : '' }, { quiet: true });
-          savedUndo(got > total ? t('cash_saved_change', { amount: fmt(got - total) }) : t('sale_saved'), cr.id);
-          if (f.print.checked) printEntry(cr.id);
-          return;
-        }
-        const paid = f.paid.value.trim() === '' ? 0 : M.toPaisa(f.paid.value);
-        if (Number.isNaN(paid) || paid < 0 || (paid > total && !can('payment.create'))) fail(t('bad_number'));
-        if (!cur) { // no customer chosen: save as a Quick Baki (no name / photo needed)
-          quickBakiConfirm({ items: its, paid, discount, note: f.note.value, method: f.method ? f.method.value : '', total, due: Math.max(0, total - paid), print: f.print.checked });
-          return false;
-        }
-        // over the baki limit: say so before saving (it only warns; the Owner may stop Helpers going over)
-        if (total - paid > 0 && !f._overOk) {
-          let lim = null; try { lim = await fl.call('svc.checkLimit', { customerId: cur.id, add: total - paid }); } catch (e) { lim = null; }
-          if (lim && lim.over > 0) { limitSheet(f, lim, { cash: () => { f._setMode('cash'); }, anyway: () => { f._overOk = true; f.requestSubmit(); } }); return false; }
-        }
-        const r = await call('svc.createSale', { customerId: cur.id, items: its, paid, discount, note: f.note.value, method: f.method ? f.method.value : '', overLimit: !!f._overOk }, { quiet: true });
-        f._overOk = false;
-        savedUndo(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : r.due > 0 ? t('sale_saved_due', { due: fmt(r.due) }) : t('sale_saved'), r.id);
+        // save the corrected sale in the old one's place (same customer, or cash; same number)
+        const pd = cash ? total : f.paid.value.trim() === '' ? 0 : M.toPaisa(f.paid.value);
+        if (Number.isNaN(pd) || pd < 0) fail(t('bad_number'));
+        const r = await call('svc.editSale', { entryId: preset.editOf, items: its, paid: Math.min(pd, total), discount, note: f.note.value, method: f.method ? f.method.value : '' }, { quiet: true });
+        toast(t('hs_edit_saved'));
         if (f.print.checked) printEntry(r.id);
-      },
-    });
-  }
-
-  // Save a credit sale with no customer as a Quick Baki (no name / photo). Tag + phone are optional;
-  // "+ Name / photo" and "Pick customer" are offered but never required.
-  function quickBakiConfirm({ items, paid, discount, note, method, total, due, print }) {
-    const afterSave = () => { if (S.tab === 'khata') renderKhata(); else updateTodayStrip(); };
-    const saveTo = async (customerId) => {
-      const r = await call('svc.createSale', { customerId, items, paid, discount, note, method }, { quiet: true });
-      savedUndo(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : r.due > 0 ? t('sale_saved_due', { due: fmt(r.due) }) : t('sale_saved'), r.id);
-      if (print) printEntry(r.id);
-      closeDialog(); await reloadCustomers(); afterSave();
-    };
-    openDialog({
-      sheet: PHONE, noFocus: true,
-      html: `<span class="focus-sink" tabindex="-1" autofocus></span><div class="qb-head"><span class="qb-lab">${t('baki_amount')}</span><div class="qb-amt">${fmt(due)}</div></div>
-        <div class="qb-quick"><div class="qb-quick-h"><b>${t('quick_baki_title')}</b><small>${t('quick_baki_sub')}</small></div>
-          <label>${t('tag_optional')}<input name="tag" autocomplete="off" maxlength="60" placeholder="${t('tag_ph')}"></label>
-          <label>${t('phone_optional')}<input name="phone" inputmode="tel" autocomplete="off" placeholder="01XXXXXXXXX"></label></div>
-        <div class="qb-more"><button type="button" class="ghost" id="qbName">${t('add_name_photo')}</button><button type="button" class="ghost" id="qbPick">${t('pick_customer')}</button></div>
-        <div class="dlg-foot qb-foot"><button type="button" data-close>${t('cancel')}</button><div class="qb-save"><button type="submit" class="primary big">${t('save_baki_amount', { amount: fmt(due) })}</button><small class="muted qb-cap">${t('no_name_photo')}</small></div><div class="err"></div></div>`,
-      onOpen() {
-        $('#qbName').onclick = () => registerDialog(null, true, saveTo);
-        $('#qbPick').onclick = () => pickCustomer(saveTo);
-      },
-      async onSubmit(f) {
-        const r = await call('svc.createQuickBaki', { items, paid, discount, note, method, tag: f.tag.value.trim(), phone: f.phone.value.trim() }, { quiet: true });
-        toast(r.due > 0 ? t('quick_baki_saved', { due: fmt(r.due) }) : t('sale_saved'));
-        if (print && r.entryId) printEntry(r.entryId);
-        await reloadCustomers(); afterSave();
+        setTimeout(() => entrySheet(r.id), 0);
       },
     });
   }
@@ -4534,12 +4568,13 @@
         <label>${t('name_nickname')}<input name="name" autocomplete="off" value="${esc(c.name || tag)}" placeholder="${t('name_nickname_ph')}"></label>
         <div class="qd-acts"><button type="button" class="ghost" id="qdPhoto">${t('take_photo_reco')}</button><button type="button" class="ghost" id="qdLink">${t('link_customer')}</button></div>
         <div class="dlg-foot"><button type="button" data-close>${t('leave_as_quick')}</button><button type="submit" class="primary">${t('save')}</button><div class="err"></div></div>`,
-      onOpen() {
+      onOpen(f) {
         $('#qdPhoto').onclick = () => addFaceDialog(c);
-        $('#qdLink').onclick = () => pickCustomer(async (toId) => {
-          await call('svc.mergeQuick', { fromId: c.id, toId }, { quiet: true });
+        // whose baki is it? the same picture screen as everywhere else
+        $('#qdLink').onclick = () => whoPicker(f, { title: t('who_baki'), sub: t('who_link_sub'), amount: c.due, onPick: async (to) => {
+          try { await call('svc.mergeQuick', { fromId: c.id, toId: to.id }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; }
           toast(t('merged_ok')); closeDialog(); await reloadCustomers(); if (S.tab === 'khata') renderKhata();
-        });
+        } });
       },
       async onSubmit(f) {
         const name = f.name.value.trim();
@@ -4558,24 +4593,7 @@
   }
 
   // A searchable customer picker; calls cb(id) with the chosen saved (non-quick) customer.
-  function pickCustomer(cb) {
-    const others = [...S.customers].filter((c) => !c.quick).sort((a, b) => a.name.localeCompare(b.name));
-    openDialog({
-      html: `<h2>${t('pick_customer')}</h2>
-        <input id="pcSearch" placeholder="${t('search_customer')}" autocomplete="off" inputmode="search">
-        <div class="pc-list" id="pcList"></div>
-        <div class="dlg-foot"><button type="button" data-close>${t('cancel')}</button><div class="err"></div></div>`,
-      onOpen() {
-        const draw = () => {
-          const q = $('#pcSearch').value.trim().toLowerCase();
-          const list = others.filter((c) => !q || FLTextMatch.matchPerson(q, c.name || '', c.phone)).slice(0, 60);
-          $('#pcList').innerHTML = list.length ? list.map((c) => `<button type="button" class="pc-row" data-pick="${esc(c.id)}">${avatar(c, 'av sm')}<span class="pc-nm">${esc(c.name)}${c.phone ? ` · ${esc(c.phone)}` : ''}</span>${c.due > 0 ? `<em class="plus">${fmtDue(c.due)}</em>` : ''}</button>`).join('') : `<div class="empty">${t('no_matches')}</div>`;
-          $$('[data-pick]', $('#pcList')).forEach((b) => (b.onclick = () => cb(b.dataset.pick)));
-        };
-        $('#pcSearch').addEventListener('input', draw); draw();
-      },
-    });
-  }
+
 
   function paymentDialog(c, due) {
     const nm = c.name || (c.quick ? ((c.notes || '').trim() || t('quick_baki')) : '');
@@ -6510,10 +6528,10 @@
   const prodImg = (p, cls) => (p && p.pv ? `<img class="pimg ${cls || ''}" data-pphoto="${esc(p.id)}" data-pv="${p.pv}" alt="" ${S.prodPhotos.get(p.id) && S.prodPhotos.get(p.id).v === p.pv ? `src="${S.prodPhotos.get(p.id).photo}"` : ''}>` : '');
   /** The product a sold item belongs to (by its product, else by its name), for its picture. */
   // no photo (or a typed item that is not a product): a small square with the first letter, the photo's size
-  const firstLetter = (name) => { const s = String(name || '').trim(); if (!s) return '?'; try { if (window.Intl && Intl.Segmenter) { for (const g of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)) return g.segment.toUpperCase(); } } catch (e) { /* older WebView */ } return Array.from(s)[0].toUpperCase(); };
-  const prodPic = (p, name, cls) => (p && p.pv ? prodImg(p, cls) : `<span class="pph ${cls || ''}" aria-hidden="true">${esc(firstLetter(name || (p && p.name)))}</span>`);
+  const firstLetter = (name) => initials(name); // one letter (a conjunct kept whole), as on the avatars
+  const prodPic = (p, name, cls) => (p && p.pv ? prodImg(p, cls) : `<span class="pph lt ${cls || ''}" style="background:${avColor((p && p.id) || name || '')}" aria-hidden="true">${esc(firstLetter(name || (p && p.name)))}</span>`);
   // a 40px first-letter tile (never an empty box) — used while a product photo loads, and for free-text lines
-  const letterTile = (name, cls) => `<span class="pph ${cls || ''}" aria-hidden="true">${esc(firstLetter(name))}</span>`;
+  const letterTile = (name, cls) => `<span class="pph lt ${cls || ''}" style="background:${avColor(name || '')}" aria-hidden="true">${esc(firstLetter(name))}</span>`;
   // show numbers in the shop's digits: Bangla digits in Bangla mode, for values the app fills in itself
   const locDigits = (v) => (I18N.getLang() === 'bn' ? M.asciiToBnDigits(String(v)) : String(v));
   // a friendly unit name under the quantity ("piece", "kg", …); unknown units are shown as typed

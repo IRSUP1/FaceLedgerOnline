@@ -39,17 +39,18 @@ module.exports = async function (T) {
 
   step('Sell sheet, empty: no Discount / Cash received; quick-pick tiles whole');
   await p.click('#nav [data-sell]'); await dlgOpen(); await p.waitForTimeout(500);
+  if (await p.evaluate(() => document.querySelector('#dlg form').classList.contains('amt-mode'))) { await p.click('[data-smode="items"]'); await p.waitForTimeout(200); }
   const sm = await p.evaluate(() => {
-    const more = document.querySelector('#dlg .sell-more'), dock = document.querySelector('#dlg .sell-dock').getBoundingClientRect();
-    const tiles = [...document.querySelectorAll('#pickArea .qp')].map((q) => { const r = q.getBoundingClientRect(), n = q.querySelector('.qp-nm').getBoundingClientRect(), pr = q.querySelector('.qp-pr').getBoundingClientRect(); return { b: r.bottom, nb: n.bottom, pb: pr.bottom }; });
-    return { hidden: getComputedStyle(more).display === 'none', dockTop: dock.top, worst: Math.max(...tiles.map((x) => x.pb)), n: tiles.length };
+    const links = document.querySelector('#dlg .bill-links'), dock = document.querySelector('#dlg .sell-dock').getBoundingClientRect();
+    const tiles = [...document.querySelectorAll('#pickArea .qp')].map((q) => { const r = q.getBoundingClientRect(), pr = q.querySelector('.qp-pr').getBoundingClientRect(); return { b: r.bottom, pb: pr.bottom }; });
+    return { hidden: getComputedStyle(links).display === 'none', dockTop: dock.top, worst: Math.max(...tiles.map((x) => x.pb)), n: tiles.length };
   });
   must(sm.hidden, 'Discount and Cash received are hidden with 0 items');
   must(sm.worst <= sm.dockTop, `all ${sm.n} quick picks show name + price above the dock`);
   await shot('b39-02-sell-empty');
   await p.click('#pickArea .qp'); await p.waitForTimeout(200);
-  const row = await p.evaluate(() => { const r = document.querySelector('#dlg .sell-more .sm-row'); const ls = [...r.querySelectorAll('label')].map((l) => Math.round(l.getBoundingClientRect().top)); return { shown: getComputedStyle(document.querySelector('#dlg .sell-more')).display !== 'none', ls }; });
-  must(row.shown && row.ls.length === 2 && row.ls[0] === row.ls[1], 'with an item: Discount + Cash received in one row');
+  const row = await p.evaluate(() => { const r = document.querySelector('#dlg .bill-links'); const ls = [...r.querySelectorAll('.blink')].map((l) => Math.round(l.getBoundingClientRect().top)); return { shown: getComputedStyle(r).display !== 'none', ls }; });
+  must(row.shown && row.ls.length >= 2 && row.ls[0] === row.ls[1], 'with an item: "+ Discount" and "+ What the customer gave" as small links in one row');
   step('Sell sheet close: content fades out first, the empty sheet shrinks');
   await p.evaluate(() => document.querySelector('#dlg .sheet-x').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })));
   await p.waitForTimeout(130);

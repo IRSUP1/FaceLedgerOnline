@@ -111,7 +111,7 @@ async function main() {
     must(await p.$eval('#rows .ci:nth-child(1) .ci-th img', (e) => !!e.getAttribute('src')).catch(() => false), 'a product with a photo shows its thumbnail');
     must(await p.$eval('#rows .ci:nth-child(3) .ci-th .pph', (e) => e.textContent.trim().length > 0).catch(() => false), 'a product without a photo shows a first-letter tile (never empty)');
     const each1 = await p.textContent('#rows .ci:nth-child(1) .ci-each'), each2 = await p.textContent('#rows .ci:nth-child(2) .ci-each');
-    must(/piece|পিস/.test(each1) && /kg|কেজি/.test(each2), `the price line shows "৳X each /<unit>" (${each1.trim()} | ${each2.trim()})`);
+    must(/each|প্রতিটি/.test(each1) && /\/(kg|কেজি)/.test(each2), `the price line shows "৳X each" or "৳X/<unit>" (${each1.trim()} | ${each2.trim()})`);
     await qtyVisible(`${lang}/${theme}`);
     await fits(`${lang}/${theme}`);
 
@@ -129,9 +129,10 @@ async function main() {
     must(num(await p.textContent('#sTotal')) === 255, 'the total adds up (৳255)');
     if (lang === 'bn') must(/[০-৯]/.test(lts[0]) && /^[১]$/.test((await qtyVal(1)).trim()), 'Bangla digits in the quantity and line totals');
     await shot(`items-${lang}-${theme}`);
-    await p.click('#dlg button[type=submit]');
-    await p.waitForFunction(() => !document.querySelector('#dlg[open]'), null, { timeout: 10000 });
-    ok('the sale saved from the cart');
+    await p.click('#sellCash');
+    await p.waitForFunction(() => window.__flSell.cart().length === 0, null, { timeout: 10000 });
+    await p.evaluate(() => document.querySelector('#dlg').close());
+    ok('the sale saved from the cart (one tap on Cash)');
   }
 
   step('a customer sale on baki uses the same cart');
@@ -142,9 +143,9 @@ async function main() {
   await p.waitForSelector('#dlg[open] #scan');
   await addBySearch('Loose', 'Loose Rice');
   await p.click('#rows .ci:nth-child(1) .plus');
-  await p.fill('#dlg input[name=paid]', '0');
-  await p.click('#dlg button[type=submit]');
-  await p.waitForFunction(() => !document.querySelector('#dlg[open]'), null, { timeout: 10000 });
+  await p.click('#sellBaki'); // opened from the customer: বাকি goes straight onto their khata
+  await p.waitForFunction(() => window.__flSell.cart().length === 0, null, { timeout: 10000 });
+  await p.evaluate(() => document.querySelector('#dlg').close());
   const due = await p.evaluate(async () => (await window.fl.call('svc.listCustomers'))[0].due);
   must(due === 12000, 'baki sale from the cart added 2 × ৳60 = ৳120 to due');
 

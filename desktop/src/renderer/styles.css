@@ -3402,3 +3402,132 @@ html[data-theme="dark"] .tour-card,html[data-theme="dark"] .tour-arrow{backgroun
 .help-tour span{display:flex;flex-direction:column}.help-tour small{color:var(--muted)}
 /* tap targets stay ≥ 40px even at the small text size */
 .ts-eye,.see-all-pill,.kchip{min-height:44px!important}
+
+/* ===== b061: the Sell sheet — one vertical flow, one ending in both modes, one "কার বাকি?" ===== */
+/* the body: header → tabs → search → picks → bill, each under the last; only the dock is pinned */
+dialog#dlg.sheet.morph .sell-body.sell2{display:block!important;overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain;padding:12px 14px calc(var(--dock-h,230px) + 16px)!important;scroll-padding-bottom:calc(var(--dock-h,230px) + 16px)!important;-webkit-mask-image:none!important;mask-image:none!important}
+html.kb-open dialog#dlg.sheet.morph .sell-body.sell2{padding-bottom:16px!important}
+.sell2>*{margin:0 0 12px}
+.sell2>.hidden,.sell2 .hidden{display:none!important}
+.sell2 :is(.sell-stick,.pick-area,.cart-wrap,.amt-pane){position:static!important;flex:none!important;height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important;margin-left:0!important;margin-right:0!important;-webkit-mask-image:none!important;mask-image:none!important;transform:none!important}
+.sell2 .cart-wrap{display:flex;flex-direction:column;gap:8px;padding:0!important}
+.sell2 .sell-stick{display:flex;flex-direction:column;gap:6px}
+.sell2 .pick-area:empty{display:none!important}
+.sell2 .sheet-head{display:flex;align-items:baseline;justify-content:space-between}
+/* mode tabs: chosen navy + white; the other plain light grey, no outline */
+.sell2 .sell-modes{display:grid!important;grid-template-columns:1fr 1fr;gap:8px!important;background:transparent!important;padding:0!important;border:none!important}
+.sell2 .sell-modes button{background:#EEF1F5!important;color:#1F2937!important;border:none!important;outline:none!important;box-shadow:none!important;min-height:48px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:700;font-size:16px}
+.sell2 .sell-modes button.on{background:var(--navy-fill)!important;color:var(--on-fill)!important}
+html[data-theme="dark"] .sell2 .sell-modes button{background:#243246!important;color:#E6ECF3!important}
+html[data-theme="dark"] .sell2 .sell-modes button.on{background:#335C8F!important;color:#F4F7FB!important}
+/* search row: the box (mic inside) + the navy camera */
+.sell2 .sell-top{display:flex;gap:8px;align-items:center}
+.sell2 .sbox input{padding-right:48px!important}
+.sell2 .sbox .sclear,.sell2 .sbox .smic{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:40px;height:40px;min-height:40px;padding:0;border:none;border-radius:50%;background:transparent;color:var(--muted);display:flex;align-items:center;justify-content:center}
+.sell2 .sbox .smic{color:var(--navy-text)}
+.sell2 .camb{flex:none;width:52px;height:48px;min-height:48px;border-radius:12px;border:none;background:var(--navy-fill);color:var(--on-fill);display:flex;align-items:center;justify-content:center;padding:0}
+.sell2 .camb.on{background:var(--amber);color:#1E1E1E}
+.sell2 .s-hint{font-size:12.5px;color:var(--muted);padding:0 4px}
+/* quick picks: 3×2, all the same height; name 2 lines; the price at the bottom */
+.sell2 .qp-lab{font-size:13.5px;font-weight:700;color:var(--muted);margin:2px 2px 8px}
+.sell2 .qp-grid{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-auto-rows:1fr;gap:8px!important;position:static!important;overflow:visible!important;max-height:none!important}
+.sell2 .qp{position:relative;display:flex!important;flex-direction:column;align-items:center;justify-content:flex-start;gap:4px;height:auto!important;min-height:128px;padding:10px 6px 8px!important;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);overflow:visible!important}
+.sell2 .qp .qp-img{width:48px;height:48px;border-radius:12px;font-size:20px;flex:none}
+.sell2 .qp-nm{display:-webkit-box!important;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-align:center;font-size:13.5px;font-weight:600;line-height:1.35;white-space:normal!important;word-break:break-word;padding-bottom:1px}
+.sell2 .qp-pr{margin-top:auto;font-size:14px;font-weight:800;color:var(--ink);white-space:nowrap}
+.sell2 .qp .inq,.sell2 .qc .inq{position:absolute;top:-6px;right:-4px;min-width:26px;height:22px;padding:0 6px;border-radius:999px;background:var(--amber);color:#1E1E1E;font-size:12.5px;font-weight:800;font-style:normal;display:flex;align-items:center;justify-content:center}
+.sell2 .qp .inq.hidden,.sell2 .qc .inq.hidden{display:none!important}
+/* with items: one scrolling row of small chips */
+.sell2 .qc-row{display:flex;gap:8px;overflow-x:auto;padding:6px 2px 4px;scrollbar-width:none}
+.sell2 .qc-row::-webkit-scrollbar{display:none}
+.sell2 .qc{position:relative;flex:none;display:inline-flex;align-items:center;gap:6px;min-height:44px;max-width:156px;padding:0 12px 0 5px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.sell2 .qc .qc-img{width:34px;height:34px;border-radius:50%;font-size:14px;flex:none}
+.sell2 .qc-nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;font-weight:600}
+/* results */
+.sell2 .pick-area.results{display:flex!important;flex-direction:column;border:1px solid var(--line);border-radius:14px;background:var(--panel);overflow:hidden!important}
+.sell2 .rs{display:flex;align-items:center;gap:10px;padding:8px 10px;min-height:62px;border-bottom:1px solid var(--line);cursor:pointer;position:relative}
+.sell2 .rs-mid{flex:1;min-width:0;display:flex;flex-direction:column}
+.sell2 .rs-nm{font-size:15.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sell2 .rs-alt{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sell2 .rs-pr{display:flex;flex-direction:column;align-items:flex-end;font-weight:800;white-space:nowrap;font-size:15px}
+.sell2 .rs .inq{position:static}
+.sell2 .rs-add{flex:none;width:42px;height:42px;min-height:42px;padding:0;border-radius:50%;border:none;background:var(--amber);color:#1E1E1E;font-size:24px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.sell2 .rs-new{min-height:52px;border:none;background:transparent;color:var(--navy-text);font-weight:700;font-size:14.5px;text-align:left;padding:0 14px;white-space:normal}
+/* the bill */
+.sell2 .bill-h{display:flex;align-items:baseline;justify-content:space-between;font-size:15.5px;padding:0 2px}
+.sell2 .bill-h span{color:var(--muted);font-weight:600;font-size:14px}
+form:not(.has-items) .sell2 :is(.bill-h,.bill-links,.bill-sums,.xp){display:none!important}
+.sell2 .cart{display:flex;flex-direction:column;gap:6px}
+.sell2 .ci-in{min-height:56px!important;padding:5px 8px!important;gap:8px}
+.sell2 .ci-nm{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal!important;line-height:1.3;font-size:14.5px}
+.sell2 .ci-each{font-size:12.5px;color:var(--muted);border:none;background:none;padding:0;min-height:0;text-align:left}
+.sell2 .ci-loose{padding:0 8px 8px 56px!important;margin-top:-2px;background:var(--panel);border:1px solid var(--line);border-top:none;border-radius:0 0 12px 12px}
+.sell2 .ci:has(.ci-loose) .ci-in{border-bottom:none;border-radius:12px 12px 0 0}
+.sell2 .ci-loose .lmode{display:inline-flex!important;width:auto!important;padding:2px!important}
+.sell2 .ci-loose .lmode button{min-height:32px!important;padding:0 12px!important;font-size:13px!important}
+.sell2 .bill-links{display:flex;gap:6px 18px;flex-wrap:wrap;padding:0 2px}
+.sell2 .blink{border:none;background:none;color:var(--navy-text);font-weight:700;font-size:14.5px;min-height:40px;padding:0 2px;text-align:left}
+.sell2 .blink.set{color:var(--ink)}
+.sell2 .xp{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
+.sell2 .xp label{margin:0}
+.sell2 .xp .xp-ok{align-self:flex-end;min-height:40px}
+.sell2 .sale-cust .sc-strip{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.sell2 .sc-info{flex:1;min-width:0;display:flex;flex-direction:column}
+.sell2 .sc-x{flex:none;width:40px;height:40px;min-height:40px;padding:0;border:none;background:transparent;color:var(--muted);display:flex;align-items:center;justify-content:center}
+.sell2 .ok-t{color:var(--ok)}
+.sell2 .credit-warn{color:var(--warn);font-size:13.5px}
+.sell2 .credit-warn:empty{display:none}
+/* the dock — the same in টাকা and পণ্য: মোট · ক্যাশ | বাকি · পরে করব + the round × */
+.sell-dock.dock2{flex-direction:column;gap:8px;padding:10px 14px calc(var(--fab-b,22px) + 54px + 8px)!important}
+html:not(.kb-open) form.amt-mode #sellBar ~ .sell-dock.dock2{display:flex!important}
+.dock2 .d2-total{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.dock2 .d2-total span{font-size:15px;font-weight:700;color:var(--muted)}
+.dock2 .d2-total b{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--ink)}
+.dock2 .d2-go{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dock2 .d2-go button{min-height:62px;border:none!important;border-radius:16px;color:#fff;display:flex;align-items:center;justify-content:center;gap:10px;padding:0 10px}
+.dock2 .d2-go button span{display:flex;flex-direction:column;align-items:flex-start;line-height:1.2}
+.dock2 .d2-go b{font-size:20px;font-weight:800}
+.dock2 .d2-go small{font-size:12.5px;font-weight:600;opacity:.95}
+.dock2 .d2-cash{background:#1F9D57!important}
+.dock2 .d2-baki{background:#D93636!important}
+html[data-theme="dark"] .dock2 .d2-cash{background:#1F7A4A!important;color:#F4F7FB}
+html[data-theme="dark"] .dock2 .d2-baki{background:#B3363A!important;color:#F4F7FB}
+.dock2 .d2-go button:disabled{opacity:.38}
+.dock2 .d2-go.one{grid-template-columns:1fr}
+.dock2 .d2-save{background:var(--amber)!important;color:#1E1E1E!important;font-size:18px;font-weight:800}
+.dock2 .d2-foot{position:absolute;left:14px;bottom:var(--fab-b,22px);height:54px;display:flex;align-items:center}
+.dock2 .d2-hold{border:none;background:none;color:var(--navy-text);font-weight:700;font-size:14.5px;min-height:44px;padding:0 6px;text-decoration:underline;text-underline-offset:3px}
+/* the calculator in টাকা mode sits in the same flow */
+.sell2 .amt-pane{display:none}
+form.amt-mode .sell2 .amt-pane{display:flex!important;flex-direction:column;gap:10px}
+form.amt-mode .sell2 .amt-disp{position:static!important}
+/* ---- "কার বাকি?" ---- */
+.who-head{align-items:flex-start}
+.who-ht{flex:1;min-width:0}
+.who-amt{flex:none;font-size:26px;font-weight:800;color:var(--due);white-space:nowrap;font-variant-numeric:tabular-nums}
+.who-search{position:relative;align-items:center}
+.who-search .ws-ic{position:absolute;left:12px;color:var(--muted);display:flex;pointer-events:none}
+.who-search input{padding-left:42px!important;border-radius:12px}
+.who-qcard{flex:none;border:2px dashed var(--amber);border-radius:14px;padding:10px 12px;background:color-mix(in srgb,var(--amber) 7%,var(--panel));display:flex;flex-direction:column;gap:8px}
+.wq-h{display:flex;align-items:center;gap:8px}
+.wq-av{width:30px;height:30px;border-radius:50%;border:2px dashed var(--muted);display:flex;align-items:center;justify-content:center;font-weight:800;color:var(--muted)}
+.wq-row{display:flex;gap:8px}
+.wq-row input{flex:1;min-width:0;min-height:48px}
+.wq-go{flex:none;min-height:48px;padding:0 18px;border:none!important;border-radius:12px;background:var(--amber)!important;color:#1E1E1E!important;font-weight:800;font-size:16px}
+.wq-cap{color:var(--muted);font-size:12.5px}
+.who-new-box{flex:none;display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.who-new-box input{min-height:48px}
+.wn-acts{display:flex;justify-content:space-between;align-items:center}
+.who-foot{display:flex!important;justify-content:space-between;align-items:center;gap:10px}
+.who-foot .who-link{min-height:48px!important;border:none!important;background:transparent!important;color:var(--navy-text);font-weight:700;font-size:15.5px;padding:0 6px;border-radius:10px}
+.who-foot .who-link.back{color:var(--muted)}
+/* product letter tiles: one letter on a steady colour (white letters), like the avatars */
+.pph.lt{color:#fff!important;font-weight:800}
+html[data-theme="dark"] .pph.lt{color:#F4F7FB!important}
+/* the loose switch and the per-item price are never cut short */
+.sell2 .ci-loose .lmode{display:inline-grid!important;grid-template-columns:auto auto!important;width:auto!important;max-width:none!important}
+.sell2 .ci-loose .lmode button{width:auto!important;max-width:none!important;overflow:visible!important;text-overflow:clip!important;white-space:nowrap!important}
+.sell2 .ci-each{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;line-height:1.3}
+.sell2 .ci-mid{min-width:0;flex:1}
+/* camera on: the viewfinder stays in view while the bill scrolls under it */
+form.cam-on .sell2 .sell-stick{position:sticky!important;top:-12px;z-index:4;background:var(--panel);padding-top:12px!important;margin-top:-12px!important;box-shadow:0 8px 10px -8px rgba(0,0,0,.18)}
