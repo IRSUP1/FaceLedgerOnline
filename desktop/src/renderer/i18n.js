@@ -106,7 +106,7 @@
     rep_net: 'Change in dues', rep_voided: '{n} cancelled entries not counted', rep_bulk_confirm: 'Send a due reminder SMS to {n} customers?', rep_bulk_done: '{n} SMS queued',
     min_due: 'Minimum due',
     // settings
-    set_shop: 'Shop', set_cameras: 'Cameras', set_recognition: 'Face recognition', set_staff: 'Staff', set_sms: 'SMS', set_printer: 'Printer', set_backup: 'Backup', set_activity: 'Activity log', set_about: 'About & sync',
+    set_shop: 'Shop', set_cameras: 'Cameras', set_recognition: 'Face recognition', set_staff: 'Staff', set_sms: 'SMS', set_printer: 'Printer', set_backup: 'Backup', set_activity: 'Activity log', set_about: 'App info',
     shop_name: 'Shop name', address: 'Address', receipt_footer: 'Receipt footer',
     cam_add_webcam: '+ USB / built-in camera', cam_add_stream: '+ CCTV / IP camera', cam_name: 'Camera name', cam_device: 'Device', cam_url: 'Stream address (RTSP / HTTP)',
     cam_url_hint: 'Example: rtsp://admin:password@192.168.1.64:554/Streaming/Channels/102 — use the camera’s sub-stream for best speed.',
@@ -907,7 +907,7 @@
     kq_tap_sub: "Tap to add a name or photo",
     kh_paid_when: "Paid: {when}",
     never_word: "never",
-    hdr_more: "More",
+    hdr_more: "Options",
     lock_short: "Lock",
     set_shop_info: "Shop details",
     set_cam_face: "Camera & face recognition",
@@ -934,7 +934,13 @@
     sub_account: "Mobile number and password",
     sub_privacy: "What is kept where",
     sub_activity: "Who did what, when",
-    sub_about: "Version, licence, sync",
+    sub_about: "Version, licence, backup status",
+    hdr_menu_title: "Options",
+    kh_csv_menu: "Download baki list",
+    cust_load_fail: "Couldn't open this customer",
+    cust_load_retry: "Try again",
+    back_to_khata: "Back to Khata",
+    notice_dismiss: "Close this note",
     // b055 (en) end
   };
 
@@ -1036,7 +1042,7 @@
     rep_debtors: 'যাদের বাকি আছে', rep_sms_all: 'সবাইকে SMS', rep_export: 'CSV ডাউনলোড', rep_print: "প্রিন্ট", rep_tx: 'সব হিসাব', day: 'দিন',
     rep_net: 'বাকির পরিবর্তন', rep_voided: '{n}টি বাতিল হিসাব গণনা হয়নি', rep_bulk_confirm: '{n} জন কাস্টমারকে বাকির SMS পাঠাবেন?', rep_bulk_done: '{n}টি SMS লাইনে',
     min_due: 'কমপক্ষে বাকি',
-    set_shop: 'দোকান', set_cameras: 'ক্যামেরা', set_recognition: 'মুখ চেনা', set_staff: 'কর্মী', set_sms: "মেসেজ (SMS)", set_printer: 'প্রিন্টার', set_backup: "হিসাব নিরাপদে রাখা", set_activity: 'কাজের ইতিহাস', set_about: 'তথ্য ও সিঙ্ক',
+    set_shop: 'দোকান', set_cameras: 'ক্যামেরা', set_recognition: 'মুখ চেনা', set_staff: 'কর্মী', set_sms: "মেসেজ (SMS)", set_printer: 'প্রিন্টার', set_backup: "হিসাব নিরাপদে রাখা", set_activity: 'কাজের ইতিহাস', set_about: 'অ্যাপের তথ্য',
     shop_name: 'দোকানের নাম', address: 'ঠিকানা', receipt_footer: 'রসিদের নিচের লেখা',
     cam_add_webcam: '+ ইউএসবি / বিল্ট-ইন ক্যামেরা', cam_add_stream: '+ সিসিটিভি / আইপি ক্যামেরা', cam_name: 'ক্যামেরার নাম', cam_device: 'ডিভাইস', cam_url: 'স্ট্রিম ঠিকানা (RTSP / HTTP)',
     cam_url_hint: 'উদাহরণ: rtsp://admin:password@192.168.1.64:554/Streaming/Channels/102 — দ্রুত কাজের জন্য ক্যামেরার সাব-স্ট্রিম ব্যবহার করুন।',
@@ -1838,7 +1844,7 @@
     kq_tap_sub: "চাপ দিয়ে নাম বা ছবি যোগ করুন",
     kh_paid_when: "টাকা দিয়েছে: {when}",
     never_word: "কখনো না",
-    hdr_more: "আরও",
+    hdr_more: "অপশন",
     lock_short: "তালা",
     set_shop_info: "দোকানের তথ্য",
     set_cam_face: "ক্যামেরা ও মুখ চেনা",
@@ -1865,7 +1871,13 @@
     sub_account: "মোবাইল নম্বর ও পাসওয়ার্ড",
     sub_privacy: "কোন তথ্য কোথায় থাকে",
     sub_activity: "কে কখন কী করেছে",
-    sub_about: "সংস্করণ, লাইসেন্স, সিঙ্ক",
+    sub_about: "সংস্করণ, লাইসেন্স, ব্যাকআপের অবস্থা",
+    hdr_menu_title: "অপশন",
+    kh_csv_menu: "বাকির তালিকা ডাউনলোড",
+    cust_load_fail: "কাস্টমারের তথ্য খোলা যায়নি",
+    cust_load_retry: "আবার চেষ্টা করুন",
+    back_to_khata: "খাতায় ফিরুন",
+    notice_dismiss: "নোটিশটি বন্ধ করুন",
     // b055 (bn) end
   };
 

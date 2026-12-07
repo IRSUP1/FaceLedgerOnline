@@ -182,11 +182,12 @@ async function main() {
   must(qs[0] === 'আদায় নিন' && qs[1] === '+ নাম দিন', 'a nameless row opens a small sheet: ' + qs.join(' | '));
   await p.evaluate(() => history.back()); await p.waitForTimeout(400);
   must(await p.evaluate(() => !document.querySelector('#dlg').open && !document.querySelector('#v-khata').classList.contains('hidden')), 'Android back closes it (still on খাতা)');
-  await p.click('#hdrMenuBtn'); await p.waitForTimeout(200);
+  await p.click('#hdrMenuBtn'); await p.waitForSelector('#hmWrap .hm-row'); // (b065: the অপশন sheet)
   const km = await p.evaluate(() => { const b = document.querySelector('#hdrMenuBtn').getBoundingClientRect(), h = document.querySelector('#lockBtn').getBoundingClientRect(); return { items: [...document.querySelectorAll('#hdrMenuList button')].map((x) => x.textContent.trim()), left: b.right <= h.left + 1, top: b.top < 60 }; });
-  must(km.items.join(' | ') === 'আজ এসেছেন | কমপক্ষে বাকি | যাদের বাকি সবাইকে মেসেজ | ফাইল (CSV) ডাউনলোড' && km.left && km.top, '⋮ আরও (top right, left of তালা): ' + km.items.join(' | '));
+  must(km.items.join(' | ') === 'আজ এসেছেন | কমপক্ষে বাকি | যাদের বাকি সবাইকে মেসেজ | বাকির তালিকা ডাউনলোড' && km.left && km.top, '⋮ অপশন (top right, left of তালা): ' + km.items.join(' | '));
   await shot('khata-menu');
-  await p.click('#hdrMenuList button:nth-child(3)'); await p.waitForSelector('#dlg[open]');
+  await p.click('#hmClose');
+  await p.click('#hdrMenuBtn'); await p.click('#hdrMenuList button:nth-child(3)'); await p.waitForSelector('#dlg[open]');
   const sm = await p.textContent('#dlg');
   must(/২ জন · মোট [০-৯]+টি SMS/.test(sm) && /খরচ/.test(sm), 'message everyone: first a confirm with the count and the cost');
   await p.evaluate(() => document.querySelector('#dlg').close());
@@ -215,10 +216,10 @@ async function main() {
   must(RO.tiles.join(' | ') === 'good:ক্যাশে বিক্রি | bad:বাকি দিলাম | rcv:বাকি আদায় | bad:মোট পাওনা (সবার কাছে, এখন)', 'tiles: ' + RO.tiles.join(' | '));
   must(RO.order.every((v, i, a) => v > 0 && (!i || v > a[i - 1])) && /ক্যাশ বাক্সে থাকার কথা/.test(RO.drawer) && /দিন শেষ/.test(RO.drawer), 'today: "ক্যাশ বাক্সে থাকার কথা" + the navy "দিন শেষ"');
   must(!RO.oldActs && RO.cust, 'share / print / file in the ⋮; camera numbers in a lower "কাস্টমার" section');
-  await p.click('#hdrMenuBtn'); await p.waitForTimeout(200);
+  await p.click('#hdrMenuBtn'); await p.waitForSelector('#hmWrap .hm-row');
   const rm = await p.evaluate(() => [...document.querySelectorAll('#hdrMenuList button')].map((x) => x.textContent.trim()).join(' · '));
   must(rm === 'শেয়ার · প্রিন্ট · ফাইল ডাউনলোড', '⋮: ' + rm);
-  await p.evaluate(() => document.querySelector('#hdrMenu').classList.remove('open'));
+  await p.click('#hmClose');
   await shot('reports');
   await p.click('#repCloseDay'); await p.waitForSelector('#dlg[open]');
   must(/দিন শেষ/.test(await p.textContent('#dlg h2')), '"দিন শেষ" opens Close the day');

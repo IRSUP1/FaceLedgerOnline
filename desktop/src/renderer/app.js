@@ -887,11 +887,11 @@
     const sf = $('#nav [data-sell]'); if (sf) sf.onclick = () => { $('#sidebar').classList.remove('open'); startSell(); };
     const cur = tabs.find((x) => x[0] === S.tab) || tabs[0];
     setCrumb(t(cur[1]));
-    $('#userBox').innerHTML = `<div class="menu hdr-menu hidden" id="hdrMenu"><button type="button" class="iconbtn lbl" id="hdrMenuBtn" aria-label="${t('more_actions')}">${li('<circle cx="12" cy="5" r="1.600" fill="currentColor"/><circle cx="12" cy="12" r="1.600" fill="currentColor"/><circle cx="12" cy="19" r="1.600" fill="currentColor"/>', 20)}<small>${t('hdr_more')}</small></button><div class="menu-list" id="hdrMenuList"></div></div>`
+    $('#userBox').innerHTML = `<div class="menu hdr-menu${S.hdrItems ? '' : ' hidden'}" id="hdrMenu"><button type="button" class="iconbtn lbl" id="hdrMenuBtn" aria-label="${t('more_actions')}">${li('<circle cx="12" cy="5" r="1.600" fill="currentColor"/><circle cx="12" cy="12" r="1.600" fill="currentColor"/><circle cx="12" cy="19" r="1.600" fill="currentColor"/>', 20)}<small>${t('hdr_more')}</small></button><div class="menu-list" id="hdrMenuList"></div></div>`
       + (PHONE ? '' : `<button class="helpbtn" id="helpBtn" title="${t('help')}">?</button>`) + (WEB ? '<button id="installTop" class="hidden">' + li('<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/>') + ' ' + t('install_app') + '</button>' : '') + (PHONE ? `<button class="iconbtn lbl" id="lockBtn" title="${t('lock')}" aria-label="${t('lock')}">${ICON.lock}<small>${t('lock_short')}</small></button>`
         : `<span>${esc(a.me.name)} · <small>${t('role_' + a.me.role)}</small></span><button id="lockBtn">${t('lock')}</button><button id="logoutBtn">${t('logout')}</button>`);
     if ($('#helpBtn')) $('#helpBtn').onclick = openHelp;
-    $('#hdrMenuBtn').onclick = (e) => { e.stopPropagation(); const m = $('#hdrMenu'); $$('.menu.open').forEach((x) => x !== m && x.classList.remove('open')); m.classList.toggle('open'); };
+    $('#hdrMenuBtn').onclick = (e) => { e.stopPropagation(); $$('.menu.open').forEach((x) => x.classList.remove('open')); openHdrSheet(); };
     $('#lockBtn').onclick = () => fl.call('auth.lock').then(refreshState);
     if ($('#logoutBtn')) $('#logoutBtn').onclick = () => openDialog({
       html: `<h2>${t('logout_q')}</h2>${foot(t('logout'))}`,
@@ -918,12 +918,28 @@
    * screen changes. Always the same place: top-right, left of ? and the lock.
    */
   function setHeaderMenu(items) {
-    const m = $('#hdrMenu'), list = $('#hdrMenuList'); if (!m || !list) return;
-    m.classList.remove('open');
-    m.classList.toggle('hidden', !(items && items.length));
-    list.innerHTML = (items || []).map((x, i) => `<button type="button" data-hm="${i}">${x.icon ? li(x.icon, 20) : ''}<span>${esc(x.label)}</span></button>`).join('');
-    $$('[data-hm]', list).forEach((b) => (b.onclick = () => { m.classList.remove('open'); items[+b.dataset.hm].run(); }));
+    const m = $('#hdrMenu'), list = $('#hdrMenuList'); if (!m) return;
+    closeHdrSheet();
+    S.hdrItems = items && items.length ? items : null;
+    m.classList.toggle('hidden', !S.hdrItems);
+    if (list) list.innerHTML = '';
   }
+  /** The header অপশন menu: a bottom sheet over the tab bar (its own layer, so header button styles never reach it). */
+  function openHdrSheet() {
+    const items = S.hdrItems; if (!items) return;
+    closeHdrSheet();
+    const w = document.createElement('div'); w.className = 'hm-wrap'; w.id = 'hmWrap';
+    w.innerHTML = `<div class="hm-sheet" role="dialog" aria-modal="true" aria-labelledby="hmTitle"><div class="hm-head"><b id="hmTitle">${t('hdr_menu_title')}</b><button type="button" class="hm-x" id="hmClose" aria-label="${t('close')}">${li('<path d="M6 6l12 12M18 6 6 18"/>', 20)}</button></div>
+      <div class="hm-list" id="hdrMenuList">${items.map((x, i) => `<button type="button" class="hm-row" data-hm="${i}">${x.icon ? li(x.icon, 22) : ''}<span>${esc(x.label)}</span></button>`).join('')}</div></div>`;
+    document.body.appendChild(w);
+    w.__close = () => { w.remove(); const b = $('#hdrMenuBtn'); if (b) b.setAttribute('aria-expanded', 'false'); };
+    w.onclick = (e) => { if (e.target === w) w.__close(); };
+    $('#hmClose').onclick = () => w.__close();
+    $$('[data-hm]', w).forEach((b) => (b.onclick = () => { w.__close(); items[+b.dataset.hm].run(); }));
+    const b = $('#hdrMenuBtn'); if (b) b.setAttribute('aria-expanded', 'true');
+    backGuard();
+  }
+  function closeHdrSheet() { const w = $('#hmWrap'); if (w && w.__close) w.__close(); else if (w) w.remove(); }
   function renderCrumbDate() {
     const el = $('#crumbDate'); if (!el) return;
     el.textContent = PHONE && S.tab === 'counter' ? fmtDate(Date.now(), { day: 'numeric', month: 'long' }) : '';
@@ -937,7 +953,7 @@
   }
   function setTab(tab) {
     if (S.tour && tab !== 'counter') endTour();
-    if (PHONE && tab === 'customers' && !S.custOpen) tab = 'khata'; // (one list of customers: খাতা)
+    if (PHONE && tab === 'customers' && (!S.custOpen || !S.current)) { S.custOpen = false; tab = 'khata'; } // (one list of customers: খাতা — b065: the old list is gone)
     if (tab === 'reports' && !can('reports.view')) tab = 'counter';
     S.tab = tab;
     document.documentElement.dataset.tab = tab; // CSS keys Home-only pieces (the setup banner) on this
@@ -962,7 +978,7 @@
 
   // ---------- Android back button / browser back: close what is open instead of leaving the app ----------
   function phoneHasOpen() {
-    return !!(S.tour || ($('#dlg') && $('#dlg').open) || S.tab !== 'counter');
+    return !!(S.tour || ($('#dlg') && $('#dlg').open) || $('#hmWrap') || S.tab !== 'counter');
   }
   function backGuard() {
     if (!PHONE || !phoneHasOpen()) return;
@@ -976,6 +992,7 @@
     const who = $('.who-wrap');
     if (who && who.__close) { who.__close(); backGuard(); return; }
     const ov = $('.dc-wrap'); if (ov && ov.__close) { ov.__close(); backGuard(); return; }
+    const hm = $('#hmWrap'); if (hm && hm.__close) { hm.__close(); backGuard(); return; }
     if ($('#dlg') && $('#dlg').open) closeDialog();
     else if (menuOpen) menuOpen.classList.remove('open');
     else if (S.tab === 'customers' && S.custOpen) custBack();
@@ -2064,8 +2081,9 @@
   async function reloadDetail() {
     if (!S.current) { S.detail = null; renderDetail(); return; }
     if (!S.catalogOk && S.app && !S.app.locked) await reloadProducts(); // the product list (and which products have photos) before the page is drawn
-    try { S.detail = await fl.call('svc.getCustomer', { id: S.current }); }
-    catch (e) { S.current = null; S.detail = null; }
+    S.detailErr = false;
+    try { const d = await fl.call('svc.getCustomer', { id: S.current }); if (d && d.customer) S.detail = d; else { S.detail = null; S.detailErr = true; } }
+    catch (e) { S.detail = null; S.detailErr = true; }
     renderDetail();
   }
 
@@ -2780,9 +2798,10 @@
 
   async function showCustomer(id, live, flash) {
     if (PHONE && live) { const rc = S.byId.get(id); if (rc && S.tab === 'counter') showReco(rc); return; } // Home: compact card only
-    if (PHONE && !live && S.tab !== 'customers') { S.custFrom = S.tab === 'history' ? null : S.tab; S.custOpen = true; setTab('customers'); } // the customer page (back returns to where it was opened)
+    if (PHONE && !live && S.tab === 'khata') { const v = $('#v-khata'); S.khScroll = v ? v.scrollTop : 0; } else if (PHONE && !live && S.tab !== 'customers') S.khScroll = 0;
     if (S.current !== id) { S.revealDetail = false; S.custView = 'account'; }
-    S.current = id; S.live = !!live; S.flash = !!flash;
+    S.current = id;
+    if (PHONE && !live && S.tab !== 'customers') { S.custFrom = S.tab === 'history' ? null : S.tab; S.custOpen = true; setTab('customers'); } // the customer page (back always returns to খাতা) S.live = !!live; S.flash = !!flash;
     if (S.tab === 'customers' && !live) S.custOpen = true;
     if (live) S.liveSince = Date.now(); else S.manualAt = Date.now();
     await reloadDetail();
@@ -2797,19 +2816,18 @@
       // phones: Home shows only the setup card (or nothing) — a customer's full profile lives on its own page
       el.innerHTML = PHONE && el.id === 'detail-counter' ? phoneHomeDetail() : detailHtml(); loadProdPhotos(el);
     }
-    if (S.current && S.detail && S.custView !== 'report') loadKhataTable();
-    const cur = !!(S.current && S.detail);
+    const ce = $('#custRetry'); if (ce) { ce.onclick = () => reloadDetail(); $('#custToKhata').onclick = () => custBack(); }
+    if (S.current && S.detail && S.detail.customer && S.custView !== 'report') loadKhataTable();
+    const cur = !!(S.current && S.detail && S.detail.customer);
     const g1 = $('#v-counter .counter-grid'); if (g1) g1.classList.toggle('has-cur', cur && !PHONE);
-    const g2 = $('#v-customers .split'); if (g2) g2.classList.toggle('has-cur', cur && (!PHONE || !!S.custOpen));
+    const g2 = $('#v-customers .split'); if (g2) g2.classList.toggle('has-cur', (cur || !!(S.current && S.detailErr)) && (!PHONE || !!S.custOpen));
     // phones: a customer's page is a sub-page — back arrow + their name in the header
-    if (PHONE && S.tab === 'customers') setCrumb(cur && S.custOpen ? S.detail.customer.name || t('quick_baki') : t('nav_customers'), cur && S.custOpen ? custBack : null);
+    if (PHONE && S.tab === 'customers') setCrumb(cur && S.custOpen ? S.detail.customer.name || t('quick_baki') : t('nav_customers'), S.custOpen ? custBack : null);
   }
   /** One step back from a customer's page: to History, Khata, Home… wherever it was opened from. */
   function custBack() {
-    if (S.custBackHist) { setTab('history'); return; }
-    S.custOpen = false;
-    const from = S.custFrom; S.custFrom = null;
-    if (PHONE) { setTab(from && from !== 'customers' ? from : 'khata'); return; }
+    S.custOpen = false; S.custFrom = null; S.custBackHist = false; S.detailErr = false;
+    if (PHONE) { S.khRestore = S.khScroll || 0; setTab('khata'); return; } // (renderKhata puts the scroll back once the list is drawn)
     renderDetail(); renderCustomerList(); if (PHONE) { const v = $('#v-customers'); if (v) v.scrollTop = 0; }
   }
   function phoneHomeDetail() {
@@ -2845,7 +2863,7 @@
     if (!PHONE || !tourHere()) return;
     if ($('#tour')) $('#tour').remove();
     const steps = [
-      { sel: '#nav .sellfab .ni', h: 'tour1_h', b: 'tour1_b', round: true },
+      { sel: '#nav .sellfab .ni', also: '#nav .sellfab .nl', h: 'tour1_h', b: 'tour1_b', pill: true }, // (b065: the ring holds the ৳ and its "বিক্রি" label)
       { sel: '#homeReceive', h: 'tour2_h', b: 'tour2_b' },
       { sel: '#nav [data-tab="khata"]', h: 'tour3_h', b: 'tour3_b' },
     ].filter((x) => $(x.sel));
@@ -2887,11 +2905,14 @@
     const T = S.tour; if (!T) return;
     if (!tourHere()) { endTour(); return; }
     const tg = $(T.steps[T.i].sel), ring = $('#tourRing'), card = $('#tourCard'); if (!tg || !ring || !card) return;
-    const r = tg.getBoundingClientRect(), pad = T.steps[T.i].round ? 5 : 6;
-    ring.classList.toggle('round', !!T.steps[T.i].round);
+    const st = T.steps[T.i], r0 = tg.getBoundingClientRect(), r1 = st.also && $(st.also) ? $(st.also).getBoundingClientRect() : null;
+    const r = r1 ? (() => { const left = Math.min(r0.left, r1.left), top = Math.min(r0.top, r1.top), right = Math.max(r0.right, r1.right), bottom = Math.max(r0.bottom, r1.bottom); return { left, top, right, bottom, width: right - left, height: bottom - top }; })() : r0;
+    const pad = st.pill ? 6 : st.round ? 5 : 6;
+    ring.classList.toggle('round', !!st.round); ring.classList.toggle('pillring', !!st.pill);
     // (the body may be zoomed for the text size: rects are in zoomed pixels, fixed boxes are not)
     const z = parseFloat(getComputedStyle(document.body).zoom) || 1;
-    Object.assign(ring.style, { left: (r.left - pad) / z + 'px', top: (r.top - pad) / z + 'px', width: (r.width + pad * 2) / z + 'px', height: (r.height + pad * 2) / z + 'px' });
+    const rTop = r.top - pad, rBot = Math.min(r.bottom + pad, window.innerHeight - 3); // (kept inside the screen: the label sits near its bottom edge)
+    Object.assign(ring.style, { left: (r.left - pad) / z + 'px', top: rTop / z + 'px', width: (r.width + pad * 2) / z + 'px', height: (rBot - rTop) / z + 'px' });
     const vh = window.innerHeight / z, below = (r.top + r.height / 2) / z < vh / 2;
     card.classList.toggle('below', below); card.classList.toggle('above', !below);
     card.style.top = below ? (r.bottom + pad) / z + 14 + 'px' : 'auto';
@@ -2922,6 +2943,8 @@
   }
   function detailHtml() {
     const d = S.detail;
+    if (S.current && S.detailErr && S.tab === 'customers') return `<div class="cust-err" role="alert" id="custErr">${li('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.500v.500"/>', 28)}<b>${t('cust_load_fail')}</b>
+      <div class="ce-btns"><button type="button" class="primary" id="custRetry">${t('cust_load_retry')}</button><button type="button" class="outline" id="custToKhata">${t('back_to_khata')}</button></div></div>`;
     if (!d || !S.current) {
       if (S.tab === 'customers') return `<div class="empty"><span class="ico">${ICON_USER}</span>${t('select_customer')}</div>`;
       return counterIdleHtml();
@@ -3108,6 +3131,7 @@
 
   // ---------- customers tab ----------
   function buildCustomers() {
+    if (PHONE) { $('#v-customers').innerHTML = '<div class="split cust-only"><aside class="panel detail" id="detail-customers"></aside></div>'; return; } // (b065: the one customer list is খাতা)
     $('#v-customers').innerHTML = `<div class="split">
       <section class="panel list-col">
         <div class="tools ctools">
@@ -3313,6 +3337,7 @@
       } finally { if (btn) btn.disabled = false; }
     });
     dlg.showModal();
+    { const ae = document.activeElement; if (ae && ae.matches && ae.matches('.sh-x, [data-close]') && f.contains(ae)) ae.blur(); } // (b065: the × is not focused on open)
     if (sheet) sheetOpenAnim(sheet === 'morph' ? 'morph' : 'up');
     if (PHONE) backGuard();
     $$('[data-close]', f).forEach((b) => (b.onclick = () => closeDialog()));
@@ -3975,8 +4000,23 @@
         $$('[data-smode]', f).forEach((b) => (b.onclick = () => setSellMode(b.dataset.smode)));
         setSellMode(prefill && prefill.length ? 'items' : mode0 || (noProducts ? 'amt' : 'items'));
         // the body's bottom padding = the footer's real height (hint, buttons, পরে করব), so nothing hides under it
-        { const dk = f.querySelector('.sell-dock'); const setDH = () => { if (dk && dk.offsetHeight) f.style.setProperty('--dock-h', dk.offsetHeight + 'px'); };
-          setDH(); if (window.ResizeObserver && dk) new ResizeObserver(setDH).observe(dk); }
+        // b065: measured as the real overlap (scroll area's bottom − footer's top), so a phone's safe area or WebView
+        // sizing can't hide the last row; again whenever the footer, the hint or the screen changes size
+        { const dk = f.querySelector('.sell-dock'), sb = f.querySelector('.sell-body');
+          const setDH = () => {
+            if (!f.isConnected) { window.removeEventListener('resize', setDH); return; }
+            if (!dk || !dk.offsetHeight) return;
+            f.style.setProperty('--dock-h', dk.offsetHeight + 'px');
+            if (sb && sb.getClientRects().length) {
+              const over = Math.ceil(sb.getBoundingClientRect().bottom - dk.getBoundingClientRect().top);
+              const pad = Math.max(dk.offsetHeight, over) + 16;
+              sb.style.setProperty('padding-bottom', pad + 'px', 'important'); sb.style.setProperty('scroll-padding-bottom', pad + 'px');
+            }
+          };
+          f._setDH = setDH;
+          setDH(); requestAnimationFrame(setDH);
+          if (window.ResizeObserver && dk) { const ro = new ResizeObserver(setDH); ro.observe(dk); if (sb) ro.observe(sb); }
+          window.addEventListener('resize', setDH); }
         let dockReady = false; // (the calculator reports its first ৳০ before the dock is wired)
         const AP = wireAmountPane(f, () => cur, () => { if (dockReady) updateDock(); });
         const isAmt = () => f.classList.contains('amt-mode');
@@ -3995,6 +4035,7 @@
         // ---- the dock: মোট, then ক্যাশ / বাকি (one tap each), the same in টাকা and পণ্য ----
         const billTotal = () => { const gross = cart.reduce((s0, l) => s0 + lineTotal(l), 0); const disc = Math.min(gross, M.toPaisa(f.discount.value) || 0); return roundNet(Math.max(0, gross - disc)); };
         function updateDock() {
+          if (f._setDH) requestAnimationFrame(f._setDH); // (the hint shows or hides: the padding follows)
           const tot = isAmt() ? AP.total() : billTotal();
           $('#sTotal').textContent = fmt(tot);
           const c1 = $('#sellCash'), b1 = $('#sellBaki');
@@ -5908,8 +5949,9 @@
       { label: t(S.khata.today ? 'kh_today_off' : 'kh_today_menu'), icon: '<circle cx="12" cy="8" r="3.500"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/>', run: () => { S.khata.today = !S.khata.today; renderKhata(); } },
       { label: t('kh_min_menu'), icon: '<path d="M4 6h16M7 12h10M10 18h4"/>', run: minDue },
       ...(can('sms.send') ? [{ label: t('sms_all_menu'), icon: '<path d="M4 5h16v11H8l-4 3.500z"/>', run: smsAll }] : []),
-      { label: t('csv_menu'), icon: '<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/>', run: csv },
+      { label: t('kh_csv_menu'), icon: '<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/>', run: csv },
     ]);
+    if (S.khRestore != null) { const y = S.khRestore; S.khRestore = null; el.scrollTop = y; requestAnimationFrame(() => { el.scrollTop = y; }); }
   }
   /** A nameless baki: amount, when, what was bought — আদায় নিন · + নাম দিন · মুখের ছবি যোগ */
   function quickSheet(c) {
@@ -6093,6 +6135,7 @@
     customers: sIcon('<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.5-3 2.7-4.6 5.5-4.6S14 16 14.5 19"/><path d="M16 5.2a3.2 3.2 0 0 1 0 6.1M15.5 14.6c2.3.3 3.8 1.8 4.2 4.4"/>'),
     account: sIcon('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.6-3.6 3.3-5.6 7-5.6s6.4 2 7 5.6"/>'),
     about: sIcon('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6v.1"/>'),
+    help: sIcon('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 1c0 1.8-2.5 2.2-2.5 3.6"/><path d="M12 17.2v.1"/>'), // (b065: a question mark, not the ⓘ of অ্যাপের তথ্য)
     see: sIcon('<path d="M2 12s3.600-6.500 10-6.500S22 12 22 12s-3.600 6.500-10 6.500S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
     look: sIcon('<path d="M4 5h9"/><path d="M8.5 3v2c0 4-2 7-4.5 8.5"/><path d="M6 9c1 2 3 3.6 5.5 4.5"/><path d="M12.5 21l4-9.5 4 9.5"/><path d="M14 17.5h5"/>'),
     shop: sIcon('<path d="M4 9.5 5.2 4h13.6L20 9.5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 12v8h13v-8"/><path d="M10 20v-4.5h4V20"/>'),
@@ -6133,9 +6176,10 @@
       + tabs.filter(([k]) => !grouped.has(k)).map(([k]) => btn(k)).join('');
     // for two weeks after this update: where the customer list went
     let movedAt = 0; try { movedAt = +localStorage.getItem('fl.custMovedAt') || 0; if (!movedAt) { movedAt = Date.now(); localStorage.setItem('fl.custMovedAt', String(movedAt)); } } catch (e) { movedAt = Date.now(); }
-    const strip = PHONE && Date.now() - movedAt < 14 * DAY ? `<button type="button" class="moved-strip" id="movedStrip">${li('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.600v.1"/>', 18)}<span>${t('cust_moved')}</span></button>` : '';
+    let movedHid = false; try { movedHid = localStorage.getItem('fl.custMovedHide') === '1'; } catch (e) { /* */ }
+    const strip = PHONE && !movedHid && Date.now() - movedAt < 14 * DAY ? `<div class="moved-strip" id="movedStrip" role="note">${li('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.600v.1"/>', 16)}<span>${t('cust_moved')}</span><button type="button" class="ms-x" id="movedX" aria-label="${t('notice_dismiss')}">${li('<path d="M6 6l12 12M18 6 6 18"/>', 14)}</button></div>` : '';
     $('#v-settings').innerHTML = `<div class="settings ${S.settingsOpen ? 'open' : ''}"><nav class="panel snav">${navHtml}${strip}</nav><section class="panel sbody" id="sbody"></section></div>`;
-    const ms = $('#movedStrip'); if (ms) ms.onclick = () => setTab('khata');
+    const mx = $('#movedX'); if (mx) mx.onclick = (e) => { e.stopPropagation(); try { localStorage.setItem('fl.custMovedHide', '1'); } catch (er) { /* */ } const ms = $('#movedStrip'); if (ms) ms.remove(); };
     $$('[data-st]').forEach((b) => (b.onclick = () => { if (attnRows().includes(b.dataset.st)) { attnOpened(b.dataset.st); renderBanners(); } if (b.dataset.st === 'customers') { S.custOpen = false; setTab(PHONE ? 'khata' : 'customers'); return; } if (b.dataset.st === 'help') { openHelp(); return; } if (b.dataset.st === 'history') { openHistory({ range: 'today' }); return; } S.settingsTab = b.dataset.st; S.settingsOpen = true; renderSettings(); backGuard(); }));
     const body = $('#sbody');
     // phones: an open sub-page names itself in the header, with a back arrow to the More list

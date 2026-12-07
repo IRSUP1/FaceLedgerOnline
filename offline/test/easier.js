@@ -124,10 +124,10 @@ async function main() {
   await p.click('.kh-sort [data-ksort="all"]'); await p.waitForTimeout(200);
   const all = await p.evaluate(() => [...document.querySelectorAll('#khList .kh-row')].map((r) => r.querySelector('.kh-m b').textContent + ':' + r.querySelector('.kh-r').textContent.trim()));
   must(all.length === 3 && all.some((x) => /সুমন মিয়া:বাকি নেই/.test(x)), 'সবাই: everyone, "বাকি নেই" in green: ' + all.join(', '));
-  await p.click('#hdrMenuBtn'); await p.waitForTimeout(200);
+  await p.click('#hdrMenuBtn'); await p.waitForSelector('#hmWrap .hm-row'); // (b065: the অপশন sheet)
   const km = await p.evaluate(() => [...document.querySelectorAll('#hdrMenuList button')].map((x) => x.textContent.trim()));
-  must(km.join(' | ') === 'আজ এসেছেন | কমপক্ষে বাকি | যাদের বাকি সবাইকে মেসেজ | ফাইল (CSV) ডাউনলোড', '⋮: ' + km.join(' | '));
-  await p.evaluate(() => document.querySelector('#hdrMenu').classList.remove('open'));
+  await p.click('#hmClose');
+  must(km.join(' | ') === 'আজ এসেছেন | কমপক্ষে বাকি | যাদের বাকি সবাইকে মেসেজ | বাকির তালিকা ডাউনলোড', '⋮: ' + km.join(' | '));
   await p.click('.kh-sort [data-ksort="due"]');
   await p.screenshot({ path: path.join(OUT, 'ez-khata.png'), fullPage: false });
   await p.click('.kq-row >> nth=0'); await p.waitForSelector('#dlg[open] .qs-acts');
@@ -139,8 +139,8 @@ async function main() {
   step('আরও › কাস্টমার opens খাতা; one floating button');
   await toTab('settings');
   must(!(await p.$('[data-st="customers"]')), 'b064: no কাস্টমার row in আরও (খাতা is the one list)');
-  if (await p.$('#movedStrip')) { await p.click('#movedStrip'); await p.waitForTimeout(600); } else await toTab('khata');
-  must(await p.evaluate(() => !document.querySelector('#v-khata').classList.contains('hidden')), 'the "list is in খাতা" strip opens খাতা');
+  await toTab('khata'); // (b065: the note in আরও is information only, not a button)
+  must(await p.evaluate(() => !document.querySelector('#v-khata').classList.contains('hidden')), 'খাতা holds the customer list');
   for (const tb of ['counter', 'khata', 'reports', 'settings']) {
     await toTab(tb);
     const fabs = await p.evaluate(() => [...document.querySelectorAll('button')].filter((b) => { if (!b.getClientRects().length) return false; let e = b; while (e && e !== document.body) { if (getComputedStyle(e).position === 'fixed' && !e.matches('#nav, header, .topbar, #toasts')) return !b.closest('#nav, header, .topbar, #toasts'); e = e.parentElement; } return false; }).map((b) => b.id || b.className));

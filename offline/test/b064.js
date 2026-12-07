@@ -67,11 +67,11 @@ async function main() {
     const atCenter = document.elementFromPoint(cx, cy);
     const ringCs = getComputedStyle(document.querySelector('#tourRing'));
     return { sel, h: document.querySelector('#tourH').textContent, b: document.querySelector('#tourB').textContent, around: T.left <= tg.left + 1 && T.right >= tg.right - 1 && T.top <= tg.top + 1 && T.bottom >= tg.bottom - 1,
-      covered: overlap, clear: ringCs.backgroundColor === 'rgba(0, 0, 0, 0)' && atCenter && atCenter.id === 'tourRing', amber: /245, 165, 36/.test(ringCs.boxShadow), cardAbove: C.bottom <= tg.top + 1 };
+      covered: overlap, clear: ringCs.backgroundColor === 'rgba(0, 0, 0, 0)' && atCenter && atCenter.id === 'tourRing', amber: /245, 165, 36/.test(ringCs.boxShadow), cardAbove: C.bottom <= tg.top + 1, bg: ringCs.backgroundColor, at: atCenter && (atCenter.id || atCenter.className) };
   });
   let TC = await tourCheck();
   must(TC.sel === '#nav .sellfab .ni' && TC.h === 'বিক্রি লিখতে এই ৳ বোতাম চাপুন' && TC.b === 'শুধু টাকার অঙ্ক লিখে ক্যাশ বা বাকি চাপলেই হবে।', `১/৩: "${TC.h}" / "${TC.b}"`);
-  must(TC.around && TC.clear && TC.amber && !TC.covered && TC.cardAbove, 'an amber ring around ৳, the button not dimmed (a clear cut-out), the bubble above the bar, not over ৳');
+  must(TC.around && TC.clear && TC.amber && !TC.covered && TC.cardAbove, 'an amber ring around ৳, the button not dimmed (a clear cut-out), the bubble above the bar, not over ৳ ' + JSON.stringify(TC));
   await p.screenshot({ path: path.join(OUT, 'b64-tour1.png') });
   for (const k of [2, 3]) { await p.click('#tourNext'); await p.waitForTimeout(400); TC = await tourCheck(); if (!TC.around || TC.covered || !TC.clear) throw new Error(`FAILED: tour step ${k}: ${JSON.stringify(TC)}`); }
   ok('২/৩ on বাকি আদায়, ৩/৩ on the খাতা tab: ringed, clear, not covered');
