@@ -272,6 +272,21 @@
     {
       "en": "Sale by amount (no items)",
       "bn": "টাকায় বিক্রি"
+    },
+    {
+      "en": "Dues by age (how long baki has been owed)",
+      "bn": "কত দিনের বাকি",
+      "avoid": [
+        "বাকির বয়স"
+      ]
+    },
+    {
+      "en": "Home: total owed, people + nameless entries",
+      "bn": "মোট পাওনা ৳X · N জন + Mটি"
+    },
+    {
+      "en": "Face saved (green camera mark)",
+      "bn": "মুখ চেনা আছে"
     }
   ]
 }

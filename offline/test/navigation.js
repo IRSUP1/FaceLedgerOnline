@@ -67,24 +67,24 @@ async function main() {
   const tourAt = () => p.evaluate(() => {
     const ring = document.querySelector('#tourRing').getBoundingClientRect(), card = document.querySelector('#tourCard').getBoundingClientRect();
     const sh = getComputedStyle(document.querySelector('#tourRing')).boxShadow;
-    return { step: document.querySelector('#tourStep').textContent, h: document.querySelector('#tourH').textContent, b: document.querySelector('#tourB').textContent, s: document.querySelector('#tourS').textContent,
+    return { step: document.querySelector('#tourStep').textContent, h: document.querySelector('#tourH').textContent, b: document.querySelector('#tourB').textContent, 
       next: document.querySelector('#tourNext').textContent, skip: document.querySelector('#tourSkip').textContent, dots: document.querySelectorAll('#tourDots i').length, on: [...document.querySelectorAll('#tourDots i')].findIndex((i) => i.classList.contains('on')),
       ring: [ring.left, ring.top, ring.width, ring.height].map(Math.round), cardIn: card.top >= 0 && card.bottom <= innerHeight && card.left >= 0 && card.right <= innerWidth, dim: /9999px/.test(sh) };
   });
   const near = (a, sel) => p.evaluate(([r, s]) => { const t = document.querySelector(s).getBoundingClientRect(); return Math.abs(t.left - r[0]) < 16 && Math.abs(t.top - r[1]) < 16; }, [a, sel]);
   let T = await tourAt();
-  must(T.step === 'ধাপ ১/৩' && T.h === 'বিক্রি লিখুন' && T.b === 'এখানে চাপ দিয়ে বিক্রি লিখুন' && T.s === 'শুধু টাকার অঙ্ক লিখে ক্যাশ বা বাকি চাপুন। ব্যস!', `${T.step} "${T.h}": ${T.b} / ${T.s}`);
+  must(T.step === 'ধাপ ১/৩' && T.h === 'এখানে চাপ দিয়ে বিক্রি লিখুন' && T.b === 'শুধু টাকার অঙ্ক লিখে ক্যাশ বা বাকি চাপুন।', `${T.step} "${T.h}": ${T.b} / ${T.s}`);
   must(T.next === 'পরের ধাপ ›' && T.skip === 'বাদ দিন' && T.dots === 3 && T.on === 0 && T.dim && T.cardIn, 'পরের ধাপ › (amber) and বাদ দিন, 3 dots, the screen dimmed, the card on screen');
   must(await near(T.ring, '#homeSell'), 'the white ring is on "বিক্রি লিখুন"');
   await shot('tour-1');
   await p.click('#tourNext'); await p.waitForTimeout(400);
   T = await tourAt();
-  must(T.step === 'ধাপ ২/৩' && T.h === 'বাকি আদায়' && T.b === 'কেউ বাকি শোধ করলে এখানে চাপুন' && T.on === 1 && await near(T.ring, '#homeReceive'), `${T.step}: ${T.b} (ring on "বাকি আদায়")`);
+  must(T.step === 'ধাপ ২/৩' && T.h === 'কেউ বাকি শোধ করলে এখানে' && T.b === 'তার ছবিতে চাপ দিন, টাকার অঙ্ক লিখুন।' && T.on === 1 && await near(T.ring, '#homeReceive'), `${T.step}: ${T.b} (ring on "বাকি আদায়")`);
   await shot('tour-2');
   // tapping the lit-up button also moves on
   await p.click('#tourRing'); await p.waitForTimeout(400);
   T = await tourAt();
-  must(T.step === 'ধাপ ৩/৩' && T.b === 'কার কাছে কত পাওনা, সব এখানে' && T.on === 2 && await near(T.ring, '#nav [data-tab="khata"]'), `tapping the lit button moves on: ${T.step} ${T.b} (ring on the খাতা tab)`);
+  must(T.step === 'ধাপ ৩/৩' && T.h === 'কার কাছে কত পাওনা, সব এখানে' && T.on === 2 && await near(T.ring, '#nav [data-tab="khata"]'), `tapping the lit button moves on: ${T.step} ${T.b} (ring on the খাতা tab)`);
   await shot('tour-3');
   await p.click('#tourNext'); await p.waitForTimeout(300);
   must(await p.evaluate(() => !document.querySelector('#tour') && localStorage.getItem('fl.tourDone') === '1'), 'done: the tour closes and is remembered');
@@ -157,8 +157,8 @@ async function main() {
   const homeCount = await p.textContent('#hbOwe');
   await toTab('khata');
   const K = await p.evaluate(() => ({ hero: [...document.querySelectorAll('.kh-hero span, .kh-hero b')].map((x) => x.textContent.trim()).join(' '), n: [...document.querySelector('.kh-hero-n').children].map((x) => x.textContent.trim()).join(' ') }));
-  const wh = (s) => (s.match(/[০-৯]+ জন(?: \+ [০-৯]+টি নাম ছাড়া)?/) || [''])[0];
-  must(/^মোট পাওনা ৳[০-৯,]+ · ২ জন \+ ১টি নাম ছাড়া$/.test(homeCount.trim()), `Home: "${homeCount.trim()}"`);
+  const wh = (s) => (s.match(/[০-৯]+ জন(?: \+ [০-৯]+টি)?/) || [''])[0];
+  must(/^মোট পাওনা ৳[০-৯,]+ · ২ জন \+ ১টি$/.test(homeCount.trim()), `Home: "${homeCount.trim()}"`);
   must(wh(K.n) === wh(homeCount) && /মোট পাওনা/.test(K.hero), `Khata: "${K.hero}" — the same count`);
 
   step('Khata: top to bottom');
@@ -171,7 +171,7 @@ async function main() {
       oldBtns: !!document.querySelector('#khSmsAll, #khCsv'), menu: !document.querySelector('#hdrMenu').classList.contains('hidden') };
   });
   must(KO.order.every((v, i, a) => v > 0 && (!i || v > a[i - 1])), 'navy total · search · sort chips · named list · নাম ছাড়া বাকি group');
-  must(KO.ph === 'নাম বা ফোন খুঁজুন…' && KO.chips.join(' · ') === 'বেশি বাকি* · অনেক দিন · নাম', `"${KO.ph}", chips ${KO.chips.join(' · ')}`);
+  must(KO.ph === 'নাম বা ফোন খুঁজুন…' && KO.chips.join(' · ') === 'বেশি বাকি* · অনেক দিন · নাম · সবাই', `"${KO.ph}", chips ${KO.chips.join(' · ')}`);
   must(KO.rows.length === 2 && KO.rows[0].n === 'ক্ষিতিশ দাস' && /^কখনো আদায় হয়নি|^শেষ আদায়/.test(KO.rows[0].s) && KO.rows.every((r) => [...r.av].length <= 3), 'named list, most baki first: ' + KO.rows.map((r) => `[${r.av}] ${r.n} ${r.d} (${r.s})`).join(', '));
   must(/^নাম ছাড়া বাকি · ১টি\s*৳৮০/.test(KO.qhead) && KO.qopen, `the group: "${KO.qhead}" (open: 3 or fewer)`);
   must(!KO.oldBtns && KO.menu, 'no big SMS / CSV buttons; the header ⋮ is there');
@@ -179,14 +179,14 @@ async function main() {
   must(await p.evaluate(() => !document.querySelector('#khQuick').classList.contains('open')), 'the group folds');
   await p.click('#kqToggle'); await p.click('.kq-row'); await p.waitForSelector('#dlg[open] #qsPay');
   const qs = await p.evaluate(() => [...document.querySelectorAll('#dlg .qs-acts button')].map((b) => b.textContent.trim()));
-  must(qs.join(' | ') === 'আদায় নিন | + নাম', 'a nameless row opens a small sheet: ' + qs.join(' | '));
+  must(qs[0] === 'আদায় নিন' && qs[1] === '+ নাম দিন', 'a nameless row opens a small sheet: ' + qs.join(' | '));
   await p.evaluate(() => history.back()); await p.waitForTimeout(400);
   must(await p.evaluate(() => !document.querySelector('#dlg').open && !document.querySelector('#v-khata').classList.contains('hidden')), 'Android back closes it (still on খাতা)');
   await p.click('#hdrMenuBtn'); await p.waitForTimeout(200);
   const km = await p.evaluate(() => { const b = document.querySelector('#hdrMenuBtn').getBoundingClientRect(), h = document.querySelector('#helpBtn').getBoundingClientRect(); return { items: [...document.querySelectorAll('#hdrMenuList button')].map((x) => x.textContent.trim()), left: b.right <= h.left + 1, top: b.top < 60 }; });
-  must(km.items.join(' | ') === 'কমপক্ষে বাকি | যাদের বাকি সবাইকে মেসেজ | ফাইল (CSV) ডাউনলোড' && km.left && km.top, '⋮ (top right, left of ?): ' + km.items.join(' | '));
+  must(km.items.join(' | ') === 'আজ এসেছেন | কমপক্ষে বাকি | যাদের বাকি সবাইকে মেসেজ | ফাইল (CSV) ডাউনলোড' && km.left && km.top, '⋮ (top right, left of ?): ' + km.items.join(' | '));
   await shot('khata-menu');
-  await p.click('#hdrMenuList button:nth-child(2)'); await p.waitForSelector('#dlg[open]');
+  await p.click('#hdrMenuList button:nth-child(3)'); await p.waitForSelector('#dlg[open]');
   const sm = await p.textContent('#dlg');
   must(/২ জন · মোট [০-৯]+টি SMS/.test(sm) && /খরচ/.test(sm), 'message everyone: first a confirm with the count and the cost');
   await p.evaluate(() => document.querySelector('#dlg').close());

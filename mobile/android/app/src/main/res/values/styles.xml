@@ -16,7 +16,12 @@
     </style>
 
 
+    <!-- Starting the app. Android 12+: the system splash (navy, the logo's foreground in the middle).
+         Older Android: the same picture as the window background. -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@drawable/splash</item>
+        <item name="windowSplashScreenBackground">@color/fl_splash_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+        <item name="android:windowBackground">@drawable/fl_splash</item>
     </style>
 </resources>

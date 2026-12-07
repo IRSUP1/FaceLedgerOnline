@@ -823,7 +823,7 @@
     kh_min_on: "Showing baki of {amt} or more.",
     kh_min_off: "Show all",
     no_name_yet: "No name",
-    kh_last_paid: "Last paid {ago}",
+    kh_last_paid: "Paid {ago}",
     n_days_ago: "{n} days ago",
     kh_min_title: "Minimum baki",
     kh_min_ph: "e.g. 500",
@@ -846,13 +846,13 @@
     part_paid: "Part paid",
     menu: "Menu",
     tour_step: "Step {i}/{n}",
-    tour1_h: "Write a sale",
-    tour1_b: "Tap here to write a sale",
+    tour1_h: "Tap here to write a sale",
+    tour1_b: "Just type the amount and tap Cash or Baki.",
     tour1_s: "Just type the amount and tap Cash or Baki. That’s it!",
-    tour2_h: "Baki paid back",
-    tour2_b: "When someone pays back their baki, tap here",
-    tour3_h: "Khata",
-    tour3_b: "Who owes how much — all here",
+    tour2_h: "When someone pays back baki, tap here",
+    tour2_b: "Tap their picture, type the amount.",
+    tour3_h: "Who owes how much — all here",
+    tour3_b: "Nameless baki is here too.",
     tour_next: "Next ›",
     tour_done: "Start",
     tour_skip: "Skip",
@@ -879,6 +879,16 @@
     who_seen_often: "Just seen by the camera · come most",
     who_link_sub: "Tap their picture to move this baki to their khata",
     by_taka2: "৳ by taka",
+    sort_all: "Everyone",
+    kh_today_menu: "Came today",
+    kh_today_off: "Show everyone (not only today)",
+    kh_today_on: "Only those who came today",
+    kh_new_sub: "Name, phone, a face photo if you like",
+    kh_legend: "Green camera mark = face known, the camera will recognise them",
+    kh_was_here: "Came {day}",
+    face_known: "Face saved",
+    qs_add_name: "+ Give a name",
+    qs_add_face: "Add a face photo",
     // b055 (en) end
   };
 
@@ -1042,7 +1052,7 @@
     cash_book: 'ক্যাশ হিসাব (এই সময়ে)', rep_cash_in: 'মোট ক্যাশ আয়', rep_cash_net: 'হাতে ক্যাশ', rep_from_sales: 'বিক্রি থেকে ক্যাশ', rep_from_dues: "বাকি আদায়", rep_refunds: 'রিফান্ড', rep_expenses: 'খরচ', rep_discounts: 'দেওয়া ছাড়', rep_returns: 'ফেরত',
     high_due_alert: "বড় বাকি — আরও বাকি দেওয়ার আগে সতর্ক হোন", high_due_setting: 'কাস্টমারের বাকি এত হলে সতর্ক করুন', high_due_off: 'বন্ধ',
     credit_limit: 'বাকির সীমা (০ = সীমা নেই)', credit_warn: 'এই বিক্রিতে বাকি {due} হবে, যা {limit} সীমার বেশি।', tags_label: 'ট্যাগ', tags_ph: "যেমন: ভালো কাস্টমার, পুরোনো বাকি", tag_vip: 'ভিআইপি', tag_bad: 'মন্দ বাকি',
-    due_aging: 'বাকির বয়স', aging_0: '০–৩০ দিন', aging_30: '৩১–৬০ দিন', aging_60: '৬১–৯০ দিন', aging_90: '৯০+ দিন', last_paid: "শেষ আদায় {ago}", never_paid: "কখনো আদায় হয়নি",
+    due_aging: "কত দিনের বাকি", aging_0: '০–৩০ দিন', aging_30: '৩১–৬০ দিন', aging_60: '৬১–৯০ দিন', aging_90: '৯০+ দিন', last_paid: "শেষ আদায় {ago}", never_paid: "কখনো আদায় হয়নি",
     scan_or_search: 'বারকোড স্ক্যান বা খুঁজুন', pick_product: 'পণ্য', round_off: 'রাউন্ড অফ', no_products_yet: 'এখনো কোনো পণ্য নেই', no_match_scan: 'এই কোডে কোনো পণ্য পাওয়া যায়নি',
     set_products: 'পণ্য', add_product: 'পণ্য যোগ করুন', edit_product: 'পণ্য বদলান', products_hint: 'লাভ হিসাব রাখতে কেনা দাম দিন, আর কাউন্টারে স্ক্যানের জন্য বারকোড যোগ করুন।', uncategorised: 'ধরন ছাড়া',
     product: 'পণ্য', cost: 'কেনা দাম', price: 'বিক্রির দাম', margin: 'মার্জিন', archived: 'বন্ধ রাখা', edit: 'বদলান', delete: 'মুছুন', deleted: 'মোছা হয়েছে', product_name: 'পণ্যের নাম', unit: 'মাপ', category: 'ধরন', barcode: 'বারকোড', barcode_hint: 'স্ক্যান বা টাইপ', active_in_quicksell: 'দ্রুত-বিক্রিতে দেখান', delete_product_confirm: '\'{name}\' মুছবেন? আগের বিক্রির রেকর্ড থেকে যাবে।', name_required: 'নাম দিতে হবে',
@@ -1139,7 +1149,7 @@
     receive_baki: "বাকি আদায়", todays_entries: "আজকের হিসাব", see_all: 'সব দেখুন', no_entries_today: 'আজ এখনো কোনো বিক্রি নেই।',
     receive: "আদায় নিন", paid_word: "আদায়", payment_received: "বাকি আদায়",
     total_baki: "মোট পাওনা", n_customers_owe: '{n} জন বাকি', highest_due: 'বেশি বাকি আগে', sort_name: 'নাম', sort_recent: 'সাম্প্রতিক',
-    sms_everyone: 'যারা বাকি সবাইকে SMS', dues_by_age: 'বাকির বয়স', khata_none: "এখন কারও বাকি নেই।",
+    sms_everyone: 'যারা বাকি সবাইকে SMS', dues_by_age: "কত দিনের বাকি", khata_none: "এখন কারও বাকি নেই।",
     share: 'শেয়ার', total_due_now: "মোট পাওনা", due_received: "বাকি আদায়", sold_on_credit: "বাকি দিলাম",
     customers_recognised: 'চেনা কাস্টমার', sales_per_day: 'দিনে বিক্রি', sales_by_hour: 'ঘণ্টায় বিক্রি', sales_per_week: 'সপ্তাহে বিক্রি', cash_word: 'ক্যাশ', more_details: 'আরও বিস্তারিত',
     rep_khata_note: "কার কত বাকি, কে দেরিতে দেন, কত পুরোনো বাকি → খাতা", customer_visits: 'কাস্টমারের ভিজিট', copied: 'কপি হয়েছে',
@@ -1698,7 +1708,7 @@
     kh_min_on: "{amt} বা তার বেশি বাকি দেখাচ্ছে।",
     kh_min_off: "সব দেখান",
     no_name_yet: "নাম নেই",
-    kh_last_paid: "শেষ আদায় {ago}",
+    kh_last_paid: "আদায় {ago}",
     n_days_ago: "{n} দিন আগে",
     kh_min_title: "কমপক্ষে বাকি",
     kh_min_ph: "যেমন ৫০০",
@@ -1721,13 +1731,13 @@
     part_paid: "কিছু দিলেন",
     menu: "মেনু",
     tour_step: "ধাপ {i}/{n}",
-    tour1_h: "বিক্রি লিখুন",
-    tour1_b: "এখানে চাপ দিয়ে বিক্রি লিখুন",
+    tour1_h: "এখানে চাপ দিয়ে বিক্রি লিখুন",
+    tour1_b: "শুধু টাকার অঙ্ক লিখে ক্যাশ বা বাকি চাপুন।",
     tour1_s: "শুধু টাকার অঙ্ক লিখে ক্যাশ বা বাকি চাপুন। ব্যস!",
-    tour2_h: "বাকি আদায়",
-    tour2_b: "কেউ বাকি শোধ করলে এখানে চাপুন",
-    tour3_h: "খাতা",
-    tour3_b: "কার কাছে কত পাওনা, সব এখানে",
+    tour2_h: "কেউ বাকি শোধ করলে এখানে",
+    tour2_b: "তার ছবিতে চাপ দিন, টাকার অঙ্ক লিখুন।",
+    tour3_h: "কার কাছে কত পাওনা, সব এখানে",
+    tour3_b: "নাম ছাড়া বাকিও এখানে থাকে।",
     tour_next: "পরের ধাপ ›",
     tour_done: "শুরু করুন",
     tour_skip: "বাদ দিন",
@@ -1754,6 +1764,16 @@
     who_seen_often: "এইমাত্র ক্যামেরায় চেনা · যারা বেশি আসেন",
     who_link_sub: "ছবিতে চাপ দিলে এই বাকি তার খাতায় যাবে",
     by_taka2: "৳ টাকায়",
+    sort_all: "সবাই",
+    kh_today_menu: "আজ এসেছেন",
+    kh_today_off: "সবাইকে দেখান (শুধু আজ নয়)",
+    kh_today_on: "শুধু যারা আজ এসেছেন",
+    kh_new_sub: "নাম, ফোন, চাইলে মুখের ছবি",
+    kh_legend: "সবুজ ক্যামেরা চিহ্ন = মুখ চেনা আছে, ক্যামেরা দেখলেই চিনবে",
+    kh_was_here: "এসেছিলেন {day}",
+    face_known: "মুখ চেনা আছে",
+    qs_add_name: "+ নাম দিন",
+    qs_add_face: "মুখের ছবি যোগ",
     // b055 (bn) end
   };
 
@@ -1875,8 +1895,11 @@
   function setLang(l) { lang = dict[l] ? l : 'en'; document.documentElement.lang = lang; }
   const getLang = () => lang;
   const locale = () => (lang === 'bn' ? 'bn-BD' : 'en-GB');
+  /** A usable time: a finite, positive number of ms (anything else is shown as nothing — never "NaN"). */
+  const okTs = (ts) => { if (ts == null || ts === '') return false; const n = typeof ts === 'number' ? ts : ts instanceof Date ? ts.getTime() : Number(ts); return Number.isFinite(n) && n > 0 && Number.isFinite(new Date(n).getTime()); };
   function ago(ts) {
-    if (!ts) return t('never');
+    if (ts == null || ts === 0 || ts === '') return t('never');
+    if (!okTs(ts)) return '';
     const m = Math.round((Date.now() - ts) / 60000);
     const rtf = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' });
     if (m < 1) return rtf.format(0, 'minute');
@@ -1891,12 +1914,14 @@
   const bnD = (x) => FLMoney.asciiToBnDigits(String(x));
   // Bangla clock time the way people say it: ভোর 4–6, সকাল 6–12, দুপুর 12–3, বিকাল 3–5:30, সন্ধ্যা 5:30–7, রাত 7–4
   function bnTime(ts) {
+    if (!okTs(ts)) return '';
     const d = new Date(ts), h = d.getHours(), m = d.getMinutes(), mm = h * 60 + m;
     const word = mm < 240 ? 'রাত' : mm < 360 ? 'ভোর' : mm < 720 ? 'সকাল' : mm < 900 ? 'দুপুর' : mm < 1050 ? 'বিকাল' : mm < 1140 ? 'সন্ধ্যা' : 'রাত';
     return word + ' ' + bnD((h % 12 || 12) + ':' + String(m).padStart(2, '0'));
   }
   // English clock time: 12-hour with AM/PM ("4:33 PM")
   function enTime(ts) {
+    if (!okTs(ts)) return '';
     const d = new Date(ts), h = d.getHours();
     return (h % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0') + ' ' + (h < 12 ? 'AM' : 'PM');
   }
@@ -1917,6 +1942,7 @@
     return out;
   }
   function fmtDate(ts, o) {
+    if (!okTs(ts)) return '';
     const withTime = !o || o.hour !== undefined;
     const { hour, minute, ...dateOnly } = o || { day: 'numeric', month: 'short', year: 'numeric' };
     const date = lang === 'bn' ? bnDate(ts, dateOnly) : new Intl.DateTimeFormat(locale(), dateOnly).format(ts);
@@ -1924,13 +1950,14 @@
   }
   /** "আজ" / "গতকাল" / "পরশু" (Today / Yesterday / Day before yesterday), else '' */
   function relDay(ts) {
+    if (!okTs(ts)) return '';
     const d0 = new Date(); d0.setHours(0, 0, 0, 0);
     const d = new Date(ts); d.setHours(0, 0, 0, 0);
     const n = Math.round((d0 - d) / 86400000);
     return n === 0 ? t('today') : n === 1 ? t('yesterday') : n === 2 ? t('day_before_yesterday') : '';
   }
   /** Receipts and pictures: "৬ ডিসেম্বর ২০২৬ · সকাল ৯:৪২" */
-  const fmtStamp = (ts) => fmtDate(ts, { day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + fmtTime(ts);
+  const fmtStamp = (ts) => !okTs(ts) ? '' : fmtDate(ts, { day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + fmtTime(ts);
   const fmtTime = (ts) => (lang === 'bn' ? bnTime(ts) : enTime(ts));
   // numbers: lakh grouping in both languages (as in Bangladesh), Bangla digits in Bangla
   const fmtNum = (n) => new Intl.NumberFormat(lang === 'bn' ? 'bn-BD' : 'en-IN', { maximumFractionDigits: 3 }).format(n);
@@ -1944,5 +1971,5 @@
     const W = lang === 'bn' ? { cr: 'কোটি', lk: 'লাখ', th: 'হাজার' } : { cr: 'crore', lk: 'lakh', th: 'thousand' };
     return [cr ? digits(cr) + ' ' + W.cr : '', lk ? digits(lk) + ' ' + W.lk : '', th ? digits(th) + ' ' + W.th : ''].filter(Boolean).join(' ');
   }
-  root.I18N = { t, tErr, errBn, errBnPat, setLang, getLang, ago, fmtDate, fmtTime, fmtStamp, relDay, fmtNum, count, bigWords, digits, locale, missing, dict };
+  root.I18N = { t, tErr, errBn, errBnPat, setLang, getLang, ago, fmtDate, fmtTime, fmtStamp, relDay, okTs, fmtNum, count, bigWords, digits, locale, missing, dict };
 })(window);

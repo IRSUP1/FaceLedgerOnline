@@ -3531,3 +3531,68 @@ html[data-theme="dark"] .pph.lt{color:#F4F7FB!important}
 .sell2 .ci-mid{min-width:0;flex:1}
 /* camera on: the viewfinder stays in view while the bill scrolls under it */
 form.cam-on .sell2 .sell-stick{position:sticky!important;top:-12px;z-index:4;background:var(--panel);padding-top:12px!important;margin-top:-12px!important;box-shadow:0 8px 10px -8px rgba(0,0,0,.18)}
+
+/* ===== b062 ===== */
+/* খাতা: the one customer list */
+.avw{position:relative;flex:none;display:inline-flex}
+.face-ok{position:absolute;right:-3px;bottom:-3px;width:20px;height:20px;border-radius:50%;background:#1F9D57;color:#fff;display:flex;align-items:center;justify-content:center;border:2px solid var(--panel)}
+html[data-theme="dark"] .face-ok{background:#2FBF6E;color:#0A1019}
+.kh-row{cursor:pointer}
+.kh-m b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kh-clear{font-size:14.5px;color:var(--ok);white-space:nowrap}
+.kh-call{flex:none;width:40px;height:40px;min-height:40px;padding:0;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--ok);display:flex;align-items:center;justify-content:center}
+.kh-sort{scrollbar-width:none}.kh-sort::-webkit-scrollbar{display:none}
+.kh-new{display:flex;align-items:center;gap:12px;width:100%;text-align:left;min-height:64px;padding:10px 14px;border:2px dashed var(--line);border-radius:12px;background:transparent;color:var(--ink)}
+.kh-new .kn-ic{width:40px;height:40px;border-radius:50%;background:var(--navy-tint);color:var(--navy-text);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;flex:none}
+.kh-new .kn-t{display:flex;flex-direction:column}.kh-new small{color:var(--muted)}
+.kh-legend{display:flex;align-items:center;gap:8px;margin:0;padding:0 4px;font-size:12.5px;color:var(--muted)}
+.kh-legend svg{flex:none;color:#fff;background:#1F9D57;border-radius:50%;padding:3px;width:20px;height:20px}
+/* নাম ছাড়া বাকি: dashed amber, always identifiable */
+.kh-quick{border:2px dashed var(--amber)!important}
+.kq-row .av.anon.q,.qs-top .av.anon.q,.who-card.qk .who-av.anon{border:2px dashed var(--amber)!important;color:#B26A00!important;background:transparent!important}
+html[data-theme="dark"] :is(.kq-row .av.anon.q,.qs-top .av.anon.q,.who-card.qk .who-av.anon){color:#F5A524!important}
+.kq-row .kq-amt,.qs-top .kq-amt,.who-due.qk{color:#B26A00}
+html[data-theme="dark"] :is(.kq-row .kq-amt,.qs-top .kq-amt,.who-due.qk){color:#F5A524}
+.qs-items{list-style:none;margin:0 0 12px;padding:0;border-top:1px solid var(--line)}
+.qs-items li{display:flex;justify-content:space-between;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line);font-size:15px}
+.qs-acts .outline{display:flex;align-items:center;justify-content:center;gap:8px}
+/* the receive picker */
+.who-card.qk{border:2px dashed var(--amber);min-height:0;height:auto}
+.who-card.qk .who-av{width:56px;height:56px}
+.who-when{font-size:12.5px;color:var(--muted);line-height:1.35;text-align:center;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.who-h.qk{margin-top:14px}
+.who-card{height:auto!important;overflow:visible}
+/* Home: "মোট পাওনা ৳X · N জন + Mটি" on one line */
+#hbOwe{display:block;white-space:nowrap;overflow:hidden;text-overflow:clip}
+/* the receive picker fills the sheet, so every card shows whole (the grid scrolls inside) */
+dialog#dlg.sheet:not(.morph):has(.who-host){height:calc(92 * var(--vh));max-height:calc(92 * var(--vh))}
+dialog#dlg.sheet:not(.morph) form:has(.who-host){height:100%;overflow:hidden;padding:0}
+dialog#dlg.sheet .who-host{min-height:0!important;height:100%}
+dialog#dlg.sheet form:has(.who-host){position:relative}
+/* the four sort chips fit on one row at বড় too */
+.kh-sort{gap:6px!important}
+.kh-sort .kchip{padding:0 12px!important;font-size:14px!important}
+html[data-theme="dark"] .who-card.qk{border-color:#F5A524!important}
+/* the one-line subtitle never widens the big buttons (it shrinks its font instead) */
+.home-big{min-width:0;max-width:100%}
+.home-big .hb-t{min-width:0;flex:1 1 auto;overflow:hidden}
+#hbOwe{max-width:100%}
+/* the logo */
+.brand-lockup{display:block;height:auto;max-width:100%}
+.brand-lockup.ob-lockup{height:44px;width:auto}
+.brand-big .brand-lockup.big-lockup{height:64px;width:auto;margin:0 auto 6px}
+.brand-big{display:flex;flex-direction:column;align-items:center;gap:4px}
+.about-lockup{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;margin:0 0 14px;display:flex;justify-content:center}
+.about-lockup .brand-lockup{height:84px;width:auto}
+html[data-theme="dark"] .about-lockup{background:#121A24}
+.brand-ic{display:inline-flex;flex:none}
+.brand-ic svg{width:100%;height:100%}
+.crumbs #crumbLogo{display:inline-flex;margin-right:8px;vertical-align:middle}
+.crumbs #crumbLogo.hidden{display:none}
+.brand-lockup.ob-lockup{height:52px;border-radius:10px}
+.brand-big .brand-lockup.big-lockup{border-radius:12px}
+.about-lockup .brand-lockup{border-radius:12px}
+/* the small logo on the navy header: a light edge so its navy square shows */
+.crumbs #crumbLogo .brand-ic{border-radius:7px;box-shadow:0 0 0 1.5px rgba(255,255,255,.7)}
+/* night: the line under "নতুন দোকান খুলুন" stays readable on amber */
+html[data-theme="dark"] #root .ob-choice.primary small,html[data-theme="dark"] #root .ob-choice.primary b{color:#1E1E1E!important}

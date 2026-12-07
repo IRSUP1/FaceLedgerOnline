@@ -20,11 +20,14 @@
       .big{font-size:1.25em;font-weight:700}
       .void{border:2px solid #000;text-align:center;font-weight:700;padding:3px;margin:4px 0}
       .grid th,.grid td{border-bottom:1px solid #ccc;padding:4px}
+      .logo svg{width:40px;height:40px;display:inline-block}
     </style></head><body><div class="w">${body}</div></body></html>`;
   }
 
+  // printed receipts carry the logo in black (icon_mono_black), when the app has it
+  const LOGO = (typeof window !== 'undefined' && window.FL_BRAND_SVG && window.FL_BRAND_SVG.mono) || '';
   function header(shop) {
-    return `<h1>${esc(shop.name || 'FaceLedger')}</h1>${shop.address ? `<div class="c">${esc(shop.address)}</div>` : ''}${shop.phone ? `<div class="c">${esc(shop.phone)}</div>` : ''}<hr>`;
+    return `${LOGO ? `<div class="c logo">${LOGO}</div>` : ''}<h1>${esc(shop.name || 'FaceLedger')}</h1>${shop.address ? `<div class="c">${esc(shop.address)}</div>` : ''}${shop.phone ? `<div class="c">${esc(shop.phone)}</div>` : ''}<hr>`;
   }
 
   /** Receipt for one sale or payment. */

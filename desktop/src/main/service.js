@@ -225,7 +225,8 @@ class Service {
       if (out[r.customer_id]) continue;
       const e = this.db.decode('entries', r);
       const it = (e.items || [])[0];
-      out[r.customer_id] = { first: it && !it.amount ? it.name : '', more: Math.max(0, (e.items || []).length - 1), note: e.note || '' };
+      const prod = it && it.product_id ? this.db.get('SELECT unit FROM products WHERE id = ?', it.product_id) : null;
+      out[r.customer_id] = { first: it && !it.amount ? it.name : '', qty: it && !it.amount ? Number(it.qty) || 0 : 0, unit: (prod && prod.unit) || '', more: Math.max(0, (e.items || []).length - 1), note: e.note || '', at: Number(e.created_at) || 0, items: (e.items || []).filter((x) => !x.amount).slice(0, 6).map((x) => ({ name: x.name, qty: Number(x.qty) || 0 })), total: Number(e.total) || 0 };
     }
     return out;
   }

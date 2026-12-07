@@ -117,7 +117,12 @@ async function main() {
     }
     return data;
   })());
-  const manifest = { faceClassic: !!TEST_CONFIG, tour: !TEST_CONFIG, productNet: true, sounds: { tung: true }, ocr: { core: true, ben: true, eng: !!TEST_CONFIG } };
+  // the logo (brand/): the name lockups as files, the two small icons inline (no Play Store icon in the app)
+  const BRAND = path.join(__dirname, '..', 'brand');
+  for (const l of ['bn', 'en']) for (const th of ['light', 'dark']) put(`brand/lockup_${l}_${th}.png`, path.join(BRAND, 'png', `lockup_${l}_${th}.png`));
+  const brandSvg = (n) => { const x = read(path.join(BRAND, 'svg', n)).trim(); if (/<script|on\w+=|href|foreignObject/i.test(x)) throw new Error('brand svg not plain: ' + n); return x; };
+  const BRAND_SVG = { primary: brandSvg('icon_primary.svg'), mono: brandSvg('icon_mono_black.svg') };
+  const manifest = { faceClassic: !!TEST_CONFIG, tour: !TEST_CONFIG, productNet: true, sounds: { tung: true }, ocr: { core: true, ben: true, eng: !!TEST_CONFIG }, brand: true };
   const engine = scramble(await bundle(path.join(__dirname, 'src', 'main.js')));
   // Fonts travel inside the file (the app is offline): Inter for Latin text, Noto Sans Bengali for Bangla.
   // Inter is listed first in font-family; Bangla letters (and the ৳ sign) fall through to Noto.
@@ -145,7 +150,7 @@ async function main() {
     '<div id="toasts"></div>',
     '<dialog id="dlg"><form id="dlgForm" method="dialog"></form></dialog>',
     '<datalist id="productList"></datalist>',
-    `<script>window.FL_VERSION = ${JSON.stringify(pkg.version)};window.FL_ASSETS = ${JSON.stringify(manifest)};</script>`,
+    `<script>window.FL_VERSION = ${JSON.stringify(pkg.version)};window.FL_ASSETS = ${JSON.stringify(manifest)};window.FL_BRAND_SVG = ${JSON.stringify(BRAND_SVG)};</script>`,
     // the page's start-up errors are kept (Settings > About shows nothing of this; the phone checks read it)
     script('window.__flErrors=[];addEventListener("error",function(e){if(window.__flErrors.length<20)window.__flErrors.push(String(e.message)+" @"+String(e.filename||"").slice(-24)+":"+e.lineno+":"+e.colno)});addEventListener("unhandledrejection",function(e){if(window.__flErrors.length<20)window.__flErrors.push("promise: "+String(e.reason&&e.reason.message||e.reason))});'),
     // phones whose web view is older than Chrome 92 (not updated from Play): the one newer call the app needs at start

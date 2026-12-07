@@ -142,8 +142,9 @@ async function main() {
   const sset = await p.$$eval('.snav [data-st]', (b) => b.map((x) => x.dataset.st));
   must(['customers', 'products', 'staff', 'sms', 'backup', 'shop'].every((x) => sset.includes(x)), 'More lists Customers plus the setup sections: ' + sset.join(', '));
   await p.click('.snav [data-st=customers]');
-  await p.waitForFunction(() => { const v = document.querySelector('#v-customers'); return v && !v.classList.contains('hidden'); }, null, { timeout: 8000 });
-  must(/Shirin Akter/.test(await p.textContent('#v-customers')), 'More → Customers opens the full customer list');
+  await p.waitForFunction(() => { const v = document.querySelector('#v-khata'); return v && !v.classList.contains('hidden'); }, null, { timeout: 8000 });
+  await p.click('.kh-sort [data-ksort="all"]'); await p.waitForTimeout(200);
+  must(/Shirin Akter/.test(await p.textContent('#khList')), 'More → Customers opens Khata, the one customer list ("Everyone" shows those with no baki too)');
 
   must(errs.length === 0, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   await browser.close(); await srv.close();

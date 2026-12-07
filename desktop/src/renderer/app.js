@@ -121,6 +121,26 @@
     }
   }
   const can = (p) => !!(S.app && S.app.permissions && S.app.permissions[p]);
+  // ---------- the logo: the name lockup (Bangla / English, light / night) and the small icon ----------
+  const BRAND_SVG = window.FL_BRAND_SVG || {};
+  /** The FaceLedger lockup, as the shop sees it now: Bangla or English, light or night. (Filled in by the
+   *  watcher below, so any screen can just put lockupHtml() in its markup.) */
+  const lockupHtml = (cls) => `<img class="brand-lockup ${cls || ''}" data-lockup alt="FaceLedger" decoding="async">`;
+  const lockupKey = () => `brand/lockup_${I18N.getLang() === 'bn' ? 'bn' : 'en'}_${document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'}.png`;
+  async function fillLockups(all) {
+    const imgs = [...document.querySelectorAll('img[data-lockup]')].filter((i) => all || i.dataset.key !== lockupKey());
+    if (!imgs.length) return;
+    const key = lockupKey();
+    let url = null;
+    try { if (window.FLAssets && FLAssets.has('brand')) url = await FLAssets.blobUrl(key, 'image/png'); } catch (e) { url = null; }
+    for (const i of imgs) {
+      if (url) { i.src = url; i.dataset.key = key; i.classList.remove('as-text'); }
+      else if (!i.dataset.key) { i.dataset.key = 'text'; i.replaceWith(Object.assign(document.createElement('div'), { className: 'ob-word', innerHTML: 'Face<span>Ledger</span>' })); }
+    }
+  }
+  /** The small logo (icon_primary): header and the receipt shown on screen. */
+  const brandIcon = (size = 24, cls = '') => (BRAND_SVG.primary ? `<span class="brand-ic ${cls}" style="width:${size}px;height:${size}px" aria-hidden="true">${BRAND_SVG.primary}</span>` : '');
+  new MutationObserver(() => fillLockups(false)).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-theme', 'lang'] });
   // Feature gating by licence tier. Only the offline edition is tiered; other editions get everything.
   // Before the licence loads (features unknown) nothing is hidden, so the UI never flickers items away.
   const hasFeature = (f) => { const ft = S.app && S.app.licence && S.app.licence.features; return !OFFLINE || !ft ? true : !!ft[f]; };
@@ -339,7 +359,7 @@
     const B = I18N.dict.bn, E = I18N.dict.en;
     let pick = 'bn';
     const card = (l, name, sub) => `<button type="button" class="lang-card" data-pick="${l}" aria-pressed="false"><span class="lc-t"><b lang="${l}">${name}</b><small lang="${l}">${sub}</small></span><span class="lc-tick">${OB_ICON.check}</span></button>`;
-    obMount(`<header class="ob-top"><div class="ob-word">Face<span>Ledger</span></div></header>
+    obMount(`<header class="ob-top">${lockupHtml('ob-lockup')}</header>
       <h1 class="ob-h1 lang-h"><span lang="bn">${B.lang_pick_title}</span> <span class="lang-sep">/</span> <span lang="en">${E.lang_pick_title}</span></h1>
       <div class="lang-cards">${card('bn', 'বাংলা', B.lang_bn_sub)}${card('en', 'English', E.lang_en_sub)}</div>
       <button type="button" class="ob-main" id="langGo"></button>
@@ -363,7 +383,7 @@
     const acc = S.app.account || {};
     const benefit = (icon, key) => `<li><span class="ob-tile">${OB_ICON[icon]}</span><span>${t(key)}</span></li>`;
     const choice = (id, cls, icon, title, sub) => `<button type="button" class="ob-choice ${cls}" id="${id}"><span class="ob-ci">${OB_ICON[icon]}</span><span class="ob-ct"><b>${t(title)}</b><small>${t(sub)}</small></span><span class="ob-cc">${OB_ICON.chev}</span></button>`;
-    obMount(`<header class="ob-top"><div class="ob-word">Face<span>Ledger</span></div>${obLang()}</header>
+    obMount(`<header class="ob-top">${lockupHtml('ob-lockup')}${obLang()}</header>
       <h1 class="ob-h1">${t('ob_headline')}</h1><p class="ob-sub">${t('ob_subline')}</p>
       <ul class="ob-benefits">${benefit('book', 'ob_b1')}${benefit('face', 'ob_b2')}${benefit('call', 'ob_b3')}</ul>
       ${acc.signedOut === 'revoked' ? `<p class="ob-note bad" id="olNotice">${t('ol_removed')}</p>` : ''}
@@ -545,7 +565,7 @@
     const boxes = (name, label) => `<label class="ob-pin" data-f="${name}"><span class="ob-l">${label}</span>
       <span class="ob-pinrow"><input name="${name}" type="text" inputmode="numeric" pattern="\\d*" maxlength="4" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="${name === 'pin' ? 'next' : 'done'}" aria-label="${label}"><span class="ob-boxes" aria-hidden="true"><i></i><i></i><i></i><i></i></span></span>
       <span class="ob-e" data-e="${name}" role="alert"></span></label>`;
-    obMount(`<header class="ob-top"><div class="ob-word">Face<span>Ledger</span></div>${obLang()}</header>
+    obMount(`<header class="ob-top">${lockupHtml('ob-lockup')}${obLang()}</header>
       ${created ? `<div class="ob-okbar" id="obCreated">${OB_ICON.check}<span><b>${t('ob_created')}</b>${created.trialDays > 0 ? `<small>${t('ob_trial', { n: created.trialDays })}</small>` : ''}</span></div>` : ''}
       <h1 class="ob-h1">${t('ob_pin_title')}</h1><p class="ob-sub">${t('ob_pin_body')}</p>
       <form id="setupForm" class="ob-form" novalidate>
@@ -650,7 +670,7 @@
   function renderActivation() {
     if (isOnline()) return renderAuth();
     $('#root').innerHTML = `<div class="center"><div class="card">
-      <div class="brand-big">Face<span>Ledger</span></div>
+      <div class="brand-big">${lockupHtml('big-lockup')}</div>
       <h1>${t('act_title')}</h1><p class="muted">${t('act_intro')}</p>
       <form id="actForm">
         <label>${t('act_code')}<input name="code" required placeholder="FL-XXXXXX" autocomplete="off"></label>
@@ -687,12 +707,12 @@
   function renderLicence() {
     const L = S.app.licence || {};
     if (L.reason === 'not_personalised') {
-      $('#root').innerHTML = `<div class="center"><div class="card"><div class="brand-big">Face<span>Ledger</span></div><p>${t('not_personalised')}</p>${langSwitch()}</div></div>`;
+      $('#root').innerHTML = `<div class="center"><div class="card"><div class="brand-big">${lockupHtml('big-lockup')}</div><p>${t('not_personalised')}</p>${langSwitch()}</div></div>`;
       wireLang($('#root'));
       return;
     }
     $('#root').innerHTML = `<div class="center"><div class="card">
-      <div class="brand-big">Face<span>Ledger</span></div>
+      <div class="brand-big">${lockupHtml('big-lockup')}</div>
       <h1>${t('lic_title')}</h1><p class="muted">${S.app.seller && S.app.seller.name ? t('lic_intro', { seller: esc(S.app.seller.name) }) : t('lic_intro_plain')}</p>
       ${sellerLine()}${keyBox('lic')}
       <form id="licForm"><label>${t('enter_key')}<textarea name="key" rows="4" placeholder="${t('key_ph')}" style="font-family:ui-monospace,Consolas,monospace"></textarea></label>
@@ -722,7 +742,7 @@
   function renderSetup() {
     if (isOnline()) return renderPinSetup();
     $('#root').innerHTML = `<div class="center"><div class="card">
-      <div class="brand-big">Face<span>Ledger</span></div>
+      <div class="brand-big">${lockupHtml('big-lockup')}</div>
       <h1>${t('setup_title')}</h1><p class="muted">${t('setup_intro')}</p>
       <form id="setupForm">
         ${OFFLINE ? `<label>${t('shop_name_setup')}<input name="shop" autocomplete="off" value="${esc((isOnline() && S.app.shop && S.app.shop.name) || '')}"></label>` : ''}
@@ -780,7 +800,7 @@
     const draw = () => {
       const pad = pinPad(async (pin) => { await fl.call('auth.login', { staffId: selected, pin }); const cd = $('#root .center'); if (cd) cd.classList.add('opening'); await refreshState(); });
       $('#root').innerHTML = `<div class="center"><div class="card">
-        <div class="brand-big">Face<span>Ledger</span> <small class="muted" style="font-size:14px;font-weight:500">${esc((S.app.shop || {}).name || '')}</small></div>
+        <div class="brand-big">${lockupHtml('big-lockup')} <small class="muted" style="font-size:14px;font-weight:500">${esc((S.app.shop || {}).name || '')}</small></div>
         <h1>${t('login_title')}</h1>
         <div class="staff-tiles">${staff.map((s) => `<button type="button" data-id="${esc(s.id)}" class="${s.id === selected ? 'sel' : ''}"><span class="av">${esc(initials(s.name))}</span><b>${esc(s.name)}</b><small class="muted">${t('role_' + s.role)}</small></button>`).join('')}</div>
         ${selected ? `<div style="margin-top:16px"><b>${t('login_pin')}</b>${pad.html}</div>` : ''}
@@ -804,7 +824,7 @@
       <div class="mainarea">
         <header class="topbar">
           <button class="menu-toggle" id="menuToggle" aria-label="${t('menu')}"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-          <div class="crumbs"><button type="button" id="crumbBack" class="crumb-back hidden" aria-label="${t('back')}">${ICON.back}</button><span id="crumbPage"></span></div><span id="crumbDate" class="crumb-date"></span>
+          <div class="crumbs"><button type="button" id="crumbBack" class="crumb-back hidden" aria-label="${t('back')}">${ICON.back}</button><span id="crumbLogo" class="hidden">${brandIcon(26, 'crumb-ic')}</span><span id="crumbPage"></span></div><span id="crumbDate" class="crumb-date"></span>
           <div class="spacer"></div>
 
           <div class="userbox" id="userBox"></div>
@@ -910,11 +930,14 @@
   }
   function setCrumb(text, back) {
     const cp = $('#crumbPage'); if (cp) cp.textContent = text;
+    const bi = $('#crumbLogo'); if (bi) bi.classList.toggle('hidden', !(PHONE && S.tab === 'counter' && !back));
     const cb = $('#crumbBack'); if (cb) { cb.classList.toggle('hidden', !back); cb.onclick = back || null; }
     const cr = cp && cp.parentElement; if (cr) cr.classList.toggle('has-back', !!back);
     const tb = cr && cr.closest('.topbar'); if (tb) tb.classList.toggle('sub', !!back); // the trial chip steps aside on sub-pages
   }
   function setTab(tab) {
+    if (S.tour && tab !== 'counter') endTour();
+    if (PHONE && tab === 'customers' && !S.custOpen) tab = 'khata'; // (one list of customers: খাতা)
     if (tab === 'reports' && !can('reports.view')) tab = 'counter';
     S.tab = tab;
     document.documentElement.dataset.tab = tab; // CSS keys Home-only pieces (the setup banner) on this
@@ -2598,8 +2621,9 @@
   function entriesDialog() { openHistory({ range: 'today' }); } // (there is one list of entries: History)
   // Home "Receive baki": pick a customer who owes, then the usual payment flow
   async function receiveBakiDialog() {
+    try { S.qinfo = await fl.call('svc.quickInfo'); } catch (e) { /* the cards show less */ }
     const owing = (S.customers || []).filter((c) => c.due > 0);
-    openDialog({ html: '<div class="who-host"></div>',
+    openDialog({ sheet: PHONE, html: '<div class="who-host"></div>',
       onOpen(f) {
         whoPicker(f, { title: t('who_joma'), sub: t('who_joma_sub'), owingOnly: true, withQuick: true, onClose: () => closeDialog(),
           onPick: (c) => { closeDialog(); paymentDialog(c, c.due); } });
@@ -2761,7 +2785,7 @@
     if (S.custBackHist) { setTab('history'); return; }
     S.custOpen = false;
     const from = S.custFrom; S.custFrom = null;
-    if (PHONE && from && from !== 'customers') { setTab(from); return; }
+    if (PHONE) { setTab(from && from !== 'customers' ? from : 'khata'); return; }
     renderDetail(); renderCustomerList(); if (PHONE) { const v = $('#v-customers'); if (v) v.scrollTop = 0; }
   }
   function phoneHomeDetail() {
@@ -2789,14 +2813,15 @@
   }
   function endTour() {
     const el = $('#tour'); if (el) el.remove();
-    S.tour = null; window.removeEventListener('resize', placeTour);
+    S.tour = null; window.removeEventListener('resize', placeTour); window.removeEventListener('scroll', placeTour, true);
     try { localStorage.setItem('fl.tourDone', '1'); } catch (e) {}
   }
+  const tourHere = () => PHONE && S.tab === 'counter' && !($('#dlg') && $('#dlg').open) && !$('.who-wrap') && !$('#v-counter').classList.contains('hidden');
   function startTour() {
-    if (!PHONE) return;
+    if (!PHONE || !tourHere()) return;
     if ($('#tour')) $('#tour').remove();
     const steps = [
-      { sel: '#homeSell', h: 'tour1_h', b: 'tour1_b', s: 'tour1_s' },
+      { sel: '#homeSell', h: 'tour1_h', b: 'tour1_b' },
       { sel: '#homeReceive', h: 'tour2_h', b: 'tour2_b' },
       { sel: '#nav [data-tab="khata"]', h: 'tour3_h', b: 'tour3_b' },
     ].filter((x) => $(x.sel));
@@ -2805,7 +2830,7 @@
     const el = document.createElement('div');
     el.id = 'tour'; el.className = 'tour'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
     el.innerHTML = `<div class="tour-ring" id="tourRing"></div><div class="tour-card" id="tourCard"><i class="tour-arrow"></i>
-      <small class="tour-step" id="tourStep"></small><b class="tour-h" id="tourH"></b><p class="tour-b" id="tourB"></p><p class="tour-s" id="tourS"></p>
+      <small class="tour-step" id="tourStep"></small><b class="tour-h" id="tourH"></b><p class="tour-b" id="tourB"></p>
       <div class="tour-foot"><span class="tour-dots" id="tourDots"></span><button type="button" class="tour-skip" id="tourSkip">${t('tour_skip')}</button><button type="button" class="tour-next" id="tourNext"></button></div></div>`;
     document.body.appendChild(el);
     const next = () => { if (!S.tour) return; if (S.tour.i >= S.tour.steps.length - 1) endTour(); else { S.tour.i++; drawTour(); } };
@@ -2814,6 +2839,7 @@
     $('#tourSkip').onclick = endTour;
     el.addEventListener('click', (e) => e.stopPropagation());
     window.addEventListener('resize', placeTour);
+    window.addEventListener('scroll', placeTour, true); // (any scrolling box: measure again)
     backGuard();
     drawTour();
   }
@@ -2823,14 +2849,19 @@
     $('#tourStep').textContent = t('tour_step', { i: digits(T.i + 1), n: digits(n) });
     $('#tourH').textContent = t(st.h);
     $('#tourB').textContent = t(st.b);
-    $('#tourS').textContent = st.s ? t(st.s) : ''; $('#tourS').classList.toggle('hidden', !st.s);
     $('#tourDots').innerHTML = T.steps.map((_, k) => `<i class="${k === T.i ? 'on' : ''}"></i>`).join('');
     $('#tourNext').textContent = T.i === n - 1 ? t('tour_done') : t('tour_next');
-    const tg = $(st.sel); if (tg) tg.scrollIntoView({ block: 'center' });
-    placeTour();
+    if (!tourHere()) { endTour(); return; }
+    const tg = $(st.sel);
+    if (!tg || !tg.getClientRects().length) { endTour(); return; }
+    // not on screen: bring it into view first, then measure where it really is
+    const r0 = tg.getBoundingClientRect();
+    if (r0.top < 60 || r0.bottom > window.innerHeight - 10) tg.scrollIntoView({ block: 'center' });
+    placeTour(); requestAnimationFrame(placeTour); setTimeout(placeTour, 250);
   }
   function placeTour() {
     const T = S.tour; if (!T) return;
+    if (!tourHere()) { endTour(); return; }
     const tg = $(T.steps[T.i].sel), ring = $('#tourRing'), card = $('#tourCard'); if (!tg || !ring || !card) return;
     const r = tg.getBoundingClientRect(), pad = 6;
     // (the body may be zoomed for the text size: rects are in zoomed pixels, fixed boxes are not)
@@ -3062,7 +3093,7 @@
         <div class="ctiles" id="custSummary"></div>
         <div class="sortline"><span id="sortNow"></span><button type="button" class="linkish" id="todayBtn">${t('today_summary_link')}</button></div>
         <div class="list" id="custList"></div>
-        ${can('customer.create') ? `<button type="button" id="addCust" class="primary fab">${li('<path d="M12 5v14"/><path d="M5 12h14"/>', 20)}<span>${t('add_customer_fab')}</span></button>` : ''}
+        ${can('customer.create') && !PHONE ? `<button type="button" id="addCust" class="primary fab">${li('<path d="M12 5v14"/><path d="M5 12h14"/>', 20)}<span>${t('add_customer_fab')}</span></button>` : ''}
       </section>
       <aside class="panel detail" id="detail-customers"></aside></div>`;
     $('#q').oninput = (e) => { S.q = e.target.value; renderCustomerList(); };
@@ -3224,6 +3255,7 @@
   }
 
   function openDialog({ html, onSubmit, onOpen, onClose, wide, sheet, noFocus }) {
+    if (S.tour) endTour(); // a sheet over Home ends the tour
     if (dlg.open) { const c = dlgClose; dlgClose = null; dlg.classList.remove('closing'); dlg.close(); if (c) { try { c(); } catch (e) { /* the old dialog's clean-up */ } } }
     if (sheetAnims) { sheetAnims.forEach((a) => a.cancel()); sheetAnims = null; }
     dlg.className = (wide ? 'wide' : '') + (sheet ? ' sheet' : '') + (sheet === 'morph' ? ' morph' : '');
@@ -3770,9 +3802,24 @@
         <span class="who-due ${c.due > 0 ? 'owes' : 'clear'}">${c.due > 0 ? (amountsHidden() ? '•••' : fmt(c.due)) : t('no_baki')}</span></button>`;
     };
     const pick = (c) => { close(); opts.onPick(c); };
+    // a nameless baki as a card: dashed "?", its tag (or "নাম নেই"), the day, the amount in amber — so two can be told apart
+    const qcard = (c) => { const q0 = (S.qinfo || {})[c.id] || {}; const at = I18N.okTs(c.created_at) ? c.created_at : q0.at; const what = quickWhat(q0);
+      return `<button type="button" class="who-card qk" data-wid="${esc(c.id)}"><span class="who-av letter anon">?</span><span class="who-nm">${esc((c.notes || '').trim() || t('no_name_yet'))}</span><span class="who-when">${esc([relDays(at), what].filter(Boolean).join(' · '))}</span><span class="who-due qk">${amountsHidden() ? '•••' : fmt(c.due)}</span></button>`; };
     const draw = () => {
       const q = w.querySelector('#whoQ').value.trim();
       let list, head;
+      if (opts.owingOnly && opts.withQuick) { // who is paying: people who owe, by amount; then the nameless ones
+        const m = (c) => !q || FLTextMatch.matchPerson(q, c.name || c.notes || '', c.phone) || (c.quick && FLTextMatch.matchPerson(q, c.notes || '', ''));
+        const named = people.filter((c) => !c.quick && m(c)).sort((a, b) => (b.due || 0) - (a.due || 0));
+        const quick = people.filter((c) => c.quick && m(c)).sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+        w.querySelector('#whoBody').innerHTML = (named.length ? `<div class="who-h">${t('who_owing')}</div><div class="who-grid">${named.map(card).join('')}</div>` : '')
+          + (quick.length ? `<div class="who-h qk">${t('quick_baki')}</div><div class="who-grid">${quick.map(qcard).join('')}</div>` : '')
+          || `<div class="empty">${t('no_match')}</div>`;
+        $$('[data-wid]', w).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.wid); if (c) pick(c); }));
+        const need = named.filter((c) => c.has_photo !== 0 && !getPhoto(c)).map((c) => c.id);
+        if (need.length) fl.call('svc.photos', { ids: need }).then((res) => { for (const [id, v] of Object.entries(res || {})) { S.photos.set(id, v); const b = w.querySelector(`[data-wid="${id}"] .who-av`); if (b && v.photo) b.outerHTML = `<img class="who-av" src="${esc(v.photo)}" alt="">`; } }).catch(() => {});
+        return;
+      }
       if (q) { list = people.filter((c) => FLTextMatch.matchPerson(q, c.name, c.phone)).slice(0, 30); head = ''; }
       else {
         const just = people.filter(recent).sort((a, b) => (S.lastVisit.get(b.id).at - S.lastVisit.get(a.id).at));
@@ -4201,7 +4248,21 @@
           return top.slice(0, 6);
         };
         let newOpen = false; // the "add as new item" price box is open
+        // what the box shows: picks (grid / chips) while it is empty, the results list while it has text.
+        // Never left half-drawn: if anything fails, a plain results list is shown instead.
+        let lastQ = null;
         const draw = () => {
+          lastQ = scan.value;
+          try { drawInner(); } catch (e) {
+            console.error('[sell search]', e && e.message);
+            const q = scan.value.trim(); if (!q) return;
+            const list = find(q);
+            area.className = 'pick-area results';
+            area.innerHTML = list.map((p) => `<div class="rs" data-id="${esc(p.id)}" role="button" tabindex="0"><span class="rs-mid"><span class="rs-nm">${esc(p.name)}</span></span><span class="rs-pr">${fmt(p.price || 0)}</span><button type="button" class="rs-add" aria-label="${t('sell_add')}">+</button></div>`).join('')
+              + `<button type="button" class="rs-new" id="rsNew">${esc(t('sell_new_named', { name: q }))}</button>`;
+          }
+        };
+        const drawInner = () => {
           clearBtn.classList.toggle('hidden', !scan.value);
           const mbt = $('#micBtn'); if (mbt && f.classList.contains('has-mic')) mbt.classList.toggle('hidden', !!scan.value);
           if (newOpen && $('#nwBox')) return; // the "new item" box stays until it is saved or cancelled
@@ -4302,7 +4363,13 @@
           if (nm) nm.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pr.focus(); } });
           (nm && !nm.value ? nm : pr).focus();
         };
-        scan.addEventListener('input', () => { newOpen = false; draw(); });
+        // every way a phone keyboard may report text (some only say so at the end of a word, or not at all):
+        // input, the end of a composition, key-up, change — and a light check while the box has focus
+        const onType = () => { if (scan.value === lastQ) return; newOpen = false; draw(); };
+        for (const ev of ['input', 'compositionupdate', 'compositionend', 'keyup', 'change']) scan.addEventListener(ev, () => setTimeout(onType, 0));
+        let typeTimer = null;
+        scan.addEventListener('focus', () => { clearInterval(typeTimer); typeTimer = setInterval(() => { if (!f.isConnected) { clearInterval(typeTimer); return; } onType(); }, 120); });
+        scan.addEventListener('blur', () => { clearInterval(typeTimer); onType(); });
         // 🎤 "দুই কেজি চাল" -> চাল × ২ কেজি: what was understood is shown first; Add puts it on the bill
         speechReady().then((ok) => {
           const mb = $('#micBtn');
@@ -5208,6 +5275,14 @@
     const center = (str, font, lh) => { for (const l of wrap(str, font, W - 2 * P)) { y += lh * k; x.font = font; x.textAlign = 'center'; x.fillText(l, W / 2, y); } x.textAlign = 'left'; };
     const pair = (l, v, font, lh) => { const vf = font; x.font = vf; const vw = x.measureText(v).width; const ls = wrap(l, font, W - 2 * P - vw - 10 * k); ls.forEach((ln, i) => { y += lh * k; x.font = font; x.textAlign = 'left'; x.fillText(ln, P, y); if (i === 0) { x.textAlign = 'right'; x.fillText(v, W - P, y); } }); x.textAlign = 'left'; };
     const dash = () => { y += 10 * k; x.save(); x.setLineDash([6 * k, 4 * k]); x.lineWidth = Math.max(1, Math.round(1.5 * k)); x.beginPath(); x.moveTo(P, y); x.lineTo(W - P, y); x.stroke(); x.restore(); y += 4 * k; };
+    // the logo on top, in black (icon_mono_black)
+    if (BRAND_SVG.mono) {
+      try {
+        const im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(BRAND_SVG.mono);
+        await (im.decode ? im.decode() : new Promise((ok, no) => { im.onload = ok; im.onerror = no; }));
+        const sz = Math.round(64 * k); y += 6 * k; x.drawImage(im, (W - sz) / 2, y, sz, sz); y += sz;
+      } catch (err) { /* no logo: the receipt still prints */ }
+    }
     center(shop.name || (S.app.shop && S.app.shop.name) || 'FaceLedger', F(700, 26), 34);
     if (shop.address) center(shop.address, F(400, 17), 24);
     if (shop.phone) center(showPhone(shop.phone), F(400, 17), 24);
@@ -5656,6 +5731,31 @@
 
   // ---------- Khata (who owes): credit tracking ----------
   S.khata = { sort: 'due', min: 0, q: '' };
+  /** "আজ সকাল ১০:১২" / "গতকাল সকাল ১০:১২" / "২ দিন আগে" — '' for a missing or broken time (never "NaN") */
+  function relWhen(ts) {
+    if (!I18N.okTs(ts)) return '';
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    const d = Math.max(0, Math.round((d0 - new Date(new Date(ts).setHours(0, 0, 0, 0))) / DAY));
+    return d <= 1 ? relDay(ts) + ' ' + fmtTime(ts) : t('n_days_ago', { n: digits(d) });
+  }
+  /** "১৫ দিন আগে" / "আজ" / "গতকাল" for a day (no time) — '' when missing */
+  function relDays(ts) {
+    if (!I18N.okTs(ts)) return '';
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    const d = Math.max(0, Math.round((d0 - new Date(new Date(ts).setHours(0, 0, 0, 0))) / DAY));
+    return d === 0 ? t('today') : d === 1 ? t('yesterday') : t('n_days_ago', { n: digits(d) });
+  }
+  /** What a nameless baki was for: "চিনি ১ কেজি" (+N), or its note */
+  function quickWhat(q) {
+    if (!q) return '';
+    if (q.first) return q.first + (q.qty ? ' ' + locDigits(Number(Number(q.qty).toFixed(3))) + (q.unit && !/^(pcs?|pieces?)$/i.test(q.unit) ? ' ' + unitText(q.unit) : '') : '') + (q.more ? ' +' + digits(q.more) : '');
+    return q.note || '';
+  }
+  /** A nameless baki's two lines: the tag (or "নাম ছাড়া বাকি"), then "<when> · <what>" */
+  const quickTitle = (c) => (c.notes || '').trim() || t('quick_baki');
+  const quickSub = (c, q) => [relWhen(c.created_at) || relWhen(q && q.at), quickWhat(q)].filter(Boolean).join(' · ');
+  // the green camera badge: their face is saved, the camera will know them
+  const faceBadge = (c) => (c && c.faces > 0 ? `<i class="face-ok" title="${t('face_known')}" aria-label="${t('face_known')}">${li('<path d="M4 8h3l2-2.500h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.200"/>', 12)}</i>` : '');
   async function renderKhata() {
     const el = $('#v-khata'); if (!el) return;
     try { await reloadCustomers(); } catch (e) { /* keep what we have */ }
@@ -5664,32 +5764,36 @@
     try { rep = await call('svc.report', { from: kf, to: kt }); } catch (e) { return; }
     try { anal = await call('svc.analytics', { from: kf, to: kt }); } catch (e) { anal = null; }
     try { qinfo = await fl.call('svc.quickInfo'); } catch (e) { qinfo = {}; }
-    const need = (S.customers || []).filter((c) => c.due > 0 && !c.quick && c.has_photo !== 0).map((c) => c.id).filter((id) => { const c = S.byId.get(id), ph = S.photos.get(id); return c && (!ph || ph.v !== c.updated_at); });
+    S.qinfo = qinfo;
+    const need = (S.customers || []).filter((c) => !c.quick && c.has_photo !== 0).map((c) => c.id).filter((id) => { const c = S.byId.get(id), ph = S.photos.get(id); return c && (!ph || ph.v !== c.updated_at); }).slice(0, 200);
     if (need.length) { try { const res = await fl.call('svc.photos', { ids: need }); for (const [id, v] of Object.entries(res)) S.photos.set(id, v); } catch (e) {} }
     if (!S.settingsOk) { try { await reloadSettings(); } catch (e) {} }
     const o = owingCounts();
-    const quickList = S.customers.filter((c) => c.quick && c.due > 0).sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+    const quickList = S.customers.filter((c) => c.quick && c.due > 0).sort((a, b) => (b.created_at || (qinfo[b.id] || {}).at || 0) - (a.created_at || (qinfo[a.id] || {}).at || 0));
+    const quickSum = quickList.reduce((a, c) => a + c.due, 0);
     const staleDays = Math.max(0, parseInt((S.settings && S.settings.counter && S.settings.counter.quickBakiStaleDays), 10) || 0);
-    const staleN = staleDays ? quickList.filter((c) => Date.now() - (c.created_at || Date.now()) > staleDays * DAY).length : 0;
+    const staleN = staleDays ? quickList.filter((c) => { const at = c.created_at || (qinfo[c.id] || {}).at; return at && Date.now() - at > staleDays * DAY; }).length : 0;
     const nudgeOff = (() => { try { return localStorage.getItem('fl.quickNudgeOff') === toDateInput(Date.now()); } catch (e) { return false; } })();
     const ag = rep.dueAging;
     const aging = [['aging_0', 'd0', 'n0'], ['aging_30', 'd30', 'n30'], ['aging_60', 'd60', 'n60'], ['aging_90', 'd90', 'n90']];
     if (S.khata.quickOpen === undefined) S.khata.quickOpen = quickList.length <= 3;
     const lastPay = Object.fromEntries(rep.debtors.map((d) => [d.id, d.lastPayment]));
-    const daysAgo = (ts) => Math.max(0, Math.floor((Date.now() - ts) / DAY));
-    const sinceText = (ts) => { const d = daysAgo(ts); return d === 0 ? t('today') : d === 1 ? t('yesterday') : t('n_days_ago', { n: digits(d) }); };
+    const sinceText = (ts) => relDays(ts);
+    const canCall = PHONE;
     el.innerHTML = `<div class="khata">
       <div class="kh-hero"><div class="kh-hero-l"><span>${t('total_due_now')}</span><b>${amountsHidden() ? '•••' : fmt(o.total)}</b></div>
-        <div class="kh-hero-n"><b>${o.named ? t('n_people', { n: digits(o.named) }) : t('n_people', { n: digits(0) })}</b>${o.quick ? `<span>+ ${t('n_nameless', { n: digits(o.quick) })}</span>` : ''}</div></div>
+        <div class="kh-hero-n"><b>${t('n_people', { n: digits(o.named) })}</b>${o.quick ? `<span>+ ${t('n_nameless', { n: digits(o.quick) })}</span>` : ''}</div></div>
       <div class="kh-search"><span class="ks-ic" aria-hidden="true">${li('<circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.200-4.200"/>', 20)}</span><input id="khSearch" type="search" placeholder="${t('kh_search_ph')}" autocomplete="off" inputmode="search" value="${esc(S.khata.q)}"><button type="button" class="micb sm hidden" id="khMic" aria-label="${t('voice_say_item')}">${MIC}</button></div>
-      <div class="kh-sort" role="radiogroup">${[['due', 'sort_most_baki'], ['long', 'sort_longest'], ['name', 'sort_name']].map(([v, k]) => `<button type="button" role="radio" class="kchip${S.khata.sort === v ? ' on' : ''}" data-ksort="${v}" aria-checked="${S.khata.sort === v}">${t(k)}</button>`).join('')}</div>
-      ${S.khata.min ? `<div class="kh-minnote">${t('kh_min_on', { amt: fmt(S.khata.min) })} <button type="button" class="linkish" id="khMinOff">${t('kh_min_off')}</button></div>` : ''}
+      <div class="kh-sort" role="radiogroup">${[['due', 'sort_most_baki'], ['long', 'sort_longest'], ['name', 'sort_name'], ['all', 'sort_all']].map(([v, k]) => `<button type="button" role="radio" class="kchip${S.khata.sort === v ? ' on' : ''}" data-ksort="${v}" aria-checked="${S.khata.sort === v}">${t(k)}</button>`).join('')}</div>
+      ${S.khata.min || S.khata.today ? `<div class="kh-minnote">${[S.khata.today ? t('kh_today_on') : '', S.khata.min ? t('kh_min_on', { amt: fmt(S.khata.min) }) : ''].filter(Boolean).join(' · ')} <button type="button" class="linkish" id="khMinOff">${t('kh_min_off')}</button></div>` : ''}
       <div class="kh-list" id="khList"></div>
       ${quickList.length ? `<section class="kh-quick${S.khata.quickOpen ? ' open' : ''}" id="khQuick">
-        <button type="button" class="kq-head" id="kqToggle" aria-expanded="${S.khata.quickOpen}"><span class="kq-ttl">${t('quick_baki')} · ${t('n_nameless_short', { n: digits(quickList.length) })}${staleN ? `<span class="kq-badge">${digits(staleN)}</span>` : ''}</span><b class="kq-sum">${amountsHidden() ? '•••' : fmt(o.quickSum)}</b><span class="kq-chev" aria-hidden="true">▾</span></button>
+        <button type="button" class="kq-head" id="kqToggle" aria-expanded="${S.khata.quickOpen}"><span class="kq-ttl">${t('quick_baki')} · ${t('n_nameless_short', { n: digits(quickList.length) })}${staleN ? `<span class="kq-badge">${digits(staleN)}</span>` : ''}</span><b class="kq-sum">${amountsHidden() ? '•••' : fmt(quickSum)}</b><span class="kq-chev" aria-hidden="true">▾</span></button>
         ${staleN && !nudgeOff ? `<div class="kq-nudge" id="kqNudge"><span>${t('quick_stale_nudge', { n: digits(staleN) })}</span><button type="button" class="kq-x" id="kqDismiss" aria-label="${t('dismiss')}">×</button></div>` : ''}
-        <div class="kq-rows">${quickList.map((c) => { const q = qinfo[c.id] || {}; const what = q.first ? q.first + (q.more ? ' +' + digits(q.more) : '') : q.note; return `<button type="button" class="kq-row" data-qsheet="${esc(c.id)}"><span class="av sm anon">?</span><span class="kq-m"><b>${esc((c.notes || '').trim() || t('no_name_yet'))}</b><small>${esc(sinceText(c.created_at))}${what ? ' · ' + esc(what) : ''}</small></span><b class="kq-amt">${fmtDue(c.due)}</b></button>`; }).join('')}</div>
+        <div class="kq-rows">${quickList.map((c) => `<button type="button" class="kq-row" data-qsheet="${esc(c.id)}"><span class="av sm anon q">?</span><span class="kq-m"><b>${esc(quickTitle(c))}</b><small>${esc(quickSub(c, qinfo[c.id]))}</small></span><b class="kq-amt">${fmtDue(c.due)}</b></button>`).join('')}</div>
       </section>` : ''}
+      ${can('customer.create') ? `<button type="button" class="kh-new" id="khNew"><span class="kn-ic">+</span><span class="kn-t"><b>${t('new_customer')}</b><small>${t('kh_new_sub')}</small></span></button>` : ''}
+      <p class="kh-legend">${li('<path d="M4 8h3l2-2.500h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.200"/>', 14)}<span>${t('kh_legend')}</span></p>
       <section class="panel kh-aging"><div class="panel-h"><h3>${t('dues_by_age')}</h3></div><div class="scroll"><table><tbody>
         ${aging.map(([lbl, dk, nk]) => `<tr><td>${t(lbl)} <small class="muted">(${fmtNum(ag[nk])})</small></td><td class="num ${dk === 'd90' && ag[dk] ? 'plus' : ''}">${fmt(ag[dk], false)}</td></tr>`).join('')}
       </tbody></table></div></section>
@@ -5700,21 +5804,27 @@
     const drawList = () => {
       const box = $('#khList'); if (!box) return;
       const q = S.khata.q.trim();
-      let list = S.customers.filter((c) => c.due > 0 && c.due >= S.khata.min && !c.quick);
+      const all = S.khata.sort === 'all';
+      let list = S.customers.filter((c) => !c.quick && (all || q || S.khata.today ? true : c.due > 0) && (!S.khata.min || c.due >= S.khata.min));
+      if (S.khata.today) list = list.filter((c) => c.last_visit && sameDay(c.last_visit, Date.now()));
       if (q) list = list.filter((c) => FLTextMatch.matchPerson(q, c.name, c.phone));
       const since = (c) => lastPay[c.id] || c.created_at || 0;
-      list.sort((a, b) => S.khata.sort === 'name' ? a.name.localeCompare(b.name, 'bn') : S.khata.sort === 'long' ? since(a) - since(b) : b.due - a.due);
-      box.innerHTML = list.length ? list.map((c) => `<button type="button" class="kh-row" data-open="${esc(c.id)}">${avatar(c, 'av')}
-        <span class="kh-m"><b>${esc(c.name)}</b><small>${lastPay[c.id] ? t('kh_last_paid', { ago: sinceText(lastPay[c.id]) }) : t('never_paid')}</small></span>
-        <span class="kh-r"><b class="kh-due">${fmtDue(c.due)}</b>${overLimit(c) ? `<small class="kh-over">${t('over_limit_tag')}</small>` : ''}</span></button>`).join('')
-        : `<div class="empty"><span class="ico">${ICON_USER}</span>${t(S.khata.q || S.khata.min ? 'no_matches' : 'khata_none')}</div>`;
-      $$('[data-open]', box).forEach((b) => (b.onclick = () => showCustomer(b.dataset.open, false, false)));
+      list.sort((a, b) => S.khata.sort === 'name' ? a.name.localeCompare(b.name, 'bn') : S.khata.sort === 'long' ? since(a) - since(b) : (b.due || 0) - (a.due || 0) || (b.last_visit || 0) - (a.last_visit || 0) || a.name.localeCompare(b.name, 'bn'));
+      const second = (c) => c.due > 0 ? (lastPay[c.id] ? t('kh_last_paid', { ago: sinceText(lastPay[c.id]) }) : t('never_paid')) : c.last_visit && relDays(c.last_visit) ? t('kh_was_here', { day: relDays(c.last_visit) }) : '';
+      box.innerHTML = list.length ? list.map((c) => `<div class="kh-row" data-open="${esc(c.id)}" role="button" tabindex="0"><span class="avw">${avatar(c, 'av')}${faceBadge(c)}</span>
+        <span class="kh-m"><b>${esc(c.name)}</b><small>${esc(second(c))}</small></span>
+        <span class="kh-r">${c.due > 0 ? `<b class="kh-due">${fmtDue(c.due)}</b>` : `<b class="kh-clear">${t('no_baki')}</b>`}${c.due > 0 && overLimit(c) ? `<small class="kh-over">${t('over_limit_tag')}</small>` : ''}</span>
+        ${canCall && c.phone ? `<button type="button" class="kh-call" data-kcall="${esc(c.id)}" aria-label="${t('call_word')}">${li(P_PHONE, 18)}</button>` : ''}</div>`).join('')
+        : `<div class="empty"><span class="ico">${ICON_USER}</span>${t(S.khata.q || S.khata.min || S.khata.today ? 'no_matches' : 'khata_none')}</div>`;
+      $$('[data-open]', box).forEach((b) => { b.onclick = (e) => { if (e.target.closest('[data-kcall]')) return; showCustomer(b.dataset.open, false, false); }; b.onkeydown = (e) => { if (e.key === 'Enter') b.click(); }; });
+      $$('[data-kcall]', box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.kcall); if (c) callCustomer(c); }));
     };
     drawList();
     $('#khSearch').addEventListener('input', (e) => { S.khata.q = e.target.value; drawList(); });
     speechReady().then((ok) => { const m = $('#khMic'); if (!ok || !m) return; m.classList.remove('hidden'); m.onclick = async () => { const said = await listenOnce(); if (said) { $('#khSearch').value = said; S.khata.q = said; drawList(); } }; });
     $$('[data-ksort]', el).forEach((b) => (b.onclick = () => { S.khata.sort = b.dataset.ksort; $$('[data-ksort]', el).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); }); drawList(); }));
-    const mo = $('#khMinOff'); if (mo) mo.onclick = () => { S.khata.min = 0; renderKhata(); };
+    const mo = $('#khMinOff'); if (mo) mo.onclick = () => { S.khata.min = 0; S.khata.today = false; renderKhata(); };
+    const kn = $('#khNew'); if (kn) kn.onclick = () => registerDialog(null, true, async () => { await reloadCustomers(); renderKhata(); });
     const kq = $('#khQuick');
     if (kq) {
       $('#kqToggle').onclick = () => { S.khata.quickOpen = !S.khata.quickOpen; kq.classList.toggle('open', S.khata.quickOpen); $('#kqToggle').setAttribute('aria-expanded', String(S.khata.quickOpen)); };
@@ -5740,22 +5850,27 @@
           <div class="dlg-foot"><button type="button" data-close>${t('close')}</button></div>` }), 0) });
     };
     setHeaderMenu([
+      { label: t(S.khata.today ? 'kh_today_off' : 'kh_today_menu'), icon: '<circle cx="12" cy="8" r="3.500"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/>', run: () => { S.khata.today = !S.khata.today; renderKhata(); } },
       { label: t('kh_min_menu'), icon: '<path d="M4 6h16M7 12h10M10 18h4"/>', run: minDue },
       ...(can('sms.send') ? [{ label: t('sms_all_menu'), icon: '<path d="M4 5h16v11H8l-4 3.500z"/>', run: smsAll }] : []),
       { label: t('csv_menu'), icon: '<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/>', run: csv },
     ]);
   }
-  /** A nameless baki: a small sheet with আদায় নিন and + নাম */
+  /** A nameless baki: amount, when, what was bought — আদায় নিন · + নাম দিন · মুখের ছবি যোগ */
   function quickSheet(c) {
-    const tag = (c.notes || '').trim();
-    openDialog({ sheet: PHONE, html: `<div class="qs-top"><span class="av anon">?</span><div><b>${esc(tag || t('no_name_yet'))}</b><small class="muted">${esc(shortWhenG(c.created_at))}</small></div><b class="kq-amt">${fmtDue(c.due)}</b></div>
-      <div class="qs-acts">${can('payment.create') ? `<button type="button" class="primary big" id="qsPay">${t('receive')}</button>` : ''}<button type="button" class="big outline" id="qsName">${t('add_name_short')}</button></div>
+    const q = (S.qinfo || {})[c.id] || {};
+    const at = I18N.okTs(c.created_at) ? c.created_at : q.at;
+    openDialog({ sheet: PHONE, html: `<div class="qs-top"><span class="av anon q">?</span><div><b>${esc(quickTitle(c))}</b><small class="muted">${esc(I18N.okTs(at) ? fmtDate(at, { day: 'numeric', month: 'long' }) + ' · ' + fmtTime(at) : '')}</small></div><b class="kq-amt">${fmtDue(c.due)}</b></div>
+      ${q.items && q.items.length ? `<ul class="qs-items">${q.items.map((x) => `<li><span>${esc(x.name)}</span><b>${x.qty ? '× ' + esc(locDigits(Number(Number(x.qty).toFixed(3)))) : ''}</b></li>`).join('')}</ul>` : q.note ? `<p class="muted">${esc(q.note)}</p>` : ''}
+      <div class="qs-acts">${can('payment.create') ? `<button type="button" class="primary big" id="qsPay">${t('receive')}</button>` : ''}<button type="button" class="big outline" id="qsName">${t('qs_add_name')}</button>${CAN_CAM_SCAN && can('customer.edit') ? `<button type="button" class="big outline" id="qsFace">${li('<path d="M4 8h3l2-2.500h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.200"/>', 20)}<span>${t('qs_add_face')}</span></button>` : ''}</div>
       <div class="dlg-foot"><button type="button" data-close>${t('close')}</button></div>`,
       onOpen() {
-        const p = $('#qsPay'); if (p) p.onclick = () => { closeDialog(); paymentDialog(c, c.due); };
+        const p0 = $('#qsPay'); if (p0) p0.onclick = () => { closeDialog(); paymentDialog(c, c.due); };
         $('#qsName').onclick = () => { closeDialog(); quickDetails(c); };
+        const fc = $('#qsFace'); if (fc) fc.onclick = () => { closeDialog(); addFaceDialog(c); };
       } });
   }
+
 
   // ---------- reports ----------
   function rangeFor(preset) {
@@ -5957,7 +6072,7 @@
     const navHtml = GROUPS.map(([gl, ks]) => { const present = ks.filter((k) => label[k]); return present.length ? `<div class="snav-h">${t(gl)}</div>${present.map(btn).join('')}` : ''; }).join('')
       + tabs.filter(([k]) => !grouped.has(k)).map(([k]) => btn(k)).join('');
     $('#v-settings').innerHTML = `<div class="settings ${S.settingsOpen ? 'open' : ''}"><nav class="panel snav">${navHtml}</nav><section class="panel sbody" id="sbody"></section></div>`;
-    $$('[data-st]').forEach((b) => (b.onclick = () => { if (attnRows().includes(b.dataset.st)) { attnOpened(b.dataset.st); renderBanners(); } if (b.dataset.st === 'customers') { S.custOpen = false; setTab('customers'); return; } if (b.dataset.st === 'history') { openHistory({ range: 'today' }); return; } S.settingsTab = b.dataset.st; S.settingsOpen = true; renderSettings(); backGuard(); }));
+    $$('[data-st]').forEach((b) => (b.onclick = () => { if (attnRows().includes(b.dataset.st)) { attnOpened(b.dataset.st); renderBanners(); } if (b.dataset.st === 'customers') { S.custOpen = false; setTab(PHONE ? 'khata' : 'customers'); return; } if (b.dataset.st === 'history') { openHistory({ range: 'today' }); return; } S.settingsTab = b.dataset.st; S.settingsOpen = true; renderSettings(); backGuard(); }));
     const body = $('#sbody');
     // phones: an open sub-page names itself in the header, with a back arrow to the More list
     const subTitle = label[S.settingsTab] ? t(label[S.settingsTab]) : t('set_' + S.settingsTab);
@@ -6119,7 +6234,7 @@
       const owner = !!(a.me && a.me.role === 'owner');
       const date = (ms) => fmtDate(ms, { day: 'numeric', month: 'long', year: 'numeric' });
       const checked = s.state === 'syncing' ? t('sync_syncing') : s.lastOk ? t('checkin_ok', { ago: ago(s.lastOk) }) : t('checkin_never');
-      body.innerHTML = `<h2>${t('set_about')}</h2><div class="kv">
+      body.innerHTML = `<h2>${t('set_about')}</h2><div class="about-lockup">${lockupHtml('ab-lockup')}</div><div class="kv">
         ${L.onePlan ? '' : `<div>${t('about_plan')}</div><div><b>${t('plan_' + (L.tierName || 'basic'))}</b></div>`}
         <div>${t('about_valid')}</div><div><b>${L.validUntil ? date(L.validUntil) : '—'}</b> ${L.daysLeft != null && L.state === 'active' ? '(' + t('lic_days', { n: L.daysLeft }) + ')' : ''}</div>
         <div>${t('about_checkin')}</div><div id="abChecked">${esc(checked)}${s.error && s.state !== 'ok' && s.state !== 'syncing' ? `<br><small class="err">${esc(s.state === 'offline' ? t('checkin_offline') : s.error)}</small>` : ''}</div>
@@ -6145,7 +6260,7 @@
     }
     if (OFFLINE) {
       const L = a.licence || {};
-      body.innerHTML = `<h2>${t('set_about')}</h2>${keyBox('ab')}<br><div class="kv">
+      body.innerHTML = `<h2>${t('set_about')}</h2><div class="about-lockup">${lockupHtml('ab-lockup')}</div>${keyBox('ab')}<br><div class="kv">
         <div>${t('key_valid_until')}</div><div><b>${L.validUntil ? fmtDate(L.validUntil, { day: 'numeric', month: 'long', year: 'numeric' }) : '—'}</b> ${L.daysLeft != null && L.state === 'active' ? '(' + t('lic_days', { n: L.daysLeft }) + ')' : ''}</div>
         ${L.tierName ? `<div>${t('about_plan')}</div><div><b>${t('plan_' + L.tierName)}</b>${L.trial ? ' · ' + t('trial') : ''}</div>` : ''}
         ${a.seller ? `<div>${t('seller_contact')}</div><div>${esc(a.seller.name || '')} ${esc(a.seller.phone || '')}</div>` : ''}
@@ -6162,7 +6277,7 @@
       $('#themeSel').onchange = async (e) => { S.app.local = await fl.call('local.set', { theme: e.target.value }); applyTheme(); };
       return;
     }
-    body.innerHTML = `<h2>${t('set_about')}</h2><div class="kv">
+    body.innerHTML = `<h2>${t('set_about')}</h2><div class="about-lockup">${lockupHtml('ab-lockup')}</div><div class="kv">
       <div>${t('about_shop')}</div><div><b>${esc((a.shop || {}).name || '')}</b> · ${esc((a.shop || {}).code || '')}</div>
       <div>${t('about_valid')}</div><div>${L.validUntil ? fmtDate(L.validUntil, { day: 'numeric', month: 'long', year: 'numeric' }) : '—'} ${L.daysLeft != null ? '(' + t('lic_days', { n: L.daysLeft }) + ')' : ''}</div>
       ${OFFLINE && L.tierName ? `<div>${t('about_plan')}</div><div><b>${t('plan_' + L.tierName)}</b>${L.trial ? ' · ' + t('trial') : ''}</div>` : ''}
@@ -6378,7 +6493,11 @@
   function renderHomeOwe() {
     const el = $('#hbOwe'); if (!el) return;
     const o = owingCounts();
-    el.textContent = o.named || o.quick ? t('hb_joma_sub', { amt: amountsHidden() ? '•••' : fmt(o.total), who: owingWho(o) }) : t('hb_joma_none');
+    const who = [o.named ? t('n_people', { n: digits(o.named) }) : '', o.quick ? (o.named ? '+ ' : '') + t('n_nameless_short', { n: digits(o.quick) }) : ''].filter(Boolean).join(' ');
+    el.textContent = o.named || o.quick ? t('hb_joma_sub', { amt: amountsHidden() ? '•••' : fmt(o.total), who }) : t('hb_joma_none');
+    // one line: a slightly smaller font rather than a wrap
+    el.style.fontSize = '';
+    requestAnimationFrame(() => { let fs = parseFloat(getComputedStyle(el).fontSize) || 14; let n = 0; while (el.scrollWidth > el.clientWidth + 1 && fs > 11 && n++ < 8) { fs -= 0.5; el.style.fontSize = fs + 'px'; } });
   }
   function renderHomeTip() {
     const host = $('#homeTip'); if (!host) return;
@@ -6528,7 +6647,14 @@
   const prodImg = (p, cls) => (p && p.pv ? `<img class="pimg ${cls || ''}" data-pphoto="${esc(p.id)}" data-pv="${p.pv}" alt="" ${S.prodPhotos.get(p.id) && S.prodPhotos.get(p.id).v === p.pv ? `src="${S.prodPhotos.get(p.id).photo}"` : ''}>` : '');
   /** The product a sold item belongs to (by its product, else by its name), for its picture. */
   // no photo (or a typed item that is not a product): a small square with the first letter, the photo's size
-  const firstLetter = (name) => initials(name); // one letter (a conjunct kept whole), as on the avatars
+  // products: the first full cluster, vowel sign and all ("তী", "ডি", "চা", "ক্ষি"); customers keep one letter (initials)
+  const firstLetter = (name) => {
+    const str = String(name || '').normalize('NFC').replace(/^[^\p{L}\p{N}]+/u, '');
+    if (!str) return '?';
+    const ch = [...str]; let out = ch[0], i = 1;
+    while (i < ch.length && (/[\p{M}\u200C\u200D]/u.test(ch[i]) || (/\u09CD$/.test(out) && /\p{L}/u.test(ch[i])))) out += ch[i++];
+    return out.toUpperCase();
+  };
   const prodPic = (p, name, cls) => (p && p.pv ? prodImg(p, cls) : `<span class="pph lt ${cls || ''}" style="background:${avColor((p && p.id) || name || '')}" aria-hidden="true">${esc(firstLetter(name || (p && p.name)))}</span>`);
   // a 40px first-letter tile (never an empty box) — used while a product photo loads, and for free-text lines
   const letterTile = (name, cls) => `<span class="pph lt ${cls || ''}" style="background:${avColor(name || '')}" aria-hidden="true">${esc(firstLetter(name))}</span>`;
