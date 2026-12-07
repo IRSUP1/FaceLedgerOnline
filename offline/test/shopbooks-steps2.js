@@ -2,7 +2,7 @@
 module.exports = async function (T) {
   const { p, fl, shot, must, step, dlgOpen, dlgClosed, more, theme, tk } = T; const ok = (m) => console.log('  ✓ ' + m);
   const toTab = async (tab) => { await p.evaluate((x) => { const d = document.querySelector('#dlg'); if (d.open) d.close(); [...document.querySelectorAll('#nav button')].find((b) => b.dataset.tab === x).click(); }, tab); await p.waitForTimeout(400); };
-  const openCustomer = async (name) => { await toTab('khata'); await p.click(`#khList .kh-card:has-text("${name}")`); await p.waitForSelector('.cust .due-box'); await p.waitForTimeout(300); };
+  const openCustomer = async (name) => { await toTab('khata'); await p.click(`#khList .kh-row:has-text("${name}")`); await p.waitForSelector('.cust .due-box'); await p.waitForTimeout(300); };
 
   step('Customer page: Baki limit line, Share khata → picture with header, entries, Total due');
   await openCustomer('Jamal Uddin');

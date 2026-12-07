@@ -434,7 +434,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     'stockLevels', 'adjustStock', 'stockReport', 'listSuppliers', 'getSupplier', 'saveSupplier', 'deleteSupplier', 'createPurchase', 'paySupplier', 'voidPurchase', 'editPurchase', 'reorderList', 'markOrdered',
     'dayCash', 'closeDay', 'reopenDay', 'dayClosings', 'todayNumbers', 'checkLimit', 'homeToday', 'logEvent', 'findDuplicate', 'addProducts', 'needsList', 'needsAdd', 'needsRemove',
     'customerStatement', 'exportData', 'analytics',
-    'addExpense', 'deleteExpense', 'listExpenses', 'smsPreview', 'smsHonor', 'sendSms', 'smsBulkTargets', 'report', 'auditLog', 'usageStats'];
+    'addExpense', 'deleteExpense', 'listExpenses', 'smsPreview', 'smsHonor', 'quickInfo', 'sendSms', 'smsBulkTargets', 'report', 'auditLog', 'usageStats'];
   for (const m of svcCalls) handlers['svc.' + m] = (a) => svc[m](a || {});
 
   /** Run a handler and wrap the result the way the UI expects. */

@@ -137,7 +137,7 @@ module.exports = async function (T) {
   const j = (await fl('svc.listCustomers')).find((c) => c.name === 'Jamal Uddin');
   must(j.due === tk(520), 'saved as baki: Jamal owes ৳520');
   await p.evaluate(() => [...document.querySelectorAll('#nav button')].find((x) => x.dataset.tab === 'khata').click());
-  await p.waitForSelector('#khList .kh-card'); await p.waitForTimeout(300);
+  await p.waitForSelector('#khList .kh-row'); await p.waitForTimeout(300);
   must(/Over limit/.test(await p.textContent('#khList')), 'Khata shows the amber Over limit tag');
   await shot('sb-07-khata-overlimit');
 

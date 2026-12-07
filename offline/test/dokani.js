@@ -3,7 +3,7 @@
  * Friendlier for busy, older dokanis on small phones (b058). In Bangla, day and night, at the three text
  * sizes, on a 720x1600 phone (360x800 @2x) and a small 5-inch phone (320x568 @2x):
  *  - Home: shop name + Bangla date, today's total with ক্যাশ / বাকি pills, the camera on with ONE tap
- *    ("চালু করুন"), two big buttons (৳ বিক্রি লিখুন, বাকি জমা নিন with মোট বাকি), simple entries, one small
+ *    ("চালু করুন"), two big buttons (৳ বিক্রি লিখুন, বাকি আদায় with মোট পাওনা), simple entries, one small
  *    "দোকান সাজানো" card instead of the banner + tips + welcome card
  *  - 🧮 টাকা: ৫০ + ১২০ + ৬০ = ৳২৩০, ক্যাশ in one tap (টুং, "ফেরত নিন" works), বাকি by tapping a photo in
  *    "কার বাকি?" (just-recognised first, amber ring), নাম ছাড়া বাকি; counted in totals, khata, History; stock same
@@ -97,7 +97,7 @@ async function main() {
     return {
       crumb: document.querySelector('#crumbPage').textContent.trim(), date: document.querySelector('#crumbDate').textContent.trim(),
       total: getComputedStyle(document.querySelector('.ts-hero>b')).fontSize, pills: [...document.querySelectorAll('.ts-pill')].map((x) => x.textContent.trim()),
-      menu: !!document.querySelector('[data-tsclose]'),
+      menu: !!document.querySelector('[data-tseye]'),
       cam: document.querySelector('#cdHandle').textContent.replace(/\s+/g, ' ').trim(), camH: Math.round(R('#cdHandle').height), sub: !!document.querySelector('.cd-sub'), sw: !!document.querySelector('.cd-switch'),
       sell: document.querySelector('#homeSell').textContent.replace(/\s+/g, ' ').trim(), sellH: Math.round(R('#homeSell').height), sellR: getComputedStyle(document.querySelector('#homeSell')).borderTopLeftRadius,
       joma: document.querySelector('#homeReceive').textContent.replace(/\s+/g, ' ').trim(), jomaH: Math.round(R('#homeReceive').height),
@@ -107,12 +107,12 @@ async function main() {
   });
   must(H.crumb === 'জয়তুন স্টোর'.normalize('NFC') || H.crumb === 'জয়তুন স্টোর', 'header: the shop name on the left: ' + H.crumb);
   must(/^[০-৯]+ [^\s]+$/.test(H.date), 'and today in Bangla on the right: ' + H.date);
-  must(parseFloat(H.total) >= 34 && H.pills.length >= 2 && /^ক্যাশ ৳/.test(H.pills[0]) && /^বাকি ৳/.test(H.pills[1]) && H.menu, `আজকের বিক্রি ${H.total}, pills: ${H.pills.join(' | ')}; ⋮ › দিন শেষ kept`);
+  must(parseFloat(H.total) >= 34 && H.pills.length >= 2 && /^ক্যাশ ৳/.test(H.pills[0]) && /^বাকি ৳/.test(H.pills[1]) && H.menu, `আজকের বিক্রি ${H.total}, pills: ${H.pills.join(' | ')}; the eye (টাকা লুকান) on the card`);
   must(/ক্যামেরা বন্ধ/.test(H.cam) && /চালু করুন/.test(H.cam) && !H.sub && !H.sw && !/টানুন/.test(H.cam) && H.camH <= 72, `camera bar: one row "${H.cam}" (${H.camH}px), no "pull down" text, no tiny toggle`);
   must(/বিক্রি লিখুন/.test(H.sell) && /শুধু টাকা লিখলেও চলবে/.test(H.sell) && H.sellH >= 76 && H.sellR === '18px', `big amber button: "${H.sell}" ${H.sellH}px`);
-  must(/বাকি জমা নিন/.test(H.joma) && /মোট বাকি ৳[০-৯,]+ · [০-৯]+ জন/.test(H.joma) && H.jomaH >= 76, `big navy button: "${H.joma}"`);
+  must(/বাকি আদায়/.test(H.joma) && /মোট পাওনা ৳[০-৯,]+ · [০-৯]+ জন/.test(H.joma) && H.jomaH >= 76, `big navy button: "${H.joma}"`);
   must(H.order.every((y, i) => i === 0 || y > H.order[i - 1]), 'order: sales card, camera bar, the two buttons, today\'s list');
-  must(H.rows.some((x) => /৳[০-৯,]+ বাকি$/.test(x)) && H.rows.some((x) => /\+৳[০-৯,]+ জমা$/.test(x)), 'entries: name, time, "৳… বাকি" / "+৳… জমা": ' + H.rows.join(' | '));
+  must(H.rows.some((x) => /৳[০-৯,]+ বাকি$/.test(x)) && H.rows.some((x) => /\+৳[০-৯,]+ আদায়$/.test(x)), 'entries: name, time, "৳… বাকি" / "+৳… আদায়": ' + H.rows.join(' | '));
   // the camera: one tap
   await p.click('#cdSwitch'); await p.waitForTimeout(500);
   must(await p.evaluate(() => document.querySelector('#camDrawer').classList.contains('on') && /বন্ধ করুন/.test(document.querySelector('#cdSwitch').textContent)), 'the camera turns on with one tap on "চালু করুন" (then "বন্ধ করুন")');

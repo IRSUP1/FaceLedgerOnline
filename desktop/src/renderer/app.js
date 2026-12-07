@@ -31,7 +31,22 @@
   const fmtDue = (p, reveal) => (amountsHidden() && !reveal ? '•••' : fmt(p));
   const noteText = (n) => (n === 'Opening due' ? t('opening_due_note') : n === 'Adjustment' ? t('tx_adjust') : n === '#change' ? t('note_change_kept') : n === '#change-back' ? '' : n);
   const visitsText = (n) => (n === 1 ? t('visit_one') : t('visits', { n }));
-  const initials = (n) => (n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+  /**
+   * ONE letter for an avatar: the first letter of the name, kept whole — a Bangla conjunct (ক্ষ, ন্দ) stays
+   * together; never two letters.
+   */
+  const initials = (n) => {
+    const str = String(n || '').normalize('NFC').replace(/^[^\p{L}\p{N}]+/u, '');
+    if (!str) return '?';
+    const ch = [...str]; let out = ch[0], i = 1;
+    // a conjunct stays whole (ক + ্ + ষ = ক্ষ, with its nukta: ড়); vowel signs are dropped so it reads as a letter (কি → ক)
+    while (i < ch.length && (/[\u09BC\u0981\u200D]/u.test(ch[i]) || (ch[i] === '\u09CD' && i + 1 < ch.length && /\p{L}/u.test(ch[i + 1])) || (/\u09CD$/.test(out) && /\p{L}/u.test(ch[i])))) out += ch[i++];
+    out = out.replace(/\u0981$/, '');
+    return out.toUpperCase();
+  };
+  // 8 avatar colours (white letters read on all of them, day and night); stable per customer
+  const AV_COLORS = ['#1E3A5F', '#B45309', '#047857', '#7C3AED', '#BE123C', '#0E7490', '#4D7C0F', '#9D174D'];
+  const avColor = (id) => { let h = 0; for (const ch of String(id || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return AV_COLORS[h % AV_COLORS.length]; };
   const DAY = 86400000;
   const OFFLINE = window.fl.platform === 'offline';
   const WEB = window.fl.platform === 'web' || OFFLINE;
@@ -111,7 +126,9 @@
   const hasFeature = (f) => { const ft = S.app && S.app.licence && S.app.licence.features; return !OFFLINE || !ft ? true : !!ft[f]; };
   const avatar = (c, cls = 'av') => {
     const ph = c && getPhoto(c);
-    return ph ? `<img class="${cls}" src="${esc(ph)}" alt="">` : `<span class="${cls}">${esc(initials(c && c.name))}</span>`;
+    if (ph) return `<img class="${cls}" src="${esc(ph)}" alt="">`;
+    if (c && c.quick && !(c.name || '').trim()) return `<span class="${cls} anon q">?</span>`;
+    return `<span class="${cls} letter" style="background:${avColor((c && (c.id || c.name)) || '')}">${esc(initials(c && c.name))}</span>`;
   };
   async function refreshState() { S.app = await fl.call('app.state'); I18N.setLang(S.app.local.lang); applyTheme(); route(); }
   // ---------- on-screen keyboard: <html class="kb-open"> while it is up (sheets hide their dock then) ----------
@@ -786,7 +803,7 @@
       <div class="sidebar-scrim" id="scrim"></div>
       <div class="mainarea">
         <header class="topbar">
-          <button class="menu-toggle" id="menuToggle" aria-label="Menu">☰</button>
+          <button class="menu-toggle" id="menuToggle" aria-label="${t('menu')}"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
           <div class="crumbs"><button type="button" id="crumbBack" class="crumb-back hidden" aria-label="${t('back')}">${ICON.back}</button><span id="crumbPage"></span></div><span id="crumbDate" class="crumb-date"></span>
           <div class="spacer"></div>
 
@@ -850,9 +867,11 @@
     const sf = $('#nav [data-sell]'); if (sf) sf.onclick = () => { $('#sidebar').classList.remove('open'); startSell(); };
     const cur = tabs.find((x) => x[0] === S.tab) || tabs[0];
     setCrumb(t(cur[1]));
-    $('#userBox').innerHTML = `<button class="helpbtn" id="helpBtn" title="${t('help')}">?</button>` + (WEB ? '<button id="installTop" class="hidden">⬇ ' + t('install_app') + '</button>' : '') + (PHONE ? `<button class="iconbtn" id="lockBtn" title="${t('lock')}" aria-label="${t('lock')}">${ICON.lock}</button>`
+    $('#userBox').innerHTML = `<div class="menu hdr-menu hidden" id="hdrMenu"><button type="button" class="iconbtn" id="hdrMenuBtn" aria-label="${t('more_actions')}">${li('<circle cx="12" cy="5" r="1.600" fill="currentColor"/><circle cx="12" cy="12" r="1.600" fill="currentColor"/><circle cx="12" cy="19" r="1.600" fill="currentColor"/>', 22)}</button><div class="menu-list" id="hdrMenuList"></div></div>`
+      + `<button class="helpbtn" id="helpBtn" title="${t('help')}">?</button>` + (WEB ? '<button id="installTop" class="hidden">' + li('<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/>') + ' ' + t('install_app') + '</button>' : '') + (PHONE ? `<button class="iconbtn" id="lockBtn" title="${t('lock')}" aria-label="${t('lock')}">${ICON.lock}</button>`
         : `<span>${esc(a.me.name)} · <small>${t('role_' + a.me.role)}</small></span><button id="lockBtn">${t('lock')}</button><button id="logoutBtn">${t('logout')}</button>`);
     $('#helpBtn').onclick = openHelp;
+    $('#hdrMenuBtn').onclick = (e) => { e.stopPropagation(); const m = $('#hdrMenu'); $$('.menu.open').forEach((x) => x !== m && x.classList.remove('open')); m.classList.toggle('open'); };
     $('#lockBtn').onclick = () => fl.call('auth.lock').then(refreshState);
     if ($('#logoutBtn')) $('#logoutBtn').onclick = () => openDialog({
       html: `<h2>${t('logout_q')}</h2>${foot(t('logout'))}`,
@@ -874,6 +893,17 @@
     setupIdleLock();
   }
   /** The header title; with `back`, a back arrow before it (phone sub-pages such as More → Products). */
+  /**
+   * The header ⋮: set by a screen that has extra actions ([{ label, icon?, run }]), cleared when the
+   * screen changes. Always the same place: top-right, left of ? and the lock.
+   */
+  function setHeaderMenu(items) {
+    const m = $('#hdrMenu'), list = $('#hdrMenuList'); if (!m || !list) return;
+    m.classList.remove('open');
+    m.classList.toggle('hidden', !(items && items.length));
+    list.innerHTML = (items || []).map((x, i) => `<button type="button" data-hm="${i}">${x.icon ? li(x.icon, 20) : ''}<span>${esc(x.label)}</span></button>`).join('');
+    $$('[data-hm]', list).forEach((b) => (b.onclick = () => { m.classList.remove('open'); items[+b.dataset.hm].run(); }));
+  }
   function renderCrumbDate() {
     const el = $('#crumbDate'); if (!el) return;
     el.textContent = PHONE && S.tab === 'counter' ? fmtDate(Date.now(), { day: 'numeric', month: 'long' }) : '';
@@ -894,13 +924,14 @@
     const shopName = (S.settings && S.settings.shop && S.settings.shop.name) || (S.app && S.app.shop && S.app.shop.name) || '';
     setCrumb(PHONE && tab === 'counter' && shopName ? shopName : t({ counter: 'nav_home', khata: 'nav_khata', customers: 'nav_customers', reports: 'nav_reports', settings: 'nav_more', history: 'hs_title' }[tab]));
     renderCrumbDate();
+    setHeaderMenu(null); // (each screen sets its own)
     if (tab !== 'customers') S.custBackHist = false;
     try {
       if (tab === 'history') renderHistory();
       if (tab === 'reports') renderReports();
       if (tab === 'settings') renderSettings();
       if (tab === 'khata') renderKhata();
-      if (tab === 'counter') updateTodayStrip();
+      if (tab === 'counter') { updateTodayStrip(); maybeTour(); }
       if (tab === 'customers') { renderCustomerList(); renderDetail(); }
       if (PHONE) { const v = $('#v-' + tab); if (v) v.scrollTop = 0; backGuard(); }
     } finally { if (S.app) renderBanners(); } // always re-draw: the setup banner belongs to Home only
@@ -908,7 +939,7 @@
 
   // ---------- Android back button / browser back: close what is open instead of leaving the app ----------
   function phoneHasOpen() {
-    return !!(($('#dlg') && $('#dlg').open) || S.tab !== 'counter');
+    return !!(S.tour || ($('#dlg') && $('#dlg').open) || S.tab !== 'counter');
   }
   function backGuard() {
     if (!PHONE || !phoneHasOpen()) return;
@@ -918,10 +949,12 @@
     if (!PHONE || !S.app || !$('#nav')) return;
     if ($('#lockLayer') && $('#lockLayer').innerHTML.trim()) return;
     const menuOpen = $('.menu.open');
+    if (S.tour) { endTour(); backGuard(); return; }
+    const who = $('.who-wrap');
+    if (who && who.__close) { who.__close(); backGuard(); return; }
     if ($('#dlg') && $('#dlg').open) closeDialog();
     else if (menuOpen) menuOpen.classList.remove('open');
-    else if (S.tab === 'customers' && S.custOpen && S.custBackHist) setTab('history');
-    else if (S.tab === 'customers' && S.custOpen) { S.custOpen = false; renderDetail(); renderCustomerList(); }
+    else if (S.tab === 'customers' && S.custOpen) custBack();
     else if (S.tab === 'history') histBack();
     else if (S.tab === 'settings' && S.settingsOpen && matchMedia('(orientation: portrait)').matches) { S.settingsOpen = false; renderSettings(); }
     else if (S.tab !== 'counter') setTab('counter');
@@ -2288,7 +2321,7 @@
           const missed = c.due > 0 && r.promise && r.promise.status === 'missed';
           c.seen_since = r.seenSince; c.passed_since = r.passedSince; c.last_paid = r.lastPaid; // keep the list current
           if (document.hidden || S.app.locked) alertArrival(c, hi || missed || isAvoiding(c.due, r.passedSince), r);
-          else if (missed) toast(`⚠ ${c.name} — ${t('promise_missed_seen', { date: fmtDay(r.promise.at) })}`);
+          else if (missed) toast(`${c.name} — ${t('promise_missed_seen', { date: fmtDay(r.promise.at) })}`);
           else if (c.due < 0 && !amountsHidden()) toast(`${c.name} — ${t('shop_owes')} ${fmt(-c.due)}`);
           chime(c.due > 0, hi || missed);
           greet(c);
@@ -2342,7 +2375,7 @@
     let seen = c.due > 0 && r ? seenLine(r.seenSince, r.lastPaid, r.passedSince) : '';
     if (c.due > 0 && r && r.promise && r.promise.status === 'missed') seen = t('promise_missed_seen', { date: fmtDay(r.promise.at) }) + (seen ? ' · ' + seen : '');
     const body = amountsHidden() ? t('notif_arrived') : c.due > 0 ? `${t('amount_due')} ${fmt(c.due)}${seen ? ' · ' + seen : ''}` : c.due < 0 ? `${t('shop_owes')} ${fmt(-c.due)}` : t('no_dues');
-    fl.notify({ title: c.name, body: (urgent ? '⚠ ' : '') + body, customerId: c.id, urgent: !!urgent });
+    fl.notify({ title: c.name, body: body, customerId: c.id, urgent: !!urgent });
   }
   function onUnknown(info) {
     if ((document.hidden || S.app.locked) && fl.notify && (S.app.local.background || {}).newFaces !== false) {
@@ -2466,8 +2499,10 @@
     const failed = T === 'failed'; if (failed) T = null;
     const sk = failed ? () => '—' : sk0;
     const m = (p) => (!T ? sk('4.5ch') : amountsHidden() ? '•••' : fmt(p));
-    return `${can('day.close') ? `<div class="menu ts-menu"><button type="button" class="ts-more" data-tsmenu aria-label="${t('more_actions')}">⋮</button><div class="menu-list">${PHONE ? `<div class="menu-title">${t('todays_sales')}</div>` : ''}<button type="button" data-tsclose>${t('close_day')}</button>${PHONE ? `<button type="button" data-act="menuclose" class="menu-cancel">${t('cancel')}</button>` : ''}</div></div>` : ''}<div class="ts-hero"><span>${t('todays_sales')}</span><b>${!T ? sk('6ch') : m(T.billed)}</b><small>${!T ? sk('7ch') : t('sales_n', { n: fmtNum(T.sales) })}</small>
-        <div class="ts-pills"><span class="ts-pill cash">${t('cash')} ${T ? m(T.cashFromSales) : m()}</span><span class="ts-pill baki">${t('baki')} ${T ? m(T.credit) : m()}</span>${T && T.payments > 0 ? `<span class="ts-pill joma">${t('hs_tag_received')} ${m(T.payments)}</span>` : ''}</div></div>
+    const eyeOpen = '<path d="M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
+    const eyeShut = '<path d="M3 3l18 18M10.600 6.100A10 10 0 0 1 12 6c6.500 0 10 6 10 6a17 17 0 0 1-3.200 3.900M6.500 7.500C3.700 9.300 2 12 2 12s3.500 6 10 6a9.600 9.600 0 0 0 4.300-1"/><path d="M9.900 9.900a3 3 0 0 0 4.200 4.200"/>';
+    return `<button type="button" class="ts-eye" data-tseye aria-pressed="${amountsHidden()}">${li(amountsHidden() ? eyeShut : eyeOpen, 18)}<span>${t(amountsHidden() ? 'amt_show' : 'amt_hide')}</span></button><div class="ts-hero"><span>${t('todays_sales')}</span><b>${!T ? sk('6ch') : m(T.billed)}</b><small>${!T ? sk('7ch') : t('sales_n', { n: fmtNum(T.sales) })}</small>
+        <div class="ts-pills"><span class="ts-pill cash">${t('cash')} ${T ? m(T.cashFromSales) : m()}</span><span class="ts-pill baki">${t('baki')} ${T ? m(T.credit) : m()}</span><span class="ts-pill joma">${t('hs_tag_received')} ${T ? m(T.payments) : m()}</span></div></div>
         ${failed ? `<button type="button" class="ts-retry" data-tsretry>${t('try_again')}</button>` : ''}
         ${PHONE ? '' : `<div class="ts-tiles">
           <div class="ts-tile good"><span>${t('cash_in')}</span><b>${T ? m(T.cashFromSales + T.payments) : m()}</b></div>
@@ -2487,6 +2522,8 @@
     pushDaySnapshot();
   }
   function wireTodayMenu(el) {
+    const eye = el.querySelector('[data-tseye]');
+    if (eye) eye.onclick = async () => { S.app.local = await fl.call('local.set', { hideAmounts: !amountsHidden() }); renderTodaySum(); renderHomeOwe(); renderTodayTx(); wireHideAmtBtn(); };
     const mb = el.querySelector('[data-tsmenu]'); if (!mb) return;
     mb.onclick = (e) => { e.stopPropagation(); const m = mb.closest('.menu'); $$('.menu.open').forEach((x) => x !== m && x.classList.remove('open')); m.classList.toggle('open'); };
     const cb = el.querySelector('[data-tsclose]'); if (cb) cb.onclick = () => { mb.closest('.menu').classList.remove('open'); closeDayDialog(); };
@@ -2525,18 +2562,22 @@
     // an item's name in the app's language (the bill keeps the name it was sold under)
     const locItem = (n) => { const p = (S.catalog || []).find((q) => q.name === n || q.name_en === n || q.name_bn === n); return p ? pname(p) : n; };
     const who = name || (fromItem ? locItem(items[0]) : x.cash ? t('cash_sale') : t('quick_baki'));
-    const pic = x.cash ? `<span class="av sm cash-av">${t('cash').slice(0, 2)}</span>` : name ? avatar(c || { name }, 'av sm') : `<span class="av sm anon">${ICON_USER}</span>`;
+    const pic = x.cash ? `<span class="av sm cash-av">${esc(initials(t('cash_sale')))}</span>` : name ? avatar(c || { name }, 'av sm') : `<span class="av sm anon q">?</span>`;
     // exactly one tag, matching how it was saved: Cash (green) or Baki (red)
     const owes = !x.cash && (x.total || 0) - (x.paid || 0) > 0;
     const tag = isPay ? `<span class="txtag paid">+${t('receive')}</span>` : owes ? `<span class="txtag baki">${t('baki')}</span>` : `<span class="txtag cash">${t('cash')}</span>`;
     const rest = fromItem ? items.slice(1) : items;
     const det = isPay ? t('payment_received') : (rest.length ? rest.slice(0, 2).join(', ') + (rest.length > 2 ? '…' : '') : fmtTime(x.at));
     const amt = isPay ? x.amount : x.total;
-    if (PHONE) { // simple: who, when, and the amount with its kind in colour (৳৪৬৫ বাকি · ৳১৩৮ · +৳৫০০ জমা)
+    if (PHONE) { // simple: who, when, and the amount with its kind in colour (৳৪৬৫ বাকি · ৳১৩৮ · +৳৫০০ আদায়)
       const kind = isPay ? 'joma' : owes ? 'baki' : 'cash';
       const right = amountsHidden() ? '•••' : isPay ? `+${fmt(amt)} ${t('hs_tag_received')}` : owes ? `${fmt(amt)} ${t('baki')}` : fmt(amt);
+      // title: the name / নগদ বিক্রি / the nameless baki's tag; under it "<how> · <time>"
+      const qc = c && c.quick ? c : null;
+      const title = x.cash ? t('cash_sale') : qc ? ((qc.notes || '').trim() || t('quick_baki')) : who;
+      const how = isPay || (!owes && x.method) ? methodName(x.method) : owes ? ((x.paid || 0) > 0 ? t('part_paid') : t('baki')) : methodName('cash');
       return `<div class="txr simple${x.voided ? ' voided' : ''}" ${x.customerId && !x.cash ? `data-open="${esc(x.customerId)}"` : `data-txprint="${esc(x.id)}"`}>
-      ${pic}<div class="txr-m"><b>${esc(who)}</b><small class="muted">${fmtTime(x.at)}${x.amountOnly ? ' · ' + t('amount_sale') : ''}</small></div>
+      ${pic}<div class="txr-m"><b>${esc(title)}</b><small class="muted">${esc(how)} · ${fmtTime(x.at)}</small></div>
       <div class="txr-r"><span class="txr-amt k-${kind}">${right}</span></div></div>`;
     }
     return `<div class="txr${x.voided ? ' voided' : ''}" ${x.customerId && !x.cash ? `data-open="${esc(x.customerId)}"` : `data-txprint="${esc(x.id)}"`}>
@@ -2548,7 +2589,7 @@
     try {
       const r = host ? await (async () => { const [from, to] = todayRange(); return fl.call('svc.homeToday', { from, to }); })() : await loadToday();
       const list = r.transactions.slice().reverse();
-      el.innerHTML = list.length ? list.map(txRow).join('') : `<div class="empty"><span class="ico">🧾</span>${t('no_entries_today')}</div>`;
+      el.innerHTML = list.length ? list.map(txRow).join('') : `<div class="empty"><span class="ico">${li('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>', 32)}</span>${t('no_entries_today')}</div>`;
       $$('[data-open]', el).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.open); if (c && c.quick) { if ($('#dlg').open) closeDialog(); quickDetails(c); } else showCustomer(b.dataset.open, false, false); }));
       $$('[data-txprint]', el).forEach((b) => (b.onclick = () => { if (can('receipt.print')) printEntry(b.dataset.txprint); }));
     } catch (e) { el.innerHTML = `<div class="empty">— <button type="button" class="linkish" data-txretry>${t('try_again')}</button></div>`; const b = el.querySelector('[data-txretry]'); if (b) b.onclick = () => { todayFails = 0; updateTodayStrip(); }; }
@@ -2633,7 +2674,7 @@
         </div>
         <div id="homeTip"></div>
         <section class="panel today-entries" style="display:flex;flex-direction:column;flex:1;min-height:0">
-          <div class="panel-h"><h3>${t('todays_entries')}</h3><span style="flex:1"></span><button class="ghost" id="hideAmtBtn" style="font-size:13px"></button><button type="button" class="linkish" id="seeAllTx">${t('see_all')}</button></div>
+          <div class="panel-h"><h3>${t('todays_entries')}</h3><span style="flex:1"></span>${PHONE ? '' : '<button class="ghost" id="hideAmtBtn" style="font-size:13px"></button>'}<button type="button" class="see-all-pill" id="seeAllTx">${t('see_all')} ›</button></div>
           <div class="tx-list" id="todayTx">${[0, 1, 2].map(() => `<div class="txr skel-row"><span class="av sm skel-av"></span><div class="txr-m"><b><i class="skel" style="width:9ch"></i></b><small><i class="skel" style="width:6ch"></i></small></div><div class="txr-r"><span class="txr-amt"><i class="skel" style="width:4ch"></i></span></div></div>`).join('')}</div>
         </section>
         <div id="setupCard"></div>
@@ -2676,7 +2717,7 @@
   function wireHideAmtBtn() {
     const b = $('#hideAmtBtn');
     if (!b) return;
-    b.textContent = amountsHidden() ? '👁 ' + t('show_amounts') : t('hide_amounts_short');
+    b.textContent = amountsHidden() ? t('show_amounts') : t('hide_amounts_short');
     b.onclick = async () => { S.app.local = await fl.call('local.set', { hideAmounts: !amountsHidden() }); wireHideAmtBtn(); renderArrivals(); renderDetail(); renderCustomerList(); };
   }
 
@@ -2691,7 +2732,7 @@
 
   async function showCustomer(id, live, flash) {
     if (PHONE && live) { const rc = S.byId.get(id); if (rc && S.tab === 'counter') showReco(rc); return; } // Home: compact card only
-    if (PHONE && !live && S.tab !== 'customers') { S.custOpen = true; setTab('customers'); }                 // the customer page
+    if (PHONE && !live && S.tab !== 'customers') { S.custFrom = S.tab === 'history' ? null : S.tab; S.custOpen = true; setTab('customers'); } // the customer page (back returns to where it was opened)
     if (S.current !== id) { S.revealDetail = false; S.custView = 'account'; }
     S.current = id; S.live = !!live; S.flash = !!flash;
     if (S.tab === 'customers' && !live) S.custOpen = true;
@@ -2712,6 +2753,16 @@
     const cur = !!(S.current && S.detail);
     const g1 = $('#v-counter .counter-grid'); if (g1) g1.classList.toggle('has-cur', cur && !PHONE);
     const g2 = $('#v-customers .split'); if (g2) g2.classList.toggle('has-cur', cur && (!PHONE || !!S.custOpen));
+    // phones: a customer's page is a sub-page — back arrow + their name in the header
+    if (PHONE && S.tab === 'customers') setCrumb(cur && S.custOpen ? S.detail.customer.name || t('quick_baki') : t('nav_customers'), cur && S.custOpen ? custBack : null);
+  }
+  /** One step back from a customer's page: to History, Khata, Home… wherever it was opened from. */
+  function custBack() {
+    if (S.custBackHist) { setTab('history'); return; }
+    S.custOpen = false;
+    const from = S.custFrom; S.custFrom = null;
+    if (PHONE && from && from !== 'customers') { setTab(from); return; }
+    renderDetail(); renderCustomerList(); if (PHONE) { const v = $('#v-customers'); if (v) v.scrollTop = 0; }
   }
   function phoneHomeDetail() {
     return ''; // (phones: the small "দোকান সাজানো" card under today's list instead)
@@ -2729,12 +2780,78 @@
     }
     return `<div class="empty"><span class="ico">${ICON_FACE}</span><b>${t('waiting')}</b><br>${t('waiting_hint')}</div>`;
   }
+  // ---------- first-run tour: 3 steps, a spotlight on each (dim + white ring + a tip card with an arrow) ----------
+  const tourOn = () => { try { return localStorage.getItem('fl.tourForce') === '1' || !!(window.FLAssets && FLAssets.has('tour')); } catch (e) { return false; } };
+  const tourDone = () => { try { return localStorage.getItem('fl.tourDone') === '1'; } catch (e) { return true; } };
+  function maybeTour() {
+    if (!PHONE || tourDone() || !tourOn() || S.tour) return;
+    setTimeout(() => { if (S.tab === 'counter' && !($('#dlg') && $('#dlg').open) && !$('.who-wrap') && !tourDone()) startTour(); }, 700);
+  }
+  function endTour() {
+    const el = $('#tour'); if (el) el.remove();
+    S.tour = null; window.removeEventListener('resize', placeTour);
+    try { localStorage.setItem('fl.tourDone', '1'); } catch (e) {}
+  }
+  function startTour() {
+    if (!PHONE) return;
+    if ($('#tour')) $('#tour').remove();
+    const steps = [
+      { sel: '#homeSell', h: 'tour1_h', b: 'tour1_b', s: 'tour1_s' },
+      { sel: '#homeReceive', h: 'tour2_h', b: 'tour2_b' },
+      { sel: '#nav [data-tab="khata"]', h: 'tour3_h', b: 'tour3_b' },
+    ].filter((x) => $(x.sel));
+    if (!steps.length) return;
+    S.tour = { steps, i: 0 };
+    const el = document.createElement('div');
+    el.id = 'tour'; el.className = 'tour'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
+    el.innerHTML = `<div class="tour-ring" id="tourRing"></div><div class="tour-card" id="tourCard"><i class="tour-arrow"></i>
+      <small class="tour-step" id="tourStep"></small><b class="tour-h" id="tourH"></b><p class="tour-b" id="tourB"></p><p class="tour-s" id="tourS"></p>
+      <div class="tour-foot"><span class="tour-dots" id="tourDots"></span><button type="button" class="tour-skip" id="tourSkip">${t('tour_skip')}</button><button type="button" class="tour-next" id="tourNext"></button></div></div>`;
+    document.body.appendChild(el);
+    const next = () => { if (!S.tour) return; if (S.tour.i >= S.tour.steps.length - 1) endTour(); else { S.tour.i++; drawTour(); } };
+    $('#tourNext').onclick = next;
+    $('#tourRing').onclick = next; // tapping the lit-up button also moves on
+    $('#tourSkip').onclick = endTour;
+    el.addEventListener('click', (e) => e.stopPropagation());
+    window.addEventListener('resize', placeTour);
+    backGuard();
+    drawTour();
+  }
+  function drawTour() {
+    const T = S.tour; if (!T) return;
+    const st = T.steps[T.i], n = T.steps.length;
+    $('#tourStep').textContent = t('tour_step', { i: digits(T.i + 1), n: digits(n) });
+    $('#tourH').textContent = t(st.h);
+    $('#tourB').textContent = t(st.b);
+    $('#tourS').textContent = st.s ? t(st.s) : ''; $('#tourS').classList.toggle('hidden', !st.s);
+    $('#tourDots').innerHTML = T.steps.map((_, k) => `<i class="${k === T.i ? 'on' : ''}"></i>`).join('');
+    $('#tourNext').textContent = T.i === n - 1 ? t('tour_done') : t('tour_next');
+    const tg = $(st.sel); if (tg) tg.scrollIntoView({ block: 'center' });
+    placeTour();
+  }
+  function placeTour() {
+    const T = S.tour; if (!T) return;
+    const tg = $(T.steps[T.i].sel), ring = $('#tourRing'), card = $('#tourCard'); if (!tg || !ring || !card) return;
+    const r = tg.getBoundingClientRect(), pad = 6;
+    // (the body may be zoomed for the text size: rects are in zoomed pixels, fixed boxes are not)
+    const z = parseFloat(getComputedStyle(document.body).zoom) || 1;
+    Object.assign(ring.style, { left: (r.left - pad) / z + 'px', top: (r.top - pad) / z + 'px', width: (r.width + pad * 2) / z + 'px', height: (r.height + pad * 2) / z + 'px' });
+    const vh = window.innerHeight / z, below = (r.top + r.height / 2) / z < vh / 2;
+    card.classList.toggle('below', below); card.classList.toggle('above', !below);
+    card.style.top = below ? (r.bottom + pad) / z + 14 + 'px' : 'auto';
+    card.style.bottom = below ? 'auto' : vh - (r.top - pad) / z + 14 + 'px';
+    card.style.width = Math.min(320, window.innerWidth / z - 24) + 'px';
+    const cx = (r.left + r.width / 2) / z, cw = card.offsetWidth || 300, left = Math.max(12, Math.min(window.innerWidth / z - cw - 12, cx - cw / 2));
+    card.style.left = left + 'px';
+    card.querySelector('.tour-arrow').style.left = Math.max(18, Math.min(cw - 30, cx - left - 9)) + 'px';
+  }
   function openHelp() {
     const sec = (h, b) => `<h3>${t(h)}</h3><p>${t(b)}</p>`;
     openDialog({
       wide: true,
       html: `<h2>${t('help_title')}</h2><div class="help">
         <a class="help-call" href="tel:${SUPPORT_TEL}">${OB_ICON.call}<span><b>${t('help_call')}</b><span class="help-num">${esc(supportShown())}</span></span></a>
+        ${PHONE ? `<button type="button" class="help-tour" id="helpTour">${li('<circle cx="12" cy="12" r="9"/><path d="M10 8.500 15 12l-5 3.500z"/>', 22)}<span><b>${t('tour_again')}</b><small>${t('tour_again_s')}</small></span></button>` : ''}
         ${sec('help_sell_h', 'help_sell_b')}
         ${sec('help_baki_h', 'help_baki_b')}
         ${sec('help_joma_h', 'help_joma_b')}
@@ -2744,6 +2861,7 @@
         ${sec('help_backup_h', 'help_backup_b')}
         ${!PHONE && window.innerWidth > 820 ? sec('help_keys_h', 'help_keys_b') : ''}
       </div><div class="dlg-foot"><button type="button" class="primary" data-close>${t('got_it')}</button></div>`,
+      onOpen() { const b = $('#helpTour'); if (b) b.onclick = () => { closeDialog(); if (S.tab !== 'counter') setTab('counter'); setTimeout(startTour, 350); }; },
     });
   }
   function detailHtml() {
@@ -2766,8 +2884,8 @@
       if (notes) det += `<br><small class="muted">${esc(notes)}</small>`;
       if (e.voided) det += ` <small class="chip warn">${t('voided')}</small>`;
       const canEdit = e.type === 'sale' && !e.voided && can('entry.void');
-      const acts = (e.type === 'sale' || e.type === 'payment' ? `<button class="x" data-act="print" data-id="${esc(e.id)}" title="${t('print')}">🖨</button>` : '')
-        + (canEdit ? `<button class="x" data-act="editsale" data-id="${esc(e.id)}" title="${t('edit_sale')}">✎</button>` : '')
+      const acts = (e.type === 'sale' || e.type === 'payment' ? `<button class="x" data-act="print" data-id="${esc(e.id)}" title="${t('print')}" aria-label="${t('print')}">${li('<path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/>')}</button>` : '')
+        + (canEdit ? `<button class="x" data-act="editsale" data-id="${esc(e.id)}" title="${t('edit_sale')}" aria-label="${t('edit_sale')}">${li('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m14 6 4 4"/>')}</button>` : '')
         + (!e.voided && can('entry.void') ? `<div class="menu ent-menu"><button class="x" data-act="menu" aria-label="${t('more_actions')}" title="${t('more_actions')}">⋮</button><div class="menu-list">${PHONE ? `<div class="menu-title">${esc(fmtDate(e.created_at))}</div>` : ''}<button data-act="void" data-id="${esc(e.id)}" class="danger-t">${t('void')}</button>${PHONE ? `<button data-act="menuclose" class="menu-cancel">${t('cancel')}</button>` : ''}</div></div>` : '');
       return `<tr class="${e.voided ? 'void' : ''}"><td style="white-space:nowrap">${fmtDate(e.created_at)}</td><td>${det}</td><td class="num" data-label="${t('col_bill')}">${bill}</td><td class="num" data-label="${t('col_paid')}">${paid}</td>
         <td class="num ${chg > 0 ? 'plus' : chg < 0 ? 'minus' : ''}">${chg > 0 ? '+' : chg < 0 ? '−' : ''}${fmt(Math.abs(chg), false)}</td><td class="acts" style="white-space:nowrap">${acts}</td></tr>`;
@@ -2782,7 +2900,7 @@
     ].join('');
     const back = PHONE && S.tab === 'customers';
     return `<div class="cust">
-      ${back ? `<button class="backbtn" data-act="back">${ICON.back}<span>${t('nav_customers')}</span></button>` : ''}
+
       <div class="cust-head">${avatar(c)}
         <div style="flex:1;min-width:0">
           ${S.live ? `<span class="badge-live">${t('recognised')}</span> <button class="notme" data-act="notme">${t('not_this_person')}</button>` : ''}
@@ -2899,7 +3017,7 @@
     switch (b.dataset.act) {
       case 'menu': b.parentElement.classList.toggle('open'); break;
       case 'revealDue': S.revealDetail = true; renderDetail(); setTimeout(() => { S.revealDetail = false; if (S.current) renderDetail(); }, 6000); break;
-      case 'back': if (S.custBackHist) { setTab('history'); break; } S.custOpen = false; renderDetail(); renderCustomerList(); if (PHONE) { const v = $('#v-customers'); if (v) v.scrollTop = 0; } break;
+      case 'back': custBack(); break;
       case 'close': S.current = null; S.detail = null; S.live = false; renderDetail(); renderCustomerList(); break;
       case 'sale': saleDialog(c); break;
       case 'view': S.custView = b.dataset.view; S.allVisits = false; renderDetail(); break;
@@ -3065,7 +3183,7 @@
   let dlgClose = null;
   // ---------- first-use tips: one short line, dismissible, remembered on this phone ----------
   const tipSeen = (k) => { try { return localStorage.getItem('fl.tip.' + k) === '1'; } catch (e) { return false; } };
-  const tipLine = (k) => (tipSeen(k) ? '' : `<div class="tip1" data-tip="${k}"><span class="tip1-i" aria-hidden="true">💡</span><span>${t('tip_' + k)}</span><button type="button" class="tip1-x" data-tipx="${k}" aria-label="${t('close')}">✕</button></div>`);
+  const tipLine = (k) => (tipSeen(k) ? '' : `<div class="tip1" data-tip="${k}"><span class="tip1-i" aria-hidden="true">${li('<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.500 10.900c.600.500 1 1.200 1 2.100h5c0-.900.400-1.600 1-2.100A6 6 0 0 0 12 3z"/>', 18)}</span><span>${t('tip_' + k)}</span><button type="button" class="tip1-x" data-tipx="${k}" aria-label="${t('close')}">✕</button></div>`);
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('[data-tipx]'); if (!b) return;
     try { localStorage.setItem('fl.tip.' + b.dataset.tipx, '1'); } catch (x) {}
@@ -3617,8 +3735,6 @@
     setTimeout(() => el.remove(), 5000);
   }
   // ---------- "কার বাকি?" — pick a customer by their picture ----------
-  const AV_COLORS = ['#1E3A5F', '#B45309', '#047857', '#7C3AED', '#BE123C', '#0E7490', '#4D7C0F', '#9D174D', '#1D4ED8', '#92400E'];
-  const avColor = (id) => { let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return AV_COLORS[h % AV_COLORS.length]; };
   /**
    * The picker, drawn over a sheet (host = the open form): search (Bangla / Banglish / phone, 🎤), the
    * customers who come most as big photos (3 across), just-recognised ones first with an amber ring,
@@ -3635,6 +3751,7 @@
     host.appendChild(w);
     const close = () => { w.remove(); };
     w.querySelector('.who-x').onclick = () => { close(); if (opts.onClose) opts.onClose(); };
+    w.__close = () => { close(); if (opts.onClose) opts.onClose(); }; // (Android back)
     const now = Date.now();
     const recent = (c) => { const v = S.lastVisit && S.lastVisit.get(c.id); return v && now - v.at < 120000; };
     const people = (S.customers || []).filter((c) => (opts.withQuick || !c.quick) && (!opts.owingOnly || c.due > 0));
@@ -3694,7 +3811,7 @@
       sheet: 'morph', noFocus: true,
       html: `<div class="sell-body">
         <div class="sheet-head"><h2>${t('sell_title')}</h2><span class="sheet-count" id="sellCount">${t('n_items', { n: digits(0) })}</span></div>
-        <div class="sell-modes" role="tablist">${['amt', 'items'].map((m) => `<button type="button" role="tab" data-smode="${m}"><span aria-hidden="true">${m === 'amt' ? '🧮' : '🛒'}</span> ${t(m === 'amt' ? 'smode_amt' : 'smode_items')}</button>`).join('')}</div>
+        <div class="sell-modes" role="tablist">${['amt', 'items'].map((m) => `<button type="button" role="tab" data-smode="${m}"><span class="sm-ic" aria-hidden="true">${m === 'amt' ? li('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M11 11h2M14 11h2M8 14h2M11 14h2M14 14h2M8 17h2M11 17h2M14 17h2"/>', 20) : li('<path d="M3 4h2l2.400 11.200a1 1 0 0 0 1 .800h8.800a1 1 0 0 0 1-.800L20 8H6"/><circle cx="9" cy="20" r="1.300"/><circle cx="17" cy="20" r="1.300"/>', 20)}</span> ${t(m === 'amt' ? 'smode_amt' : 'smode_items')}</button>`).join('')}</div>
         ${amountPaneHtml()}
         <div class="items-only">${tipLine('sell')}${cash ? '' : tipLine('baki')}</div>
         <div class="sell-stick">
@@ -4413,7 +4530,7 @@
     openDialog({
       sheet: PHONE,
       html: `<h2>${t('add_details')}</h2>
-        <div class="qd-sum"><span class="av sm anon">${ICON_USER}</span><div class="qd-sum-t"><b class="kq-amt">${fmtDue(c.due)}</b><small class="muted">${esc(shortWhenG(c.created_at))}${tag ? ' · ' + esc(tag) : ''}</small></div></div>
+        <div class="qd-sum"><span class="av sm anon q">?</span><div class="qd-sum-t"><b class="kq-amt">${fmtDue(c.due)}</b><small class="muted">${esc(shortWhenG(c.created_at))}${tag ? ' · ' + esc(tag) : ''}</small></div></div>
         <label>${t('name_nickname')}<input name="name" autocomplete="off" value="${esc(c.name || tag)}" placeholder="${t('name_nickname_ph')}"></label>
         <div class="qd-acts"><button type="button" class="ghost" id="qdPhoto">${t('take_photo_reco')}</button><button type="button" class="ghost" id="qdLink">${t('link_customer')}</button></div>
         <div class="dlg-foot"><button type="button" data-close>${t('leave_as_quick')}</button><button type="submit" class="primary">${t('save')}</button><div class="err"></div></div>`,
@@ -4771,7 +4888,7 @@
     const d0 = new Date(); d0.setHours(0, 0, 0, 0); d0.setDate(d0.getDate() - back);
     const sum = await call('svc.daySummary', { from: d0.getTime(), to: d0.getTime() + 86400000 });
     const row = (x, extra) => `<tr><td><button type="button" class="linkish" data-sumopen="${esc(x.id)}">${esc(x.name)}</button><br><small class="muted">${extra}</small></td><td class="num plus">${fmt(x.due)}</td>
-      <td>${can('sms.send') ? `<button type="button" data-remind1d="${esc(x.id)}" title="${t('due_reminder')}">💬</button>` : ''}</td></tr>`;
+      <td>${can('sms.send') ? `<button type="button" data-remind1d="${esc(x.id)}" title="${t('due_reminder')}" aria-label="${t('due_reminder')}">${li('<path d="M4 5h16v11H8l-4 3.500z"/>')}</button>` : ''}</td></tr>`;
     openDialog({
       wide: true,
       html: `<h2>${t(back ? 'summary_yesterday' : 'summary_today')}</h2>
@@ -5057,7 +5174,7 @@
   /**
    * A receipt as a black-and-white picture for a 58 mm (384 dots) or 80 mm (576 dots) thermal printer:
    * shop, address / phone, "৬ ডিসেম্বর ২০২৬ · সকাল ৯:৪২", items with quantity and price, মোট, বাকি খাতায়,
-   * মোট বাকি, and the shop's own footer ("ধন্যবাদ, আবার আসবেন"). Returns a PNG data URL.
+   * মোট পাওনা, and the shop's own footer ("ধন্যবাদ, আবার আসবেন"). Returns a PNG data URL.
    */
   async function thermalReceipt(d, paper) {
     try { if (document.fonts) { await Promise.all([document.fonts.load('400 20px "Noto Sans Bengali"', 'বাংলা'), document.fonts.load('700 20px "Noto Sans Bengali"', 'বাংলা'), document.fonts.load('700 20px Inter', 'A')]); await document.fonts.ready; } } catch (er) { /* system font */ }
@@ -5524,39 +5641,37 @@
   async function renderKhata() {
     const el = $('#v-khata'); if (!el) return;
     try { await reloadCustomers(); } catch (e) { /* keep what we have */ }
-    let rep, anal;
+    let rep, anal, qinfo = {};
     const [kf, kt] = rangeFor('month');
     try { rep = await call('svc.report', { from: kf, to: kt }); } catch (e) { return; }
     try { anal = await call('svc.analytics', { from: kf, to: kt }); } catch (e) { anal = null; }
-    // photos for the faces shown
-    const need = [...new Set(rep.debtors.map((d) => d.id))].filter((id) => { const c = S.byId.get(id), ph = S.photos.get(id); return c && c.has_photo !== 0 && (!ph || ph.v !== c.updated_at); });
+    try { qinfo = await fl.call('svc.quickInfo'); } catch (e) { qinfo = {}; }
+    const need = (S.customers || []).filter((c) => c.due > 0 && !c.quick && c.has_photo !== 0).map((c) => c.id).filter((id) => { const c = S.byId.get(id), ph = S.photos.get(id); return c && (!ph || ph.v !== c.updated_at); });
     if (need.length) { try { const res = await fl.call('svc.photos', { ids: need }); for (const [id, v] of Object.entries(res)) S.photos.set(id, v); } catch (e) {} }
     if (!S.settingsOk) { try { await reloadSettings(); } catch (e) {} }
-    const total = S.customers.reduce((s, c) => s + Math.max(0, c.due), 0);
-    const owing = S.customers.filter((c) => c.due > 0).length;
+    const o = owingCounts();
     const quickList = S.customers.filter((c) => c.quick && c.due > 0).sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
-    const quickSum = quickList.reduce((s, c) => s + c.due, 0);
     const staleDays = Math.max(0, parseInt((S.settings && S.settings.counter && S.settings.counter.quickBakiStaleDays), 10) || 0);
     const staleN = staleDays ? quickList.filter((c) => Date.now() - (c.created_at || Date.now()) > staleDays * DAY).length : 0;
     const nudgeOff = (() => { try { return localStorage.getItem('fl.quickNudgeOff') === toDateInput(Date.now()); } catch (e) { return false; } })();
-    const lastPay = Object.fromEntries(rep.debtors.map((d) => [d.id, d.lastPayment]));
     const ag = rep.dueAging;
     const aging = [['aging_0', 'd0', 'n0'], ['aging_30', 'd30', 'n30'], ['aging_60', 'd60', 'n60'], ['aging_90', 'd90', 'n90']];
+    if (S.khata.quickOpen === undefined) S.khata.quickOpen = quickList.length <= 3;
+    const lastPay = Object.fromEntries(rep.debtors.map((d) => [d.id, d.lastPayment]));
+    const daysAgo = (ts) => Math.max(0, Math.floor((Date.now() - ts) / DAY));
+    const sinceText = (ts) => { const d = daysAgo(ts); return d === 0 ? t('today') : d === 1 ? t('yesterday') : t('n_days_ago', { n: digits(d) }); };
     el.innerHTML = `<div class="khata">
-      <div class="kh-hero"><div class="kh-hero-l"><span>${t('total_baki')}</span><b>${amountsHidden() ? '•••' : fmt(total)}</b></div><div class="kh-hero-n">${(() => { const q = quickList.length, n = owing - q; return n && q ? `${t(n === 1 ? 'n_customers_1' : 'n_customers', { n: fmtNum(n) })} · ${t('n_quick_baki', { n: fmtNum(q) })}` : q ? t('n_quick_baki', { n: fmtNum(q) }) : t('n_customers_owe', { n: fmtNum(n) }); })()}</div></div>
-      <div class="kh-tools">
-        <input id="khSearch" placeholder="${t('search_customer')}" autocomplete="off" inputmode="search" value="${esc(S.khata.q)}">
-        <div class="kh-tools-row"><select id="khSort"><option value="due">${t('highest_due')}</option><option value="name">${t('sort_name')}</option><option value="recent">${t('sort_recent')}</option></select>
-          <input id="khMin" inputmode="decimal" placeholder="${t('min_due')}" value="${S.khata.min ? M.toInputString(S.khata.min) : ''}">
-          ${can('sms.send') ? `<button type="button" id="khSmsAll">${t('sms_everyone')}</button>` : ''}<button type="button" id="khCsv">CSV</button></div>
-      </div>
-      ${quickList.length ? `<section class="kh-quick" id="khQuick">
-        <div class="kh-quick-h"><h3>${t('quick_baki_no_name')} <span class="kq-n">${fmtNum(quickList.length)}</span>${staleN ? `<span class="kq-badge">${fmtNum(staleN)}</span>` : ''}</h3><b class="plus">${amountsHidden() ? '•••' : fmt(quickSum)}</b></div>
-        ${staleN && !nudgeOff ? `<div class="kq-nudge" id="kqNudge"><span>${t('quick_stale_nudge', { n: fmtNum(staleN) })}</span><button type="button" class="kq-x" id="kqDismiss" aria-label="${t('dismiss')}">×</button></div>` : ''}
-        <div class="kq-list">${quickList.map(quickCard).join('')}</div>
-      </section>` : ''}
-      ${quickList.length ? `<div class="kh-sub">${t('named_customers')}</div>` : ''}
+      <div class="kh-hero"><div class="kh-hero-l"><span>${t('total_due_now')}</span><b>${amountsHidden() ? '•••' : fmt(o.total)}</b></div>
+        <div class="kh-hero-n"><b>${o.named ? t('n_people', { n: digits(o.named) }) : t('n_people', { n: digits(0) })}</b>${o.quick ? `<span>+ ${t('n_nameless', { n: digits(o.quick) })}</span>` : ''}</div></div>
+      <div class="kh-search"><span class="ks-ic" aria-hidden="true">${li('<circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.200-4.200"/>', 20)}</span><input id="khSearch" type="search" placeholder="${t('kh_search_ph')}" autocomplete="off" inputmode="search" value="${esc(S.khata.q)}"><button type="button" class="micb sm hidden" id="khMic" aria-label="${t('voice_say_item')}">${MIC}</button></div>
+      <div class="kh-sort" role="radiogroup">${[['due', 'sort_most_baki'], ['long', 'sort_longest'], ['name', 'sort_name']].map(([v, k]) => `<button type="button" role="radio" class="kchip${S.khata.sort === v ? ' on' : ''}" data-ksort="${v}" aria-checked="${S.khata.sort === v}">${t(k)}</button>`).join('')}</div>
+      ${S.khata.min ? `<div class="kh-minnote">${t('kh_min_on', { amt: fmt(S.khata.min) })} <button type="button" class="linkish" id="khMinOff">${t('kh_min_off')}</button></div>` : ''}
       <div class="kh-list" id="khList"></div>
+      ${quickList.length ? `<section class="kh-quick${S.khata.quickOpen ? ' open' : ''}" id="khQuick">
+        <button type="button" class="kq-head" id="kqToggle" aria-expanded="${S.khata.quickOpen}"><span class="kq-ttl">${t('quick_baki')} · ${t('n_nameless_short', { n: digits(quickList.length) })}${staleN ? `<span class="kq-badge">${digits(staleN)}</span>` : ''}</span><b class="kq-sum">${amountsHidden() ? '•••' : fmt(o.quickSum)}</b><span class="kq-chev" aria-hidden="true">▾</span></button>
+        ${staleN && !nudgeOff ? `<div class="kq-nudge" id="kqNudge"><span>${t('quick_stale_nudge', { n: digits(staleN) })}</span><button type="button" class="kq-x" id="kqDismiss" aria-label="${t('dismiss')}">×</button></div>` : ''}
+        <div class="kq-rows">${quickList.map((c) => { const q = qinfo[c.id] || {}; const what = q.first ? q.first + (q.more ? ' +' + digits(q.more) : '') : q.note; return `<button type="button" class="kq-row" data-qsheet="${esc(c.id)}"><span class="av sm anon">?</span><span class="kq-m"><b>${esc((c.notes || '').trim() || t('no_name_yet'))}</b><small>${esc(sinceText(c.created_at))}${what ? ' · ' + esc(what) : ''}</small></span><b class="kq-amt">${fmtDue(c.due)}</b></button>`; }).join('')}</div>
+      </section>` : ''}
       <section class="panel kh-aging"><div class="panel-h"><h3>${t('dues_by_age')}</h3></div><div class="scroll"><table><tbody>
         ${aging.map(([lbl, dk, nk]) => `<tr><td>${t(lbl)} <small class="muted">(${fmtNum(ag[nk])})</small></td><td class="num ${dk === 'd90' && ag[dk] ? 'plus' : ''}">${fmt(ag[dk], false)}</td></tr>`).join('')}
       </tbody></table></div></section>
@@ -5564,60 +5679,64 @@
         ${anal.slow.map((c) => `<tr data-open="${esc(c.id)}" style="cursor:pointer"><td><div class="who">${avatar(S.byId.get(c.id) || c, 'av sm')}<span>${esc(c.name)}</span></div></td><td class="num ${c.days >= 60 ? 'minus' : ''}">${fmtNum(c.days)}</td><td class="num plus">${fmt(c.due, false)}</td></tr>`).join('')}
       </tbody></table></div></section>` : ''}
     </div>`;
-    function shortWhen(ts) {
-      if (!ts) return '';
-      const d = new Date(ts), n = new Date(); const sd = d.toDateString() === n.toDateString();
-      const yy = new Date(n); yy.setDate(n.getDate() - 1); const yd = d.toDateString() === yy.toDateString();
-      return (relDay(ts) || fmtDay(ts)) + ' ' + fmtTime(ts);
-    }
-    function quickCard(c) {
-      const tag = (c.notes || '').trim();
-      return `<div class="kq-card" data-qdetail="${esc(c.id)}">
-        <span class="av sm anon">${ICON_USER}</span>
-        <div class="kq-info"><b class="kq-amt">${fmtDue(c.due)}</b><span class="kq-meta"><small class="muted kq-when">${esc(shortWhen(c.created_at))}</small>${tag ? `<small class="muted kq-tag">· ${esc(tag)}</small>` : ''}</span></div>
-        <div class="kq-acts">${can('payment.create') ? `<button type="button" class="dpay" data-qpay="${esc(c.id)}">${t('receive')}</button>` : ''}<button type="button" class="kq-name" data-qname="${esc(c.id)}">${t('add_name_short')}</button></div></div>`;
-    }
     const drawList = () => {
       const box = $('#khList'); if (!box) return;
-      const q = S.khata.q.trim().toLowerCase();
+      const q = S.khata.q.trim();
       let list = S.customers.filter((c) => c.due > 0 && c.due >= S.khata.min && !c.quick);
       if (q) list = list.filter((c) => FLTextMatch.matchPerson(q, c.name, c.phone));
-      list.sort((a, b) => S.khata.sort === 'name' ? a.name.localeCompare(b.name) : S.khata.sort === 'recent' ? (b.last_visit || 0) - (a.last_visit || 0) : b.due - a.due);
-      box.innerHTML = list.length ? list.map((c) => `<div class="kh-card" data-open="${esc(c.id)}">${avatar(c, 'av sm')}
-        <div class="kh-info"><b>${esc(c.name)}</b><small class="muted">${lastPay[c.id] ? t('last_paid', { ago: ago(lastPay[c.id]) }) : t('never_paid')}</small>${dueTags(c)}</div>
-        <strong class="plus">${fmtDue(c.due)}</strong>
-        <div class="kh-acts">${can('payment.create') ? `<button type="button" class="dpay" data-rpay="${esc(c.id)}">${li('<path d="M12 3v11M7.5 9.5 12 14l4.500-4.500M5 20h14"/>')}<span>${t('receive')}</span></button>` : ''}<button type="button" class="dcall" data-rcall="${esc(c.id)}">${li(P_PHONE)}<span>${t('call_word')}</span></button><button type="button" class="dmsg" data-rsms="${esc(c.id)}">${li(P_MSG)}<span>${t('message_word')}</span></button></div></div>`).join('')
+      const since = (c) => lastPay[c.id] || c.created_at || 0;
+      list.sort((a, b) => S.khata.sort === 'name' ? a.name.localeCompare(b.name, 'bn') : S.khata.sort === 'long' ? since(a) - since(b) : b.due - a.due);
+      box.innerHTML = list.length ? list.map((c) => `<button type="button" class="kh-row" data-open="${esc(c.id)}">${avatar(c, 'av')}
+        <span class="kh-m"><b>${esc(c.name)}</b><small>${lastPay[c.id] ? t('kh_last_paid', { ago: sinceText(lastPay[c.id]) }) : t('never_paid')}</small></span>
+        <span class="kh-r"><b class="kh-due">${fmtDue(c.due)}</b>${overLimit(c) ? `<small class="kh-over">${t('over_limit_tag')}</small>` : ''}</span></button>`).join('')
         : `<div class="empty"><span class="ico">${ICON_USER}</span>${t(S.khata.q || S.khata.min ? 'no_matches' : 'khata_none')}</div>`;
       $$('[data-open]', box).forEach((b) => (b.onclick = () => showCustomer(b.dataset.open, false, false)));
-      $$('[data-rpay]', box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.rpay); if (c) paymentDialog(c, c.due); }));
-      $$('[data-rsms]', box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.rsms); if (c) smsDialog(c); }));
-      $$('[data-rcall]', box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.rcall); if (c) callCustomer(c); }));
-      loadProdPhotos(box);
     };
     drawList();
+    $('#khSearch').addEventListener('input', (e) => { S.khata.q = e.target.value; drawList(); });
+    speechReady().then((ok) => { const m = $('#khMic'); if (!ok || !m) return; m.classList.remove('hidden'); m.onclick = async () => { const said = await listenOnce(); if (said) { $('#khSearch').value = said; S.khata.q = said; drawList(); } }; });
+    $$('[data-ksort]', el).forEach((b) => (b.onclick = () => { S.khata.sort = b.dataset.ksort; $$('[data-ksort]', el).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); }); drawList(); }));
+    const mo = $('#khMinOff'); if (mo) mo.onclick = () => { S.khata.min = 0; renderKhata(); };
     const kq = $('#khQuick');
     if (kq) {
-      $$('[data-qdetail]', kq).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.qdetail); if (c) quickDetails(c); }));
-      $$('[data-qname]', kq).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.qname); if (c) quickDetails(c); }));
-      $$('[data-qpay]', kq).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.qpay); if (c) paymentDialog(c, c.due); }));
+      $('#kqToggle').onclick = () => { S.khata.quickOpen = !S.khata.quickOpen; kq.classList.toggle('open', S.khata.quickOpen); $('#kqToggle').setAttribute('aria-expanded', String(S.khata.quickOpen)); };
+      $$('[data-qsheet]', kq).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.qsheet); if (c) quickSheet(c); }));
       const dz = $('#kqDismiss'); if (dz) dz.onclick = () => { try { localStorage.setItem('fl.quickNudgeOff', toDateInput(Date.now())); } catch (e) {} const n = $('#kqNudge'); if (n) n.remove(); };
     }
-    $('#khSearch').addEventListener('input', (e) => { S.khata.q = e.target.value; drawList(); });
-    $('#khSort').value = S.khata.sort; $('#khSort').onchange = (e) => { S.khata.sort = e.target.value; drawList(); };
-    $('#khMin').addEventListener('input', (e) => { S.khata.min = M.toPaisa(e.target.value) || 0; drawList(); });
-    $$('[data-open]', $('.kh-slow') || el).forEach((b) => (b.onclick = () => showCustomer(b.dataset.open, false, false)));
-    $('#khCsv').onclick = () => fl.call('file.saveText', { name: `faceledger-baki-${toDateInput(Date.now())}.csv`, content: toCsv([['name', 'phone', 'due', 'last_paid'], ...S.customers.filter((c) => c.due > 0).sort((a, b) => b.due - a.due).map((c) => [c.name, c.phone, c.due / 100, lastPay[c.id] ? new Date(lastPay[c.id]).toISOString().slice(0, 10) : ''])]), ext: 'csv' });
-    const sa = $('#khSmsAll');
-    if (sa) sa.onclick = async () => {
+    $$('[data-open]', $('.kh-slow') || el).forEach((b) => { if (!b.closest('#khList')) b.onclick = () => showCustomer(b.dataset.open, false, false); });
+    // the tools, in the header ⋮
+    const csv = () => fl.call('file.saveText', { name: `faceledger-baki-${toDateInput(Date.now())}.csv`, content: toCsv([['name', 'phone', 'due', 'last_paid'], ...S.customers.filter((c) => c.due > 0).sort((a, b) => b.due - a.due).map((c) => [c.name || (c.notes || ''), c.phone, c.due / 100, lastPay[c.id] ? new Date(lastPay[c.id]).toISOString().slice(0, 10) : ''])]) });
+    const minDue = () => openDialog({ html: `<h2>${t('kh_min_title')}</h2><label>${t('min_due')}<input name="min" inputmode="decimal" value="${S.khata.min ? M.toInputString(S.khata.min) : ''}" placeholder="${t('kh_min_ph')}"></label>${foot(t('kh_min_apply'))}`,
+      onSubmit: (f) => { S.khata.min = M.toPaisa(f.min.value) || 0; renderKhata(); } });
+    const smsAll = async () => {
       const min = S.khata.min || 100;
       const targets = await call('svc.smsBulkTargets', { minDue: min });
       if (!targets.length) { toast(t('no_matches')); return; }
       const rows = [];
-      for (const x of targets.slice(0, 200)) { const pr = await fl.call('svc.smsPreview', { customerId: x.id }); rows.push({ ...x, phone: pr.phone, text: pr.text }); }
-      openDialog({ wide: true, html: `<h2>${t('reminders_list')}</h2><small class="muted">${t('reminder_offline')}</small><table><tbody>${rows.map((r) => `<tr><td>${esc(r.name)}<br><small class="muted">${esc(r.phone)}</small></td><td class="num plus">${fmt(r.due)}</td>
-        <td style="white-space:nowrap"><a class="btnlink wa-btn" target="_blank" rel="noopener" data-remind="${esc(r.id)}" data-via="wa" href="${esc(waLink(r.phone, r.text))}">${waLogo()}<span>${t('wa_send')}</span></a> <a class="btnlink" data-remind="${esc(r.id)}" data-via="sms" href="${esc(smsLink(r.phone, r.text))}">${t('sms_app')}</a></td></tr>`).join('') || `<tr><td>${t('no_matches')}</td></tr>`}</tbody></table>
-        <div class="dlg-foot"><button type="button" data-close>${t('close')}</button></div>` });
+      for (const x of targets.slice(0, 200)) { const pr = await fl.call('svc.smsPreview', { customerId: x.id }); rows.push({ ...x, phone: pr.phone, text: pr.text, parts: pr.parts }); }
+      const parts = rows.reduce((a, r) => a + (r.parts || 1), 0);
+      // first: how many, and what it costs
+      openDialog({ html: `<h2>${t('sms_all_title')}</h2><p class="sms-all-sum">${t('sms_all_sum', { n: digits(rows.length), parts: digits(parts) })}</p><p class="muted">${t('sms_all_cost')}</p>${foot(t('sms_all_go'))}`,
+        onSubmit: () => setTimeout(() => openDialog({ wide: true, html: `<h2>${t('reminders_list')}</h2><small class="muted">${t('reminder_offline')}</small><table><tbody>${rows.map((r) => `<tr><td>${esc(r.name)}<br><small class="muted">${fmtPhone(r.phone)}</small></td><td class="num plus">${fmt(r.due)}</td>
+          <td style="white-space:nowrap"><a class="btnlink wa-btn" target="_blank" rel="noopener" data-remind="${esc(r.id)}" data-via="wa" href="${esc(waLink(r.phone, r.text))}">${waLogo()}<span>${t('wa_send')}</span></a> <a class="btnlink" data-remind="${esc(r.id)}" data-via="sms" href="${esc(smsLink(r.phone, r.text))}">${t('sms_send')}</a></td></tr>`).join('')}</tbody></table>
+          <div class="dlg-foot"><button type="button" data-close>${t('close')}</button></div>` }), 0) });
     };
+    setHeaderMenu([
+      { label: t('kh_min_menu'), icon: '<path d="M4 6h16M7 12h10M10 18h4"/>', run: minDue },
+      ...(can('sms.send') ? [{ label: t('sms_all_menu'), icon: '<path d="M4 5h16v11H8l-4 3.500z"/>', run: smsAll }] : []),
+      { label: t('csv_menu'), icon: '<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/>', run: csv },
+    ]);
+  }
+  /** A nameless baki: a small sheet with আদায় নিন and + নাম */
+  function quickSheet(c) {
+    const tag = (c.notes || '').trim();
+    openDialog({ sheet: PHONE, html: `<div class="qs-top"><span class="av anon">?</span><div><b>${esc(tag || t('no_name_yet'))}</b><small class="muted">${esc(shortWhenG(c.created_at))}</small></div><b class="kq-amt">${fmtDue(c.due)}</b></div>
+      <div class="qs-acts">${can('payment.create') ? `<button type="button" class="primary big" id="qsPay">${t('receive')}</button>` : ''}<button type="button" class="big outline" id="qsName">${t('add_name_short')}</button></div>
+      <div class="dlg-foot"><button type="button" data-close>${t('close')}</button></div>`,
+      onOpen() {
+        const p = $('#qsPay'); if (p) p.onclick = () => { closeDialog(); paymentDialog(c, c.due); };
+        $('#qsName').onclick = () => { closeDialog(); quickDetails(c); };
+      } });
   }
 
   // ---------- reports ----------
@@ -5676,32 +5795,35 @@
     const maxBar = Math.max(1, ...cs.bars.map((b) => b.v)), peak = cs.bars.reduce((mi, b, i, a) => (b.v > a[mi].v ? i : mi), 0);
     const chart = cs.bars.length > 1 && cs.bars.some((b) => b.v > 0) ? `<section class="panel"><div class="panel-h"><h3>${esc(cs.title)}</h3></div>
         <div class="spd">${cs.bars.map((b, i) => `<div class="spd-b${i === peak && b.v > 0 ? ' best' : ''}" title="${esc(b.tip)} — ${fmt(b.v, false)}"><i style="height:${Math.max(2, Math.round((b.v / maxBar) * 100))}%"></i><span>${esc(b.lab)}</span></div>`).join('')}</div></section>` : '';
-    el.innerHTML = `<div class="rep-tools"><div class="rep-periods" role="tablist">${presets.map((p) => `<button data-p="${p}" class="${S.rep.preset === p ? 'on' : ''}">${t('rep_' + p)}</button>`).join('')}</div>
-        ${S.rep.preset === 'custom' ? `<div class="rep-custom"><input type="date" id="rFrom" value="${toDateInput(from)}"> – <input type="date" id="rTo" value="${toDateInput(to - DAY)}"></div>` : ''}
-        <div class="rep-actions"><button id="rShare">${t('share')}</button><button id="rPrint">${t('rep_print')}</button><button id="rCsv">CSV</button></div></div>
-      <section class="panel rep-sales"><div class="panel-h"><h3>${t('rep_billed')} · ${t('rep_' + S.rep.preset)}</h3></div>
-        <div class="rep-sales-b"><div class="rep-salesbig">${m(T.billed)}${bigW(T.billed)}<small>${t('rep_sales_n', { n: fmtNum(T.sales) })}</small></div>
+    const isToday = S.rep.preset === 'today';
+    let dc = null; if (isToday && can('day.close')) { try { dc = await fl.call('svc.dayCash', {}); } catch (e) { dc = null; } }
+    const profitLink = !hasFeature('profit') || !T.sales ? '' : (() => {
+      // profit only from lines whose cost price is known; any line without one makes it partial
+      const costed = T.costedRevenue > 0, partial = costed && T.uncostedRevenue > 0;
+      if (!costed) return `<button type="button" class="rep-note rep-profit-link" id="repAddCost"><span>${t('add_cost_profit')}</span><i>›</i></button>`;
+      const col = T.profit > 0 ? 'good' : T.profit < 0 ? 'bad' : '';
+      return `<div class="rep-profit ${partial ? 'partial' : col}"${partial ? ' id="repAddCost" role="button" tabindex="0"' : ''}><span>${t('rep_profit')}${partial ? ` <i class="pt">${t('partial')}</i>` : ''}</span><b>${m(T.profit)}</b>${partial ? `<small>${t('add_cost_profit')}</small>` : ''}</div>`;
+    })();
+    const calIc = '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>';
+    el.innerHTML = `<div class="rep-tools"><div class="rep-periods" role="tablist">${presets.map((p) => `<button data-p="${p}" class="${S.rep.preset === p ? 'on' : ''}"${p === 'custom' ? ` aria-label="${t('rep_custom')}"` : ''}>${p === 'custom' ? li(calIc, 18) : t('rep_' + p)}</button>`).join('')}</div>
+        ${S.rep.preset === 'custom' ? `<div class="rep-custom"><input type="date" id="rFrom" value="${toDateInput(from)}"> – <input type="date" id="rTo" value="${toDateInput(to - DAY)}"></div>` : ''}</div>
+      <section class="panel rep-sales"><div class="panel-h"><h3>${t('rep_total_sales')} · ${t('rep_' + S.rep.preset)}</h3></div>
+        <div class="rep-sales-b"><div class="rep-salesbig">${m(T.billed)}<small>${t('rep_sales_n', { n: fmtNum(T.sales) })}</small></div>${bigW(T.billed)}
         <div class="rep-split"><i class="good" style="width:${Math.round((cashPart / splitTotal) * 100)}%"></i><i class="bad" style="width:${Math.round((creditPart / splitTotal) * 100)}%"></i></div>
-        <div class="split-key"><span><b class="kdot good"></b>${t('cash_word')} ${m(cashPart, false)}</span><span><b class="kdot bad"></b>${t('baki')} ${m(creditPart, false)}</span></div></div></section>
-      <div class="cards">
-        <div class="stat good"><span>${t('rep_collected')}</span><b>${m(T.collected)}</b>${bigW(T.collected)}</div>
-        <div class="stat bad"><span>${t('total_due_now')}</span><b>${m(rep.outstanding)}</b>${bigW(rep.outstanding)}</div>
-        <div class="stat good"><span>${t('due_received')}</span><b>${m(T.payments)}</b></div>
-        <div class="stat bad"><span>${t('sold_on_credit')}</span><b>${m(T.credit)}</b></div>
-        ${!hasFeature('profit') || !T.sales ? '' : (() => {
-          // profit only from lines whose cost price is known; any line without one makes it partial
-          const costed = T.costedRevenue > 0, partial = costed && T.uncostedRevenue > 0;
-          const hint = `<em class="cost-hint">${t('add_cost_profit')}</em>`;
-          if (!costed) return `<button type="button" class="stat stat-hint" id="repAddCost"><span>${t('rep_profit')}</span>${hint}</button>`;
-          const col = T.profit > 0 ? 'good' : T.profit < 0 ? 'bad' : '';
-          return `<div class="stat ${partial ? 'partial' : col}"${partial ? ' id="repAddCost" role="button" tabindex="0"' : ''}><span>${t('rep_profit')}${partial ? ` <i class="pt">${t('partial')}</i>` : ''}</span><b>${m(T.profit)}</b><small>${partial ? hint : digits(Math.round((T.profit / T.costedRevenue) * 100)) + '%'}</small></div>`;
-        })()}
-        <div class="stat"><span>${t('customers_recognised')}</span><b>${fmtNum(rep.visitors)}</b><small>${t('rep_new')}: ${fmtNum(rep.newCustomers)}</small></div>
+        <div class="split-key"><span><b class="kdot good"></b>${t('cash')} ${m(cashPart, false)}</span><span><b class="kdot bad"></b>${t('baki')} ${m(creditPart, false)}</span></div></div></section>
+      <div class="rep-tiles">
+        <div class="rt good"><span>${t('cash_sales')}</span><b>${m(cashPart)}</b></div>
+        <div class="rt bad"><span>${t('sold_on_credit')}</span><b>${m(T.credit)}</b></div>
+        <div class="rt rcv"><span>${t('due_received')}</span><b>${m(T.payments)}</b></div>
+        <div class="rt bad"><span>${t('total_due_now')}</span><b>${m(rep.outstanding)}</b><small>${t('owed_by_all_now')}</small></div>
       </div>
+      ${profitLink}
+      ${isToday && dc ? `<div class="rep-drawer"><div><span>${t('cd_should_be')}</span><b>${m(dc.closed ? dc.closed.expected : dc.expected)}</b></div><button type="button" class="big navy" id="repCloseDay">${t(dc.closed ? 'day_closed_short' : 'close_day')}</button></div>` : ''}
       ${T.voidedCount ? `<p class="muted"><small>${t('rep_voided', { n: T.voidedCount })}</small></p>` : ''}
-      ${chart}
       <section class="panel"><div class="panel-h"><h3>${t('rep_items')}</h3></div>${!rep.items.length ? none : `<div class="ri-list"><div class="ri ri-head"><span></span><span></span><span class="ri-q">${t('th_qty')}</span><span class="ri-a">${t('th_sales')}</span></div>${rep.items.map((i) => `<div class="ri"><span class="ri-th">${prodPic(prodOf(i), i.name, 'ri-pic')}</span><div class="ri-m"><b>${esc(i.name)}</b><div class="bar"><i style="width:${(i.amount / maxItem) * 100}%"></i></div></div><span class="ri-q">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</span><span class="ri-a">${fmt(i.amount, false)}</span></div>`).join('')}</div>`}</section>
+      ${chart}
       <section class="panel"><div class="panel-h"><h3>${t('rep_expenses')}</h3>${can('payment.create') ? `<button class="exp-add" id="addExp">+ ${t('add_expense')}</button>` : ''}</div>${rep.expenses.length ? `<div class="scroll"><table><tbody>${rep.expenses.map((x) => `<tr><td>${esc(x.category || '—')}<br><small class="muted">${esc([x.note, x.staff].filter(Boolean).join(' · '))}</small></td><td><small class="muted">${fmtDate(x.at)}</small></td><td class="num">${fmt(x.amount, false)}</td>${can('entry.void') ? `<td><button class="x" data-delexp="${esc(x.id)}" title="${t('cancel_entry')}">✕</button></td>` : ''}</tr>`).join('')}</tbody></table></div>` : `<div class="rep-none">${t('no_expenses')}</div>`}</section>
+      <section class="panel rep-cust"><div class="panel-h"><h3>${t('rep_customers_h')}</h3></div><div class="rep-cust-b"><div><b>${fmtNum(rep.visitors)}</b><span>${t('customers_recognised')}</span></div><div><b>${fmtNum(rep.newCustomers)}</b><span>${t('rep_new')}</span></div></div></section>
       <button type="button" class="rep-note" id="goHist"><span>${t('hs_all_tx')}</span><i>›</i></button>
       <button type="button" class="rep-note" id="goKhata"><span>${t('rep_khata_note')}</span><i>›</i></button>
       <details class="rep-more"><summary>${t('more_details')}</summary><div class="rep-grid">
@@ -5749,16 +5871,22 @@
     $('#goHist').onclick = () => { const map = { today: 'today', yesterday: 'yesterday', month: 'month' }; if (map[S.rep.preset]) openHistory({ range: map[S.rep.preset] }); else openHistory({ from, to }); };
     const rf = $('#rFrom'), rt = $('#rTo');
     if (rf) { const upd = () => { const a = new Date(rf.value + 'T00:00:00').getTime(), b = new Date(rt.value + 'T00:00:00').getTime() + DAY; if (b > a) { S.rep.from = a; S.rep.to = b; renderReports(); } }; rf.onchange = upd; rt.onchange = upd; }
-    $('#rCsv').onclick = () => {
+    const rcd = $('#repCloseDay'); if (rcd) rcd.onclick = () => closeDayDialog();
+    const repCsv = () => {
       const head = ['date', 'type', 'customer', 'bill', 'paid', 'amount', 'staff', 'cancelled', 'note'];
       const lines = rep.transactions.map((x) => [new Date(x.at).toISOString(), x.type, x.customer, x.total != null ? x.total / 100 : '', x.paid != null ? x.paid / 100 : '', x.amount != null ? x.amount / 100 : '', x.staff, x.voided ? 'yes' : '', x.note || '']);
       fl.call('file.saveText', { name: `faceledger-transactions-${toDateInput(from)}.csv`, content: toCsv([head, ...lines]), ext: 'csv' });
     };
-    $('#rPrint').onclick = () => printHtml(Receipts.report({ rep, shop: S.settings.shop, title: `${t('nav_reports')}: ${fmtDate(from, { day: 'numeric', month: 'short', year: 'numeric' })} – ${fmtDate(to - 1, { day: 'numeric', month: 'short', year: 'numeric' })}`, t, fmt, fmtNum }), 'A4');
-    $('#rShare').onclick = async () => {
-      const txt = `${(S.settings.shop && S.settings.shop.name) || 'FaceLedger'} · ${t('rep_' + S.rep.preset)}\n${t('rep_billed')}: ${fmt(T.billed)}\n${t('rep_collected')}: ${fmt(T.collected)}\n${t('total_due_now')}: ${fmt(rep.outstanding)}`;
+    const repPrint = () => printHtml(Receipts.report({ rep, shop: S.settings.shop, title: `${t('nav_reports')}: ${fmtDate(from, { day: 'numeric', month: 'short', year: 'numeric' })} – ${fmtDate(to - 1, { day: 'numeric', month: 'short', year: 'numeric' })}`, t, fmt, fmtNum }), 'A4');
+    const repShare = async () => {
+      const txt = `${(S.settings.shop && S.settings.shop.name) || 'FaceLedger'} · ${t('rep_' + S.rep.preset)}\n${t('rep_total_sales')}: ${fmt(T.billed)}\n${t('cash_sales')}: ${fmt(cashPart)}\n${t('sold_on_credit')}: ${fmt(T.credit)}\n${t('due_received')}: ${fmt(T.payments)}\n${t('total_due_now')}: ${fmt(rep.outstanding)}`;
       try { if (navigator.share) await navigator.share({ text: txt }); else { await navigator.clipboard.writeText(txt); toast(t('copied')); } } catch (e) { /* cancelled */ }
     };
+    setHeaderMenu([
+      { label: t('share'), icon: '<circle cx="18" cy="5" r="2.500"/><circle cx="6" cy="12" r="2.500"/><circle cx="18" cy="19" r="2.500"/><path d="m8.200 10.800 7.600-4.400M8.200 13.200l7.600 4.400"/>', run: repShare },
+      { label: t('rep_print'), icon: '<path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/>', run: repPrint },
+      { label: t('file_download'), icon: '<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/>', run: repCsv },
+    ]);
     loadProdPhotos(el);
   }
 
@@ -5881,7 +6009,7 @@
         ${row(st.notifications, t('bg_r_notif'), t('bg_r_notif_s'), 'notifications')}
         ${row(st.battery, t('bg_r_battery'), t('bg_r_battery_s'), 'battery')}
         ${row(st.reopen, t('bg_r_reopen'), t('bg_r_reopen_s'), 'overlay')}
-        <div class="bg-row"><span class="bg-ic">⚙</span><div class="b"><b>${t('bg_r_maker')}${makerName ? ' · ' + makerName : ''}</b><small>${t('bg_r_maker_s')}</small></div><button type="button" data-bgopen="autostart">${t('bg_open')}</button></div>
+        <div class="bg-row"><span class="bg-ic">${li('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.900 4.900l2.100 2.100M17 17l2.100 2.100M2 12h3M19 12h3M4.900 19.100 7 17M17 7l2.100-2.100"/>', 20)}</span><div class="b"><b>${t('bg_r_maker')}${makerName ? ' · ' + makerName : ''}</b><small>${t('bg_r_maker_s')}</small></div><button type="button" data-bgopen="autostart">${t('bg_open')}</button></div>
         <p class="muted" style="margin-top:10px"><small>${t('bg_note')}</small></p>` : ''}`;
     const save = async () => {
       await saveLocal({ background: { watch: $('#bgWatch').checked, notify: $('#bgNotify').value, newFaces: $('#bgNew').checked } });
@@ -6218,12 +6346,21 @@
     $('#setupGo').onclick = setupSheet;
     $('#setupX').onclick = () => { try { localStorage.setItem('fl.setupCardOff', '1'); } catch (e) {} host.innerHTML = ''; };
   }
-  /** Under the navy "বাকি জমা নিন": মোট বাকি ৳X · N জন */
+  /**
+   * Who owes the shop, counted ONE way everywhere: named customers with baki > 0 ("N জন") plus nameless
+   * baki entries ("Mটি নাম ছাড়া") — nameless ones are never counted as people.
+   */
+  function owingCounts() {
+    const owing = (S.customers || []).filter((c) => c.due > 0);
+    const named = owing.filter((c) => !c.quick), quick = owing.filter((c) => c.quick);
+    return { named: named.length, quick: quick.length, total: owing.reduce((a, c) => a + c.due, 0), quickSum: quick.reduce((a, c) => a + c.due, 0) };
+  }
+  const owingWho = (o) => [o.named ? t('n_people', { n: digits(o.named) }) : '', o.quick ? (o.named ? '+ ' : '') + t('n_nameless', { n: digits(o.quick) }) : ''].filter(Boolean).join(' ');
+  /** Under the navy "বাকি আদায়": মোট পাওনা ৳X · N জন + Mটি নাম ছাড়া */
   function renderHomeOwe() {
     const el = $('#hbOwe'); if (!el) return;
-    const owing = (S.customers || []).filter((c) => c.due > 0);
-    const total = owing.reduce((a, c) => a + c.due, 0);
-    el.textContent = owing.length ? t('hb_joma_sub', { amt: amountsHidden() ? '•••' : fmt(total), n: digits(owing.length) }) : t('hb_joma_none');
+    const o = owingCounts();
+    el.textContent = o.named || o.quick ? t('hb_joma_sub', { amt: amountsHidden() ? '•••' : fmt(o.total), who: owingWho(o) }) : t('hb_joma_none');
   }
   function renderHomeTip() {
     const host = $('#homeTip'); if (!host) return;
@@ -6367,7 +6504,7 @@
   }
 
   /** A staff member's picture (or their initial), small; a tap shows it big. */
-  const staffImg = (s) => (s && s.photo ? `<img class="pimg sm round" src="${s.photo}" alt="">` : `<span class="av sm initial">${esc(String((s && s.name) || '?').trim().charAt(0).toUpperCase())}</span>`);
+  const staffImg = (s) => (s && s.photo ? `<img class="pimg sm round" src="${s.photo}" alt="">` : `<span class="av sm initial">${esc(initials(s && s.name))}</span>`);
   // ---------- product pictures ----------
   S.prodPhotos = new Map(); // id -> { photo, v }
   const prodImg = (p, cls) => (p && p.pv ? `<img class="pimg ${cls || ''}" data-pphoto="${esc(p.id)}" data-pv="${p.pv}" alt="" ${S.prodPhotos.get(p.id) && S.prodPhotos.get(p.id).v === p.pv ? `src="${S.prodPhotos.get(p.id).photo}"` : ''}>` : '');

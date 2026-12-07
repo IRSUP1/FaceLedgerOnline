@@ -225,7 +225,7 @@ async function main() {
     }
     // receive baki and the reminder message
     await toTab('counter');
-    const rb = await p.$('#homeReceive, [data-receive], .rcv-btn'); if (rb) { await rb.click(); await p.waitForTimeout(600); await audit(p, theme, 'receive', 'বাকি জমা নিন'); await closeDlg(); }
+    const rb = await p.$('#homeReceive, [data-receive], .rcv-btn'); if (rb) { await rb.click(); await p.waitForTimeout(600); await audit(p, theme, 'receive', 'বাকি আদায়'); await closeDlg(); }
     if (errs.length) problems.push(`${theme}: page errors: ${errs.slice(0, 3).join(' | ')}`);
     await ctx.close();
   }

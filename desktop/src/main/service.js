@@ -216,6 +216,19 @@ class Service {
     }
     return out;
   }
+  /** Nameless baki in the Khata list: what was bought (first item) or the note, per quick customer. */
+  quickInfo() {
+    this.session.require('customer.view');
+    const out = {};
+    const rows = this.db.all("SELECT e.* FROM entries e JOIN customers c ON c.id = e.customer_id WHERE COALESCE(c.quick, 0) = 1 AND c.deleted = 0 AND e.deleted = 0 AND e.type IN ('sale', 'adjust') ORDER BY e.created_at ASC");
+    for (const r of rows) {
+      if (out[r.customer_id]) continue;
+      const e = this.db.decode('entries', r);
+      const it = (e.items || [])[0];
+      out[r.customer_id] = { first: it && !it.amount ? it.name : '', more: Math.max(0, (e.items || []).length - 1), note: e.note || '' };
+    }
+    return out;
+  }
   getCustomer({ id }) {
     this.session.require('customer.view');
     const c = this.customerOrThrow(id);
@@ -1736,7 +1749,7 @@ class Service {
     }
     return {
       totals,
-      transactions: rows.map((e) => ({ id: e.id, at: e.created_at, type: e.type, customerId: e.customer_id, cash: e.customer_id === CASH_SALE_ID, customer: custNames[e.customer_id] || '', total: e.total, paid: e.paid, amount: e.amount, items: Array.isArray(e.items) ? e.items.map((i) => i.name) : [], staff: staffNames[e.staff_id] || '', voided: voided.has(e.id), note: e.note, amountOnly: Array.isArray(e.items) && e.items.length === 1 && !!e.items[0].amount })),
+      transactions: rows.map((e) => ({ id: e.id, at: e.created_at, type: e.type, customerId: e.customer_id, cash: e.customer_id === CASH_SALE_ID, customer: custNames[e.customer_id] || '', total: e.total, paid: e.paid, amount: e.amount, items: Array.isArray(e.items) ? e.items.map((i) => i.name) : [], staff: staffNames[e.staff_id] || '', voided: voided.has(e.id), note: e.note, method: e.method || '', amountOnly: Array.isArray(e.items) && e.items.length === 1 && !!e.items[0].amount })),
     };
   }
   /** A Google Drive problem, kept in the Activity log (code + message only). */

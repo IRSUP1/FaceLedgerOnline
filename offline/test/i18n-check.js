@@ -35,7 +35,8 @@ for (const k of Object.keys(bn)) if (!(k in en)) bad(`Bangla key "${k}" has no E
 // ---- 5. glossary ----
 const G = JSON.parse(fs.readFileSync(R('docs/glossary-bn.json'), 'utf8'));
 for (const term of G.terms) for (const w of term.avoid || []) {
-  for (const [k, v] of Object.entries(bn)) {
+  // (the screens' texts and the engine's Bangla messages alike)
+  for (const [k, v] of [...Object.entries(bn), ...Object.entries(I.errBn).map(([e, b]) => ['errBn: ' + e.slice(0, 40), b])]) {
     if (typeof v !== 'string' || (term.except || []).includes(k)) continue;
     let text = w === 'নগদ' ? v.replace(/নগদ বিক্রি/g, '') : v; // "নগদ বিক্রি" (cash sale) is the one place নগদ means cash
     text = text.replace(/বিক্রেতা/g, ''); // seller, not customer

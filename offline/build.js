@@ -117,7 +117,7 @@ async function main() {
     }
     return data;
   })());
-  const manifest = { faceClassic: !!TEST_CONFIG, productNet: true, sounds: { tung: true }, ocr: { core: true, ben: true, eng: !!TEST_CONFIG } };
+  const manifest = { faceClassic: !!TEST_CONFIG, tour: !TEST_CONFIG, productNet: true, sounds: { tung: true }, ocr: { core: true, ben: true, eng: !!TEST_CONFIG } };
   const engine = scramble(await bundle(path.join(__dirname, 'src', 'main.js')));
   // Fonts travel inside the file (the app is offline): Inter for Latin text, Noto Sans Bengali for Bangla.
   // Inter is listed first in font-family; Bangla letters (and the ৳ sign) fall through to Noto.

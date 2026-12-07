@@ -60,7 +60,7 @@ async function main() {
   step('Home: today summary with Cash / Baki pills, the two big buttons, entries, collapsed camera');
   must(/120/.test(await p.textContent('.ts-hero')) && /1 sales/.test(await p.textContent('.ts-hero')), 'Today’s sales ৳240 · 1 sales');
   const tiles = await p.$$eval('.ts-pill', (ts) => ts.map((t) => t.textContent.trim()));
-  must(tiles.join() === 'Cash ৳120,Baki ৳0', 'pills: ' + tiles.join(' | '));
+  must(tiles.join() === 'Cash ৳120,Baki ৳0,Received ৳0', 'pills: ' + tiles.join(' | '));
   must(!!(await p.$('#homeSell')) && !!(await p.$('#homeReceive')) && !!(await p.$('#nav .sellfab[data-sell]')), 'the two big buttons (Write a sale, Receive baki) and the centre + still');
   must((await p.$$eval('#todayTx .txr', (r) => r.length)) === 1 && !!(await p.$('#todayTx .txr-amt.k-cash')), 'Today’s entries shows the cash sale, in green');
   must(await p.$eval('#camDrawer', (e) => !e.classList.contains('on')) && /Camera is off/.test(await p.textContent('#cdTitle')), 'the camera starts off, with the "Camera is off" drawer closed');
@@ -105,14 +105,14 @@ async function main() {
   step('Khata: total baki, the owing customer, Receive, and dues by age');
   await p.click('#nav [data-tab=khata]');
   await p.waitForSelector('.khata');
-  must(/130/.test(await p.textContent('.kh-hero')) && /1 customers owe/.test(await p.textContent('.kh-hero')), 'Total baki ৳130 · 1 customers owe');
-  must((await p.$$eval('.kh-card', (c) => c.length)) === 1 && /Shirin Akter/.test(await p.textContent('.kh-card')) && /never paid/.test(await p.textContent('.kh-card')), 'the owing customer card: name, "never paid", due');
-  must(!!(await p.$('.kh-card [data-rpay]')) && !!(await p.$('.kh-card [data-rcall]')) && !!(await p.$('.kh-card [data-rsms]')), 'Receive / Call / Message on the card');
+  must(/130/.test(await p.textContent('.kh-hero')) && /1 people/.test(await p.textContent('.kh-hero')), 'Total owed ৳130 · 1 people');
+  must((await p.$$eval('.kh-row', (c) => c.length)) === 1 && /Shirin Akter/.test(await p.textContent('.kh-row')) && /never paid/.test(await p.textContent('.kh-row')), 'the owing customer row: name, "never paid", due');
   must(/0–30 days/.test(await p.textContent('.kh-aging')) && /130/.test(await p.textContent('.kh-aging')), 'Dues by age: ৳130 in 0–30 days');
-  await fits('Khata', '.khata .kh-hero *, .khata .kh-tools *, .kh-card *');
+  await fits('Khata', '.khata .kh-hero *, .khata .kh-search *, .kh-sort *, .kh-row *');
   await shot('hk-03-khata');
-  // receive a payment from the Khata card
-  await p.click('.kh-card [data-rpay]');
+  // receive a payment: tap the row → the customer's page → Receive
+  await p.click('.kh-row'); await p.waitForSelector('.cust [data-act="pay"], .cust .due-box'); await p.waitForTimeout(300);
+  await p.evaluate(() => { const b = document.querySelector('.cust [data-act="pay"]'); if (b) b.click(); });
   await p.waitForSelector('#dlg[open] input[name=amount]');
   await p.click('#dlg button[type=submit]');
   await p.waitForFunction(() => !document.querySelector('#dlg[open]'), null, { timeout: 10000 });
@@ -124,8 +124,8 @@ async function main() {
   const chips = await p.$$eval('.rep-periods button', (b) => b.map((x) => x.textContent.trim()));
   must(chips.slice(0, 4).join() === 'Today,Yesterday,Last 7 days,This month', 'period chips: Today / Yesterday / Last 7 days / This month');
   must(!!(await p.$('.rep-sales .rep-split')) && /Cash/.test(await p.textContent('.split-key')) && /Baki/.test(await p.textContent('.split-key')), 'sales hero with a cash/credit split bar');
-  const cards = await p.$$eval('.cards .stat span', (s) => s.map((x) => x.textContent));
-  must(['Cash collected', 'Total due now', 'Due received', 'Sold on credit', 'Customers recognised'].every((x) => cards.includes(x)), 'tiles: ' + cards.join(', '));
+  const cards = await p.$$eval('.rep-tiles .rt span', (s) => s.map((x) => x.textContent));
+  must(cards.join() === 'Cash sales,Baki given,Baki received,Total owed' && /Customers/.test(await p.textContent('.rep-cust')), 'tiles: ' + cards.join(', ') + '; customers further down');
   must(!!(await p.$('#goKhata')) && /Khata/.test(await p.textContent('#goKhata')) && /All transactions/.test(await p.textContent('#goHist')), 'note cards link to Khata and to All transactions (History)');
   const more = await p.$('details.rep-more');
   must(more && !(await p.$eval('details.rep-more', (e) => e.open)), 'a "More details" section, collapsed by default');

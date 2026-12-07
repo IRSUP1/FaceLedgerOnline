@@ -66,12 +66,49 @@
       "bn": "বাকি দিলাম"
     },
     {
-      "en": "Baki received / payment of baki",
-      "bn": "বাকি জমা",
+      "en": "Baki paid back (payment of baki)",
+      "bn": "বাকি আদায় (করতে: আদায় নিন)",
       "avoid": [
-        "আদায়",
+        "জমা",
         "পরিশোধ"
+      ],
+      "note": "জমা meant both a baki payment and cash in; it is not used at all now"
+    },
+    {
+      "en": "Cash sales",
+      "bn": "ক্যাশে বিক্রি",
+      "avoid": [
+        "ক্যাশ জমা"
       ]
+    },
+    {
+      "en": "Baki given (sold on baki)",
+      "bn": "বাকি দিলাম",
+      "avoid": [
+        "বাকিতে বিক্রি"
+      ]
+    },
+    {
+      "en": "Total owed to the shop now",
+      "bn": "মোট পাওনা",
+      "avoid": [
+        "মোট বাকি"
+      ]
+    },
+    {
+      "en": "Nameless baki (no customer name yet)",
+      "bn": "নাম ছাড়া বাকি",
+      "avoid": [
+        "কুইক"
+      ]
+    },
+    {
+      "en": "Cash that should be in the drawer",
+      "bn": "ক্যাশ বাক্সে থাকার কথা"
+    },
+    {
+      "en": "End of day / close the day",
+      "bn": "দিন শেষ"
     },
     {
       "en": "Cash (money in the drawer)",
