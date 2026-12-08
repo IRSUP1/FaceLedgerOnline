@@ -4797,7 +4797,7 @@
           <label class="p2-note hidden" id="payNote">${t('note')}<input name="note" autocomplete="off"></label>
           <input type="checkbox" name="print" class="hidden" ${S.app.local.printer.autoPrint ? 'checked' : ''}>
         </div>
-        <div class="err"></div><div class="dlg-foot pay-foot"><button type="button" class="pf-cancel" data-close>${t('cancel')}</button><button class="primary pf-save" type="submit" id="paySave" disabled aria-disabled="true">${t('pay_save_amt', { amt: fmt(0) })}</button></div>`,
+        <div class="err"></div><div class="dlg-foot pay-foot"><button type="button" class="pf-cancel" data-close>${t('cancel')}</button><button class="primary pf-save" type="submit" id="paySave" disabled aria-disabled="true">${t('pay_enter_amount')}</button></div>`,
       onOpen(f) {
         const amtIn = f.amount, left = $('#payLeft', f), when = $('#payWhen', f), save = $('#paySave', f);
         let pr = null; // the chosen promise chip
@@ -4826,7 +4826,7 @@
           when.classList.toggle('hidden', !part);
           if (!part && pr) { pr = null; paintChips(); }
           save.disabled = !(a > 0); save.setAttribute('aria-disabled', String(!(a > 0)));
-          save.textContent = t('pay_save_amt', { amt: fmt(a) });
+          save.textContent = a > 0 ? t('pay_save_amt', { amt: fmt(a) }) : t('pay_enter_amount');
         };
         amtIn.addEventListener('input', update);
         $$('.p2-quick button', f).forEach((b) => (b.onclick = () => { amtIn.value = M.toInputString(+b.dataset.qa); update(); }));
@@ -4839,12 +4839,15 @@
       async onSubmit(f) {
         const amt = M.toPaisa(f.amount.value);
         if (!(amt > 0)) fail(t('amount_needed'));
+        // b068: whether this customer has an active promise — read before the payment (which may settle it)
+        let hadPromise = !!c.promise_at;
+        if (!('promise_at' in c)) { try { const d = await fl.call('svc.getCustomer', { id: c.id }); hadPromise = !!(d && d.customer && d.customer.promise_at); } catch (e) { hadPromise = false; } }
         const r = await call('svc.createPayment', { customerId: c.id, amount: amt, note: f.note.value, method: f.method.value }, { quiet: true });
         // when the rest will come: a promise for what is still owed; a payment that clears the due clears any promise
         try {
           const k = f._payPromise && f._payPromise(), at = k ? promiseDay(k) : null;
           if (due > 0 && amt < due && at) await fl.call('svc.setPromise', { id: c.id, at, amount: due - amt, note: '' });
-          else if (due > 0 && amt >= due) await fl.call('svc.clearPromise', { id: c.id, reason: 'kept' });
+          else if (hadPromise && due > 0 && amt >= due) await fl.call('svc.clearPromise', { id: c.id, reason: 'kept' });
         } catch (e) { toast(e.message, 'bad'); }
         savedUndo(t('payment_saved', { amt: fmt(amt) }), r.id);
         if (f.print.checked) printEntry(r.id);

@@ -953,6 +953,7 @@
     pay_add_print: "+ Print receipt",
     pay_print_on: "✓ Print receipt",
     pay_save_amt: "Save {amt} received",
+    pay_enter_amount: "Enter amount received",
     // b055 (en) end
   };
 
@@ -1902,6 +1903,7 @@
     pay_add_print: "+ রসিদ প্রিন্ট",
     pay_print_on: "✓ রসিদ প্রিন্ট",
     pay_save_amt: "{amt} আদায় সেভ করুন",
+    pay_enter_amount: "কত দিলেন লিখুন",
     // b055 (bn) end
   };
 

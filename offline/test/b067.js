@@ -99,7 +99,7 @@ async function main() {
   must(L.title === 'বাকি আদায় — রহিমা বেগম' && L.due === '৳১,২০০' && L.lab === 'কত দিলেন?', `"${L.title}", বর্তমান বাকি ${L.due}, "${L.lab}"`);
   must(L.amt.v === '' && L.amt.focus && L.amt.im === 'numeric' && L.amt.h === 52 && L.amt.fs === '22px' && +L.amt.fw >= 700 && L.amt.bw === '2px' && L.amt.bc === 'rgb(30, 58, 95)', `amount: empty, focused, numeric keypad, ${L.amt.h}px, ${L.amt.fs} bold, 2px navy border`);
   must(L.quick.map((x) => x.t).join(' · ') === 'পুরো ৳১,২০০ · ৫০০ · ২০০ · ১০০' && L.quick.every((x) => x.h === 44 && !x.cut) && Math.max(...L.quick.map((x) => x.w)) - Math.min(...L.quick.map((x) => x.w)) <= 1, `quick: ${L.quick.map((x) => x.t).join(' · ')} — 44px, equal widths (${L.quick[0].w}px) ` + JSON.stringify(L.quick));
-  must(!L.left && !L.when && L.save.dis && L.save.t === '৳০ আদায় সেভ করুন', `nothing typed: no "বাকি থাকবে", no date question, footer "${L.save.t}" disabled`);
+  must(!L.left && !L.when && L.save.dis && L.save.t === 'কত দিলেন লিখুন', `nothing typed: no "বাকি থাকবে", no date question, footer "${L.save.t}" disabled`);
   must(L.cancel.t === 'বাতিল' && L.cancel.w === 96 && L.save.bg === 'rgb(245, 165, 36)' && L.save.c === 'rgb(30, 30, 30)' && L.save.sticky === 'sticky', `footer: বাতিল ${L.cancel.w}px + amber save (text #1E1E1E), sticky`);
   must(L.ml === 'মাধ্যম' && L.methods.join(' · ') === '*ক্যাশ · বিকাশ · আরও ▾' && L.method === 'cash', `মাধ্যম: ${L.methods.join(' · ')}`);
   must(L.links.join(' | ') === '+ নোট | + রসিদ প্রিন্ট' && !L.note, 'links: + নোট | + রসিদ প্রিন্ট (note hidden)');
