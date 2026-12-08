@@ -42,6 +42,9 @@
         reminded_at: { type: 'int' }, // last due reminder sent (SMS / WhatsApp)
         no_answer_at: { type: 'int' }, // last time the shop called about the due and noted "didn't answer"
         page_no: { type: 'int' }, // b069: the paper khata's page number (পাতা নং); unique among active customers, optional
+        area: { type: 'text', max: 40 }, // b069: which side of town (কোন দিকের লোক), optional
+        voice: { type: 'text', max: 200000 }, // b069: a nameless baki's voice note (≤10 s, mono opus/webm, data: URL)
+        voice_ms: { type: 'int' }, // its length
       },
     },
     entries: {

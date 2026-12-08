@@ -3787,9 +3787,9 @@
     };
     const baki = () => {
       const p = exprTotal(ex); if (!(p > 0)) return;
-      const save = async (c, quick) => {
+      const save = async (c, quick, extra) => {
         try {
-          if (quick) { const r = await call('svc.createQuickBaki', { amountSale: true, amount: p, amountName: t('amount_sale'), paid: 0, note: noteOf(), tag: quick === true ? '' : quick }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: quick === true || !quick ? t('quick_baki') : quick }), r.entryId, { kind: 'baki', customerId: r.id, amount: p, note: noteOf() }); return; }
+          if (quick) { const r = await call('svc.createQuickBaki', { amountSale: true, amount: p, amountName: t('amount_sale'), paid: 0, note: noteOf(), tag: quick === true ? '' : quick, ...quickExtra(extra) }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: quick === true || !quick ? t('quick_baki') : quick }), r.entryId, { kind: 'baki', customerId: r.id, amount: p, note: noteOf() }); return; }
           let lim = null; try { lim = await fl.call('svc.checkLimit', { customerId: c.id, add: p }); } catch (e) { lim = null; }
           const go = async (overOk) => { const r = await call('svc.createSale', { customerId: c.id, amount: p, amountName: t('amount_sale'), note: noteOf(), paid: 0, overLimit: !!overOk }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: c.name }), r.id, { kind: 'baki', customerId: c.id, amount: p, note: noteOf() }); };
           if (lim && lim.over > 0) { limitSheet(f, lim, { cash: () => cash(), anyway: () => go(true) }); return; }
@@ -3798,7 +3798,7 @@
       };
       const cur = getCur();
       if (cur) { save(cur); return; }
-      whoPicker(f, { baki: true, amount: p, onPick: (c) => save(c), onQuick: (tag) => save(null, tag || true), onNew: (c) => save(c) });
+      whoPicker(f, { baki: true, amount: p, onPick: (c) => save(c), onQuick: (tag, extra) => save(null, tag || true, extra), onNew: (c) => save(c) });
     };
     show();
     return { cash, baki, total: () => exprTotal(ex) };
@@ -3815,6 +3815,67 @@
       } catch (e) { /* sound off on this phone */ }
     })();
   }
+  // ---------- b069 Phase 4: the nameless baki's area and voice note ----------
+  const areaList = () => String(((S.settings || {}).counter || {}).areas || '').split('|').map((x) => x.trim()).filter(Boolean);
+  async function addArea(v) {
+    const list = areaList(); if (list.includes(v)) return;
+    try { S.settings = await fl.call('svc.saveSettings', { key: 'counter', value: { areas: list.concat(v).join('|').slice(0, 1000) } }); } catch (e) { /* kept for this baki only */ }
+  }
+  /** A kept voice note (data: URL) as something the page may play: media-src allows blob: only. */
+  const voiceUrl = (dataUrl) => { try { const [h, b64] = String(dataUrl).split(','); const type = (h.match(/^data:([^;,]+)/) || [])[1] || 'audio/webm'; const bin = atob(b64); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return URL.createObjectURL(new Blob([u8], { type })); } catch (e) { return ''; } };
+  const playVoice = (dataUrl, prev) => { if (prev) { try { prev.pause(); if (prev.__url) URL.revokeObjectURL(prev.__url); } catch (e) { /* */ } } const u = voiceUrl(dataUrl); if (!u) return null; const a = new Audio(u); a.__url = u; a.onended = () => URL.revokeObjectURL(u); a.play().catch(() => {}); window.__flVoicePlayed = (window.__flVoicePlayed || 0) + 1; return a; };
+  const quickExtra = (x) => (x ? { area: x.area || '', voice: x.voice || null, voiceMs: x.voiceMs || 0 } : {});
+  const mmss = (ms) => { const sec = Math.round((ms || 0) / 1000); return locDigits(Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0')); };
+  /** Can this phone record here? (no MediaRecorder / mic refused → no mic button) */
+  async function micUsable() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) return false;
+    try { if (navigator.permissions && navigator.permissions.query) { const st = await navigator.permissions.query({ name: 'microphone' }); if (st.state === 'denied') return false; if (st.state === 'granted') { try { localStorage.removeItem('fl.micDenied'); } catch (e) { /* */ } } } } catch (e) { /* no permissions API */ }
+    try { return localStorage.getItem('fl.micDenied') !== '1'; } catch (e) { return true; }
+  }
+  /** Hold the mic to record (up to 10 s), release to keep; play / ✕ in the strip above. → { take() } */
+  function quickVoiceRecorder(w) {
+    const btn = w.querySelector('#whoRec'), strip = w.querySelector('#whoVoice'), tEl = w.querySelector('#wvT');
+    let rec = null, stream = null, chunks = [], t0 = 0, tick = null, stopT = null, voice = null, ms = 0, audio = null;
+    micUsable().then((ok) => { if (ok && btn) btn.classList.remove('hidden'); });
+    const show = (txt, live) => { strip.classList.remove('hidden'); strip.classList.toggle('live', !!live); tEl.textContent = txt; };
+    const stopAll = () => { clearInterval(tick); clearTimeout(stopT); if (stream) stream.getTracks().forEach((x) => x.stop()); stream = null; };
+    const start = async (e) => {
+      if (e) e.preventDefault();
+      if (rec) return;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+      } catch (err) {
+        if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) { try { localStorage.setItem('fl.micDenied', '1'); } catch (x) { /* */ } btn.classList.add('hidden'); toast(t('wq_mic_denied')); }
+        return;
+      }
+      const type = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
+      try { rec = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 16000 } : { audioBitsPerSecond: 16000 }); } catch (x) { rec = new MediaRecorder(stream); }
+      chunks = []; t0 = Date.now(); btn.classList.add('rec');
+      rec.ondataavailable = (ev) => { if (ev.data && ev.data.size) chunks.push(ev.data); };
+      rec.onstop = () => {
+        const dur = Date.now() - t0; btn.classList.remove('rec'); stopAll();
+        const r0 = rec; rec = null;
+        if (dur < 500 || !chunks.length) { if (!voice) strip.classList.add('hidden'); else show(t('wq_voice_kept', { t: mmss(ms) })); return; }
+        const blob = new Blob(chunks, { type: (r0 && r0.mimeType) || type || 'audio/webm' });
+        const fr = new FileReader(); fr.onload = () => { voice = String(fr.result); ms = Math.min(10000, dur); show(t('wq_voice_kept', { t: mmss(ms) })); window.__flVoice = { ms, size: blob.size, type: blob.type }; }; fr.readAsDataURL(blob);
+      };
+      rec.start(250);
+      show(t('wq_recording', { t: mmss(0) }), true);
+      tick = setInterval(() => show(t('wq_recording', { t: mmss(Date.now() - t0) }), true), 250);
+      stopT = setTimeout(stop, 10000); // 10 seconds at most
+    };
+    const stop = () => { if (rec && rec.state !== 'inactive') { try { rec.stop(); } catch (x) { /* */ } } };
+    if (btn) {
+      btn.addEventListener('pointerdown', start); btn.addEventListener('pointerup', stop); btn.addEventListener('pointerleave', stop); btn.addEventListener('pointercancel', stop);
+      btn.addEventListener('contextmenu', (e) => e.preventDefault());
+      btn.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !rec) start(e); });
+      btn.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') stop(); });
+    }
+    w.querySelector('#wvPlay').onclick = () => { if (!voice) return; audio = playVoice(voice, audio); };
+    w.querySelector('#wvDel').onclick = () => { if (audio) audio.pause(); voice = null; ms = 0; strip.classList.add('hidden'); window.__flVoice = null; };
+    return { take: () => { stop(); stopAll(); return voice ? { voice, voiceMs: ms } : {}; } };
+  }
+
   // ---------- b069 Phase 2: after a baki or a payment — show it (and say it) to the customer ----------
   const confirmOn = () => S.app.local.confirmAfterSave !== false;
   const speakOn = () => S.app.local.speakAloud !== false;
@@ -3981,13 +4042,18 @@
       <div class="who-head"><div class="who-ht"><h3 id="whoH">${esc(title)}</h3><small>${esc(sub)}</small></div>${opts.amount != null ? `<b class="who-amt">${fmt(opts.amount)}</b>` : ''}</div>
       <div class="who-search"><span class="ws-ic" aria-hidden="true">${li('<circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.200-4.200"/>', 20)}</span><input type="search" id="whoQ" placeholder="${t('who_search_ph2')}" autocomplete="off" inputmode="search"><button type="button" class="micb sm hidden" id="whoMic" aria-label="${t('voice_say_item')}">${MIC}</button></div>
       <div class="who-body" id="whoBody"></div>
-      ${opts.onQuick ? `<div class="who-qcard"><div class="wq-h"><span class="wq-av">?</span><b>${t('who_quick')}</b></div>
-        <div class="wq-row"><input id="whoTag" autocomplete="off" maxlength="60" placeholder="${t('who_tag_ph')}" enterkeyhint="done"><button type="button" class="wq-go" id="whoQuick">${t('who_write')}</button></div>
-        <small class="wq-cap">${t('who_tag_cap')}</small></div>` : ''}
+      ${opts.onQuick ? `<div class="who-qcard"><div class="wq-h"><span class="wq-av">?</span><b>${t('who_quick')}</b>${opts.amount > 0 ? `<span class="wq-amt">${fmt(opts.amount)}</span>` : ''}</div>
+        <div class="wq-voice hidden" id="whoVoice"><button type="button" class="wv-play" id="wvPlay" aria-label="${t('wq_voice_play')}">${li('<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>', 20)}</button>
+          <span class="wv-wave" aria-hidden="true">${[6, 12, 18, 10, 16, 8, 14, 20, 10, 6, 12, 16, 8].map((h, i) => `<i style="height:${h}px;animation-delay:${i * 60}ms"></i>`).join('')}</span>
+          <span class="wv-t" id="wvT"></span><button type="button" class="wv-del" id="wvDel" aria-label="${t('wq_voice_del')}">✕</button></div>
+        <div class="wq-row"><button type="button" class="wq-mic hidden" id="whoRec" aria-label="${t('wq_rec_hold')}">${MIC}</button><input id="whoTag" autocomplete="off" maxlength="60" placeholder="${t('who_tag_ph')}" enterkeyhint="done"><button type="button" class="wq-go" id="whoQuick">${t('who_write')}</button></div>
+        <div class="wq-area"><b>${t('wq_area_q')}</b><div class="wq-chips" id="wqAreas" role="radiogroup" aria-label="${t('wq_area_q')}"></div></div>
+        <small class="wq-cap">${t('wq_cap2')}</small></div>` : ''}
       <div class="who-new-box hidden" id="whoNewBox"><b>${t('new_customer')}</b>
         <div class="wn-two"><label class="wn-page"><span>${t('page_no_label')}</span><input id="whoNewPage" inputmode="numeric" autocomplete="off" maxlength="5" enterkeyhint="next"></label><label class="wn-name"><span>${t('name_nick_label')}</span><input id="whoNewName" autocomplete="off" placeholder="${t('name_nickname_ph')}" enterkeyhint="next"></label></div>
         <small class="wn-help">${t('page_help')}</small><div class="err wn-perr" id="whoNewPErr"></div>
-        <input id="whoNewPhone" inputmode="tel" autocomplete="off" placeholder="${t('phone_optional')}" enterkeyhint="done">
+        <input id="whoNewPhone" inputmode="tel" autocomplete="off" placeholder="${t('phone_optional')}" enterkeyhint="next">
+        <input id="whoNewArea" autocomplete="off" maxlength="40" list="flAreas" placeholder="${t('area_optional')}" enterkeyhint="done"><datalist id="flAreas">${areaList().map((a) => `<option value="${esc(a)}">`).join('')}</datalist>
         <small class="muted">${t('who_new_photo_later')}</small><div class="wn-acts"><button type="button" class="linkish" id="whoNewNo">${t('cancel')}</button><button type="button" class="wq-go" id="whoNewOk">${t(opts.baki ? 'who_new_save_baki' : 'save')}</button></div><div class="err" id="whoNewErr"></div></div>
       <div class="who-foot">${opts.onNew ? `<button type="button" class="who-link" id="whoNew">+ ${t('new_customer')}</button>` : '<span></span>'}<button type="button" class="who-link back" id="whoBack">‹ ${t('go_back')}</button></div></div>`;
     host.appendChild(w);
@@ -4042,7 +4108,25 @@
     const qb = w.querySelector('#whoQuick');
     if (qb) {
       const tag = w.querySelector('#whoTag');
-      qb.onclick = () => { const v = tag.value.trim(); close(); opts.onQuick(v); };
+      // b069: a voice note (hold the mic, ≤10 s) and the area — both optional, kept with the nameless baki
+      const vq = quickVoiceRecorder(w);
+      let area = '';
+      const drawAreas = () => {
+        const list = areaList(), box = w.querySelector('#wqAreas');
+        box.innerHTML = list.map((a) => `<button type="button" class="wq-chip${a === area ? ' on' : ''}" role="radio" aria-checked="${a === area}" data-area="${esc(a)}">${esc(a)}</button>`).join('')
+          + `<button type="button" class="wq-chip add" id="wqAdd">${t('wq_area_new')}</button>`;
+        $$('[data-area]', box).forEach((b) => (b.onclick = () => { area = area === b.dataset.area ? '' : b.dataset.area; drawAreas(); }));
+        box.querySelector('#wqAdd').onclick = () => {
+          const ad = box.querySelector('#wqAdd');
+          ad.outerHTML = `<span class="wq-newarea"><input id="wqAreaIn" maxlength="30" autocomplete="off" placeholder="${t('wq_area_ph')}" enterkeyhint="done"><button type="button" id="wqAreaOk" aria-label="${t('save')}">✓</button></span>`;
+          const inp = box.querySelector('#wqAreaIn'); inp.focus();
+          const add = async () => { const v = inp.value.trim().replace(/\|/g, ' ').slice(0, 30); if (!v) { drawAreas(); return; } await addArea(v); area = v; drawAreas(); };
+          box.querySelector('#wqAreaOk').onclick = add;
+          inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+        };
+      };
+      drawAreas();
+      qb.onclick = () => { const v = tag.value.trim(); const extra = { area, ...vq.take() }; close(); opts.onQuick(v, extra); };
       tag.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); qb.click(); } });
     }
     // + নতুন কাস্টমার: name (and phone) right here — the photo can be taken later from their page
@@ -4069,7 +4153,7 @@
         const name = nm.value.trim(); if (!name) { er.textContent = t('name_required'); nm.focus(); return; }
         if (!(await pageOk())) { pg.focus(); return; }
         try {
-          const r = await call('svc.createCustomer', { name, phone: ph.value.trim(), pageNo: pg.value.trim() || null }, { quiet: true });
+          const r = await call('svc.createCustomer', { name, phone: ph.value.trim(), pageNo: pg.value.trim() || null, area: (w.querySelector('#whoNewArea').value || '').trim() }, { quiet: true });
           await reloadCustomers();
           close(); opts.onNew(S.byId.get(r.id) || { id: r.id, name, due: 0 });
         } catch (e) { if (e.code === 'page_taken') { await pageOk(); pg.focus(); } else er.textContent = e.message || String(e); }
@@ -4077,7 +4161,8 @@
       w.querySelector('#whoNewOk').onclick = ok;
       pg.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); nm.focus(); } });
       nm.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ph.focus(); } });
-      ph.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } });
+      ph.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); w.querySelector('#whoNewArea').focus(); } });
+      w.querySelector('#whoNewArea').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } });
     }
     draw();
   }
@@ -4246,7 +4331,7 @@
           } catch (e) { showErr(e); } finally { busy = false; }
         };
         /** বাকি on the bill: to c0 (after the baki-limit warning), or as নাম ছাড়া বাকি with an optional tag. */
-        const saveBaki = async (c0, tag, overOk) => {
+        const saveBaki = async (c0, tag, overOk, extra) => {
           if (busy) return;
           let a; try { a = billArgs(); } catch (e) { showErr(e); return; }
           const paid = a.paid || 0;
@@ -4254,7 +4339,7 @@
           busy = true;
           try {
             if (!c0) {
-              const r = await call('svc.createQuickBaki', { items: a.items, paid, discount: a.discount, note: a.note, method: a.method, tag: tag || '', phone: '' }, { quiet: true });
+              const r = await call('svc.createQuickBaki', { items: a.items, paid, discount: a.discount, note: a.note, method: a.method, tag: tag || '', phone: '', ...quickExtra(extra) }, { quiet: true });
               billDone(t('amt_baki_saved', { amt: fmt(Math.max(0, a.total - paid)), name: tag || t('quick_baki') }), r.entryId, a.print, { kind: 'baki', customerId: r.id, amount: Math.max(0, a.total - paid), note: billNote(a) });
               return;
             }
@@ -4268,7 +4353,7 @@
         };
         const askWho = () => {
           let tot; try { tot = billArgs(); } catch (e) { showErr(e); return; }
-          whoPicker(f, { baki: true, amount: Math.max(0, tot.total - (tot.paid || 0)), onPick: (c0) => saveBaki(c0), onQuick: (tag) => saveBaki(null, tag),
+          whoPicker(f, { baki: true, amount: Math.max(0, tot.total - (tot.paid || 0)), onPick: (c0) => saveBaki(c0), onQuick: (tag, extra) => saveBaki(null, tag, false, extra),
             onNew: (c0) => saveBaki(c0) });
         };
         const shakeHint = () => { const hn = $('#sellHint'); if (!hn) return; hn.classList.remove('shake'); void hn.offsetWidth; hn.classList.add('shake'); };
@@ -5089,7 +5174,7 @@
       html: `<h2>${t('edit_title')}</h2>
         <div class="wn-two ed-two"><label class="wn-page"><span>${t('page_no_label')}</span><input name="pageno" inputmode="numeric" autocomplete="off" maxlength="5" value="${c.page_no ? esc(locDigits(c.page_no)) : ''}"></label><label class="wn-name"><span>${t('name')} *</span><input name="name" value="${esc(c.name)}"></label></div>
         <div class="err wn-perr" id="edPErr"></div>
-        <label>${t('phone')}<input name="phone" value="${esc(c.phone || '')}"></label>
+        <div class="grid2"><label>${t('phone')}<input name="phone" value="${esc(c.phone || '')}"></label><label>${t('area_label')}<input name="area" maxlength="40" list="flAreasEd" autocomplete="off" value="${esc(c.area || '')}" placeholder="${t('optional')}"><datalist id="flAreasEd">${areaList().map((a) => `<option value="${esc(a)}">`).join('')}</datalist></label></div>
         <label>${t('notes')}<input name="notes" value="${esc(c.notes || '')}"></label>
         <div class="grid2"><label>${t('credit_limit')}<input name="credit" inputmode="decimal" value="${c.credit_limit ? esc(M.toInputString(c.credit_limit)) : ''}" placeholder="0"></label>
         <label>${t('tags_label')}<input name="tags" value="${esc(c.tags || '')}" placeholder="${t('tags_ph')}" autocomplete="off"></label></div>
@@ -5108,7 +5193,7 @@
       async onSubmit(f) {
         if (!f.name.value.trim()) fail(t('name_needed'));
         if (!(await f._pageOk())) { f.pageno.focus(); fail(t('page_fix_first')); }
-        await call('svc.updateCustomer', { id: c.id, name: f.name.value, phone: f.phone.value, notes: f.notes.value, smsOptOut: f.optout.checked, creditLimit: f.credit.value.trim() ? M.toPaisa(f.credit.value) : 0, tags: f.tags.value, pageNo: f.pageno.value.trim() || null }, { quiet: true });
+        await call('svc.updateCustomer', { id: c.id, name: f.name.value, phone: f.phone.value, notes: f.notes.value, smsOptOut: f.optout.checked, creditLimit: f.credit.value.trim() ? M.toPaisa(f.credit.value) : 0, tags: f.tags.value, pageNo: f.pageno.value.trim() || null, area: f.area.value.trim() }, { quiet: true });
         toast(t('saved'));
       },
     });
@@ -7990,6 +8075,51 @@
   }
 
   // ---------- Close the day (দিন শেষের হিসাব) ----------
+  /** The day close's "আজ Nটা বাকিতে নাম নেই": one card each; the open one offers likely customers (same area, most
+   *  visits) and অন্য কেউ…; a tap moves that baki to the customer's page (svc.mergeQuick) and opens the next card. */
+  function dayCloseQuick(f, qList) {
+    let open = 0, audio = null;
+    const title = (c) => [(c.notes || '').trim(), (c.area || '').trim()].filter(Boolean).join(' · ') || t('quick_baki');
+    const sugg = (c) => {
+      const named = (S.customers || []).filter((x) => !x.quick && x.name);
+      const byVisits = (a, b) => (b.visits || 0) - (a.visits || 0) || (b.last_visit || 0) - (a.last_visit || 0);
+      const same = c.area ? named.filter((x) => (x.area || '').trim() === c.area.trim()).sort(byVisits).slice(0, 3) : [];
+      return same.length ? { label: t('cd_q_area_old', { area: c.area }), list: same } : { label: t('cd_q_often'), list: named.sort(byVisits).slice(0, 3) };
+    };
+    const card = (c, i) => {
+      const isOpen = i === open, sg = isOpen ? sugg(c) : null;
+      return `<div class="cdq-card${isOpen ? ' open' : ''}" data-qi="${i}">
+        <div class="cdq-top" role="button" tabindex="0" aria-expanded="${isOpen}">${c.voice_ms ? `<button type="button" class="cdq-play" data-play="${esc(c.id)}" aria-label="${t('wq_voice_play')}">${li('<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>', 18)}</button>` : '<span class="cdq-q" aria-hidden="true">?</span>'}
+          <span class="cdq-m"><b>${esc(title(c))}</b><small>${esc(fmtTime(c.created_at))}${c.voice_ms ? ' · ' + t('cd_q_voice', { t: mmss(c.voice_ms) }) : ''}</small></span><b class="cdq-amt">${fmt(c.due)}</b></div>
+        ${isOpen ? `<div class="cdq-pick"><small>${esc(sg.label)}</small><div class="cdq-chips">${sg.list.map((x, k) => `<button type="button" class="cdq-chip${k === 0 ? ' on' : ''}" data-to="${esc(x.id)}">${x.page_no ? `<b>${locDigits(x.page_no)}</b> · ` : ''}${esc(x.name)}</button>`).join('')}<button type="button" class="cdq-chip other" data-other="1">${t('cd_q_other')}</button></div></div>` : ''}
+      </div>`;
+    };
+    const draw = () => {
+      const box = $('#cdQList', f); if (!box) return;
+      if (!qList.length) { ['#cdQ', '#cdQdiv', '#cdQleft'].forEach((x) => { const e = $(x, f); if (e) e.remove(); }); return; }
+      $('#cdQh', f).textContent = t('cd_q_title', { n: locDigits(qList.length) });
+      if (open >= qList.length) open = qList.length - 1;
+      box.innerHTML = qList.map(card).join('');
+      $$('.cdq-card', box).forEach((el) => {
+        const i = +el.dataset.qi, c = qList[i];
+        el.querySelector('.cdq-top').onclick = (e) => { if (e.target.closest('[data-play]')) return; open = i; draw(); };
+        const pb = el.querySelector('[data-play]');
+        if (pb) pb.onclick = async (e) => { e.stopPropagation(); try { const v = await fl.call('svc.quickVoice', { id: c.id }); if (v && v.voice) audio = playVoice(v.voice, audio); } catch (er) { /* */ } };
+        $$('[data-to]', el).forEach((b) => (b.onclick = () => merge(i, b.dataset.to)));
+        const ob = el.querySelector('[data-other]');
+        if (ob) ob.onclick = () => whoPicker(f, { onPick: (x) => merge(i, x.id), onNew: (x) => merge(i, x.id) });
+      });
+    };
+    const merge = async (i, toId) => {
+      const c = qList[i]; if (!c) return;
+      try { await call('svc.mergeQuick', { fromId: c.id, toId }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; }
+      const to = S.byId.get(toId); toast(t('cd_q_moved', { name: (to && to.name) || '' }));
+      qList.splice(i, 1); open = Math.min(i, qList.length - 1);
+      reloadCustomers().catch(() => {});
+      draw();
+    };
+    draw();
+  }
   async function closeDayDialog(day) {
     let d;
     try { d = await call('svc.dayCash', { day: day || bdDay() }); } catch (e) { return; }
@@ -8019,9 +8149,13 @@
       return;
     }
     let counted = '';
+    // b069: today's nameless bakis, first — "still remember who? tap them" (never blocks closing the day)
+    try { await reloadCustomers(); } catch (e) { /* the list as it is */ }
+    const qList = (S.customers || []).filter((c) => c.quick && c.due > 0 && bdDay(c.created_at) === d.day).sort((a, b) => (a.created_at || 0) - (b.created_at || 0));
     openDialog({
       sheet: 'up', noFocus: true,
       html: `<div class="cd-sheet sheet-body"><h2>${t('close_day')}</h2><div class="muted">${fmtDayKey(d.day, { weekday: 'long', day: 'numeric', month: 'long' })}${d.reopened ? ` · <span class="chip warn">${t('cd_was_reopened')}</span>` : ''}</div>
+        ${qList.length ? `<section class="cdq" id="cdQ"><h3 class="cdq-h" id="cdQh">${t('cd_q_title', { n: locDigits(qList.length) })}</h3><small class="cdq-sub">${t('cd_q_sub')}</small><div class="cdq-list" id="cdQList"></div></section><hr class="cdq-div" id="cdQdiv">` : ''}
         <div class="cd-sub">${t('cd_should_be')}</div>
         ${calcHtml(d, d.firstTime)}
         ${d.firstTime ? `<small class="muted">${t('cd_first_time')}</small>` : ''}
@@ -8030,8 +8164,9 @@
         <div id="cdDiff"></div>
         <label class="cd-note hidden" id="cdNoteL">${t('cd_note')}<input name="note" autocomplete="off" placeholder="${t('optional')}"></label>
         <div class="cd-dena"><span>${t('total_dena')}</span><b>${fmt(d.dena)}</b></div>
-        ${foot(t('cd_save'))}</div>`,
+        ${foot(t('cd_save'))}${qList.length ? `<small class="cdq-left" id="cdQleft">${t('cd_q_left')}</small>` : ''}</div>`,
       onOpen(f) {
+        if (qList.length) dayCloseQuick(f, qList);
         const out = $('#cdCount');
         const opening = () => { const o = $('#cdOpen'); return o ? Math.max(0, M.toPaisa(o.value) || 0) : d.opening; };
         const expected = () => d.expected - d.opening + opening();
@@ -8526,6 +8661,7 @@
       ${can('settings.manage') ? `<label>${t('high_due_setting')}<input name="highdue" inputmode="decimal" value="${highDueThreshold() ? esc(M.toInputString(highDueThreshold())) : ''}" placeholder="${t('high_due_off')}"></label>` : ''}
       ${can('settings.manage') ? `<label>${t('round_off_setting')}<select name="roundto">${[['0', t('round_off_none')], ['100', t('round_nearest', { n: '৳1' })], ['500', t('round_nearest', { n: '৳5' })], ['1000', t('round_nearest', { n: '৳10' })]].map(([v, l]) => `<option value="${v}" ${String((S.settings.counter || {}).roundTo || '0') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
       ${can('settings.manage') ? `<label>${t('quick_baki_stale_label')}<input name="qbstale" type="text" inputmode="numeric" min="0" max="365" value="${esc(String((S.settings.counter || {}).quickBakiStaleDays == null ? 7 : (S.settings.counter || {}).quickBakiStaleDays))}" placeholder="7"></label>` : ''}
+      ${can('settings.manage') ? `<label>${t('set_areas')}<input name="areas" autocomplete="off" value="${esc(areaList().join(', '))}" placeholder="${t('set_areas_ph')}"><small class="muted" style="font-weight:400">${t('set_areas_hint')}</small></label>` : ''}
       ${can('settings.manage') && !(S.bio && S.bio.supported) ? `<label>${t('idle_lock')}<input name="idle" type="text" inputmode="numeric" min="0" max="240" value="${S.app.local.idleLockMin || 0}"></label>` : ''}
       <div><button class="primary">${t('save')}</button></div></form>`;
     faceMoveBox($('#fmBox'));
@@ -8540,6 +8676,7 @@
       patch.confirmAfterSave = !!f.confirmSave.checked; patch.speakAloud = !!f.speakOut.checked;
       if (f.highdue || f.roundto || f.qbstale) {
         const value = {};
+        if (f.areas) value.areas = String(f.areas.value || '').split(/[,،|\n]/).map((x) => x.trim()).filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join('|').slice(0, 1000);
         if (f.highdue) value.highDue = String(String(f.highdue.value).trim() ? M.toPaisa(f.highdue.value) : 0);
         if (f.roundto) value.roundTo = String(f.roundto.value || '0');
         if (f.qbstale) value.quickBakiStaleDays = String(Math.max(0, Math.min(365, parseInt(f.qbstale.value, 10) || 0)));

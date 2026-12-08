@@ -46,7 +46,7 @@ const DEFAULT_SETTINGS = {
   // roundTo: round each bill's payable total to the nearest this-many paisa ('0' off, '100' = nearest ৳1).
   // quickBakiStaleDays: a quick baki (no name/photo) still unidentified after this many days gets a
   // gentle, non-blocking "add details?" nudge. '0' turns the nudge off; the entry is never expired.
-  counter: { highDue: '100000', roundTo: '0', quickBakiStaleDays: '7' },
+  counter: { highDue: '100000', roundTo: '0', quickBakiStaleDays: '7', areas: '' }, // areas: b069, the area chips for a nameless baki ('|'-separated)
   // Baki limit: the shop's default limit (paisa, '0' = none) for customers without their own, and whether
   // Helpers may still "Give baki anyway" over a limit ('false' = they may; it only warns).
   credit: { defaultLimit: '0', helperBlock: 'false' },
@@ -202,7 +202,7 @@ class Service {
         CASE WHEN c.photo IS NULL OR c.photo = '' THEN 0 ELSE 1 END AS has_photo,
         COALESCE(d.due, 0) AS due, d.last_tx, COALESCE(v.n, 0) AS visits, v.last AS last_visit,
         pd.last_paid, COALESCE(sn.n, 0) AS seen_since, COALESCE(sn.passed, 0) AS passed_since,
-        c.promise_at, c.promise_amount, c.promise_set_at, c.reminded_at, c.no_answer_at, c.page_no
+        c.promise_at, c.promise_amount, c.promise_set_at, c.reminded_at, c.no_answer_at, c.page_no, c.area, c.voice_ms
       FROM customers c LEFT JOIN dues d ON d.customer_id = c.id LEFT JOIN vis v ON v.customer_id = c.id
         LEFT JOIN paid pd ON pd.customer_id = c.id LEFT JOIN seen sn ON sn.customer_id = c.id
       WHERE c.deleted = 0`);
@@ -300,7 +300,7 @@ class Service {
     const o = this.pageOwner(n, exceptId);
     return { free: !o, owner: o ? { id: o.id, name: o.name } : null };
   }
-  createCustomer({ name, phone, notes, openingDue, descriptors, sface, photo, consent, pageNo }) {
+  createCustomer({ name, phone, notes, openingDue, descriptors, sface, photo, consent, pageNo, area }) {
     const staff = this.session.require('customer.create');
     this.requireWritable('register');
     if (!str(name, 120)) throw err('Name is required', 'invalid');
@@ -314,7 +314,7 @@ class Service {
     const id = uid();
     this.db.tx(() => {
       this.save('customers', {
-        id, name: str(name, 120), phone: str(phone, 30), notes: str(notes, 500), page_no: page,
+        id, name: str(name, 120), phone: str(phone, 30), notes: str(notes, 500), page_no: page, area: str(area, 40) || null,
         descriptors: hasClassic ? pruneDescriptors(descriptors, 12) : null,
         sface: hasSface ? pruneDescriptors(sface, 12) : null,
         photo: hasFace && photo ? String(photo) : '', consent_at: hasFace ? Date.now() : null, sms_opt_out: 0,
@@ -332,16 +332,30 @@ class Service {
    * it. With items it is a normal credit sale; with only an amount it is a credit adjustment. The entry
    * never expires and can be given a name, a photo, or linked to a saved customer later.
    */
-  createQuickBaki({ items, paid, discount, note, method, tag, phone, amount, amountSale, amountName }) {
+  /** b069: a nameless baki's voice note — a data: URL of mono opus/webm (≤10 s), or nothing. */
+  voiceOf(voice, ms) {
+    if (!voice) return { voice: null, voice_ms: null };
+    const v = String(voice);
+    if (!/^data:audio\/(webm|ogg|mp4|mpeg|wav)[;,]/.test(v) || v.length > 200000) throw err('Voice note is not valid', 'invalid');
+    return { voice: v, voice_ms: Math.max(0, Math.min(15000, Math.round(Number(ms) || 0))) };
+  }
+  /** A nameless baki's voice note, for playing it back (the day close, its page). */
+  quickVoice({ id }) {
+    this.session.require('customer.view');
+    const c = this.customerOrThrow(id);
+    return { voice: c.voice || null, ms: c.voice_ms || 0 };
+  }
+  createQuickBaki({ items, paid, discount, note, method, tag, phone, amount, amountSale, amountName, area, voice, voiceMs }) {
     const staff = this.session.require('sale.create');
     this.requireWritable('sale');
     const hasItems = Array.isArray(items) && items.some((it) => it && str(it.name, 120));
     const amt = amount ? Math.round(Number(amount)) : 0;
     if (!hasItems && !(amt > 0)) throw err('Nothing to save', 'invalid');
     if (amt && !money.isValidPaisa(amt)) throw err('Amount is invalid', 'invalid');
+    const vo = this.voiceOf(voice, voiceMs);
     const id = uid();
     this.db.tx(() => {
-      this.save('customers', { id, name: '', quick: 1, phone: str(phone, 30), notes: str(tag, 500), sms_opt_out: 0 });
+      this.save('customers', { id, name: '', quick: 1, phone: str(phone, 30), notes: str(tag, 500), sms_opt_out: 0, area: str(area, 40) || null, ...vo });
       this.audit('customer.quick_create', id, { tag: str(tag, 500) || '', phone: str(phone, 30) || '' });
     });
     this.changed('customers');
@@ -380,7 +394,7 @@ class Service {
     this.changed('customers', 'entries');
     return { id: toId, due };
   }
-  updateCustomer({ id, name, phone, notes, smsOptOut, creditLimit, tags, pageNo }) {
+  updateCustomer({ id, name, phone, notes, smsOptOut, creditLimit, tags, pageNo, area }) {
     this.session.require('customer.edit');
     const c = this.customerOrThrow(id);
     const page = pageNo !== undefined ? this.pageNoOf(pageNo) : c.page_no;
@@ -390,7 +404,7 @@ class Service {
       ...c, name: name !== undefined ? str(name, 120) : c.name, phone: phone !== undefined ? str(phone, 30) : c.phone, notes: notes !== undefined ? str(notes, 500) : c.notes,
       sms_opt_out: smsOptOut !== undefined ? (smsOptOut ? 1 : 0) : c.sms_opt_out,
       credit_limit: creditLimit !== undefined ? Math.max(0, Number(creditLimit) || 0) : c.credit_limit,
-      tags: str(cleanTags, 120), page_no: page == null ? null : page,
+      tags: str(cleanTags, 120), page_no: page == null ? null : page, area: area !== undefined ? (str(area, 40) || null) : (c.area || null),
     };
     if (!row.name) throw err('Name is required', 'invalid');
     if (row.name) row.quick = 0; // giving a quick baki a name identifies it
@@ -1575,7 +1589,8 @@ class Service {
     return out;
   }
   saveSettings({ key, value }) {
-    this.session.require('settings.manage');
+    if (key === 'counter' && value && Object.keys(value).length === 1 && value.areas !== undefined) this.session.require('sale.create'); // (b069: anyone at the counter may add an area chip)
+    else this.session.require('settings.manage');
     if (!DEFAULT_SETTINGS[key]) throw err('Unknown setting', 'invalid');
     const clean = {};
     for (const k of Object.keys(DEFAULT_SETTINGS[key])) if (value && value[k] !== undefined) clean[k] = str(value[k], 1000);

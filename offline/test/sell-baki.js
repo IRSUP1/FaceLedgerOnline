@@ -172,7 +172,7 @@ async function main() {
     links: [...document.querySelectorAll('.who-foot .who-link')].map((b) => b.textContent), second: !!document.querySelector('.qb-quick, .qb-head') }));
   must(W.h === 'কার বাকি?' && W.sub === 'ছবিতে চাপ দিলেই বাকি লেখা হবে' && /^৳/.test(W.amt), `"${W.h}" — ${W.sub}, ${W.amt} on the right in red`);
   must(W.ph === 'পাতা নম্বর, নাম বা ফোন' && W.lab === 'এইমাত্র ক্যামেরায় চেনা · যারা বেশি আসেন' && W.cols === 3 && W.dues.includes('বাকি নেই'), `search "${W.ph}", "${W.lab}", 3 columns, "বাকি নেই" in green`);
-  must(W.tag === 'যেমন: লাল গেঞ্জি' && W.go === 'লিখুন' && W.cap === 'ট্যাগ না দিলেও চলে' && W.links.join(' | ') === '+ নতুন কাস্টমার | ‹ ফিরে যান' && !W.second, 'the নাম ছাড়া বাকি card (tag + লিখুন), "+ নতুন কাস্টমার" and "‹ ফিরে যান"; no second sheet');
+  must(W.tag === 'যেমন: লাল গেঞ্জি' && W.go === 'লিখুন' && W.cap === 'ভয়েস, এলাকা, ট্যাগ — সবই ঐচ্ছিক। ক্যামেরা থাকলে ছবিও রাখা হবে।' && W.links.join(' | ') === '+ নতুন কাস্টমার | ‹ ফিরে যান' && !W.second, 'the নাম ছাড়া বাকি card (tag + লিখুন), "+ নতুন কাস্টমার" and "‹ ফিরে যান"; no second sheet');
   await p.screenshot({ path: path.join(OUT, 'sb-who.png') });
   await p.click(`.who-card[data-wid="${seed.C[1]}"]`);
   await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /বাকি · ক্ষিতিশ দাস/.test(x.textContent)), null, { timeout: 5000 });
