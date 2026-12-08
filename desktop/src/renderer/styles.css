@@ -3732,3 +3732,48 @@ dialog#dlg .morph-fab svg{width:28px;height:28px}
 .dlg-foot.pay-foot .pf-save{flex:1 1 auto!important;background:var(--amber);color:#1E1E1E;border:none;font-weight:800;font-size:16px}
 .dlg-foot.pay-foot .pf-save:disabled{opacity:.45}
 .pay2 .p2-quick button:first-child{white-space:normal;overflow:visible;line-height:1.1;font-size:13.5px;padding:0 2px}
+
+/* ===== b069 Phase 2 — after a baki or a payment: show (and say) it to the customer ===== */
+dialog.sc-dlg,html.phone dialog.sc-dlg{position:fixed!important;inset:0!important;width:100vw!important;height:100%!important;max-width:none!important;max-height:none!important;margin:0!important;border:none!important;padding:0!important;border-radius:0!important;background:#1E3A5F;color:#fff;z-index:4000}
+dialog.sc-dlg::backdrop{background:#1E3A5F}
+.sc-in{box-sizing:border-box;min-height:100%;display:flex;flex-direction:column;gap:14px;padding:24px 16px calc(16px + env(safe-area-inset-bottom));font-family:'Noto Sans Bengali',Inter,sans-serif;overflow-y:auto;height:100%}
+.sc-say{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font-size:13.5px;font-weight:600}
+.sc-say svg{color:#F5A524}
+.sc-say.hidden{display:none}
+.sc-in h2{margin:0;font-size:22px;font-weight:700;color:#fff;line-height:1.35}
+.sc-card{background:#fff;color:#1E1E1E;border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:14px}
+html[data-theme="dark"] .sc-card{background:#16202E;color:#F4F7FB}
+.sc-who{display:flex;align-items:center;gap:12px;min-width:0}
+.sc-av{width:52px;height:52px;border-radius:50%;object-fit:cover;flex:none;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:20px}
+.sc-av.anon{background:#FFF6E0;color:#B26A00;border:2px dashed #F5A524}
+.sc-nm{display:flex;flex-direction:column;min-width:0}
+.sc-nm b{font-size:20px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.sc-nm small{color:#55606C;font-size:13px}
+html[data-theme="dark"] .sc-nm small,html[data-theme="dark"] .sc-mid small,html[data-theme="dark"] .sc-when{color:#AEB8C4}
+.sc-mid{border-top:1px solid #ECECEC;padding-top:14px;display:flex;flex-direction:column;gap:2px}
+html[data-theme="dark"] .sc-mid{border-top-color:#2A3646}
+.sc-mid small{color:#55606C;font-size:13.5px}
+.sc-amt{font-size:52px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.sc-dlg.is-baki .sc-amt{color:#E03E3E}
+.sc-dlg.is-pay .sc-amt{color:#1F9D57}
+html[data-theme="dark"] .sc-dlg.is-baki .sc-amt{color:#FF7A7A}
+html[data-theme="dark"] .sc-dlg.is-pay .sc-amt{color:#4CD38A}
+.sc-due{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#FDEAEA;border-radius:12px;padding:10px 14px;color:#1E1E1E}
+.sc-due>span:first-child{font-weight:600}
+.sc-chg{white-space:nowrap;font-variant-numeric:tabular-nums}
+.sc-chg s{color:#55606C;text-decoration:none}
+.sc-chg b{font-size:24px;font-weight:800;color:#E03E3E}
+.sc-warn{background:#FFF6E0;color:#8A5A00;border-radius:12px;padding:10px 14px;font-weight:600;font-size:14.5px}
+.sc-when{color:#55606C;font-size:13px}
+.sc-text{background:rgba(255,255,255,.1);border-radius:14px;padding:12px 14px;font-size:15.5px;line-height:1.5;color:#fff}
+.sc-foot{margin-top:auto;display:flex;flex-direction:column;gap:10px}
+.sc-ok{width:100%;height:56px;min-height:56px;border:none;border-radius:14px;background:#F5A524;color:#1E1E1E;font-size:18px;font-weight:800}
+.sc-three{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+.sc-three>button,.sc-three>a{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:48px;border-radius:12px;border:1.5px solid rgba(255,255,255,.35);background:transparent;color:#fff;font-weight:700;font-size:14.5px;text-decoration:none;padding:0 6px;text-align:center;line-height:1.2}
+.sc-three .wa-logo{width:20px;height:20px}
+.sc-auto{text-align:center;color:rgba(255,255,255,.62);font-size:12.5px}
+.sc-auto.off{visibility:hidden}
+dialog.sc-dlg .sc-ok,html[data-theme="dark"] dialog.sc-dlg .sc-ok{background:#F5A524!important;color:#1E1E1E!important;border:none!important}
+dialog.sc-dlg .sc-three{gap:6px}
+dialog.sc-dlg .sc-three>button,dialog.sc-dlg .sc-three>a,html[data-theme="dark"] dialog.sc-dlg .sc-three>button{background:transparent!important;color:#fff!important;border:1.5px solid rgba(255,255,255,.35)!important;font-size:14px;padding:0 4px;gap:4px}
+dialog.sc-dlg .sc-three .wa-logo{width:18px;height:18px;flex:none}

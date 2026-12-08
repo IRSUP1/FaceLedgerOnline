@@ -50,6 +50,7 @@ async function main() {
     await window.fl.call('svc.createSale', { customerId: 'cash-sale', items: [{ name: 'Rice 1kg', qty: 2, price: 6000 }], paid: 12000, method: 'cash' });
   });
   await home();
+  await p.evaluate(async () => { try { await window.fl.call('local.set', { confirmAfterSave: false }); window.__fl.S.app.local.confirmAfterSave = false; } catch (e) { /* older build */ } }); // (b069: this test checks the toast; test/b069-p2.js covers the card)
   await p.waitForTimeout(400);
 
   step('the five-slot navigation with a raised Sell button');

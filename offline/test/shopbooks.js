@@ -50,6 +50,7 @@ async function main() {
     await window.fl.call('svc.saveSettings', { key: 'shop', value: { name: 'Karim Store', phone: '01711000001' } });
   });
   await home(); await p.waitForTimeout(400);
+  await p.evaluate(async () => { try { await window.fl.call('local.set', { confirmAfterSave: false }); window.__fl.S.app.local.confirmAfterSave = false; } catch (e) { /* older build */ } }); // (b069: this test checks the toast; test/b069-p2.js covers the card)
   await ctx.setOffline(true); // airplane mode from here on
   module.exports.ctx = { p, fl, shot, must, step, home, dlgOpen, dlgClosed, more, theme, tk, errs };
   await require('./shopbooks-steps.js')(module.exports.ctx);

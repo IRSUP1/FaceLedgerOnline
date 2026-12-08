@@ -47,6 +47,7 @@ async function main() {
     await window.fl.call('auth.setupOwner', { name: 'করিম', pin: '1234', shopName: 'জয়তুন স্টোর' });
   });
   await home(); await p.waitForTimeout(500);
+  await p.evaluate(async () => { try { await window.fl.call('local.set', { confirmAfterSave: false }); window.__fl.S.app.local.confirmAfterSave = false; } catch (e) { /* older build */ } }); // (b069: this test checks the toast; test/b069-p2.js covers the card)
 
   step('Home: a new shop — the one small "দোকান সাজানো" card, no setup banner, no welcome card, no products tip');
   let H = await p.evaluate(() => ({ strip: !!document.querySelector('.setup-strip'), welcome: !!document.querySelector('#detail-counter .gs'), tip: !!document.querySelector('.prod-tip'), card: (document.querySelector('.setup-card') || {}).textContent || '' }));

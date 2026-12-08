@@ -978,7 +978,7 @@
 
   // ---------- Android back button / browser back: close what is open instead of leaving the app ----------
   function phoneHasOpen() {
-    return !!(S.tour || ($('#dlg') && $('#dlg').open) || $('#hmWrap') || S.tab !== 'counter');
+    return !!(S.tour || ($('#dlg') && $('#dlg').open) || $('#hmWrap') || $('#savedDlg') || S.tab !== 'counter');
   }
   function backGuard() {
     if (!PHONE || !phoneHasOpen()) return;
@@ -991,6 +991,7 @@
     if (S.tour) { endTour(); backGuard(); return; }
     const who = $('.who-wrap');
     if (who && who.__close) { who.__close(); backGuard(); return; }
+    const sv = $('#savedDlg'); if (sv && sv.__close) { sv.__close(); backGuard(); return; }
     const ov = $('.dc-wrap'); if (ov && ov.__close) { ov.__close(); backGuard(); return; }
     const hm = $('#hmWrap'); if (hm && hm.__close) { hm.__close(); backGuard(); return; }
     if ($('#dlg') && $('#dlg').open) closeDialog();
@@ -3765,9 +3766,8 @@
     };
     $$('[data-ak]', f).forEach((b) => (b.onclick = () => press(b.dataset.ak)));
     const noteOf = () => { const n = $('#amtNote', f).value.trim(); const e = /[+-]/.test(ex) ? locDigits(ex.replace(/([+-])/g, ' $1 ')) : ''; return [e, n].filter(Boolean).join(' · '); };
-    const done = (msg, entryId) => {
-      saveFeedback();
-      toastUndo(msg, async () => { try { await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await reloadCustomers(); updateTodayStrip(); } catch (e) { toast(e.message, 'bad'); } });
+    const done = (msg, entryId, conf) => {
+      afterSave(msg, entryId, conf, async () => { try { await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await reloadCustomers(); updateTodayStrip(); } catch (e) { toast(e.message, 'bad'); } });
       if (f.isConnected) { ex = ''; $('#amtNote', f).value = ''; show(); }
       reloadCustomers(); if (S.tab === 'khata') renderKhata(); else updateTodayStrip();
     };
@@ -3783,9 +3783,9 @@
       const p = exprTotal(ex); if (!(p > 0)) return;
       const save = async (c, quick) => {
         try {
-          if (quick) { const r = await call('svc.createQuickBaki', { amountSale: true, amount: p, amountName: t('amount_sale'), paid: 0, note: noteOf(), tag: quick === true ? '' : quick }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: quick === true || !quick ? t('quick_baki') : quick }), r.entryId); return; }
+          if (quick) { const r = await call('svc.createQuickBaki', { amountSale: true, amount: p, amountName: t('amount_sale'), paid: 0, note: noteOf(), tag: quick === true ? '' : quick }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: quick === true || !quick ? t('quick_baki') : quick }), r.entryId, { kind: 'baki', customerId: r.id, amount: p, note: noteOf() }); return; }
           let lim = null; try { lim = await fl.call('svc.checkLimit', { customerId: c.id, add: p }); } catch (e) { lim = null; }
-          const go = async (overOk) => { const r = await call('svc.createSale', { customerId: c.id, amount: p, amountName: t('amount_sale'), note: noteOf(), paid: 0, overLimit: !!overOk }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: c.name }), r.id); };
+          const go = async (overOk) => { const r = await call('svc.createSale', { customerId: c.id, amount: p, amountName: t('amount_sale'), note: noteOf(), paid: 0, overLimit: !!overOk }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: c.name }), r.id, { kind: 'baki', customerId: c.id, amount: p, note: noteOf() }); };
           if (lim && lim.over > 0) { limitSheet(f, lim, { cash: () => cash(), anyway: () => go(true) }); return; }
           await go(false);
         } catch (e) { toast(e.message, 'bad'); }
@@ -3809,11 +3809,145 @@
       } catch (e) { /* sound off on this phone */ }
     })();
   }
-  /** After an everyday save: "টুং", and the message with ফেরত নিন (Undo) for 5 s — no "are you sure?" first. */
-  function savedUndo(msg, entryId) {
+  // ---------- b069 Phase 2: after a baki or a payment — show it (and say it) to the customer ----------
+  const confirmOn = () => S.app.local.confirmAfterSave !== false;
+  const speakOn = () => S.app.local.speakAloud !== false;
+  /**
+   * Reading amounts aloud without a Bangla voice on the phone: short recorded clips (offline/audio/bn → the
+   * app's audio/bn/) played one after another with Web Audio. 0–99, শো, হাজার, লাখ and the words of the two
+   * sentences. With clips missing: the phone's own Bangla voice if one is installed, else nothing.
+   */
+  const FLSay = (() => {
+    let ctx = null, playing = null; const bufs = new Map();
+    const pack = () => (window.FL_ASSETS && window.FL_ASSETS.voiceBn) || null;
+    const num = (n) => { // whole taka → clip names: ৪,৩২,১৫৭ → 4 lakh 32 hajar 1 sho 57
+      n = Math.max(0, Math.round(n)); if (n >= 1e7) return null;
+      const o = [], lakh = Math.floor(n / 1e5); n %= 1e5; const haj = Math.floor(n / 1000); n %= 1000; const sho = Math.floor(n / 100); n %= 100;
+      if (lakh) o.push(String(lakh), 'lakh'); if (haj) o.push(String(haj), 'hajar'); if (sho) o.push(String(sho), 'sho'); if (n || !o.length) o.push(String(n));
+      return o;
+    };
+    const tokens = (kind, a, b) => { const x = num(a), y = num(b); if (!x || !y) return null; return kind === 'baki' ? ['aj', ...x, 'taka', 'baki', '|', 'mot', ...y, 'taka'] : [...x, 'taka', 'pelam', '|', 'baki', 'thaklo', ...y, 'taka']; };
+    const haveClips = (tk) => { const p = pack(); return !!(p && Array.isArray(p.clips) && tk && tk.every((k) => k === '|' || p.clips.includes(k))); };
+    const buf = (k) => { const p = pack(); if (!bufs.has(k)) bufs.set(k, FLAssets.bytes(`audio/bn/${k}.${p.ext}`).then((by) => new Promise((ok, no) => ctx.decodeAudioData(by instanceof ArrayBuffer ? by.slice(0) : by.buffer.slice(by.byteOffset, by.byteOffset + by.byteLength), ok, no))).catch((e) => { bufs.delete(k); throw e; })); return bufs.get(k); };
+    const bnVoice = () => { try { return (window.speechSynthesis && speechSynthesis.getVoices().find((v) => /^bn/i.test(v.lang))) || null; } catch (e) { return null; } };
+    const enVoice = () => { try { return (window.speechSynthesis && speechSynthesis.getVoices().find((v) => /^en/i.test(v.lang))) || null; } catch (e) { return null; } };
+    function stop() {
+      if (playing) { try { playing.forEach((n) => n.stop()); } catch (e) { /* ended */ } playing = null; }
+      try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { /* none */ }
+    }
+    /** → Promise of { mode: 'clips' | 'voice' | 'none' }; resolves when the speaking ends. */
+    async function say({ kind, amt, rest, text, lang }) {
+      stop();
+      const tk = lang === 'bn' ? tokens(kind, amt, rest) : null;
+      window.__flSay = { kind, tokens: tk, mode: 'none', text };
+      if (tk && haveClips(tk)) {
+        try {
+          ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+          if (ctx.state === 'suspended') await ctx.resume();
+          const list = await Promise.all(tk.map((k) => (k === '|' ? null : buf(k))));
+          let at = ctx.currentTime + 0.05; const nodes = [];
+          list.forEach((b) => { if (!b) { at += 0.28; return; } const n = ctx.createBufferSource(); n.buffer = b; n.connect(ctx.destination); n.start(at); nodes.push(n); at += b.duration + 0.03; });
+          playing = nodes; window.__flSay.mode = 'clips'; window.__flSay.played = tk.filter((k) => k !== '|');
+          await new Promise((ok) => setTimeout(ok, Math.max(0, (at - ctx.currentTime) * 1000)));
+          if (playing === nodes) playing = null;
+          return { mode: 'clips' };
+        } catch (e) { /* fall through to a voice */ }
+      }
+      const v = lang === 'bn' ? bnVoice() : enVoice();
+      if (v && window.SpeechSynthesisUtterance) {
+        return new Promise((ok) => {
+          try {
+            const u = new SpeechSynthesisUtterance(text); u.voice = v; u.lang = v.lang; u.rate = 0.95;
+            u.onend = u.onerror = () => ok({ mode: 'voice' });
+            window.__flSay.mode = 'voice'; speechSynthesis.cancel(); speechSynthesis.speak(u);
+            setTimeout(() => ok({ mode: 'voice' }), 12000);
+          } catch (e) { ok({ mode: 'none' }); }
+        });
+      }
+      return { mode: 'none' };
+    }
+    return { say, stop, tokens, num, canSpeak: (lang, kind) => (lang === 'bn' ? haveClips(tokens(kind || 'pay', 1, 1)) || !!bnVoice() : !!enVoice()) };
+  })();
+  window.__flSayer = FLSay;
+
+  /**
+   * The full-screen "show the phone to the customer" card after a baki or a payment.
+   * o = { kind: 'baki' | 'pay', customerId, amount, entryId, note, method, undo, print }
+   */
+  async function savedConfirm(o) {
+    let d = null; try { d = await fl.call('svc.getCustomer', { id: o.customerId }); } catch (e) { d = null; }
+    if (!d || !d.customer) return false;
+    const c = d.customer, bn = (S.lang || I18N.getLang()) === 'bn';
+    const name = c.name || (c.notes || '').trim() || t('quick_baki');
+    const newDue = d.due, oldDue = o.kind === 'baki' ? newDue - o.amount : newDue + o.amount;
+    const taka = (p) => Math.round(Math.max(0, p) / 100);
+    const text = o.kind === 'baki' ? t('say_baki', { name, amt: locDigits(taka(o.amount)), total: locDigits(taka(newDue)) }) : t('say_pay', { amt: locDigits(taka(o.amount)), rest: locDigits(taka(newDue)) });
+    let extra = '';
+    if (o.kind === 'pay' && d.promise && d.promise.at) extra = t('sc_promise', { date: fmtDay(d.promise.at) });
+    if (o.kind === 'baki') { try { const l = await fl.call('svc.checkLimit', { customerId: c.id, add: 0 }); if (l && l.limit > 0) extra = t('sc_limit', { limit: fmt(l.limit), left: fmt(Math.max(0, l.limit - l.owes)) }); } catch (e) { /* no limit check */ } }
+    let ph = (S.photos.get(c.id) || {}).photo || '';
+    if (!ph && !c.quick) { try { const r = await fl.call('svc.photos', { ids: [c.id] }); const v = r && r[c.id]; if (v) { S.photos.set(c.id, v); ph = v.photo || ''; } } catch (e) { /* no photo */ } }
+    const av = ph ? `<img class="sc-av" src="${esc(ph)}" alt="">` : c.quick && !c.name ? '<span class="sc-av letter anon">?</span>' : `<span class="sc-av letter" style="background:${avColor(c.id)}">${esc(initials(name))}</span>`;
+    const sub = o.kind === 'baki' ? (o.note || '') : methodName(o.method);
+    const wa = c.phone ? waLink(c.phone, text) : '';
+    const old = $('#savedDlg'); if (old) { try { old.close(); } catch (e) { /* closed */ } old.remove(); }
+    const dg = document.createElement('dialog'); dg.id = 'savedDlg'; dg.className = 'sc-dlg ' + (o.kind === 'baki' ? 'is-baki' : 'is-pay');
+    dg.setAttribute('aria-labelledby', 'scHead');
+    dg.innerHTML = `<div class="sc-in">
+      <div class="sc-say hidden" id="scSay">${li('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.500 8.500a5 5 0 0 1 0 7"/><path d="M18.500 5.500a9 9 0 0 1 0 13"/>', 18)}<span>${t('sc_speaking')}</span></div>
+      <h2 id="scHead">${t('sc_show_customer')}</h2>
+      <div class="sc-card">
+        <div class="sc-who">${av}<div class="sc-nm"><b>${esc(name)}</b>${c.page_no ? `<small>${t('page_word')} ${locDigits(c.page_no)}</small>` : ''}</div></div>
+        <div class="sc-mid"><small>${t(o.kind === 'baki' ? 'sc_took_baki' : 'sc_gave_today')}</small><div class="sc-amt">${fmt(o.amount)}</div>${sub ? `<small class="sc-sub">${esc(sub)}</small>` : ''}</div>
+        <div class="sc-due"><span>${t(o.kind === 'baki' ? 'sc_total_baki' : 'sc_left_baki')}</span><span class="sc-chg"><s>${fmt(Math.max(0, oldDue))}</s> → <b>${fmt(Math.max(0, newDue))}</b></span></div>
+        ${extra ? `<div class="sc-warn">${esc(extra)}</div>` : ''}
+        <small class="sc-when">${esc(fmtDateTime(Date.now()))}</small>
+      </div>
+      <div class="sc-text">“${esc(text)}”</div>
+      <div class="sc-foot">
+        <button type="button" class="sc-ok" id="scOk">${t('sc_ok')}</button>
+        <div class="sc-three">
+          <button type="button" id="scAgain">${t('sc_again')}</button>
+          ${o.kind === 'pay' ? `<button type="button" id="scPrint">${t('print_receipt')}</button>` : `<button type="button" id="scUndo">${t('undo')}</button>`}
+          ${wa ? `<a class="sc-wa" id="scWa" href="${esc(wa)}" target="_blank" rel="noopener">${waLogo()}<span>WhatsApp</span></a>` : ''}
+        </div>
+        <small class="sc-auto" id="scAuto">${t('sc_auto_close')}</small>
+      </div></div>`;
+    document.body.appendChild(dg);
+    let timer = null, closed = false;
+    const close = () => { if (closed) return; closed = true; clearTimeout(timer); FLSay.stop(); try { dg.close(); } catch (e) { /* closed */ } dg.remove(); };
+    dg.__close = close;
+    const speak = async () => {
+      if (!speakOn()) return;
+      const pill = $('#scSay', dg); pill.classList.remove('hidden');
+      try { await FLSay.say({ kind: o.kind, amt: taka(o.amount), rest: taka(newDue), text, lang: bn ? 'bn' : 'en' }); } catch (e) { /* silent */ }
+      if (!closed) pill.classList.add('hidden');
+    };
+    const touched = () => { if (timer) { clearTimeout(timer); timer = null; $('#scAuto', dg).classList.add('off'); } };
+    dg.addEventListener('pointerdown', touched, true);
+    dg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+    $('#scOk', dg).onclick = close;
+    $('#scAgain', dg).onclick = () => speak();
+    const pb = $('#scPrint', dg); if (pb) pb.onclick = () => { if (o.entryId) printEntry(o.entryId); };
+    const ub = $('#scUndo', dg); if (ub) ub.onclick = async () => { close(); if (o.undo) await o.undo(); };
+    dg.showModal(); backGuard();
+    timer = setTimeout(close, 8000);
+    speak();
+    return true;
+  }
+  /** After a baki or payment: the confirmation card (setting on), else today's toast with ফেরত নিন. */
+  function afterSave(msg, entryId, conf, undo) {
     saveFeedback();
+    if (conf && entryId && confirmOn() && conf.amount > 0) {
+      savedConfirm({ ...conf, entryId, undo }).then((ok) => { if (!ok) toastUndo(msg, undo); }).catch(() => toastUndo(msg, undo));
+      return;
+    }
     if (!entryId) { toast(msg); return; }
-    toastUndo(msg, async () => { try { await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await reloadCustomers(); if (S.tab === 'khata') renderKhata(); else updateTodayStrip(); } catch (e) { toast(e.message, 'bad'); } });
+    toastUndo(msg, undo);
+  }
+  /** After an everyday save: "টুং", and the message with ফেরত নিন (Undo) for 5 s — no "are you sure?" first. */
+  function savedUndo(msg, entryId, conf) {
+    afterSave(msg, entryId, conf, async () => { try { await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await reloadCustomers(); if (S.tab === 'khata') renderKhata(); else updateTodayStrip(); } catch (e) { toast(e.message, 'bad'); } });
   }
   /** A toast with an Undo button (5 s), instead of asking "are you sure?" before everyday saves. */
   function toastUndo(msg, onUndo) {
@@ -4065,14 +4199,15 @@
         };
         const showErr = (e) => { const er = f.querySelector('.err'); if (er) er.textContent = e.message || String(e); toast(e.message || String(e), 'bad'); };
         // after a save: clear the bill (the sheet stays open for the next customer), টুং + ফেরত নিন
-        const billDone = (msg, entryId, print) => {
-          savedUndo(msg, entryId);
+        const billDone = (msg, entryId, print, conf) => {
+          savedUndo(msg, entryId, conf);
           if (print && entryId) printEntry(entryId);
           cart = []; drawCart(); f.discount.value = ''; f.paid.value = ''; f.note.value = ''; setXp(); scan.value = ''; draw(); afterChange();
           if (!c || c.id === CASH_ID) { cur = null; renderCust(); }
           reloadCustomers().then(() => { if (S.tab === 'khata') renderKhata(); else updateTodayStrip(); }).catch(() => {});
         };
         let busy = false;
+        const billNote = (a) => [a.items.map((it) => it.name).filter(Boolean).join(', '), (a.note || '').trim()].filter(Boolean).join(' · ').slice(0, 90);
         const saveCash = async () => {
           if (busy) return;
           let a; try { a = billArgs(); } catch (e) { showErr(e); return; }
@@ -4094,7 +4229,7 @@
           try {
             if (!c0) {
               const r = await call('svc.createQuickBaki', { items: a.items, paid, discount: a.discount, note: a.note, method: a.method, tag: tag || '', phone: '' }, { quiet: true });
-              billDone(t('amt_baki_saved', { amt: fmt(Math.max(0, a.total - paid)), name: tag || t('quick_baki') }), r.entryId, a.print);
+              billDone(t('amt_baki_saved', { amt: fmt(Math.max(0, a.total - paid)), name: tag || t('quick_baki') }), r.entryId, a.print, { kind: 'baki', customerId: r.id, amount: Math.max(0, a.total - paid), note: billNote(a) });
               return;
             }
             if (a.total - paid > 0 && !overOk) {
@@ -4102,7 +4237,7 @@
               if (lim && lim.over > 0) { busy = false; limitSheet(f, lim, { cash: () => saveCash(), anyway: () => saveBaki(c0, '', true) }); return; }
             }
             const r = await call('svc.createSale', { customerId: c0.id, items: a.items, paid, discount: a.discount, note: a.note, method: a.method, overLimit: !!overOk }, { quiet: true });
-            billDone(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : t('amt_baki_saved', { amt: fmt(r.due), name: c0.name }), r.id, a.print);
+            billDone(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : t('amt_baki_saved', { amt: fmt(r.due), name: c0.name }), r.id, a.print, r.changeOwed > 0 ? null : { kind: 'baki', customerId: c0.id, amount: Math.max(0, a.total - paid), note: billNote(a) });
           } catch (e) { showErr(e); } finally { busy = false; }
         };
         const askWho = () => {
@@ -4849,7 +4984,7 @@
           if (due > 0 && amt < due && at) await fl.call('svc.setPromise', { id: c.id, at, amount: due - amt, note: '' });
           else if (hadPromise && due > 0 && amt >= due) await fl.call('svc.clearPromise', { id: c.id, reason: 'kept' });
         } catch (e) { toast(e.message, 'bad'); }
-        savedUndo(t('payment_saved', { amt: fmt(amt) }), r.id);
+        savedUndo(t('payment_saved', { amt: fmt(amt) }), r.id, { kind: 'pay', customerId: c.id, amount: amt, method: f.method.value });
         if (f.print.checked) printEntry(r.id);
       },
     });
@@ -8344,6 +8479,8 @@
       <label class="check"><input type="checkbox" name="learn" ${r.learn !== false ? 'checked' : ''}> ${t('rec_learn')}<small class="muted" style="display:block;font-weight:400">${t('rec_learn_hint')}</small></label>
       <label class="check"><input type="checkbox" name="greet" ${r.greet ? 'checked' : ''}> ${t('rec_greet')}</label>
       <label class="check"><input type="checkbox" name="greetDue" ${r.greetDue !== false ? 'checked' : ''}> ${t('rec_greet_due')}</label>
+      <label class="check"><input type="checkbox" name="confirmSave" ${S.app.local.confirmAfterSave !== false ? 'checked' : ''}> ${t('set_confirm_save')}</label>
+      <label class="check"><input type="checkbox" name="speakOut" ${S.app.local.speakAloud !== false ? 'checked' : ''}> ${t('set_speak_out')}</label>
       ${can('settings.manage') ? `<label>${t('high_due_setting')}<input name="highdue" inputmode="decimal" value="${highDueThreshold() ? esc(M.toInputString(highDueThreshold())) : ''}" placeholder="${t('high_due_off')}"></label>` : ''}
       ${can('settings.manage') ? `<label>${t('round_off_setting')}<select name="roundto">${[['0', t('round_off_none')], ['100', t('round_nearest', { n: '৳1' })], ['500', t('round_nearest', { n: '৳5' })], ['1000', t('round_nearest', { n: '৳10' })]].map(([v, l]) => `<option value="${v}" ${String((S.settings.counter || {}).roundTo || '0') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
       ${can('settings.manage') ? `<label>${t('quick_baki_stale_label')}<input name="qbstale" type="text" inputmode="numeric" min="0" max="365" value="${esc(String((S.settings.counter || {}).quickBakiStaleDays == null ? 7 : (S.settings.counter || {}).quickBakiStaleDays))}" placeholder="7"></label>` : ''}
@@ -8358,6 +8495,7 @@
       e.preventDefault();
       const patch = { recognition: { ...r, threshold: +f.threshold.value, mode: f.mode.value, visitGapMin: Math.max(1, +f.gap.value || 2), gapReviewed: true, passSec: Math.max(2, Math.min(600, +f.passSec.value || 10)), summaryAt: f.summaryAt.value || 'off', sound: f.sound.checked, learn: f.learn.checked, engine: f.engine ? f.engine.value : r.engine, greet: f.greet.checked, greetDue: f.greetDue.checked } };
       if (f.idle) patch.idleLockMin = Math.max(0, +f.idle.value || 0);
+      patch.confirmAfterSave = !!f.confirmSave.checked; patch.speakAloud = !!f.speakOut.checked;
       if (f.highdue || f.roundto || f.qbstale) {
         const value = {};
         if (f.highdue) value.highDue = String(String(f.highdue.value).trim() ? M.toPaisa(f.highdue.value) : 0);

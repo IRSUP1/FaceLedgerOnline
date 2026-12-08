@@ -55,6 +55,7 @@ async function main() {
     await window.fl.call('auth.setupOwner', { name: 'করিম', pin: '1234', shopName: 'মায়ের দোয়া স্টোর' });
   });
   await home();
+  await p.evaluate(async () => { try { await window.fl.call('local.set', { confirmAfterSave: false }); window.__fl.S.app.local.confirmAfterSave = false; } catch (e) { /* older build */ } }); // (b069: this test checks the toast; test/b069-p2.js covers the card)
   // a few customers (one with a conjunct first letter, one with a vowel sign)
   const C = await p.evaluate(async () => {
     const ids = [];

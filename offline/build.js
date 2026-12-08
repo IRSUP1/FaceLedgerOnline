@@ -117,12 +117,32 @@ async function main() {
     }
     return data;
   })());
+  // b069: the Bangla clips that read amounts aloud (offline/audio/bn/: 0–99, sho, hajar, lakh, taka, baki, pelam,
+  // mot, thaklo, aj — mono opus/ogg). Shipped only when ALL are there; else the app uses the phone's Bangla voice
+  // (if any) or stays silent. Test builds carry short tones instead, so the tests can follow the player.
+  const VOICE_CLIPS = [...Array(100).keys()].map(String).concat(['sho', 'hajar', 'lakh', 'taka', 'baki', 'pelam', 'mot', 'thaklo', 'aj']);
+  let voiceBn = null;
+  {
+    const dir = path.join(__dirname, 'audio', 'bn');
+    for (const ext of ['ogg', 'opus', 'webm']) {
+      if (fs.existsSync(dir) && VOICE_CLIPS.every((k) => fs.existsSync(path.join(dir, `${k}.${ext}`)))) { for (const k of VOICE_CLIPS) put(`audio/bn/${k}.${ext}`, path.join(dir, `${k}.${ext}`)); voiceBn = { ext, clips: VOICE_CLIPS }; break; }
+    }
+    if (!voiceBn && TEST_CONFIG) {
+      const tone = (i) => { const rate = 8000, n = Math.round(rate * 0.09), d = Buffer.alloc(44 + n * 2);
+        d.write('RIFF', 0); d.writeUInt32LE(36 + n * 2, 4); d.write('WAVEfmt ', 8); d.writeUInt32LE(16, 16); d.writeUInt16LE(1, 20); d.writeUInt16LE(1, 22);
+        d.writeUInt32LE(rate, 24); d.writeUInt32LE(rate * 2, 28); d.writeUInt16LE(2, 32); d.writeUInt16LE(16, 34); d.write('data', 36); d.writeUInt32LE(n * 2, 40);
+        for (let j = 0; j < n; j++) d.writeInt16LE(Math.round(Math.sin(2 * Math.PI * (300 + i * 7) * j / rate) * 8000), 44 + j * 2);
+        return d; };
+      VOICE_CLIPS.forEach((k, i) => put(`audio/bn/${k}.wav`, null, tone(i)));
+      voiceBn = { ext: 'wav', clips: VOICE_CLIPS, test: true };
+    }
+  }
   // the logo (brand/): the name lockups as files, the two small icons inline (no Play Store icon in the app)
   const BRAND = path.join(__dirname, '..', 'brand');
   for (const l of ['bn', 'en']) for (const th of ['light', 'dark']) put(`brand/lockup_${l}_${th}.png`, path.join(BRAND, 'png', `lockup_${l}_${th}.png`));
   const brandSvg = (n) => { const x = read(path.join(BRAND, 'svg', n)).trim(); if (/<script|on\w+=|href|foreignObject/i.test(x)) throw new Error('brand svg not plain: ' + n); return x; };
   const BRAND_SVG = { primary: brandSvg('icon_primary.svg'), mono: brandSvg('icon_mono_black.svg') };
-  const manifest = { faceClassic: !!TEST_CONFIG, tour: !TEST_CONFIG, productNet: true, sounds: { tung: true }, ocr: { core: true, ben: true, eng: !!TEST_CONFIG }, brand: true };
+  const manifest = { faceClassic: !!TEST_CONFIG, tour: !TEST_CONFIG, productNet: true, sounds: { tung: true }, voiceBn, ocr: { core: true, ben: true, eng: !!TEST_CONFIG }, brand: true };
   const engine = scramble(await bundle(path.join(__dirname, 'src', 'main.js')));
   // Fonts travel inside the file (the app is offline): Inter for Latin text, Noto Sans Bengali for Bangla.
   // Inter is listed first in font-family; Bangla letters (and the ৳ sign) fall through to Noto.
