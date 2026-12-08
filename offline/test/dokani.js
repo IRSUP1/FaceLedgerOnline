@@ -109,7 +109,7 @@ async function main() {
   must(/^[০-৯]+ [^\s]+$/.test(H.date), 'and today in Bangla on the right: ' + H.date);
   must(parseFloat(H.total) >= 34 && H.pills.length >= 2 && /^ক্যাশ ৳/.test(H.pills[0]) && /^বাকি ৳/.test(H.pills[1]) && H.menu, `আজকের বিক্রি ${H.total}, pills: ${H.pills.join(' | ')}; the eye (টাকা লুকান) on the card`);
   must(/ক্যামেরা যোগ করুন/.test(H.cam) && /যোগ করুন$/.test(H.cam) && !/টানুন/.test(H.cam) && H.camH <= 110, `no camera yet (b064): "ক্যামেরা যোগ করুন" + one line + যোগ করুন "${H.cam}" (${H.camH}px), no "pull down" text, no tiny toggle`);
-  must(/৳/.test(H.sell) && /বিক্রি/.test(H.sell) && H.sellH >= 60, `b064: the sale button is the ৳ in the bar: "${H.sell}" ${H.sellH}px`);
+  must(/বিক্রি/.test(H.sell) && H.sellH === 54, `b066: the sale button is b063's + in the bar: "${H.sell}" ${H.sellH}px`);
   must(/বাকি আদায়/.test(H.joma) && /মোট পাওনা ৳[০-৯,]+ · [০-৯]+ জন/.test(H.joma) && H.jomaH >= 76, `big navy button: "${H.joma}"`);
   must(H.order.every((y, i) => i === 0 || y > H.order[i - 1]), 'order: sales card, camera card, বাকি আদায়, today\'s list');
   must(H.rows.some((x) => /৳[০-৯,]+ বাকি$/.test(x)) && H.rows.some((x) => /\+৳[০-৯,]+ আদায়$/.test(x)), 'entries: name, time, "৳… বাকি" / "+৳… আদায়": ' + H.rows.join(' | '));

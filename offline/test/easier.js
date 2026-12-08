@@ -54,7 +54,7 @@ async function main() {
   step('the tour: Home only');
   await p.waitForSelector('#tour .tour-card', { timeout: 8000 });
   const T1 = await p.evaluate(() => ({ h: document.querySelector('#tourH').textContent, b: document.querySelector('#tourB').textContent, s: !!document.querySelector('#tourS') }));
-  must(T1.h === 'বিক্রি লিখতে এই ৳ বোতাম চাপুন' && T1.b === 'শুধু টাকার অঙ্ক লিখে ক্যাশ বা বাকি চাপলেই হবে।' && !T1.s, `১/৩: "${T1.h}" / "${T1.b}" (one heading, one line)`);
+  must(T1.h === 'বিক্রি লিখতে এই + বোতাম চাপুন' && T1.b === 'শুধু টাকার অঙ্ক লিখে ক্যাশ বা বাকি চাপলেই হবে।' && !T1.s, `১/৩: "${T1.h}" / "${T1.b}" (one heading, one line)`);
   const near = (sel) => p.evaluate((s) => { const r = document.querySelector('#tourRing').getBoundingClientRect(), t = document.querySelector(s).getBoundingClientRect(); return Math.abs(t.left - r.left) < 16 && Math.abs(t.top - r.top) < 16 && Math.abs(t.width - r.width) < 30; }, sel);
   must(await near('#nav .sellfab .ni'), 'ring on "বিক্রি লিখুন"');
   await p.click('#tourNext'); await p.waitForTimeout(350);

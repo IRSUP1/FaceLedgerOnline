@@ -70,7 +70,7 @@ async function main() {
       covered: overlap, clear: ringCs.backgroundColor === 'rgba(0, 0, 0, 0)' && atCenter && atCenter.id === 'tourRing', amber: /245, 165, 36/.test(ringCs.boxShadow), cardAbove: C.bottom <= tg.top + 1, bg: ringCs.backgroundColor, at: atCenter && (atCenter.id || atCenter.className) };
   });
   let TC = await tourCheck();
-  must(TC.sel === '#nav .sellfab .ni' && TC.h === 'বিক্রি লিখতে এই ৳ বোতাম চাপুন' && TC.b === 'শুধু টাকার অঙ্ক লিখে ক্যাশ বা বাকি চাপলেই হবে।', `১/৩: "${TC.h}" / "${TC.b}"`);
+  must(TC.sel === '#nav .sellfab .ni' && TC.h === 'বিক্রি লিখতে এই + বোতাম চাপুন' && TC.b === 'শুধু টাকার অঙ্ক লিখে ক্যাশ বা বাকি চাপলেই হবে।', `১/৩: "${TC.h}" / "${TC.b}"`);
   must(TC.around && TC.clear && TC.amber && !TC.covered && TC.cardAbove, 'an amber ring around ৳, the button not dimmed (a clear cut-out), the bubble above the bar, not over ৳ ' + JSON.stringify(TC));
   await p.screenshot({ path: path.join(OUT, 'b64-tour1.png') });
   for (const k of [2, 3]) { await p.click('#tourNext'); await p.waitForTimeout(400); TC = await tourCheck(); if (!TC.around || TC.covered || !TC.clear) throw new Error(`FAILED: tour step ${k}: ${JSON.stringify(TC)}`); }
@@ -84,12 +84,12 @@ async function main() {
     const top = (s) => { const e = document.querySelector(s); return e && e.getClientRects().length ? Math.round(e.getBoundingClientRect().top) : -1; };
     const fab = document.querySelector('#nav .sellfab .ni'), cs = getComputedStyle(fab), ic = document.querySelector('#nav .sellfab .taka-ic');
     return { sellCards: document.querySelectorAll('#homeSell, .home-big.sell').length, order: ['#todaySum', '#camDrawer', '#homeReceive', '#setupCard .setup-card, #setupCard > *', '.today-entries'].map(top),
-      taka: ic && ic.textContent, takaCs: ic && [getComputedStyle(ic).fontSize, getComputedStyle(ic).fontWeight, getComputedStyle(ic).color].join(' '), size: Math.round(fab.getBoundingClientRect().width), bg: cs.backgroundColor, ring: cs.boxShadow,
+      taka: ic ? ic.textContent : (fab.querySelector('svg') ? '+' : ''), takaCs: ic && [getComputedStyle(ic).fontSize, getComputedStyle(ic).fontWeight, getComputedStyle(ic).color].join(' '), size: Math.round(fab.getBoundingClientRect().width), bg: cs.backgroundColor, ring: cs.boxShadow,
       label: document.querySelector('#nav .sellfab .nl').textContent, labelC: getComputedStyle(document.querySelector('#nav .sellfab .nl')).color, heading: document.querySelector('.today-entries h3').textContent,
       cam: { title: document.querySelector('#cdTitle').textContent, sub: document.querySelector('#cdSub').textContent, btn: document.querySelector('#cdSwitch').textContent, bg: getComputedStyle(document.querySelector('#cdSwitch')).backgroundColor } };
   });
-  must(H.sellCards === 0 && H.taka === '৳' && H.size === 60 && H.bg === 'rgb(245, 165, 36)' && /rgb\(255, 255, 255\) 0px 0px 0px 4px/.test(H.ring), `no sell card; the centre button: "${H.taka}" (${H.takaCs}) on amber, 60px, white ring`);
-  must(/32px 700 rgb\(18, 38, 63\)/.test(H.takaCs) && H.label === 'বিক্রি' && H.labelC === 'rgb(184, 110, 0)', 'bold 32px navy ৳; label "বিক্রি" in amber-dark');
+  must(H.sellCards === 0 && H.taka === '+' && H.size === 54 && H.bg === 'rgb(245, 165, 36)', `no sell card; the centre button: b063's amber + (b066), ${H.size}px`);
+  must(H.label === 'বিক্রি', 'label "বিক্রি"');
   const ord = H.order.filter((v) => v >= 0);
   must(ord.every((v, i) => !i || v > ord[i - 1]) && H.order[3] > 0 && H.heading === 'আজকের লেনদেন', `today's sales → camera → বাকি আদায় → setup banner → "${H.heading}"`);
   must(H.cam.title === 'ক্যামেরা যোগ করুন' && H.cam.sub === 'কাস্টমার এলে মুখ দেখে নাম ও বাকি দেখাবে' && H.cam.btn === 'যোগ করুন' && H.cam.bg === 'rgb(245, 165, 36)', 'no camera: "ক্যামেরা যোগ করুন" + amber "যোগ করুন"');

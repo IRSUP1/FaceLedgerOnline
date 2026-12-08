@@ -1920,8 +1920,8 @@ dialog#dlg.sheet.closing .sheet-x{animation:xTo .26s cubic-bezier(.22,1,.36,1) r
 
 /* ============ b028: UI tidy-ups ============ */
 /* every scrollable screen clears the nav bar + the raised Sell FAB (and the safe-area) */
-html.phone .view{padding-bottom:calc(40px + env(safe-area-inset-bottom))}
-@media (max-width:400px){ html.phone .view{padding-bottom:calc(40px + env(safe-area-inset-bottom))} }
+/* b066: every tab's list ends well above the bar and its + button (bar height + 40px + the phone's safe area) */
+html.phone .view{padding-bottom:calc(var(--nav-h,90px) + 40px + env(safe-area-inset-bottom))!important}
 /* grouped More menu: small section headers */
 html.phone .snav .snav-h{padding:14px 16px 5px;font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 html.phone .snav .snav-h:first-child{padding-top:6px}
@@ -3598,11 +3598,6 @@ html[data-theme="dark"] .about-lockup{background:#121A24}
 html[data-theme="dark"] #root .ob-choice.primary small,html[data-theme="dark"] #root .ob-choice.primary b{color:#1E1E1E!important}
 
 /* ===== b064 ===== */
-/* 1) the one way to sell: a bold ৳ in the centre of the bar */
-html.phone .nav .sellfab .ni{width:60px!important;height:60px!important;background:#F5A524!important;color:#12263F!important;box-shadow:0 0 0 4px #fff,0 6px 16px rgba(0,0,0,.22)!important;display:flex;align-items:center;justify-content:center}
-html.phone .nav .sellfab .taka-ic{font-family:'Noto Sans Bengali',Inter,sans-serif;font-weight:700;font-size:32px;line-height:1;color:#12263F;margin-top:-2px}
-html.phone .nav .sellfab .nl{color:#B86E00!important;font-weight:800!important}
-html.phone[data-theme="dark"] .nav .sellfab .nl{color:#F5A524!important}
 /* 2) no camera yet: the card says so */
 .cam-drawer.nocam .cd-grab{visibility:hidden}
 .cd-status{display:flex;flex-direction:column;min-width:0}
@@ -3694,3 +3689,10 @@ html[data-theme="dark"] .hm-row svg{color:#F5A524}
 .cust-err .ce-btns .primary{background:var(--navy,#1E3A5F);color:#fff;border:none}
 html[data-theme="dark"] .cust-err .ce-btns .primary{background:#F5A524;color:#12263F}
 .cust-err .ce-btns .outline{background:transparent;border:1.5px solid var(--line);color:var(--ink)}
+
+/* ===== b066 ===== */
+/* the amber + inside the Sell sheet's morph: drawn over the bar's + while the sheet grows out of it and
+   shrinks back into it (b063's motion); motion only — never tapped, hidden when no animation runs */
+dialog#dlg .morph-fab{position:fixed;left:calc(50% - 27px);bottom:var(--fab-b,22px);width:54px;height:54px;border-radius:50%;background:var(--amber);color:var(--on-amber);display:none;align-items:center;justify-content:center;box-shadow:0 0 0 3px var(--panel),0 6px 16px rgba(0,0,0,.3);z-index:50;pointer-events:none;opacity:0}
+dialog#dlg.morph .morph-fab{display:flex}
+dialog#dlg .morph-fab svg{width:28px;height:28px}

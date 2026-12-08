@@ -73,7 +73,7 @@ async function main() {
   });
   const near = (a, sel) => p.evaluate(([r, s]) => { const t = document.querySelector(s).getBoundingClientRect(); return Math.abs(t.left - r[0]) < 16 && Math.abs(t.top - r[1]) < 16; }, [a, sel]);
   let T = await tourAt();
-  must(T.step === 'ধাপ ১/৩' && T.h === 'বিক্রি লিখতে এই ৳ বোতাম চাপুন' && T.b === 'শুধু টাকার অঙ্ক লিখে ক্যাশ বা বাকি চাপলেই হবে।', `${T.step} "${T.h}": ${T.b} / ${T.s}`);
+  must(T.step === 'ধাপ ১/৩' && T.h === 'বিক্রি লিখতে এই + বোতাম চাপুন' && T.b === 'শুধু টাকার অঙ্ক লিখে ক্যাশ বা বাকি চাপলেই হবে।', `${T.step} "${T.h}": ${T.b} / ${T.s}`);
   must(T.next === 'পরের ধাপ ›' && T.skip === 'বাদ দিন' && T.dots === 3 && T.on === 0 && T.dim && T.cardIn, 'পরের ধাপ › (amber) and বাদ দিন, 3 dots, the screen dimmed, the card on screen');
   must(await near(T.ring, '#nav .sellfab .ni'), 'the ring is on the ৳ button');
   await shot('tour-1');

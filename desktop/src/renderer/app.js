@@ -874,7 +874,7 @@
     if (can('reports.view')) tabs.push(['reports', 'nav_reports', 'reports']);
     tabs.push(['settings', 'nav_more', 'more']);
     const navBtn = ([k, l, ic]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="ni">${NAV_ICONS[ic] || ''}</span><span class="nl">${t(l)}</span></button>`;
-    const sellFab = can('sale.create') ? `<button class="sellfab" data-sell aria-label="${t('nav_sell')}"><span class="ni">${PHONE ? '<b class="taka-ic" aria-hidden="true">৳</b>' : NAV_ICONS.sell}</span><span class="nl">${t('nav_sell')}</span></button>` : '';
+    const sellFab = can('sale.create') ? `<button class="sellfab" data-sell aria-label="${t('nav_sell')}"><span class="ni">${NAV_ICONS.sell}</span><span class="nl">${t('nav_sell')}</span></button>` : '';
     // on phones Sell sits in the middle of the bar; on desktop it leads the sidebar
     $('#nav').innerHTML = PHONE
       ? navBtn(tabs[0]) + navBtn(tabs[1]) + sellFab + tabs.slice(2).map(navBtn).join('')
@@ -3312,9 +3312,11 @@
     if (S.dockRO) { S.dockRO.disconnect(); S.dockRO = null; }
     if (sheet === 'morph') { // the sheet grows out of the + button: remember where that button sits
       const fab = $('#nav .sellfab .ni'), r = fab && fab.getBoundingClientRect();
-      let fb = r && r.width ? Math.round(window.innerHeight - r.bottom) : 22;
+      let fb = r && r.width ? Math.round((window.innerHeight - r.bottom) * 100) / 100 : 22; // (b066: to the fraction of a pixel, so the circle lands exactly on the +)
       if (!(fb >= 6 && fb <= 72)) fb = 22; // the button is off-screen or hidden: use the usual spot
       dlg.style.setProperty('--fab-b', fb + 'px');
+      // b066: the amber + that the circle grows out of and shrinks back into (as in b063); only for the motion
+      if (!dlg.querySelector('.morph-fab')) { const g = document.createElement('span'); g.className = 'morph-fab'; g.setAttribute('aria-hidden', 'true'); g.innerHTML = NAV_ICONS.sell; dlg.appendChild(g); }
     }
     // a fresh form each time, so listeners from an earlier dialog never leak into this one
     const f = document.createElement('form');
@@ -3337,6 +3339,7 @@
       } finally { if (btn) btn.disabled = false; }
     });
     dlg.showModal();
+    { const g = dlg.querySelector('.morph-fab'); if (g && sheet === 'morph') { const fb = parseFloat(dlg.style.getPropertyValue('--fab-b')) || 22, bb = parseFloat(getComputedStyle(dlg).borderBottomWidth) || 0; g.style.bottom = (fb - bb) + 'px'; } } // (b066: the night sheet's 1px border — the + still lands exactly on the bar's +)
     { const ae = document.activeElement; if (ae && ae.matches && ae.matches('.sh-x, [data-close]') && f.contains(ae)) ae.blur(); } // (b065: the × is not focused on open)
     if (sheet) sheetOpenAnim(sheet === 'morph' ? 'morph' : 'up');
     if (PHONE) backGuard();
@@ -3370,17 +3373,17 @@
   function sheetEnds(kind, open) {
     if (kind === 'morph') {
       const fb = parseFloat(dlg.style.getPropertyValue('--fab-b')) || 22;
-      return open ? { clip: 'inset(0px 0px 0px 0px round 22px 22px 0px 0px)', rot: 45, bd: 1 }
-        : { clip: `inset(calc(100% - ${fb + 54}px) calc(50% - 27px) ${fb}px calc(50% - 27px) round 27px 27px 27px 27px)`, rot: 0, bd: 0 };
+      return open ? { clip: 'inset(0px 0px 0px 0px round 22px 22px 0px 0px)', rot: 45, bd: 1, fo: 0 }
+        : { clip: `inset(calc(100% - ${fb + 54}px) calc(50% - 27px) ${fb}px calc(50% - 27px) round 27px 27px 27px 27px)`, rot: 0, bd: 0, fo: 1 };
     }
     return open ? { tr: 'translateY(0px)', bd: 1 } : { tr: 'translateY(100%)', bd: 0 };
   }
   function sheetNow() { // the sheet's current shape, × angle and scrim, as painted
-    const cs = getComputedStyle(dlg), x = dlg.querySelector('.sheet-x');
-    let rot = 45;
-    if (x) { const m = getComputedStyle(x).transform.match(/matrix\(([^,]+),\s*([^,]+)/); if (m) rot = Math.atan2(+m[2], +m[1]) * 180 / Math.PI; }
+    const cs = getComputedStyle(dlg), x = dlg.querySelector('.morph-fab') || dlg.querySelector('.sheet-x');
+    let rot = 45, fo = 0;
+    if (x) { const xs = getComputedStyle(x), m = xs.transform.match(/matrix\(([^,]+),\s*([^,]+)/); if (m) rot = Math.atan2(+m[2], +m[1]) * 180 / Math.PI; fo = +xs.opacity || 0; }
     let bd = 1; try { bd = +getComputedStyle(dlg, '::backdrop').opacity; } catch (e) { /* no backdrop styles */ }
-    return { clip: cs.clipPath && cs.clipPath !== 'none' ? cs.clipPath : null, tr: cs.transform && cs.transform !== 'none' ? cs.transform : 'translateY(0px)', rot, bd: Number.isFinite(bd) ? Math.min(1, Math.max(0, bd)) : 1 };
+    return { clip: cs.clipPath && cs.clipPath !== 'none' ? cs.clipPath : null, tr: cs.transform && cs.transform !== 'none' ? cs.transform : 'translateY(0px)', rot, fo, bd: Number.isFinite(bd) ? Math.min(1, Math.max(0, bd)) : 1 };
   }
   function sheetRun(kind, from, to, ms, easing) {
     const opts = { duration: reduceMotion() ? 1 : Math.max(1, Math.round(ms)), easing, fill: 'both' };
@@ -3388,8 +3391,13 @@
     try {
       if (kind === 'morph') {
         list.push(dlg.animate([{ clipPath: from.clip || to.clip }, { clipPath: to.clip }], opts));
-        const x = dlg.querySelector('.sheet-x');
-        if (x) list.push(x.animate([{ transform: `translateX(-50%) rotate(${from.rot}deg)` }, { transform: `translateX(-50%) rotate(${to.rot}deg)` }], opts));
+        const x = dlg.querySelector('.morph-fab');
+        if (x) {
+          list.push(x.animate([{ transform: `rotate(${from.rot}deg)` }, { transform: `rotate(${to.rot}deg)` }], opts));
+          // the + stays solid while the circle is small, and gives way to the sheet as it opens (back again on close)
+          const fo0 = from.fo == null ? 1 - to.fo : from.fo, fo1 = to.fo;
+          list.push(x.animate(fo1 < fo0 ? [{ opacity: fo0 }, { opacity: fo0, offset: 0.55 }, { opacity: fo1 }] : [{ opacity: fo0 }, { opacity: fo1, offset: 0.35 }, { opacity: fo1 }], opts));
+        }
       } else {
         list.push(dlg.animate([{ transform: from.tr }, { transform: to.tr }], opts));
       }
@@ -6582,7 +6590,7 @@
     const host = $('#setupCard'); if (!host) return;
     let off = false; try { off = localStorage.getItem('fl.setupCardOff') === '1'; } catch (e) { /* storage off */ }
     const left = PHONE && S.app.permissions && !S.app.locked && !off ? setupSteps().filter((x) => !x.done).length : 0;
-    host.innerHTML = left ? `<div class="setup-card"><button type="button" class="sc-go" id="setupGo">${li('<path d="M4 9.500 5.200 4h13.600L20 9.500"/><path d="M5.500 12v8h13v-8"/>', 22)}<span>${t(left === 1 ? 'setup_card_1' : 'setup_card', { n: digits(left) })}</span><i>›</i></button><button type="button" class="sc-x" id="setupX" aria-label="${t('close')}">✕</button></div>` : '';
+    host.innerHTML = left ? `<div class="setup-card"><button type="button" class="sc-go" id="setupGo">${li('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9z"/><path d="m8.500 11 1.300 1.300L12 10"/><path d="M14 11.200h2"/><path d="m8.500 16 1.300 1.300L12 15"/><path d="M14 16.200h2"/>', 22)}<span>${t(left === 1 ? 'setup_card_1' : 'setup_card', { n: digits(left) })}</span><i>›</i></button><button type="button" class="sc-x" id="setupX" aria-label="${t('close')}">✕</button></div>` : '';
     if (!left) return;
     $('#setupGo').onclick = setupSheet;
     $('#setupX').onclick = () => { try { localStorage.setItem('fl.setupCardOff', '1'); } catch (e) {} host.innerHTML = ''; };
