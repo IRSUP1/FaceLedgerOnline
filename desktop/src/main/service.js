@@ -336,7 +336,9 @@ class Service {
   voiceOf(voice, ms) {
     if (!voice) return { voice: null, voice_ms: null };
     const v = String(voice);
-    if (!/^data:audio\/(webm|ogg|mp4|mpeg|wav)[;,]/.test(v) || v.length > 200000) throw err('Voice note is not valid', 'invalid');
+    // b070: a voice that is too long (the column holds 200,000 characters; kept under 190,000) or not audio is
+    // left out — the baki itself is always saved
+    if (!/^data:audio\/(webm|ogg|mp4|mpeg|wav)[;,]/.test(v) || v.length > 190000) return { voice: null, voice_ms: null, dropped: true };
     return { voice: v, voice_ms: Math.max(0, Math.min(15000, Math.round(Number(ms) || 0))) };
   }
   /** A nameless baki's voice note, for playing it back (the day close, its page). */
@@ -352,7 +354,7 @@ class Service {
     const amt = amount ? Math.round(Number(amount)) : 0;
     if (!hasItems && !(amt > 0)) throw err('Nothing to save', 'invalid');
     if (amt && !money.isValidPaisa(amt)) throw err('Amount is invalid', 'invalid');
-    const vo = this.voiceOf(voice, voiceMs);
+    const { dropped: voiceDropped, ...vo } = this.voiceOf(voice, voiceMs);
     const id = uid();
     this.db.tx(() => {
       this.save('customers', { id, name: '', quick: 1, phone: str(phone, 30), notes: str(tag, 500), sms_opt_out: 0, area: str(area, 40) || null, ...vo });
@@ -371,7 +373,7 @@ class Service {
       r = { id: null, due: amt };
     }
     // id = the quick customer; entryId = the sale/adjust entry (for printing a receipt)
-    return { id, entryId: r.id, due: r.due, total: r.total, changeOwed: r.changeOwed || 0 };
+    return { id, entryId: r.id, due: r.due, total: r.total, changeOwed: r.changeOwed || 0, voiceDropped: !!voiceDropped };
   }
   /**
    * Add details to a quick baki by linking it to a saved customer: the quick baki's balance moves onto
@@ -383,16 +385,40 @@ class Service {
     const to = this.customerOrThrow(toId);
     if (fromId === toId) throw err('Pick a different customer', 'invalid');
     const due = summarize(this.entriesOf(fromId)).due;
+    const ids = [];
     this.db.tx(() => {
       if (due !== 0) {
-        this.save('entries', { id: uid(), customer_id: toId, type: 'adjust', amount: due, ref_id: fromId, note: '#merged from quick baki', staff_id: staff.id, device_id: this.ctx.deviceId() });
-        this.save('entries', { id: uid(), customer_id: fromId, type: 'adjust', amount: -due, note: '#merged into ' + (to.name || toId), staff_id: staff.id, device_id: this.ctx.deviceId() });
+        const a = { id: uid(), customer_id: toId, type: 'adjust', amount: due, ref_id: fromId, note: '#merged from quick baki', staff_id: staff.id, device_id: this.ctx.deviceId() };
+        const b = { id: uid(), customer_id: fromId, type: 'adjust', amount: -due, note: '#merged into ' + (to.name || toId), staff_id: staff.id, device_id: this.ctx.deviceId() };
+        this.save('entries', a); this.save('entries', b); ids.push(a.id, b.id);
       }
       this.save('customers', { ...from, deleted: 1, quick: 0, descriptors: null, sface: null, photo: '', consent_at: null });
       this.audit('customer.merge', fromId, { toId, due });
     });
+    // b070: kept (in memory, for a few minutes) so ফেরত নিন can put it back exactly — photo and face included
+    this._merges = this._merges || new Map();
+    this._merges.set(fromId, { row: { ...from }, toId, ids, at: Date.now() });
     this.changed('customers', 'entries');
-    return { id: toId, due };
+    return { id: toId, due, undo: true };
+  }
+  /** b070: undo a merge just made (ফেরত নিন): the nameless baki and its entries go back to the nameless customer. */
+  unmergeQuick({ fromId }) {
+    this.session.require('customer.edit');
+    const m = this._merges && this._merges.get(fromId);
+    if (!m || Date.now() - m.at > 10 * 60000) throw err('This can no longer be undone', 'invalid');
+    const cur = this.db.getRow('customers', fromId);
+    if (!cur || !cur.deleted) throw err('This can no longer be undone', 'invalid');
+    // nothing new on either side since the merge (else undoing would not be the same as before)
+    const later = this.db.get('SELECT COUNT(*) n FROM entries WHERE customer_id IN (?, ?) AND deleted = 0 AND created_at > ? AND id NOT IN (' + (m.ids.map(() => '?').join(',') || "''") + ')', fromId, m.toId, m.at - 1, ...m.ids);
+    if (later && later.n) throw err('This can no longer be undone', 'invalid');
+    this.db.tx(() => {
+      for (const id of m.ids) { const e = this.db.getRow('entries', id); if (e && !e.deleted) this.save('entries', { ...e, deleted: 1, updated_at: Date.now() }); }
+      this.save('customers', { ...m.row, deleted: 0, updated_at: Date.now() });
+      this.audit('customer.unmerge', fromId, { toId: m.toId });
+    });
+    this._merges.delete(fromId);
+    this.changed('customers', 'entries');
+    return { id: fromId };
   }
   updateCustomer({ id, name, phone, notes, smsOptOut, creditLimit, tags, pageNo, area }) {
     this.session.require('customer.edit');

@@ -171,7 +171,7 @@ async function main() {
   must(c0.open && c0.play && c0.t === 'লাল গেঞ্জি · বাজারের দিক' && /· ভয়েস ০:১০$/.test(c0.s) && c0.a === '৳১২০' && c0.ac === 'rgb(178, 106, 0)' && c0.dashed === 'dashed', `card 1 (open): ▶ "${c0.t}" — "${c0.s}" — ${c0.a}`);
   must(!c1.open && c1.q && !c1.play && c1.t === 'নাম ছাড়া বাকি' && !/ভয়েস/.test(c1.s) && c1.a === '৳৫০', `card 2: dashed "?" — "${c1.t}" — "${c1.s}" — ${c1.a}`);
   must(c2.play && c2.t === 'মসজিদ রোড' && /ভয়েস ০:০২$/.test(c2.s), `card 3: ▶ "${c2.t}" — "${c2.s}"`);
-  must(D.pick === 'বাজারের দিক-র পুরনো কাস্টমার:' && D.chips.join(' | ') === '*১২ · করিম শেখ | ৫ · জামাল উদ্দিন | অন্য কেউ…', `"${D.pick}" ${D.chips.join(' | ')} (most visits first, first chosen)`);
+  must(D.pick === 'বাজারের দিক-র পুরনো কাস্টমার:' && D.chips.join(' | ') === '১২ · করিম শেখ | ৫ · জামাল উদ্দিন | অন্য কেউ…', `"${D.pick}" ${D.chips.join(' | ')} (most visits first; b070: none chosen in advance)`);
   must(D.left === 'যেগুলো চেনা গেল না, নাম ছাড়াই থাকবে' && D.leftAfter, `under "সেভ করে দিন শেষ": "${D.left}"`);
   await p.screenshot({ path: path.join(OUT, 'b69-dayclose.png') });
   await p.click('.cdq-card.open .cdq-play'); await p.waitForTimeout(400);

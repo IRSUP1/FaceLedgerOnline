@@ -3864,3 +3864,7 @@ html[data-theme="dark"] .cdq-left{color:#AEB8C4}
 html[data-theme="dark"] .cdq-pick>small{color:#AEB8C4}
 .wq-row{align-items:stretch}
 html[data-ts="s"] .wq-chip,html[data-ts="s"] .cdq-chip,html[data-ts="s"] .wq-newarea input,html[data-ts="s"] .wq-newarea button{height:44px!important;min-height:44px!important;max-height:44px} /* (the small text size zooms the page to .92: still 40px on screen) */
+/* b070: an undo toast shown inside an open sheet (the day close's ফেরত নিন) */
+.toasts-in{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:8px;z-index:60;pointer-events:none}
+.toasts-in .toast{pointer-events:auto;max-width:100%}
+.toasts-in .toast{animation:tin .2s var(--ease),tout .25s ease-in 5.75s forwards} /* (visible the whole 6 s) */

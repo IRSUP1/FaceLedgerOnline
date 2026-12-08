@@ -48,8 +48,8 @@
   const AV_COLORS = ['#1E3A5F', '#B45309', '#047857', '#7C3AED', '#BE123C', '#0E7490', '#4D7C0F', '#9D174D'];
   // b069: page numbers (পাতা নং) — the badge, and searching by page first
   const pageBadge = (c) => (c && c.page_no ? `<span class="pg-badge" aria-label="${t('page_word')} ${locDigits(c.page_no)}">${locDigits(c.page_no)}</span>` : '');
-  /** "২৭" / "27" (digits only, up to 4) → 27; anything else → null */
-  const pageQ = (q) => { const a = String(q || '').trim().replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))); return /^\d{1,4}$/.test(a) ? +a : null; };
+  /** "২৭" / "27" (digits only, up to 5 — pages go to 99999) → 27; anything else → null */
+  const pageQ = (q) => { const a = String(q || '').trim().replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))); return /^\d{1,5}$/.test(a) ? +a : null; };
   /** exact page-number matches first, then the usual name / phone matches */
   const pageFirst = (list, q, match) => { const n = pageQ(q); const exact = n ? list.filter((c) => c.page_no === n) : []; return exact.concat(list.filter((c) => !exact.includes(c) && match(c))); };
   const avColor = (id) => { let h = 0; for (const ch of String(id || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return AV_COLORS[h % AV_COLORS.length]; };
@@ -3789,7 +3789,7 @@
       const p = exprTotal(ex); if (!(p > 0)) return;
       const save = async (c, quick, extra) => {
         try {
-          if (quick) { const r = await call('svc.createQuickBaki', { amountSale: true, amount: p, amountName: t('amount_sale'), paid: 0, note: noteOf(), tag: quick === true ? '' : quick, ...quickExtra(extra) }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: quick === true || !quick ? t('quick_baki') : quick }), r.entryId, { kind: 'baki', customerId: r.id, amount: p, note: noteOf() }); return; }
+          if (quick) { const r = await call('svc.createQuickBaki', { amountSale: true, amount: p, amountName: t('amount_sale'), paid: 0, note: noteOf(), tag: quick === true ? '' : quick, ...quickExtra(extra) }, { quiet: true }); voiceNote(extra, r); done(t('amt_baki_saved', { amt: fmt(p), name: quick === true || !quick ? t('quick_baki') : quick }), r.entryId, { kind: 'baki', customerId: r.id, amount: p, note: noteOf() }); return; }
           let lim = null; try { lim = await fl.call('svc.checkLimit', { customerId: c.id, add: p }); } catch (e) { lim = null; }
           const go = async (overOk) => { const r = await call('svc.createSale', { customerId: c.id, amount: p, amountName: t('amount_sale'), note: noteOf(), paid: 0, overLimit: !!overOk }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: c.name }), r.id, { kind: 'baki', customerId: c.id, amount: p, note: noteOf() }); };
           if (lim && lim.over > 0) { limitSheet(f, lim, { cash: () => cash(), anyway: () => go(true) }); return; }
@@ -3824,7 +3824,14 @@
   /** A kept voice note (data: URL) as something the page may play: media-src allows blob: only. */
   const voiceUrl = (dataUrl) => { try { const [h, b64] = String(dataUrl).split(','); const type = (h.match(/^data:([^;,]+)/) || [])[1] || 'audio/webm'; const bin = atob(b64); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return URL.createObjectURL(new Blob([u8], { type })); } catch (e) { return ''; } };
   const playVoice = (dataUrl, prev) => { if (prev) { try { prev.pause(); if (prev.__url) URL.revokeObjectURL(prev.__url); } catch (e) { /* */ } } const u = voiceUrl(dataUrl); if (!u) return null; const a = new Audio(u); a.__url = u; a.onended = () => URL.revokeObjectURL(u); a.play().catch(() => {}); window.__flVoicePlayed = (window.__flVoicePlayed || 0) + 1; return a; };
-  const quickExtra = (x) => (x ? { area: x.area || '', voice: x.voice || null, voiceMs: x.voiceMs || 0 } : {});
+  const VOICE_MAX = 190000; // b070: the voice column holds 200,000 characters; anything longer is left out
+  const quickExtra = (x) => {
+    if (!x) return {};
+    let voice = x.voice || null;
+    if (voice && voice.length > VOICE_MAX) { voice = null; x.voiceDropped = true; }
+    return { area: x.area || '', voice, voiceMs: voice ? x.voiceMs || 0 : 0 };
+  };
+  const voiceNote = (x, r) => { if ((x && x.voiceDropped) || (r && r.voiceDropped)) setTimeout(() => toast(t('wq_voice_big'), 'bad'), 50); };
   const mmss = (ms) => { const sec = Math.round((ms || 0) / 1000); return locDigits(Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0')); };
   /** Can this phone record here? (no MediaRecorder / mic refused → no mic button) */
   async function micUsable() {
@@ -3836,18 +3843,27 @@
   function quickVoiceRecorder(w) {
     const btn = w.querySelector('#whoRec'), strip = w.querySelector('#whoVoice'), tEl = w.querySelector('#wvT');
     let rec = null, stream = null, chunks = [], t0 = 0, tick = null, stopT = null, voice = null, ms = 0, audio = null;
+    let pressed = false, starting = false, stopAsked = false; // b070: the finger, and a start still on its way
     micUsable().then((ok) => { if (ok && btn) btn.classList.remove('hidden'); });
     const show = (txt, live) => { strip.classList.remove('hidden'); strip.classList.toggle('live', !!live); tEl.textContent = txt; };
     const stopAll = () => { clearInterval(tick); clearTimeout(stopT); if (stream) stream.getTracks().forEach((x) => x.stop()); stream = null; };
     const start = async (e) => {
       if (e) e.preventDefault();
-      if (rec) return;
+      pressed = true; stopAsked = false;
+      if (rec || starting) return;
+      starting = true;
+      let st = null;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+        st = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
       } catch (err) {
+        starting = false;
         if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) { try { localStorage.setItem('fl.micDenied', '1'); } catch (x) { /* */ } btn.classList.add('hidden'); toast(t('wq_mic_denied')); }
         return;
       }
+      starting = false;
+      // the finger was lifted during the permission prompt or while the mic was opening: record nothing
+      if (!pressed) { st.getTracks().forEach((x) => x.stop()); window.__flVoiceSkipped = (window.__flVoiceSkipped || 0) + 1; return; }
+      stream = st;
       const type = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
       try { rec = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 16000 } : { audioBitsPerSecond: 16000 }); } catch (x) { rec = new MediaRecorder(stream); }
       chunks = []; t0 = Date.now(); btn.classList.add('rec');
@@ -3860,20 +3876,22 @@
         const fr = new FileReader(); fr.onload = () => { voice = String(fr.result); ms = Math.min(10000, dur); show(t('wq_voice_kept', { t: mmss(ms) })); window.__flVoice = { ms, size: blob.size, type: blob.type }; }; fr.readAsDataURL(blob);
       };
       rec.start(250);
+      if (stopAsked || !pressed) { stop(); return; } // (asked to stop while it was starting: stop now)
       show(t('wq_recording', { t: mmss(0) }), true);
       tick = setInterval(() => show(t('wq_recording', { t: mmss(Date.now() - t0) }), true), 250);
       stopT = setTimeout(stop, 10000); // 10 seconds at most
     };
     const stop = () => { if (rec && rec.state !== 'inactive') { try { rec.stop(); } catch (x) { /* */ } } };
+    const release = () => { pressed = false; if (starting) stopAsked = true; stop(); };
     if (btn) {
-      btn.addEventListener('pointerdown', start); btn.addEventListener('pointerup', stop); btn.addEventListener('pointerleave', stop); btn.addEventListener('pointercancel', stop);
+      btn.addEventListener('pointerdown', start); btn.addEventListener('pointerup', release); btn.addEventListener('pointerleave', release); btn.addEventListener('pointercancel', release);
       btn.addEventListener('contextmenu', (e) => e.preventDefault());
       btn.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !rec) start(e); });
-      btn.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') stop(); });
+      btn.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') release(); });
     }
     w.querySelector('#wvPlay').onclick = () => { if (!voice) return; audio = playVoice(voice, audio); };
     w.querySelector('#wvDel').onclick = () => { if (audio) audio.pause(); voice = null; ms = 0; strip.classList.add('hidden'); window.__flVoice = null; };
-    return { take: () => { stop(); stopAll(); return voice ? { voice, voiceMs: ms } : {}; } };
+    return { take: () => { pressed = false; stopAsked = true; stop(); stopAll(); return voice ? { voice, voiceMs: ms } : {}; } };
   }
 
   // ---------- b069 Phase 2: after a baki or a payment — show it (and say it) to the customer ----------
@@ -3895,7 +3913,7 @@
     };
     const tokens = (kind, a, b) => { const x = num(a), y = num(b); if (!x || !y) return null; return kind === 'baki' ? ['aj', ...x, 'taka', 'baki', '|', 'mot', ...y, 'taka'] : [...x, 'taka', 'pelam', '|', 'baki', 'thaklo', ...y, 'taka']; };
     const haveClips = (tk) => { const p = pack(); return !!(p && Array.isArray(p.clips) && tk && tk.every((k) => k === '|' || p.clips.includes(k))); };
-    const buf = (k) => { const p = pack(); if (!bufs.has(k)) bufs.set(k, FLAssets.bytes(`audio/bn/${k}.${p.ext}`).then((by) => new Promise((ok, no) => ctx.decodeAudioData(by instanceof ArrayBuffer ? by.slice(0) : by.buffer.slice(by.byteOffset, by.byteOffset + by.byteLength), ok, no))).catch((e) => { bufs.delete(k); throw e; })); return bufs.get(k); };
+    const buf = (k) => { const p = pack(); if (!bufs.has(k)) bufs.set(k, FLAssets.bytes(`audio/bn/${k}.${(p.exts && p.exts[k]) || p.ext}`).then((by) => new Promise((ok, no) => ctx.decodeAudioData(by instanceof ArrayBuffer ? by.slice(0) : by.buffer.slice(by.byteOffset, by.byteOffset + by.byteLength), ok, no))).catch((e) => { bufs.delete(k); throw e; })); return bufs.get(k); };
     const bnVoice = () => { try { return (window.speechSynthesis && speechSynthesis.getVoices().find((v) => /^bn/i.test(v.lang))) || null; } catch (e) { return null; } };
     const enVoice = () => { try { return (window.speechSynthesis && speechSynthesis.getVoices().find((v) => /^en/i.test(v.lang))) || null; } catch (e) { return null; } };
     function stop() {
@@ -4017,14 +4035,17 @@
     afterSave(msg, entryId, conf, async () => { try { await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await reloadCustomers(); if (S.tab === 'khata') renderKhata(); else updateTodayStrip(); } catch (e) { toast(e.message, 'bad'); } });
   }
   /** A toast with an Undo button (5 s), instead of asking "are you sure?" before everyday saves. */
-  function toastUndo(msg, onUndo) {
+  function toastUndo(msg, onUndo, ms, host) {
     const el = document.createElement('div');
     el.className = 'toast undo';
     el.innerHTML = `<span>${esc(msg)}</span><button type="button" class="t-undo">${t('undo')}</button>`;
-    $('#toasts').appendChild(el);
+    // host: a sheet that is open (b070, the day close) — the toast goes inside it, so it sits on top and can be tapped
+    let box = $('#toasts');
+    if (host) { box = host.querySelector(':scope > .toasts-in'); if (!box) { box = document.createElement('div'); box.className = 'toasts-in'; host.appendChild(box); } }
+    box.appendChild(el);
     let used = false;
     el.querySelector('.t-undo').onclick = () => { if (used) return; used = true; el.remove(); onUndo(); };
-    setTimeout(() => el.remove(), 5000);
+    setTimeout(() => el.remove(), ms || 5000);
   }
   // ---------- "কার বাকি?" — the ONE screen that asks whose baki (and who is paying) ----------
   /**
@@ -4339,7 +4360,7 @@
           busy = true;
           try {
             if (!c0) {
-              const r = await call('svc.createQuickBaki', { items: a.items, paid, discount: a.discount, note: a.note, method: a.method, tag: tag || '', phone: '', ...quickExtra(extra) }, { quiet: true });
+              const r = await call('svc.createQuickBaki', { items: a.items, paid, discount: a.discount, note: a.note, method: a.method, tag: tag || '', phone: '', ...quickExtra(extra) }, { quiet: true }); voiceNote(extra, r);
               billDone(t('amt_baki_saved', { amt: fmt(Math.max(0, a.total - paid)), name: tag || t('quick_baki') }), r.entryId, a.print, { kind: 'baki', customerId: r.id, amount: Math.max(0, a.total - paid), note: billNote(a) });
               return;
             }
@@ -8091,7 +8112,7 @@
       return `<div class="cdq-card${isOpen ? ' open' : ''}" data-qi="${i}">
         <div class="cdq-top" role="button" tabindex="0" aria-expanded="${isOpen}">${c.voice_ms ? `<button type="button" class="cdq-play" data-play="${esc(c.id)}" aria-label="${t('wq_voice_play')}">${li('<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>', 18)}</button>` : '<span class="cdq-q" aria-hidden="true">?</span>'}
           <span class="cdq-m"><b>${esc(title(c))}</b><small>${esc(fmtTime(c.created_at))}${c.voice_ms ? ' · ' + t('cd_q_voice', { t: mmss(c.voice_ms) }) : ''}</small></span><b class="cdq-amt">${fmt(c.due)}</b></div>
-        ${isOpen ? `<div class="cdq-pick"><small>${esc(sg.label)}</small><div class="cdq-chips">${sg.list.map((x, k) => `<button type="button" class="cdq-chip${k === 0 ? ' on' : ''}" data-to="${esc(x.id)}">${x.page_no ? `<b>${locDigits(x.page_no)}</b> · ` : ''}${esc(x.name)}</button>`).join('')}<button type="button" class="cdq-chip other" data-other="1">${t('cd_q_other')}</button></div></div>` : ''}
+        ${isOpen ? `<div class="cdq-pick"><small>${esc(sg.label)}</small><div class="cdq-chips">${sg.list.map((x) => `<button type="button" class="cdq-chip" data-to="${esc(x.id)}">${x.page_no ? `<b>${locDigits(x.page_no)}</b> · ` : ''}${esc(x.name)}</button>`).join('')}<button type="button" class="cdq-chip other" data-other="1">${t('cd_q_other')}</button></div></div>` : ''}
       </div>`;
     };
     const draw = () => {
@@ -8113,10 +8134,24 @@
     const merge = async (i, toId) => {
       const c = qList[i]; if (!c) return;
       try { await call('svc.mergeQuick', { fromId: c.id, toId }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; }
-      const to = S.byId.get(toId); toast(t('cd_q_moved', { name: (to && to.name) || '' }));
+      const to = S.byId.get(toId);
       qList.splice(i, 1); open = Math.min(i, qList.length - 1);
       reloadCustomers().catch(() => {});
       draw();
+      // b070: ফেরত নিন (6 s) puts the nameless baki back, with its entries, and its card where it was
+      toastUndo(t('cd_q_moved', { name: (to && to.name) || '' }), async () => {
+        try { await call('svc.unmergeQuick', { fromId: c.id }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; }
+        toast(t('undone'));
+        await reloadCustomers().catch(() => {});
+        if (!f.isConnected) return;
+        if (!$('#cdQList', f)) { // (the section had gone with the last card: put it back)
+          const at = $('.cd-sheet > .muted', f);
+          if (at) at.insertAdjacentHTML('afterend', `<section class="cdq" id="cdQ"><h3 class="cdq-h" id="cdQh"></h3><small class="cdq-sub">${t('cd_q_sub')}</small><div class="cdq-list" id="cdQList"></div></section><hr class="cdq-div" id="cdQdiv">`);
+          const ft = $('.dlg-foot', f); if (ft && !$('#cdQleft', f)) ft.insertAdjacentHTML('afterend', `<small class="cdq-left" id="cdQleft">${t('cd_q_left')}</small>`);
+        }
+        qList.splice(Math.min(i, qList.length), 0, c); open = Math.min(i, qList.length - 1);
+        draw();
+      }, 6000, f.closest('dialog') || f);
     };
     draw();
   }

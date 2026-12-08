@@ -34,10 +34,11 @@ module.exports = {
   // ---------- shared pieces ----------
   /** Which quick baki was linked to which customer: Map quickId -> customerId. */
   mergeMap() {
-    const fp = this.db.get("SELECT COUNT(*) || ':' || COALESCE(MAX(created_at), 0) k FROM audit WHERE action = 'customer.merge'").k;
+    const fp = this.db.get("SELECT COUNT(*) || ':' || COALESCE(MAX(created_at), 0) k FROM audit WHERE action IN ('customer.merge', 'customer.unmerge')").k;
     if (this._merge && this._merge.k === fp) return this._merge.m;
     const m = new Map();
-    for (const a of this.db.all("SELECT target_id, detail FROM audit WHERE action = 'customer.merge' AND deleted = 0 ORDER BY created_at")) {
+    for (const a of this.db.all("SELECT action, target_id, detail FROM audit WHERE action IN ('customer.merge', 'customer.unmerge') AND deleted = 0 ORDER BY created_at, rowid")) {
+      if (a.action === 'customer.unmerge') { m.delete(a.target_id); continue; } // (b070: ফেরত নিন right after the merge)
       try { const d = JSON.parse(a.detail || '{}'); if (d.toId) m.set(a.target_id, d.toId); } catch (e) { /* skip */ }
     }
     this._merge = { k: fp, m };

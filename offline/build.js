@@ -117,24 +117,37 @@ async function main() {
     }
     return data;
   })());
-  // b069: the Bangla clips that read amounts aloud (offline/audio/bn/: 0–99, sho, hajar, lakh, taka, baki, pelam,
-  // mot, thaklo, aj — mono opus/ogg). Shipped only when ALL are there; else the app uses the phone's Bangla voice
-  // (if any) or stays silent. Test builds carry short tones instead, so the tests can follow the player.
+  // b069/b070: the Bangla clips that read amounts aloud. Drop recordings in offline/audio/bn/ (they become the app's
+  // assets/public/audio/bn/): 0–99, sho, hajar, lakh, taka, baki, pelam, mot, thaklo, aj — mono opus in .ogg
+  // (.opus / .webm / .m4a / .mp3 / .wav also work). Whatever is there is shipped and listed in voiceBn; the player
+  // uses clips only when every clip a sentence needs is present, else the phone's Bangla voice, else silence.
+  // Test builds with no recordings carry short tones instead, so the tests can follow the player.
   const VOICE_CLIPS = [...Array(100).keys()].map(String).concat(['sho', 'hajar', 'lakh', 'taka', 'baki', 'pelam', 'mot', 'thaklo', 'aj']);
+  const VOICE_EXTS = ['ogg', 'opus', 'webm', 'm4a', 'mp3', 'wav'];
   let voiceBn = null;
   {
-    const dir = path.join(__dirname, 'audio', 'bn');
-    for (const ext of ['ogg', 'opus', 'webm']) {
-      if (fs.existsSync(dir) && VOICE_CLIPS.every((k) => fs.existsSync(path.join(dir, `${k}.${ext}`)))) { for (const k of VOICE_CLIPS) put(`audio/bn/${k}.${ext}`, path.join(dir, `${k}.${ext}`)); voiceBn = { ext, clips: VOICE_CLIPS }; break; }
+    const dirs = [process.env.FL_VOICE_DIR || path.join(__dirname, 'audio', 'bn')].filter((d) => fs.existsSync(d)); // (FL_VOICE_DIR: tests bring their own clips) // (the app's assets/public/audio/bn/ is made from this at every build)
+    const exts = {};
+    for (const k of VOICE_CLIPS) {
+      for (const d of dirs) {
+        const ext = VOICE_EXTS.find((x) => fs.existsSync(path.join(d, `${k}.${x}`)));
+        if (ext && !exts[k]) { put(`audio/bn/${k}.${ext}`, path.join(d, `${k}.${ext}`)); exts[k] = ext; }
+      }
     }
-    if (!voiceBn && TEST_CONFIG) {
+    const clips = VOICE_CLIPS.filter((k) => exts[k]);
+    if (clips.length) {
+      const count = {}; clips.forEach((k) => { count[exts[k]] = (count[exts[k]] || 0) + 1; });
+      const main = Object.keys(count).sort((x, y) => count[y] - count[x])[0];
+      voiceBn = { ext: main, clips, exts: Object.fromEntries(clips.filter((k) => exts[k] !== main).map((k) => [k, exts[k]])), missing: VOICE_CLIPS.filter((k) => !exts[k]) };
+      console.log(`voice clips: ${clips.length} of ${VOICE_CLIPS.length}${voiceBn.missing.length ? ' (missing: ' + voiceBn.missing.join(', ') + ')' : ''}`);
+    } else if (TEST_CONFIG) {
       const tone = (i) => { const rate = 8000, n = Math.round(rate * 0.09), d = Buffer.alloc(44 + n * 2);
         d.write('RIFF', 0); d.writeUInt32LE(36 + n * 2, 4); d.write('WAVEfmt ', 8); d.writeUInt32LE(16, 16); d.writeUInt16LE(1, 20); d.writeUInt16LE(1, 22);
         d.writeUInt32LE(rate, 24); d.writeUInt32LE(rate * 2, 28); d.writeUInt16LE(2, 32); d.writeUInt16LE(16, 34); d.write('data', 36); d.writeUInt32LE(n * 2, 40);
         for (let j = 0; j < n; j++) d.writeInt16LE(Math.round(Math.sin(2 * Math.PI * (300 + i * 7) * j / rate) * 8000), 44 + j * 2);
         return d; };
       VOICE_CLIPS.forEach((k, i) => put(`audio/bn/${k}.wav`, null, tone(i)));
-      voiceBn = { ext: 'wav', clips: VOICE_CLIPS, test: true };
+      voiceBn = { ext: 'wav', clips: VOICE_CLIPS, exts: {}, missing: [], test: true };
     }
   }
   // the logo (brand/): the name lockups as files, the two small icons inline (no Play Store icon in the app)

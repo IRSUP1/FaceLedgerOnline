@@ -999,6 +999,7 @@
     cd_q_other: "Someone else…",
     cd_q_left: "Any not recognised stay without a name",
     cd_q_moved: "Moved to {name}'s page",
+    wq_voice_big: "Voice too long — saved without it",
     // b055 (en) end
   };
 
@@ -1994,6 +1995,7 @@
     cd_q_other: "অন্য কেউ…",
     cd_q_left: "যেগুলো চেনা গেল না, নাম ছাড়াই থাকবে",
     cd_q_moved: "{name}-এর পাতায় গেল",
+    wq_voice_big: "ভয়েস বড় হয়ে গেছে, ছাড়াই সেভ হলো",
     // b055 (bn) end
   };
 
@@ -2042,6 +2044,7 @@
    "Page number must be a whole number from 1 to 99999": "পাতা নম্বর ১ থেকে ৯৯৯৯৯ এর মধ্যে পুরো সংখ্যা দিন",
    "This page number is already used": "এই পাতা নম্বর আগেই দেওয়া আছে",
    "Voice note is not valid": "ভয়েসটা রাখা গেল না — আবার রেকর্ড করুন",
+   "This can no longer be undone": "এটা আর ফেরত নেওয়া যাবে না",
    "Nothing to save": "সেভ করার মতো কিছু নেই",
    "Amount is invalid": "টাকার অঙ্ক ঠিক নয়",
    "Pick a different customer": "অন্য কাস্টমার বেছে নিন",
