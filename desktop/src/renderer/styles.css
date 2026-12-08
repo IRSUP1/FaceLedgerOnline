@@ -3777,3 +3777,21 @@ dialog.sc-dlg .sc-ok,html[data-theme="dark"] dialog.sc-dlg .sc-ok{background:#F5
 dialog.sc-dlg .sc-three{gap:6px}
 dialog.sc-dlg .sc-three>button,dialog.sc-dlg .sc-three>a,html[data-theme="dark"] dialog.sc-dlg .sc-three>button{background:transparent!important;color:#fff!important;border:1.5px solid rgba(255,255,255,.35)!important;font-size:14px;padding:0 4px;gap:4px}
 dialog.sc-dlg .sc-three .wa-logo{width:18px;height:18px;flex:none}
+
+/* ===== b069 Phase 3 — page numbers (পাতা নং) ===== */
+.pg-badge{display:inline-block;background:#1E3A5F;color:#fff;font-size:12px;font-weight:700;line-height:1.35;padding:1px 6px;border-radius:7px;font-variant-numeric:tabular-nums;vertical-align:middle;white-space:nowrap}
+html[data-theme="dark"] .pg-badge{background:#F5A524;color:#1E1E1E}
+.who-card{position:relative}
+.who-card>.pg-badge{position:absolute;top:6px;left:6px;z-index:1}
+.kh-m b .pg-badge{margin-right:6px;position:relative;top:-1px}
+.cust-head h2 .pg-badge{margin-right:8px;font-size:12px;position:relative;top:-2px}
+.wn-two{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;align-items:end}
+.wn-two label{display:flex;flex-direction:column;gap:4px;margin:0;font-size:13px;font-weight:600;color:var(--muted)}
+.wn-two input{height:52px!important;min-height:52px;box-sizing:border-box;width:100%}
+.wn-page input{text-align:center;font-size:22px!important;font-weight:700!important;color:#1E3A5F!important;background:#E6EDF5!important;border:2px solid #1E3A5F!important;border-radius:12px;padding:0 4px}
+html[data-theme="dark"] .wn-page input{color:#F5A524!important;background:#1B2633!important;border-color:#F5A524!important}
+.wn-page input.bad{border-color:#E03E3E!important;background:#FDEAEA!important}
+.wn-help{display:block;font-size:12.5px;color:var(--muted);line-height:1.45;font-weight:400}
+.wn-perr:empty{display:none}
+.wn-perr{color:#E03E3E;font-weight:600;font-size:13.5px}
+.who-new-box>b{font-size:16px}

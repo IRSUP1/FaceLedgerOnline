@@ -869,7 +869,7 @@
     sell_new_named: "+ Add “{name}” as a new product",
     cash_short2: "The customer gave less than the bill. Tap বাকি to put the rest on baki.",
     who_baki_tap: "Tap a picture and the baki is written",
-    who_search_ph2: "Search name or phone",
+    who_search_ph2: "Page no., name or phone",
     who_tag_ph: "e.g. red t-shirt",
     who_write: "Write",
     who_tag_cap: "A tag is optional",
@@ -970,6 +970,12 @@
     set_confirm_save: "Show the customer after saving",
     set_speak_out: "Say it aloud",
     page_word: "Page",
+    page_no_label: "Page no.",
+    name_nick_label: "Name / nickname",
+    page_help: "The next free page fills in by itself. You can also type the number from the paper khata — or leave it empty.",
+    page_taken_by: "Page {n} is already {name}'s",
+    page_bad: "Page number: a whole number from 1 to 99999",
+    page_fix_first: "Fix the page number first",
     // b055 (en) end
   };
 
@@ -1835,7 +1841,7 @@
     sell_new_named: "+ “{name}” নামে নতুন পণ্য যোগ করুন",
     cash_short2: "কাস্টমার বিলের চেয়ে কম দিয়েছেন। বাকিটা বাকিতে দিতে “বাকি” চাপুন।",
     who_baki_tap: "ছবিতে চাপ দিলেই বাকি লেখা হবে",
-    who_search_ph2: "নাম বা ফোন খুঁজুন",
+    who_search_ph2: "পাতা নম্বর, নাম বা ফোন",
     who_tag_ph: "যেমন: লাল গেঞ্জি",
     who_write: "লিখুন",
     who_tag_cap: "ট্যাগ না দিলেও চলে",
@@ -1936,6 +1942,12 @@
     set_confirm_save: "সেভের পর কাস্টমারকে দেখান",
     set_speak_out: "জোরে বলুন",
     page_word: "পাতা",
+    page_no_label: "পাতা নং",
+    name_nick_label: "নাম / ডাকনাম",
+    page_help: "পরের খালি পাতা নিজে থেকে বসে। কাগজের খাতায় যে নম্বর ছিল সেটাও দিতে পারেন — না দিলেও চলে।",
+    page_taken_by: "পাতা {n} আগেই {name}-এর",
+    page_bad: "পাতা নম্বর ১ থেকে ৯৯৯৯৯ এর মধ্যে দিন",
+    page_fix_first: "আগে পাতা নম্বর ঠিক করুন",
     // b055 (bn) end
   };
 
@@ -1981,6 +1993,8 @@
    "The shop must keep at least one active owner": "দোকানে অন্তত একজন চালু মালিক থাকতে হবে",
    "Customer consent is required to save a face": "মুখ সেভ করতে কাস্টমারের অনুমতি লাগবে",
    "Opening due is invalid": "আগের বাকির টাকা ঠিক নয়",
+   "Page number must be a whole number from 1 to 99999": "পাতা নম্বর ১ থেকে ৯৯৯৯৯ এর মধ্যে পুরো সংখ্যা দিন",
+   "This page number is already used": "এই পাতা নম্বর আগেই দেওয়া আছে",
    "Nothing to save": "সেভ করার মতো কিছু নেই",
    "Amount is invalid": "টাকার অঙ্ক ঠিক নয়",
    "Pick a different customer": "অন্য কাস্টমার বেছে নিন",

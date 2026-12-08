@@ -202,7 +202,7 @@ class Service {
         CASE WHEN c.photo IS NULL OR c.photo = '' THEN 0 ELSE 1 END AS has_photo,
         COALESCE(d.due, 0) AS due, d.last_tx, COALESCE(v.n, 0) AS visits, v.last AS last_visit,
         pd.last_paid, COALESCE(sn.n, 0) AS seen_since, COALESCE(sn.passed, 0) AS passed_since,
-        c.promise_at, c.promise_amount, c.promise_set_at, c.reminded_at, c.no_answer_at
+        c.promise_at, c.promise_amount, c.promise_set_at, c.reminded_at, c.no_answer_at, c.page_no
       FROM customers c LEFT JOIN dues d ON d.customer_id = c.id LEFT JOIN vis v ON v.customer_id = c.id
         LEFT JOIN paid pd ON pd.customer_id = c.id LEFT JOIN seen sn ON sn.customer_id = c.id
       WHERE c.deleted = 0`);
@@ -270,7 +270,37 @@ class Service {
         AND ((descriptors IS NOT NULL AND descriptors NOT IN ('null', '[]')) OR (sface IS NOT NULL AND sface NOT IN ('null', '[]')))`)
       .map((r) => ({ id: r.id, descriptors: list(r.descriptors), sface: list(r.sface), ...(prov.has(r.id) ? { prov: true } : {}) }));
   }
-  createCustomer({ name, phone, notes, openingDue, descriptors, sface, photo, consent }) {
+  // ---------- b069: page numbers (পাতা নং), like the paper khata ----------
+  /** A page number as typed (Bangla or English digits) → a whole number 1–99999, null for none; else an error. */
+  pageNoOf(v) {
+    if (v === undefined || v === null || String(v).trim() === '') return null;
+    const n = Number(money.bnToAsciiDigits(String(v).trim()));
+    if (!Number.isInteger(n) || n < 1 || n > 99999) throw err('Page number must be a whole number from 1 to 99999', 'invalid');
+    return n;
+  }
+  /** Who already has this page (an active customer other than exceptId), or null. */
+  pageOwner(n, exceptId) {
+    if (n == null) return null;
+    return this.db.get('SELECT id, name FROM customers WHERE page_no = ? AND deleted = 0 AND id != ? LIMIT 1', n, exceptId || '') || null;
+  }
+  requireFreePage(n, exceptId) {
+    const o = this.pageOwner(n, exceptId);
+    if (o) throw Object.assign(err('This page number is already used', 'page_taken'), { owner: { id: o.id, name: o.name } });
+  }
+  /** The next free page: the highest page in use + 1 (1 for the first). */
+  nextPageNo() {
+    this.session.require('customer.view');
+    const r = this.db.get('SELECT MAX(page_no) m FROM customers WHERE deleted = 0 AND page_no IS NOT NULL');
+    return { pageNo: (Number(r && r.m) || 0) + 1 };
+  }
+  /** Is this page free? → { free, owner: { id, name } | null } (the new-customer box and the edit form ask as you type) */
+  pageCheck({ pageNo, exceptId }) {
+    this.session.require('customer.view');
+    let n; try { n = this.pageNoOf(pageNo); } catch (e) { return { free: false, invalid: true, owner: null }; }
+    const o = this.pageOwner(n, exceptId);
+    return { free: !o, owner: o ? { id: o.id, name: o.name } : null };
+  }
+  createCustomer({ name, phone, notes, openingDue, descriptors, sface, photo, consent, pageNo }) {
     const staff = this.session.require('customer.create');
     this.requireWritable('register');
     if (!str(name, 120)) throw err('Name is required', 'invalid');
@@ -279,10 +309,12 @@ class Service {
     if (hasFace && !consent) throw err('Customer consent is required to save a face', 'consent');
     const opening = openingDue ? Number(openingDue) : 0;
     if (opening && !money.isValidPaisa(opening)) throw err('Opening due is invalid', 'invalid');
+    const page = this.pageNoOf(pageNo);
+    this.requireFreePage(page, null);
     const id = uid();
     this.db.tx(() => {
       this.save('customers', {
-        id, name: str(name, 120), phone: str(phone, 30), notes: str(notes, 500),
+        id, name: str(name, 120), phone: str(phone, 30), notes: str(notes, 500), page_no: page,
         descriptors: hasClassic ? pruneDescriptors(descriptors, 12) : null,
         sface: hasSface ? pruneDescriptors(sface, 12) : null,
         photo: hasFace && photo ? String(photo) : '', consent_at: hasFace ? Date.now() : null, sms_opt_out: 0,
@@ -348,15 +380,17 @@ class Service {
     this.changed('customers', 'entries');
     return { id: toId, due };
   }
-  updateCustomer({ id, name, phone, notes, smsOptOut, creditLimit, tags }) {
+  updateCustomer({ id, name, phone, notes, smsOptOut, creditLimit, tags, pageNo }) {
     this.session.require('customer.edit');
     const c = this.customerOrThrow(id);
+    const page = pageNo !== undefined ? this.pageNoOf(pageNo) : c.page_no;
+    if (pageNo !== undefined) this.requireFreePage(page, id);
     const cleanTags = tags !== undefined ? [...new Set(String(tags || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean))].slice(0, 6).join(',') : c.tags;
     const row = {
       ...c, name: name !== undefined ? str(name, 120) : c.name, phone: phone !== undefined ? str(phone, 30) : c.phone, notes: notes !== undefined ? str(notes, 500) : c.notes,
       sms_opt_out: smsOptOut !== undefined ? (smsOptOut ? 1 : 0) : c.sms_opt_out,
       credit_limit: creditLimit !== undefined ? Math.max(0, Number(creditLimit) || 0) : c.credit_limit,
-      tags: str(cleanTags, 120),
+      tags: str(cleanTags, 120), page_no: page == null ? null : page,
     };
     if (!row.name) throw err('Name is required', 'invalid');
     if (row.name) row.quick = 0; // giving a quick baki a name identifies it

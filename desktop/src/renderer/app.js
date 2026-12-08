@@ -46,6 +46,12 @@
   };
   // 8 avatar colours (white letters read on all of them, day and night); stable per customer
   const AV_COLORS = ['#1E3A5F', '#B45309', '#047857', '#7C3AED', '#BE123C', '#0E7490', '#4D7C0F', '#9D174D'];
+  // b069: page numbers (পাতা নং) — the badge, and searching by page first
+  const pageBadge = (c) => (c && c.page_no ? `<span class="pg-badge" aria-label="${t('page_word')} ${locDigits(c.page_no)}">${locDigits(c.page_no)}</span>` : '');
+  /** "২৭" / "27" (digits only, up to 4) → 27; anything else → null */
+  const pageQ = (q) => { const a = String(q || '').trim().replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))); return /^\d{1,4}$/.test(a) ? +a : null; };
+  /** exact page-number matches first, then the usual name / phone matches */
+  const pageFirst = (list, q, match) => { const n = pageQ(q); const exact = n ? list.filter((c) => c.page_no === n) : []; return exact.concat(list.filter((c) => !exact.includes(c) && match(c))); };
   const avColor = (id) => { let h = 0; for (const ch of String(id || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return AV_COLORS[h % AV_COLORS.length]; };
   const DAY = 86400000;
   const OFFLINE = window.fl.platform === 'offline';
@@ -2984,7 +2990,7 @@
       <div class="cust-head">${avatar(c)}
         <div style="flex:1;min-width:0">
           ${S.live ? `<span class="badge-live">${t('recognised')}</span> <button class="notme" data-act="notme">${t('not_this_person')}</button>` : ''}
-          <h2>${esc(c.name)}</h2>
+          <h2>${c.page_no ? `<span class="pg-badge pg-long">${t('page_word')} ${locDigits(c.page_no)}</span>` : ''}${esc(c.name)}</h2>
           <div class="muted">${c.phone ? fmtPhone(c.phone) + ' · ' : ''}${visitsText(d.visits)} · ${t('last_seen', { ago: ago(d.lastVisit) })}</div>
           ${c.notes ? `<div class="muted"><small>${esc(c.notes)}</small></div>` : ''}
           ${c.tags ? `<div style="margin-top:4px">${tagChips(c.tags)}</div>` : ''}
@@ -3978,7 +3984,10 @@
       ${opts.onQuick ? `<div class="who-qcard"><div class="wq-h"><span class="wq-av">?</span><b>${t('who_quick')}</b></div>
         <div class="wq-row"><input id="whoTag" autocomplete="off" maxlength="60" placeholder="${t('who_tag_ph')}" enterkeyhint="done"><button type="button" class="wq-go" id="whoQuick">${t('who_write')}</button></div>
         <small class="wq-cap">${t('who_tag_cap')}</small></div>` : ''}
-      <div class="who-new-box hidden" id="whoNewBox"><b>${t('new_customer')}</b><input id="whoNewName" autocomplete="off" placeholder="${t('name_nickname_ph')}" enterkeyhint="next"><input id="whoNewPhone" inputmode="tel" autocomplete="off" placeholder="${t('phone_optional')}" enterkeyhint="done">
+      <div class="who-new-box hidden" id="whoNewBox"><b>${t('new_customer')}</b>
+        <div class="wn-two"><label class="wn-page"><span>${t('page_no_label')}</span><input id="whoNewPage" inputmode="numeric" autocomplete="off" maxlength="5" enterkeyhint="next"></label><label class="wn-name"><span>${t('name_nick_label')}</span><input id="whoNewName" autocomplete="off" placeholder="${t('name_nickname_ph')}" enterkeyhint="next"></label></div>
+        <small class="wn-help">${t('page_help')}</small><div class="err wn-perr" id="whoNewPErr"></div>
+        <input id="whoNewPhone" inputmode="tel" autocomplete="off" placeholder="${t('phone_optional')}" enterkeyhint="done">
         <small class="muted">${t('who_new_photo_later')}</small><div class="wn-acts"><button type="button" class="linkish" id="whoNewNo">${t('cancel')}</button><button type="button" class="wq-go" id="whoNewOk">${t(opts.baki ? 'who_new_save_baki' : 'save')}</button></div><div class="err" id="whoNewErr"></div></div>
       <div class="who-foot">${opts.onNew ? `<button type="button" class="who-link" id="whoNew">+ ${t('new_customer')}</button>` : '<span></span>'}<button type="button" class="who-link back" id="whoBack">‹ ${t('go_back')}</button></div></div>`;
     host.appendChild(w);
@@ -3993,7 +4002,7 @@
     const card = (c) => {
       const ph = getPhoto(c);
       const pic = ph ? `<img class="who-av" src="${esc(ph)}" alt="">` : c.quick && !c.name ? `<span class="who-av letter anon">?</span>` : `<span class="who-av letter" style="background:${avColor(c.id)}">${esc(initials(c.name))}</span>`;
-      return `<button type="button" class="who-card${recent(c) ? ' just' : ''}" data-wid="${esc(c.id)}">${recent(c) ? `<span class="who-just">${t('who_just_seen')}</span>` : ''}${pic}<span class="who-nm">${esc(nameOf(c))}</span>
+      return `<button type="button" class="who-card${recent(c) ? ' just' : ''}" data-wid="${esc(c.id)}">${pageBadge(c)}${recent(c) ? `<span class="who-just">${t('who_just_seen')}</span>` : ''}${pic}<span class="who-nm">${esc(nameOf(c))}</span>
         <span class="who-due ${c.due > 0 ? 'owes' : 'clear'}">${c.due > 0 ? (amountsHidden() ? '•••' : fmt(c.due)) : t('no_baki')}</span></button>`;
     };
     const pick = (c) => { close(); opts.onPick(c); };
@@ -4005,7 +4014,8 @@
       let list, head;
       if (opts.owingOnly && opts.withQuick) { // who is paying: people who owe, by amount; then the nameless ones
         const m = (c) => !q || FLTextMatch.matchPerson(q, c.name || c.notes || '', c.phone) || (c.quick && FLTextMatch.matchPerson(q, c.notes || '', ''));
-        const named = people.filter((c) => !c.quick && m(c)).sort((a, b) => (b.due || 0) - (a.due || 0));
+        const named0 = people.filter((c) => !c.quick && m(c)).sort((a, b) => (b.due || 0) - (a.due || 0));
+        const named = q && pageQ(q) ? pageFirst(people.filter((c) => !c.quick).sort((a, b) => (b.due || 0) - (a.due || 0)), q, (c) => named0.includes(c)) : named0;
         const quick = people.filter((c) => c.quick && m(c)).sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
         w.querySelector('#whoBody').innerHTML = (named.length ? `<div class="who-h">${t('who_owing')}</div><div class="who-grid">${named.map(card).join('')}</div>` : '')
           + (quick.length ? `<div class="who-h qk">${t('quick_baki')}</div><div class="who-grid">${quick.map(qcard).join('')}</div>` : '')
@@ -4015,7 +4025,7 @@
         if (need.length) fl.call('svc.photos', { ids: need }).then((res) => { for (const [id, v] of Object.entries(res || {})) { S.photos.set(id, v); const b = w.querySelector(`[data-wid="${id}"] .who-av`); if (b && v.photo) b.outerHTML = `<img class="who-av" src="${esc(v.photo)}" alt="">`; } }).catch(() => {});
         return;
       }
-      if (q) { list = people.filter((c) => FLTextMatch.matchPerson(q, c.name, c.phone)).slice(0, 30); head = ''; }
+      if (q) { list = pageFirst(people, q, (c) => FLTextMatch.matchPerson(q, c.name, c.phone)).slice(0, 30); head = ''; }
       else {
         const just = people.filter(recent).sort((a, b) => (S.lastVisit.get(b.id).at - S.lastVisit.get(a.id).at));
         const often = people.filter((c) => !recent(c)).sort((a, b) => (opts.owingOnly ? (b.due || 0) - (a.due || 0) : 0) || (b.visits || 0) - (a.visits || 0) || (b.last_tx || 0) - (a.last_tx || 0)).slice(0, Math.max(9, 12 - just.length));
@@ -4039,17 +4049,33 @@
     const nb = w.querySelector('#whoNew');
     if (nb) {
       const box = w.querySelector('#whoNewBox'), nm = w.querySelector('#whoNewName'), ph = w.querySelector('#whoNewPhone'), er = w.querySelector('#whoNewErr');
-      nb.onclick = () => { box.classList.remove('hidden'); nb.classList.add('hidden'); w.querySelector('.who-sheet').scrollTop = 1e6; setTimeout(() => nm.focus(), 30); };
+      const pg = w.querySelector('#whoNewPage'), per = w.querySelector('#whoNewPErr');
+      // the next free page fills in by itself; a page someone already has is named right away
+      const pageOk = async () => {
+        const v = pg.value.trim(); per.textContent = ''; pg.classList.remove('bad');
+        if (!v) return true;
+        let r = null; try { r = await fl.call('svc.pageCheck', { pageNo: v }); } catch (e) { r = null; }
+        if (r && r.invalid) { per.textContent = t('page_bad'); pg.classList.add('bad'); return false; }
+        if (r && !r.free) { per.textContent = t('page_taken_by', { n: locDigits(pageQ(v) || v), name: r.owner.name || t('quick_baki') }); pg.classList.add('bad'); return false; }
+        return true;
+      };
+      pg.addEventListener('input', () => { clearTimeout(pg._t); pg._t = setTimeout(pageOk, 200); });
+      nb.onclick = async () => {
+        box.classList.remove('hidden'); nb.classList.add('hidden'); w.querySelector('.who-sheet').scrollTop = 1e6; setTimeout(() => nm.focus(), 30);
+        try { const r = await fl.call('svc.nextPageNo'); if (!pg.value) pg.value = locDigits(r.pageNo); } catch (e) { /* no number: fine */ }
+      };
       w.querySelector('#whoNewNo').onclick = () => { box.classList.add('hidden'); nb.classList.remove('hidden'); };
       const ok = async () => {
         const name = nm.value.trim(); if (!name) { er.textContent = t('name_required'); nm.focus(); return; }
+        if (!(await pageOk())) { pg.focus(); return; }
         try {
-          const r = await call('svc.createCustomer', { name, phone: ph.value.trim() }, { quiet: true });
+          const r = await call('svc.createCustomer', { name, phone: ph.value.trim(), pageNo: pg.value.trim() || null }, { quiet: true });
           await reloadCustomers();
           close(); opts.onNew(S.byId.get(r.id) || { id: r.id, name, due: 0 });
-        } catch (e) { er.textContent = e.message || String(e); }
+        } catch (e) { if (e.code === 'page_taken') { await pageOk(); pg.focus(); } else er.textContent = e.message || String(e); }
       };
       w.querySelector('#whoNewOk').onclick = ok;
+      pg.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); nm.focus(); } });
       nm.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ph.focus(); } });
       ph.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } });
     }
@@ -5061,14 +5087,28 @@
   function editDialog(c) {
     openDialog({
       html: `<h2>${t('edit_title')}</h2>
-        <div class="grid2"><label>${t('name')} *<input name="name" value="${esc(c.name)}"></label><label>${t('phone')}<input name="phone" value="${esc(c.phone || '')}"></label></div>
+        <div class="wn-two ed-two"><label class="wn-page"><span>${t('page_no_label')}</span><input name="pageno" inputmode="numeric" autocomplete="off" maxlength="5" value="${c.page_no ? esc(locDigits(c.page_no)) : ''}"></label><label class="wn-name"><span>${t('name')} *</span><input name="name" value="${esc(c.name)}"></label></div>
+        <div class="err wn-perr" id="edPErr"></div>
+        <label>${t('phone')}<input name="phone" value="${esc(c.phone || '')}"></label>
         <label>${t('notes')}<input name="notes" value="${esc(c.notes || '')}"></label>
         <div class="grid2"><label>${t('credit_limit')}<input name="credit" inputmode="decimal" value="${c.credit_limit ? esc(M.toInputString(c.credit_limit)) : ''}" placeholder="0"></label>
         <label>${t('tags_label')}<input name="tags" value="${esc(c.tags || '')}" placeholder="${t('tags_ph')}" autocomplete="off"></label></div>
         <label class="check"><input type="checkbox" name="optout" ${c.sms_opt_out ? 'checked' : ''}> ${t('sms_opt_out')}</label>${foot()}`,
+      onOpen(f) {
+        f._pageOk = async () => {
+          const v = f.pageno.value.trim(), er = $('#edPErr', f); er.textContent = ''; f.pageno.classList.remove('bad');
+          if (!v) return true;
+          let r = null; try { r = await fl.call('svc.pageCheck', { pageNo: v, exceptId: c.id }); } catch (e) { r = null; }
+          if (r && r.invalid) { er.textContent = t('page_bad'); f.pageno.classList.add('bad'); return false; }
+          if (r && !r.free) { er.textContent = t('page_taken_by', { n: locDigits(pageQ(v) || v), name: r.owner.name || t('quick_baki') }); f.pageno.classList.add('bad'); return false; }
+          return true;
+        };
+        f.pageno.addEventListener('input', () => { clearTimeout(f._pt); f._pt = setTimeout(f._pageOk, 200); });
+      },
       async onSubmit(f) {
         if (!f.name.value.trim()) fail(t('name_needed'));
-        await call('svc.updateCustomer', { id: c.id, name: f.name.value, phone: f.phone.value, notes: f.notes.value, smsOptOut: f.optout.checked, creditLimit: f.credit.value.trim() ? M.toPaisa(f.credit.value) : 0, tags: f.tags.value }, { quiet: true });
+        if (!(await f._pageOk())) { f.pageno.focus(); fail(t('page_fix_first')); }
+        await call('svc.updateCustomer', { id: c.id, name: f.name.value, phone: f.phone.value, notes: f.notes.value, smsOptOut: f.optout.checked, creditLimit: f.credit.value.trim() ? M.toPaisa(f.credit.value) : 0, tags: f.tags.value, pageNo: f.pageno.value.trim() || null }, { quiet: true });
         toast(t('saved'));
       },
     });
@@ -6121,12 +6161,14 @@
       let list = S.customers.filter((c) => !c.quick && (all || q || S.khata.today ? true : c.due > 0) && (!S.khata.min || c.due >= S.khata.min));
       if (S.khata.sort === 'long' && !q) list = list.filter((c) => c.due > 0 && Date.now() - since(c) >= 30 * DAY);
       if (S.khata.today) list = list.filter((c) => c.last_visit && sameDay(c.last_visit, Date.now()));
-      if (q) list = list.filter((c) => FLTextMatch.matchPerson(q, c.name, c.phone));
+      const pq = q ? pageQ(q) : null;
+      if (q) list = list.filter((c) => (pq && c.page_no === pq) || FLTextMatch.matchPerson(q, c.name, c.phone));
       list.sort((a, b) => S.khata.sort === 'long' ? since(a) - since(b) : (b.due || 0) - (a.due || 0) || (b.last_visit || 0) - (a.last_visit || 0) || a.name.localeCompare(b.name, 'bn'));
+      if (pq) list = list.filter((c) => c.page_no === pq).concat(list.filter((c) => c.page_no !== pq)); // (b069: "২৭" finds page 27 first)
       // "টাকা দিয়েছে: আজ / গতকাল / N দিন আগে / কখনো না" (never "NaN")
       const second = (c) => t('kh_paid_when', { when: relDays(paidAt(c)) || t('never_word') });
       box.innerHTML = list.length ? list.map((c) => `<div class="kh-row" data-open="${esc(c.id)}" role="button" tabindex="0"><span class="avw">${avatar(c, 'av')}${faceBadge(c)}</span>
-        <span class="kh-m"><b>${esc(c.name)}</b><small>${esc(second(c))}</small></span>
+        <span class="kh-m"><b>${pageBadge(c)}${esc(c.name)}</b><small>${esc(second(c))}</small></span>
         <span class="kh-r">${c.due > 0 ? `<b class="kh-due pill">${fmtDue(c.due)}</b>` : `<b class="kh-clear pill">${t('no_baki')}</b>`}${c.due > 0 && overLimit(c) ? `<small class="kh-over">${t('over_limit_tag')}</small>` : ''}</span>
         ${canCall && c.phone ? `<button type="button" class="kh-call" data-kcall="${esc(c.id)}" aria-label="${t('call_word')}">${li(P_PHONE, 18)}</button>` : ''}</div>`).join('')
         : `<div class="empty"><span class="ico">${ICON_USER}</span>${t(S.khata.q || S.khata.min || S.khata.today ? 'no_matches' : S.khata.sort === 'long' ? 'kf_long_none' : 'khata_none')}</div>`;

@@ -41,6 +41,7 @@
         promise_note: { type: 'text', max: 200 },
         reminded_at: { type: 'int' }, // last due reminder sent (SMS / WhatsApp)
         no_answer_at: { type: 'int' }, // last time the shop called about the due and noted "didn't answer"
+        page_no: { type: 'int' }, // b069: the paper khata's page number (পাতা নং); unique among active customers, optional
       },
     },
     entries: {
