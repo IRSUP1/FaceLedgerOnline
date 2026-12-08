@@ -114,6 +114,7 @@ async function main() {
   await p.click('.kh-row'); await p.waitForSelector('.cust [data-act="pay"], .cust .due-box'); await p.waitForTimeout(300);
   await p.evaluate(() => { const b = document.querySelector('.cust [data-act="pay"]'); if (b) b.click(); });
   await p.waitForSelector('#dlg[open] input[name=amount]');
+  await p.click('#dlg .p2-quick button:first-child'); // (b067: the amount starts empty — "Full ৳…" fills it)
   await p.click('#dlg button[type=submit]');
   await p.waitForFunction(() => !document.querySelector('#dlg[open]'), null, { timeout: 10000 });
   must((await p.evaluate(async () => (await window.fl.call('svc.listCustomers')).find((c) => c.name === 'Shirin Akter').due)) === 0, 'Receive cleared the baki');

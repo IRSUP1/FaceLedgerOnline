@@ -941,6 +941,18 @@
     cust_load_retry: "Try again",
     back_to_khata: "Back to Khata",
     notice_dismiss: "Close this note",
+    pay_how_much: "How much did they give?",
+    pay_full: "Full {amt}",
+    pay_when_rest: "When will they pay the rest?",
+    pr_week: "In 1 week",
+    pr_15: "In 15 days",
+    pr_month_end: "Month end",
+    pr_not_said: "Didn't say",
+    pay_more_methods: "More ▾",
+    pay_add_note: "+ Note",
+    pay_add_print: "+ Print receipt",
+    pay_print_on: "✓ Print receipt",
+    pay_save_amt: "Save {amt} received",
     // b055 (en) end
   };
 
@@ -1878,6 +1890,18 @@
     cust_load_retry: "আবার চেষ্টা করুন",
     back_to_khata: "খাতায় ফিরুন",
     notice_dismiss: "নোটিশটি বন্ধ করুন",
+    pay_how_much: "কত দিলেন?",
+    pay_full: "পুরো {amt}",
+    pay_when_rest: "বাকিটা কবে দেবেন?",
+    pr_week: "১ সপ্তাহে",
+    pr_15: "১৫ দিনে",
+    pr_month_end: "মাস শেষে",
+    pr_not_said: "বলেননি",
+    pay_more_methods: "আরও ▾",
+    pay_add_note: "+ নোট",
+    pay_add_print: "+ রসিদ প্রিন্ট",
+    pay_print_on: "✓ রসিদ প্রিন্ট",
+    pay_save_amt: "{amt} আদায় সেভ করুন",
     // b055 (bn) end
   };
 

@@ -3696,3 +3696,39 @@ html[data-theme="dark"] .cust-err .ce-btns .primary{background:#F5A524;color:#12
 dialog#dlg .morph-fab{position:fixed;left:calc(50% - 27px);bottom:var(--fab-b,22px);width:54px;height:54px;border-radius:50%;background:var(--amber);color:var(--on-amber);display:none;align-items:center;justify-content:center;box-shadow:0 0 0 3px var(--panel),0 6px 16px rgba(0,0,0,.3);z-index:50;pointer-events:none;opacity:0}
 dialog#dlg.morph .morph-fab{display:flex}
 dialog#dlg .morph-fab svg{width:28px;height:28px}
+
+/* ===== b067 — receive-payment sheet ===== */
+.pay2{display:flex;flex-direction:column;gap:12px;margin-top:6px}
+.pay2 .p2-lab{font-weight:700;font-size:16px;color:var(--ink);margin:0}
+.pay2 .p2-amt,html.phone .pay2 .p2-amt{height:52px!important;min-height:52px;font-size:22px!important;font-weight:700!important;border:2px solid var(--navy)!important;border-radius:12px;padding:0 14px;background:var(--panel);color:var(--ink);font-variant-numeric:tabular-nums;width:100%;box-sizing:border-box}
+[data-theme="dark"] .pay2 .p2-amt{border-color:var(--amber)!important}
+.pay2 .p2-quick{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
+.pay2 .p2-quick button{flex:1 1 0;min-width:0;height:44px;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-weight:700;font-size:14.5px;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pay2 .p2-quick button.on{border:2px solid var(--navy);background:var(--navy-tint);color:var(--navy-text)}
+[data-theme="dark"] .pay2 .p2-quick button.on{border-color:var(--amber);color:var(--amber)}
+.pay2 .p2-left{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--due-bg);border-radius:12px;padding:10px 14px}
+.pay2 .p2-left span{font-weight:600;color:var(--ink)}
+.pay2 .p2-left b{font-size:22px;font-weight:800;color:var(--due);font-variant-numeric:tabular-nums}
+.pay2 .p2-left.adv{background:var(--ok-bg)}
+.pay2 .p2-left.adv b{color:var(--ok)}
+.pay2 .p2-wl{font-weight:700;font-size:15px;margin-bottom:8px}
+.pay2 .p2-chips{display:flex;flex-wrap:wrap;gap:8px}
+.pay2 .p2-chip{height:40px;min-height:40px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-weight:600;font-size:14.5px;padding:0 14px;white-space:nowrap}
+.pay2 .p2-chip.on{border:2px solid var(--warn);background:var(--warn-bg);color:var(--warn);font-weight:700}
+.pay2 .p2-chip small{font-size:inherit;font-weight:inherit}
+.pay2 .p2-mrow{display:flex;align-items:center;gap:8px}
+.pay2 .p2-ml{font-size:13px;color:var(--muted);flex:none}
+.pay2 .mpick.pay-mp{display:flex!important;flex-wrap:wrap;gap:6px;flex:1;min-width:0}
+.pay2 .mpick.pay-mp button,.pay2 .p2-more{flex:0 0 auto;min-width:0;height:40px;min-height:40px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-weight:600;padding:0 14px}
+.pay2 .mpick.pay-mp button.on{border:2px solid var(--navy);background:var(--navy-tint);color:var(--navy-text);font-weight:700}
+[data-theme="dark"] .pay2 .mpick.pay-mp button.on{border-color:var(--amber);color:var(--amber);background:#2A2210}
+.pay2 .mpick.pay-mp button.hidden{display:none}
+.pay2 .p2-links{display:flex;gap:18px}
+.pay2 .p2-link{background:none;border:none;padding:0 2px;min-height:44px;color:var(--navy-text);font-weight:700;font-size:15px}
+[data-theme="dark"] .pay2 .p2-link{color:var(--amber)}
+.pay2 .p2-note{margin:0}
+.dlg-foot.pay-foot{flex-wrap:nowrap!important}
+.dlg-foot.pay-foot .pf-cancel{flex:0 0 96px!important;width:96px;background:var(--panel);border:1.5px solid var(--line);color:var(--ink)}
+.dlg-foot.pay-foot .pf-save{flex:1 1 auto!important;background:var(--amber);color:#1E1E1E;border:none;font-weight:800;font-size:16px}
+.dlg-foot.pay-foot .pf-save:disabled{opacity:.45}
+.pay2 .p2-quick button:first-child{white-space:normal;overflow:visible;line-height:1.1;font-size:13.5px;padding:0 2px}

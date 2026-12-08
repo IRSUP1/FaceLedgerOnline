@@ -4762,18 +4762,90 @@
   // A searchable customer picker; calls cb(id) with the chosen saved (non-quick) customer.
 
 
+  // b067: the receive-payment sheet — the amount starts EMPTY (most payments are part payments), quick amounts,
+  // what stays owed, when the rest will come (a promise), and a footer that says exactly what will be saved.
   function paymentDialog(c, due) {
     const nm = c.name || (c.quick ? ((c.notes || '').trim() || t('quick_baki')) : '');
+    due = Math.max(0, Math.round(Number(due) || 0));
+    const quick = due > 0 ? [['full', due], ['500', 50000], ['200', 20000], ['100', 10000]].filter(([k, v]) => k === 'full' || v < due) : [];
+    const DAY_MS = 86400000;
+    const noon = (d) => { const x = new Date(d); x.setHours(12, 0, 0, 0); return x.getTime(); };
+    const promiseDay = (k) => {
+      const n = new Date();
+      if (k === 'week') return noon(n.getTime() + 7 * DAY_MS);
+      if (k === 'd15') return noon(n.getTime() + 15 * DAY_MS);
+      if (k === 'month') { let e = new Date(n.getFullYear(), n.getMonth() + 1, 0); if (e.getDate() === n.getDate()) e = new Date(n.getFullYear(), n.getMonth() + 2, 0); return noon(e.getTime()); }
+      return null;
+    };
+    // "২৩ ডিসে" — the short Bangla month as on a paper khata ("Dec 23" in English)
+    const BN_MON = ['জানু', 'ফেব্রু', 'মার্চ', 'এপ্রি', 'মে', 'জুন', 'জুলা', 'আগ', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে'];
+    const chipDay = (ts) => (I18N.getLang() === 'bn' ? locDigits(new Date(ts).getDate()) + ' ' + BN_MON[new Date(ts).getMonth()] : fmtDay(ts));
+    const PR = [['week', 'pr_week'], ['d15', 'pr_15'], ['month', 'pr_month_end'], ['none', 'pr_not_said']];
+    const extra = PAY_METHODS.slice(2);
     openDialog({
       html: `<h2>${t('pay_title', { name: esc(nm) })}</h2>${tipLine('joma')}
         <div class="sumrow"><span>${t('current_due')}</span><b class="${due > 0 ? 'plus' : 'minus'}">${fmt(due)}</b></div>
-        <label>${t('amount')}<input name="amount" inputmode="decimal" value="${due > 0 ? esc(M.toInputString(due)) : ''}" autofocus></label><div class="flab">${t('method')}</div>${methodSelect()}
-        <label>${t('note')}<input name="note" autocomplete="off"></label>
-        <label class="check"><input type="checkbox" name="print" ${S.app.local.printer.autoPrint ? 'checked' : ''}> ${t('print_receipt')}</label>${foot()}`,
+        <div class="pay2">
+          <label class="p2-lab" for="payAmt">${t('pay_how_much')}</label>
+          <input id="payAmt" name="amount" class="p2-amt" inputmode="numeric" autocomplete="off" value="" autofocus>
+          ${quick.length ? `<div class="p2-quick">${quick.map(([k, v]) => `<button type="button" data-qa="${v}">${k === 'full' ? t('pay_full', { amt: fmt(v) }) : locDigits(v / 100)}</button>`).join('')}</div>` : ''}
+          <div class="p2-left hidden" id="payLeft"><span id="payLeftL"></span><b id="payLeftV"></b></div>
+          <div class="p2-when hidden" id="payWhen"><div class="p2-wl">${t('pay_when_rest')}</div>
+            <div class="p2-chips">${PR.map(([k, key]) => `<button type="button" class="p2-chip" data-pr="${k}" aria-pressed="false"><span>${t(key)}</span><small></small></button>`).join('')}</div></div>
+          <div class="p2-mrow"><span class="p2-ml">${t('method')}</span>${methodPick('cash').replace('class="mpick"', 'class="mpick pay-mp"')}</div>
+          <div class="p2-links"><button type="button" class="p2-link" id="payNoteBtn">${t('pay_add_note')}</button><button type="button" class="p2-link" id="payPrintBtn" aria-pressed="false"></button></div>
+          <label class="p2-note hidden" id="payNote">${t('note')}<input name="note" autocomplete="off"></label>
+          <input type="checkbox" name="print" class="hidden" ${S.app.local.printer.autoPrint ? 'checked' : ''}>
+        </div>
+        <div class="err"></div><div class="dlg-foot pay-foot"><button type="button" class="pf-cancel" data-close>${t('cancel')}</button><button class="primary pf-save" type="submit" id="paySave" disabled aria-disabled="true">${t('pay_save_amt', { amt: fmt(0) })}</button></div>`,
+      onOpen(f) {
+        const amtIn = f.amount, left = $('#payLeft', f), when = $('#payWhen', f), save = $('#paySave', f);
+        let pr = null; // the chosen promise chip
+        // the method chips: ক্যাশ · বিকাশ · আরও ▾ (the rest appear on আরও)
+        const mp = $('.pay-mp', f);
+        if (mp && extra.length) {
+          extra.forEach((m) => { const b = mp.querySelector(`[data-m="${m}"]`); if (b) b.classList.add('p2-extra', 'hidden'); });
+          const more = document.createElement('button'); more.type = 'button'; more.className = 'p2-more'; more.textContent = t('pay_more_methods'); more.setAttribute('aria-expanded', 'false');
+          more.onclick = () => { mp.querySelectorAll('.p2-extra').forEach((b) => b.classList.remove('hidden')); more.remove(); };
+          mp.appendChild(more);
+        }
+        const amount = () => { const v = M.toPaisa(amtIn.value); return Number.isFinite(v) && v > 0 ? v : 0; };
+        const paintPrint = () => { const on = f.print.checked; const b = $('#payPrintBtn', f); b.textContent = on ? t('pay_print_on') : t('pay_add_print'); b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on); };
+        const paintChips = () => $$('.p2-chip', f).forEach((b) => {
+          const on = b.dataset.pr === pr, at = promiseDay(b.dataset.pr);
+          b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+          b.querySelector('small').textContent = on && at ? ' · ' + chipDay(at) : '';
+        });
+        const update = () => {
+          const a = amount();
+          $$('.p2-quick button', f).forEach((b) => b.classList.toggle('on', a > 0 && +b.dataset.qa === a));
+          if (a > 0 && a < due) { left.classList.remove('hidden', 'adv'); $('#payLeftL', f).textContent = t('remaining_baki'); $('#payLeftV', f).textContent = fmt(due - a); }
+          else if (a > due) { left.classList.remove('hidden'); left.classList.add('adv'); $('#payLeftL', f).textContent = t('advance'); $('#payLeftV', f).textContent = fmt(a - due); }
+          else left.classList.add('hidden');
+          const part = a > 0 && a < due;
+          when.classList.toggle('hidden', !part);
+          if (!part && pr) { pr = null; paintChips(); }
+          save.disabled = !(a > 0); save.setAttribute('aria-disabled', String(!(a > 0)));
+          save.textContent = t('pay_save_amt', { amt: fmt(a) });
+        };
+        amtIn.addEventListener('input', update);
+        $$('.p2-quick button', f).forEach((b) => (b.onclick = () => { amtIn.value = M.toInputString(+b.dataset.qa); update(); }));
+        $$('.p2-chip', f).forEach((b) => (b.onclick = () => { pr = pr === b.dataset.pr ? null : b.dataset.pr; paintChips(); }));
+        $('#payNoteBtn', f).onclick = (e) => { $('#payNote', f).classList.remove('hidden'); e.currentTarget.remove(); f.note.focus(); };
+        $('#payPrintBtn', f).onclick = () => { f.print.checked = !f.print.checked; paintPrint(); };
+        f._payPromise = () => pr;
+        paintPrint(); update();
+      },
       async onSubmit(f) {
         const amt = M.toPaisa(f.amount.value);
         if (!(amt > 0)) fail(t('amount_needed'));
         const r = await call('svc.createPayment', { customerId: c.id, amount: amt, note: f.note.value, method: f.method.value }, { quiet: true });
+        // when the rest will come: a promise for what is still owed; a payment that clears the due clears any promise
+        try {
+          const k = f._payPromise && f._payPromise(), at = k ? promiseDay(k) : null;
+          if (due > 0 && amt < due && at) await fl.call('svc.setPromise', { id: c.id, at, amount: due - amt, note: '' });
+          else if (due > 0 && amt >= due) await fl.call('svc.clearPromise', { id: c.id, reason: 'kept' });
+        } catch (e) { toast(e.message, 'bad'); }
         savedUndo(t('payment_saved', { amt: fmt(amt) }), r.id);
         if (f.print.checked) printEntry(r.id);
       },

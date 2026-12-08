@@ -164,7 +164,7 @@ async function main() {
   await p.waitForTimeout(400); must(await p.evaluate(() => { const b = document.querySelector('#whoBack').getBoundingClientRect(); return b.height > 0 && b.bottom <= innerHeight + 1; }), '"‹ ফিরে যান" on screen at the bottom');
   await p.screenshot({ path: path.join(OUT, 'ez-receive.png') });
   await p.click('.who-card.qk >> nth=0'); await p.waitForSelector('#dlg[open] input[name="amount"]');
-  must(/[০-৯1-9]/.test(await p.inputValue('#dlg input[name="amount"]')), 'a card → the amount, filled in with the full due');
+  must((await p.inputValue('#dlg input[name="amount"]')) === '' && /^পুরো ৳/.test(await p.textContent('#dlg .p2-quick button')), 'a card → the amount, empty (b067), with "পুরো ৳…" one tap away');
   await p.evaluate(() => document.querySelector('#dlg').close());
 
   step('Sell search: Banglish, Bangla digits, barcode digits — typed, and composed');
