@@ -21,7 +21,7 @@ module.exports = async function (T) {
   await fl('svc.saveSettings', { key: 'credit', value: { defaultLimit: '0', helperBlock: 'true' } });
   await p.evaluate(async () => { const st = await window.fl.call('auth.staff'); await window.fl.call('auth.logout'); await window.fl.call('auth.login', { staffId: st.find((x) => x.name === 'Rina').id, pin: '5555' }); });
   // log in as Rina the way a person does: her tile, then her PIN
-  await p.reload(); await p.waitForFunction(() => document.querySelector('.staff-tiles') || document.querySelector('#v-counter .home'), null, { timeout: 30000 });
+  await p.reload(); await p.waitForFunction(() => document.querySelector('.staff-tiles') || document.querySelector('#v-counter .home'), null, { timeout: 30000, polling: 250 });
   if (await p.$('.staff-tiles')) {
     await p.evaluate(() => { const b = [...document.querySelectorAll('#root button, #root [role="button"]')].find((x) => /Rina/.test(x.textContent) && !x.closest('.pinpad')); if (b) b.click(); });
     await p.waitForSelector('.pinpad [data-k="ok"]');
@@ -93,7 +93,7 @@ module.exports = async function (T) {
   await more('reorder'); await shot('sb-34-reorder-dark');
   await p.addScriptTag({ content: require('fs').readFileSync(require('path').join(__dirname, 'cloud-mock.js'), 'utf8') });
   await p.evaluate(() => window.fl.call('usage.set', { on: false })); // (the one-time question, answered)
-  await p.evaluate(() => { const d = window.__cloud.dev; d.signedIn = true; d.key = JSON.stringify({ salt: 'AAAAAAAAAAAAAAAAAAAAAA==', iter: 600000, key: 'x' }); d.prefs = { last: Date.now() - 3600e3, lastBytes: 812000, lastHash: 'x', error: '' }; });
+  await p.evaluate(() => { const d = window.__cloud.dev; d.key = JSON.stringify({ salt: 'AAAAAAAAAAAAAAAAAAAAAA==', iter: 600000, key: 'A'.repeat(43) + '=' }); /* (a well-formed 32-byte key) */ d.prefs = { last: Date.now() - 3600e3, lastBytes: 812000, lastHash: 'x', error: '' }; });
   await more('backup'); await shot('sb-35-backup-dark');
   await theme('light');
   await require('./shopbooks-steps4.js')(T);

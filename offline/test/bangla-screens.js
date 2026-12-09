@@ -25,7 +25,7 @@ const must = (c, m) => { if (!c) throw new Error('FAILED: ' + m); ok(m); };
 const DAY = 86400000;
 
 // English that may appear on Bangla screens: brand and product names, and words shops use as they are
-const ALLOWED = /^(FaceLedger|Face|Ledger|SMS|PIN|WhatsApp|bKash|Nagad|Rocket|MRP|CSV|JSON|PDF|QR|IP|Wi-?Fi|Google|Firebase|Play|Android|OK|fps|HD|Karim|Store|Miniket|Rice|Soybean|Oil|Lux|Soap|Sugar|Egg|Tea|kg|g|ml|L|pcs|Rahim|Traders|b\d+|v\d.*|·)$/i;
+const ALLOWED = /^(FaceLedger|Face|Ledger|SMS|PIN|WhatsApp|bKash|Nagad|Rocket|MRP|CSV|JSON|PDF|QR|IP|Wi-?Fi|Google|Firebase|Cloudflare|Play|Android|OK|fps|HD|Karim|Store|Miniket|Rice|Soybean|Oil|Lux|Soap|Sugar|Egg|Tea|kg|g|ml|L|pcs|Rahim|Traders|b\d+|v\d.*|·)$/i;
 
 async function main() {
   const srv = await startMockServer();

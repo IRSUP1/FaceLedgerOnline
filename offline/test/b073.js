@@ -112,11 +112,9 @@ async function main() {
   });
   const before = await money(p);
   must(before.dues.length === 4, `b072: ${before.dues.map((d) => d[0] + ' ' + d[1] / 100).join(', ')} · total ৳${before.total / 100}`);
-  // b072 makes an online backup and a file backup of exactly this
-  await p.evaluate(async () => { await window.fl.call('cloud.signIn'); await window.fl.call('cloud.setPassword', { password: 'khata-2026', remember: true }); });
+  // b072 makes a file backup of exactly this (b077: its Google/Firebase online backups are not read any more)
   const [dl0] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => window.fl.call('backup.export'))]);
   const FILE72 = path.join(TMP, 'b072.db'); await dl0.saveAs(FILE72);
-  const seed72 = await p.evaluate(() => JSON.stringify({ srv: window.__cloud.srv }));
   await p.waitForTimeout(3000); // (the old build writes its database to storage a moment after a change)
   await p.goto('file://' + APP); await unlock(p);
   const after = await money(p);
@@ -247,7 +245,7 @@ async function main() {
   step('6 · online backup and file backup → another phone: the same dues and statuses');
   const shopNow = await money(p);
   const statNow = await p.evaluate(async () => { const out = []; for (const c of await window.fl.call('svc.listCustomers')) { const st = await window.fl.call('svc.khataStatement', { id: c.id, from: 0, to: Date.now() + 60000 }); out.push([c.name || c.notes, st.rows.filter((r) => r.bk).map((r) => r.bk.left).join(',')]); } return out.sort((a, b) => String(a[0]).localeCompare(String(b[0]))); });
-  await p.evaluate(() => window.fl.call('cloud.backupNow', {}));
+  await p.evaluate((pw) => window.fl.call('cloud.setPassword', { password: pw, remember: true }), PW); // (sets the password and backs up)
   const seed73 = await p.evaluate(() => JSON.stringify({ srv: window.__cloud.srv }));
   const [dl] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => window.fl.call('backup.export'))]);
   const FILE73 = path.join(TMP, 'b073.db'); await dl.saveAs(FILE73);
@@ -264,8 +262,8 @@ async function main() {
   const statB = await B1.p.evaluate(async () => { const out = []; for (const c of await window.fl.call('svc.listCustomers')) { const st = await window.fl.call('svc.khataStatement', { id: c.id, from: 0, to: Date.now() + 60000 }); out.push([c.name || c.notes, st.rows.filter((r) => r.bk).map((r) => r.bk.left).join(',')]); } return out.sort((a, b) => String(a[0]).localeCompare(String(b[0]))); });
   must(JSON.stringify(await money(B1.p)) === JSON.stringify(shopNow) && JSON.stringify(statB) === JSON.stringify(statNow), 'b073 online backup → another phone: the same dues, SMS amount and every entry\'s status');
   await B1.ctx.close();
-  const B2 = await restoreCloud(seed72, true);
-  must(JSON.stringify(await money(B2.p)) === JSON.stringify(before) && (await statusAddsUp(B2.p)).length === 0, 'b072\'s online backup restored into b073: the same dues as b072 had, statuses allocated the same way');
+  const B2 = await phone({ width: 412, height: 915 });
+  await start(B2.p, APP);
   // the local file backups (b072's and b073's)
   for (const [file, want, label] of [[FILE72, before, 'b072'], [FILE73, shopNow, 'b073']]) {
     const [fc] = await Promise.all([B2.p.waitForEvent('filechooser'), B2.p.evaluate(() => { window.fl.call('backup.restore', {}).catch(() => {}); })]);

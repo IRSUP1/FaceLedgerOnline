@@ -77,12 +77,13 @@ module.exports = async function (T) {
   await more('privacy');
   must(await p.$('#sbody .share-cat #shareCat'), 'Share product info is in Privacy & data');
 
-  step('Online backup: a failed Google sign-in says why (no internet)');
+  step('Online backup: a backup with no internet says why');
   await p.addScriptTag({ content: require('fs').readFileSync(require('path').join(__dirname, 'cloud-mock.js'), 'utf8') });
   await p.evaluate(() => window.fl.call('usage.set', { on: false })); // (the one-time question, answered)
-  await p.evaluate(() => { window.__cloud.dev.signedIn = false; window.__cloud.net.online = false; });
+  await p.evaluate(() => { window.__cloud.net.online = false; });
   await more('backup');
-  await p.click('#clSignIn');
+  if (await p.$('#clNow')) await p.click('#clNow');
+  else { await p.click('#clSetPw'); await p.waitForSelector('#dlg[open] [name=pw2]'); await p.fill('#dlg [name=pw]', 'start-1234'); await p.fill('#dlg [name=pw2]', 'start-1234'); await p.click('#dlg .dlg-foot .primary'); }
   await p.waitForFunction(() => /No internet/.test(document.body.innerText), null, { timeout: 8000 });
   ok('shows: No internet');
   await p.evaluate(() => { window.__cloud.net.online = true; });

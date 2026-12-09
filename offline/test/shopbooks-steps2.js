@@ -62,23 +62,23 @@ module.exports = async function (T) {
   must(pre.length === 1 && pre[0].name === 'ACI Salt 1kg' && pre[0].qty === 24 && pre[0].cost === 3800, 'pre-filled: ' + JSON.stringify(pre));
   await p.evaluate(() => document.querySelector('#dlg').close());
 
-  step('Online backup (stand-in for the Android side): sign in, password, back up, keep 2, restore');
+  step('Online backup (stand-in for the Android side; b077: the FaceLedger login is the account): password, back up, keep 2, restore');
   await p.addScriptTag({ content: require('fs').readFileSync(require('path').join(__dirname, 'cloud-mock.js'), 'utf8') });
   await p.evaluate(() => window.fl.call('usage.set', { on: false })); // (the one-time question, answered)
   await more('backup');
   await shot('sb-16-backup-before');
-  await p.click('#clSignIn'); await dlgOpen();
+  await p.click('#clSetPw'); await dlgOpen(); // (b077: no Google sign-in — straight to the backup password)
   await p.fill('#dlg [name=pw]', 'start-1234'); await p.fill('#dlg [name=pw2]', 'start-1234');
   await p.click('#dlg .dlg-foot .primary'); await dlgClosed();
   await p.waitForSelector('.cl-last', { timeout: 30000 });
-  const sv = await p.evaluate(() => Object.values(window.__cloud.srv.users[window.__cloud.ACCOUNTS.a.uid].backups));
-  must(sv.length === 1 && sv[0].status === 'ready' && sv[0].iter === 600000 && sv[0].sha256.length === 64, 'one ready backup: PBKDF2 600k, sha256');
+  const sv = await p.evaluate(() => Object.values(window.__cloud.srv.users[window.__cloud.dev.acct.uid].backups));
+  must(sv.length === 1 && sv[0].iter === 600000 && sv[0].sha256.length === 64 && /^shop_/.test(await p.evaluate(() => window.__cloud.dev.acct.uid)), 'one backup under the shop (shop_<id>): PBKDF2 600k, sha256');
   const raw = Buffer.from(Object.values(sv[0].parts)[0].data, 'base64').toString('latin1');
   must(!/Jamal Uddin|Karim Store|SQLite format/.test(raw), 'no customer name or SQLite header readable in what goes online');
   for (let i = 0; i < 3; i++) { await fl('svc.createCustomer', { name: 'Backup ' + i }); await p.click('#clNow'); await p.waitForTimeout(400); await p.waitForSelector('#clNow:not([disabled])'); }
-  must((await p.evaluate(() => Object.keys(window.__cloud.srv.users[window.__cloud.ACCOUNTS.a.uid].backups).length)) === 2, 'only the newest 2 backups are kept');
+  must((await p.evaluate(() => Object.keys(window.__cloud.srv.users[window.__cloud.dev.acct.uid].backups).length)) === 2, 'only the newest 2 backups are kept');
   const bt = await p.textContent('.cloud-box');
-  must(/karim\.store@gmail\.com/.test(bt) && /Last online backup:/.test(bt) && /✓/.test(bt), 'shows the account and "Last online backup … ✓"');
+  must((await p.textContent('.cl-acc')).trim().length > 0 && /Last online backup:/.test(bt) && /✓/.test(bt), 'shows the account (the shop\'s login) and "Last online backup … ✓"');
   await shot('sb-17-backup-online');
   // a change after the backup, then restore the backup: the change is gone, the data is back
   const before = (await fl('svc.listCustomers')).length;
