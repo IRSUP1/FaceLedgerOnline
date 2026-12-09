@@ -3984,3 +3984,10 @@ html[data-theme="dark"] .fd-q{background:#3A2E14!important;color:#F5C56A!importa
 html[data-theme="dark"] .fd-top{background:#2B4A78!important}
 .fd-rows .cash-av{background:#1F9D57!important;color:#fff!important;font-weight:800}
 html[data-theme="dark"] .fd-rows .cash-av{background:#2E8B57!important}
+
+/* b076: "সব দেখুন ›" back beside "সব লেনদেন", and at the end of the list */
+.fd-th{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 4px 6px}
+.fd-th .fd-title{margin:0}
+.fd-th .see-all-pill{min-height:40px}
+.fd-end{flex-direction:column;gap:8px}
+.fd-seeall{min-height:40px}

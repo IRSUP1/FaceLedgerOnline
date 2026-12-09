@@ -153,7 +153,7 @@ module.exports = {
       if (e.type === 'sale') { sum.sales += e.total; sum.salesCount++; sum.cash += e.customer_id === CASH_SALE_ID ? e.total : e.paid || 0; sum.baki += Math.max(0, (e.total || 0) - (e.paid || 0)); day.sales += e.total; day.count++; }
       else if (e.type === 'payment') sum.received += e.amount || 0;
       else if (e.type === 'return') sum.returns += e.amount || 0;
-      else if (e.type === 'adjust' && e.amount > 0) sum.baki += e.amount;
+      // (b076: বাকি = baki given on sales, as হিসাব and Home's day bands count it; opening dues are not that day's baki)
     }
     const off = Math.max(0, Number(offset) || 0), lim = all ? Math.max(1, rows.length) : Math.min(200, Math.max(1, Number(limit) || 50));
     const page = rows.slice(off, off + lim);

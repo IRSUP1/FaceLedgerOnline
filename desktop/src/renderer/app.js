@@ -2743,8 +2743,10 @@
   }
   function drawFeedEnd() {
     const end = $('#fdEnd'); if (!end) return;
-    end.innerHTML = S.feed.loading ? `<span class="fd-loader" aria-label="${t('loading')}"></span>` : S.feed.atStart ? `<span class="fd-start">— ${t('fd_start')} —</span>` : S.feed.pages.length ? `<button type="button" class="linkish fd-more" id="fdMore">— ${t('fd_more')} —</button>` : '';
+    end.innerHTML = (S.feed.loading ? `<span class="fd-loader" aria-label="${t('loading')}"></span>` : S.feed.atStart ? `<span class="fd-start">— ${t('fd_start')} —</span>` : S.feed.pages.length ? `<button type="button" class="linkish fd-more" id="fdMore">— ${t('fd_more')} —</button>` : '')
+      + (S.feed.pages.length ? `<button type="button" class="see-all-pill fd-seeall" id="fdSeeAll">${t('see_all')} ›</button>` : '');
     const b = $('#fdMore'); if (b) b.onclick = () => feedMore();
+    const sa = $('#fdSeeAll'); if (sa) sa.onclick = entriesDialog;
   }
   /** Reload what is on screen (all loaded pages, same windows) — after a sale, a baki, an আদায়, or a filter change. */
   async function feedRefresh(reset) {
@@ -2765,6 +2767,14 @@
       const d0 = performance.now();
       drawFeed();
       window.__flFeedMs = Math.round(performance.now() - d0); // (tests: how long drawing the list took)
+      if (S.feed.keep && S.tab === 'counter') {
+        // the same place again — re-applied for a moment while Home's other cards finish loading (until the user scrolls)
+        const k = S.feed.keep; S.feed.keep = null;
+        const v = $('#v-counter'); let n = 0, moved = false;
+        const stop = () => { moved = true; }; if (v) { v.addEventListener('touchstart', stop, { once: true, passive: true }); v.addEventListener('wheel', stop, { once: true, passive: true }); }
+        const put = () => { if (!v || moved || S.tab !== 'counter') return; if (Math.abs(v.scrollTop - k.scroll) > 1) v.scrollTop = k.scroll; if (++n < 12) setTimeout(put, 100); };
+        requestAnimationFrame(put);
+      }
     } catch (e) { const l = $('#fdList'); if (l && !l.querySelector('.fd-day')) l.innerHTML = `<div class="empty">— <button type="button" class="linkish" id="fdRetry">${t('try_again')}</button></div>`; const r = $('#fdRetry'); if (r) r.onclick = () => feedRefresh(true); }
   }
   async function feedMore() {
@@ -2843,8 +2853,16 @@
     } catch (e) { el.innerHTML = `<div class="empty">— <button type="button" class="linkish" data-txretry>${t('try_again')}</button></div>`; const b = el.querySelector('[data-txretry]'); if (b) b.onclick = () => { todayFails = 0; updateTodayStrip(); }; }
   }
   // "See all" / all recent entries
-  /** b075: "সব দেখুন" is Home's সব লেনদেন now: go to Home and scroll there. */
-  function entriesDialog() { if (S.tab !== 'counter') setTab('counter'); setTimeout(() => { if (S.feed.scrollTo) S.feed.scrollTo(); }, 350); }
+  /**
+   * b076: "সব দেখুন ›" → the History screen (today), as in b074. Home's filter comes along (বাকি → Baki,
+   * আদায় → Received; বিক্রি has no single History type, so it opens on All) and so does Home's search;
+   * Back returns to Home with the same pages, filter and scroll position.
+   */
+  function entriesDialog() {
+    const v = $('#v-counter');
+    if (S.tab === 'counter' && $('#homeFeed')) S.feed.keep = { scroll: v ? v.scrollTop : 0 };
+    openHistory({ range: 'today', type: { baki: 'baki', pay: 'received' }[S.feed.type] || 'all', q: S.feed.q.trim() });
+  }
   // Home "Receive baki": pick a customer who owes, then the usual payment flow
   async function receiveBakiDialog() {
     try { S.qinfo = await fl.call('svc.quickInfo'); } catch (e) { /* the cards show less */ }
@@ -2924,9 +2942,9 @@
         <div id="homeTip"></div>
         ${PHONE ? '<div id="setupCard"></div>' : ''}
         <section class="feed" id="homeFeed">
-          <h3 class="fd-title">${t('fd_title')}</h3>
+          <div class="fd-th"><h3 class="fd-title">${t('fd_title')}</h3><button type="button" class="see-all-pill" id="seeAllTx">${t('see_all')} ›</button></div>
           <div class="fd-bar" id="fdBar"><div class="fd-chips" role="radiogroup">${FEED_TYPES.map(([k, key]) => `<button type="button" role="radio" class="kchip${S.feed.type === k ? ' on' : ''}" data-ftype="${k}" aria-checked="${S.feed.type === k}">${t(key)}</button>`).join('')}</div><button type="button" class="fd-sbtn" id="fdSearchBtn" aria-label="${t('search')}">${li(ICON_SRCH, 20)}</button></div>
-          <div class="fd-search hidden" id="fdSearch"><input id="fdQ" type="search" autocomplete="off" placeholder="${t('fd_search_ph')}" value="${esc(S.feed.q)}"><button type="button" class="kq-x" id="fdQx" aria-label="${t('close')}">×</button></div>
+          <div class="fd-search${S.feed.q.trim() ? '' : ' hidden'}" id="fdSearch"><input id="fdQ" type="search" autocomplete="off" placeholder="${t('fd_search_ph')}" value="${esc(S.feed.q)}"><button type="button" class="kq-x" id="fdQx" aria-label="${t('close')}">×</button></div>
           <div class="fd-list" id="fdList">${[0, 1, 2].map(() => `<div class="txr skel-row"><span class="av sm skel-av"></span><div class="txr-m"><b><i class="skel" style="width:9ch"></i></b><small><i class="skel" style="width:6ch"></i></small></div></div>`).join('')}</div>
           <div class="fd-end" id="fdEnd"></div>
         </section>
@@ -2942,7 +2960,10 @@
     renderSetupCard(); renderHomeOwe(); usageAsk();
     $('#cdFoot').onclick = () => setHomeCam(false);
     const hr = $('#homeReceive'); if (hr) hr.onclick = receiveBakiDialog;
-    S.feed.pages = []; S.feed.html = {}; wireFeed(); // (b075: সব লেনদেন; its rows come with updateTodayStrip)
+    // (b075: সব লেনদেন; its rows come with updateTodayStrip). Back from History (b076): the same pages, then the same scroll.
+    if (!S.feed.keep) S.feed.pages = [];
+    S.feed.html = {}; wireFeed();
+    $('#seeAllTx').onclick = entriesDialog;
     renderHomeTip();
     const gc = $('#goCams'); if (gc) gc.onclick = () => { S.settingsTab = 'cameras'; S.settingsOpen = true; setTab('settings'); };
     // Wi-Fi camera straight from a photo of its sticker: read it, find the camera, save it

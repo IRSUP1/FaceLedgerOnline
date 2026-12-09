@@ -86,7 +86,7 @@ async function main() {
   });
   await toTab(p, 'khata'); await toTab(p, 'counter'); await home(p); await feedReady(p); await p.waitForTimeout(800);
   const order = await p.evaluate(() => { const ids = ['todaySum', 'homeReceive', 'homeFeed']; return ids.map((i) => { const e = document.getElementById(i); return e ? Math.round(e.getBoundingClientRect().top + document.querySelector('#v-counter').scrollTop) : -1; }); });
-  must(order.every((y, i) => y >= 0 && (i === 0 || y > order[i - 1])) && !(await p.$('#seeAllTx')), 'Home: summary → বাকি আদায় → "সব লেনদেন" (no "আজকের লেনদেন" card, no সব দেখুন)');
+  must(order.every((y, i) => y >= 0 && (i === 0 || y > order[i - 1])) && !(await p.$('.today-entries')), 'Home: summary → বাকি আদায় → "সব লেনদেন" (no "আজকের লেনদেন" card; b076 brought "সব দেখুন ›" back beside the title)');
   const head = await p.evaluate(() => ({ t: document.querySelector('.fd-title').textContent, chips: [...document.querySelectorAll('.fd-chips .kchip')].map((c) => c.textContent + (c.classList.contains('on') ? '*' : '')), rows: new Set([...document.querySelectorAll('.fd-chips .kchip')].map((c) => Math.round(c.getBoundingClientRect().top))).size, s: !!document.querySelector('#fdSearchBtn') }));
   must(head.t === 'সব লেনদেন' && head.chips.join(' ') === 'সব* বিক্রি বাকি আদায়' && head.rows === 1 && head.s, `"${head.t}": ${head.chips.join(' · ')} on one line, 🔍`);
   let D = await days(p);
