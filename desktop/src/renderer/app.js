@@ -2651,7 +2651,181 @@
       ${pic}<div class="txr-m"><b>${esc(who)}</b><small class="muted">${esc(det)}</small></div>
       <div class="txr-r"><span class="txr-amt">${amountsHidden() ? '•••' : fmt(amt)}</span>${tag}</div></div>`;
   }
+  // ---------- b075: Home's "সব লেনদেন" — every sale, baki and আদায়, by Dhaka day, newest first ----------
+  S.feed = { type: 'all', q: '', pages: [], atStart: false, loading: false, html: {}, rows: new Map(), gen: 0 };
+  const FEED_TYPES = [['all', 'fd_all'], ['sales', 'fd_sales'], ['baki', 'fd_baki'], ['pay', 'fd_pay']];
+  const DAYMS = 86400000;
+  const dhakaDay = (ts) => new Date(ts + 6 * 3600000).toISOString().slice(0, 10);
+  /** "আজ · ৯ ডিসেম্বর" / "গতকাল · ৮ ডিসেম্বর" / "সোম · ৭ ডিসেম্বর" (last 7 days) / "৩০ নভেম্বর" (+ year if not this year) */
+  function feedDayHead(day) {
+    const [y, m, d] = day.split('-').map(Number);
+    const noon = Date.UTC(y, m - 1, d, 6);
+    const diff = Math.round((Date.parse(dhakaDay(Date.now()) + 'T00:00:00Z') - Date.parse(day + 'T00:00:00Z')) / DAYMS);
+    const thisYear = Number(dhakaDay(Date.now()).slice(0, 4)) === y;
+    const date = fmtDate(noon, thisYear ? { day: 'numeric', month: 'long' } : { day: 'numeric', month: 'long', year: 'numeric' });
+    const wdn = t('wd_' + new Date(noon).getUTCDay());
+    const label = diff === 0 ? t('fd_today') : diff === 1 ? t('fd_yesterday') : diff > 1 && diff < 7 ? wdn : '';
+    const sub = diff === 0 || diff === 1 ? `${wdn}, ${date}` : date;
+    return label ? `<b class="fd-dl">${esc(label)}</b><span class="fd-dd"> · ${esc(sub)}</span>` : `<b class="fd-dl">${esc(date)}</b>`;
+  }
+  /** One row of সব লেনদেন (mockup feed.png): cash green, baki red / struck + ✓, আদায় blue; returns and adjustments grey. */
+  function feedRow(x) {
+    const c = x.customerId && !x.cash ? S.byId.get(x.customerId) : null;
+    const time = fmtTime(x.at);
+    const nameless = x.quick && !x.name;
+    const who = x.cash ? t('cash_sale') : nameless ? x.tag || t('cs_nameless_sub') : x.name || t('quick_baki');
+    const pic = x.cash ? `<span class="av sm cash-av">${esc(initials(t('cash_sale')))}</span>` : nameless ? '<span class="av sm fd-q">?</span>' : avatar(c || { name: x.name }, 'av sm');
+    const its = (x.items || []).filter((i) => !i.a).map((i) => itemName(i));
+    const itTxt = its.slice(0, 2).join(', ') + (its.length > 2 ? '…' : '');
+    const hid = amountsHidden();
+    let mid, right, cls = '';
+    if (x.type === 'payment') {
+      cls = ' pay';
+      mid = `<b>${esc(t('bk_pay_title'))} · ${esc(who)}</b><small class="muted">${esc([t('bk_pay_sub'), x.method && x.method !== 'cash' ? methodName(x.method) : '', time].filter(Boolean).join(' · '))}</small>`;
+      return `<div data-fid="${esc(x.id)}" class="txr simple fdr pay${x.voided ? ' voided' : ''}">${payAv()}<div class="txr-m">${mid}</div><div class="txr-r"><span class="txr-amt k-joma">${hid ? '•••' : '+' + fmt(x.amount)}</span></div></div>`;
+    }
+    if (x.bk && !x.voided) {
+      const part = bkSub(x.bk);
+      cls = ' bkrow' + (x.bk.left > 0 ? ' open' : ' done');
+      mid = `<b>${esc(who)}</b><small class="muted">${esc(part || [x.bk.left > 0 && (x.paid || 0) > 0 ? t('part_paid') : t('baki'), itTxt, time].filter(Boolean).join(' · '))}</small>`;
+      right = bkRight(x.bk);
+    } else if (x.type === 'sale') {
+      // cash: titled by what was sold ("চাল ৫ কেজি"), else নগদ বিক্রি; a named customer who paid in full: their name
+      const title = x.cash ? itTxt || t('cash_sale') : who;
+      mid = `<b>${esc(title)}</b><small class="muted">${esc([methodName(x.method || 'cash'), x.cash ? '' : itTxt, time].filter(Boolean).join(' · '))}</small>`;
+      right = `<div class="txr-r"><span class="txr-amt k-cash">${hid ? '•••' : fmt(x.total)}</span></div>`;
+    } else {
+      const what = x.type === 'return' ? t('hs_return') : x.note === '#change-back' ? t('tx_change_back') : t('tx_adjust');
+      return `<div data-fid="${esc(x.id)}" class="txr simple fdr other${x.voided ? ' voided' : ''}"><span class="av sm fd-other">${x.type === 'return' ? '↩' : '±'}</span><div class="txr-m"><b>${esc(who)}</b><small class="muted">${esc(what)} · ${time}</small></div>
+        <div class="txr-r"><span class="txr-amt">${hid ? '•••' : fmt(Math.abs(x.amount || 0))}</span></div></div>`;
+    }
+    return `<div data-fid="${esc(x.id)}" class="txr simple fdr${cls}${x.voided ? ' voided' : ''}">${pic}<div class="txr-m">${mid}</div>${right.startsWith('<div') ? right : `<div class="txr-r">${right}</div>`}</div>`;
+  }
+  function feedDayHtml(day, rows, tot) {
+    const m = (v) => (amountsHidden() ? '•••' : fmt(v || 0));
+    tot = tot || { billed: 0, n: 0, cash: 0, baki: 0, recv: 0 };
+    const isToday = day === dhakaDay(Date.now());
+    return `<div class="fd-dh"><div class="fd-dh1"><span class="fd-dlab">${feedDayHead(day)}</span><span class="fd-dsum">${t('fd_day_sum', { a: m(tot.billed), n: digits(tot.n) })}</span></div>
+      <div class="fd-dchips"><span class="fd-pill cash">${t('cash')} ${m(tot.cash)}</span><span class="fd-pill baki">${t('baki')} ${m(tot.baki)}</span><span class="fd-pill joma">${t('hs_tag_received')} ${m(tot.recv)}</span></div></div>
+      <div class="fd-rows"${isToday ? ' id="todayTx"' : ''}>${rows.map(feedRow).join('')}</div>`;
+  }
+  const feedArgs = () => ({ type: S.feed.type, q: S.feed.q.trim() });
+  /** Group the loaded pages by day (newest first), with each day's full totals. */
+  function feedGroups() {
+    const groups = new Map(), totals = {};
+    for (const pg of S.feed.pages) {
+      Object.assign(totals, pg.days);
+      for (const x of pg.rows) { if (!groups.has(x.day)) groups.set(x.day, []); groups.get(x.day).push(x); }
+    }
+    return [...groups.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([day, rows]) => ({ day, rows: rows.sort((a, b) => b.at - a.at), tot: totals[day] }));
+  }
+  /** Draw: unchanged days keep their DOM; changed days are replaced; new days are inserted in order. */
+  function drawFeed() {
+    const list = $('#fdList'); if (!list) return;
+    const groups = feedGroups();
+    S.feed.rows = new Map(); for (const g of groups) for (const x of g.rows) S.feed.rows.set(x.id, x);
+    if (!groups.length) { list.innerHTML = `<div class="empty fd-empty">${t(S.feed.q.trim() || S.feed.type !== 'all' ? 'fd_none' : 'no_entries_today')}</div>`; S.feed.html = {}; drawFeedEnd(); return; }
+    const empty = list.querySelector('.fd-empty, .skel-row'); if (empty) list.innerHTML = '';
+    const have = new Map([...list.querySelectorAll(':scope > .fd-day')].map((n) => [n.dataset.day, n]));
+    const keep = new Set(groups.map((g) => g.day));
+    for (const [d, n] of have) if (!keep.has(d)) { n.remove(); have.delete(d); delete S.feed.html[d]; }
+    let prev = null;
+    for (const g of groups) {
+      const html = feedDayHtml(g.day, g.rows, g.tot);
+      let node = have.get(g.day);
+      if (!node) { node = document.createElement('div'); node.className = 'fd-day'; node.dataset.day = g.day; node.innerHTML = html; S.feed.html[g.day] = html; }
+      else if (S.feed.html[g.day] !== html || !node.querySelector('.fd-rows') || node.querySelector('.fd-rows').childElementCount !== g.rows.length) { node.innerHTML = html; S.feed.html[g.day] = html; } // (also when its rows were wiped)
+      const want = prev ? prev.nextSibling : list.firstChild;
+      if (want !== node) list.insertBefore(node, want);
+      prev = node;
+    }
+    drawFeedEnd();
+  }
+  function drawFeedEnd() {
+    const end = $('#fdEnd'); if (!end) return;
+    end.innerHTML = S.feed.loading ? `<span class="fd-loader" aria-label="${t('loading')}"></span>` : S.feed.atStart ? `<span class="fd-start">— ${t('fd_start')} —</span>` : S.feed.pages.length ? `<button type="button" class="linkish fd-more" id="fdMore">— ${t('fd_more')} —</button>` : '';
+    const b = $('#fdMore'); if (b) b.onclick = () => feedMore();
+  }
+  /** Reload what is on screen (all loaded pages, same windows) — after a sale, a baki, an আদায়, or a filter change. */
+  async function feedRefresh(reset) {
+    const gen = ++S.feed.gen;
+    try {
+      if (reset || !S.feed.pages.length) {
+        const pg = await fl.call('svc.homeFeed', feedArgs());
+        if (gen !== S.feed.gen) return;
+        S.feed.pages = [pg]; S.feed.atStart = pg.atStart;
+        if (reset) { const l = $('#fdList'); if (l) l.innerHTML = ''; S.feed.html = {}; }
+      } else {
+        // the newest page from now (a new day may have begun), the rest with the same windows
+        const first = await fl.call('svc.homeFeed', feedArgs());
+        const rest = await Promise.all(S.feed.pages.slice(1).map((p) => fl.call('svc.homeFeed', { ...feedArgs(), to: p.to })));
+        if (gen !== S.feed.gen) return;
+        S.feed.pages = [first, ...rest];
+      }
+      const d0 = performance.now();
+      drawFeed();
+      window.__flFeedMs = Math.round(performance.now() - d0); // (tests: how long drawing the list took)
+    } catch (e) { const l = $('#fdList'); if (l && !l.querySelector('.fd-day')) l.innerHTML = `<div class="empty">— <button type="button" class="linkish" id="fdRetry">${t('try_again')}</button></div>`; const r = $('#fdRetry'); if (r) r.onclick = () => feedRefresh(true); }
+  }
+  async function feedMore() {
+    if (S.feed.loading || S.feed.atStart || !S.feed.pages.length) return;
+    S.feed.loading = true; drawFeedEnd();
+    const gen = S.feed.gen;
+    try {
+      const last = S.feed.pages[S.feed.pages.length - 1];
+      const pg = await fl.call('svc.homeFeed', { ...feedArgs(), to: last.from });
+      if (gen === S.feed.gen) { S.feed.pages.push(pg); S.feed.atStart = pg.atStart; }
+    } catch (e) { S.feed.loading = false; drawFeed(); return; } // (the button stays)
+    S.feed.loading = false;
+    drawFeed();
+    // still at the end (a short page)? keep going, one page at a time
+    requestAnimationFrame(() => { const e = $('#fdEnd'); if (e && !S.feed.atStart && e.getBoundingClientRect().top < innerHeight + 600) feedMore(); });
+  }
+  /** The element that scrolls Home (the page or a scrolling ancestor). */
+  function feedScroller() {
+    let n = $('#homeFeed');
+    while (n && n !== document.body) { const o = getComputedStyle(n).overflowY; if (o === 'auto' || o === 'scroll') return n; n = n.parentElement; }
+    return document.scrollingElement || document.documentElement;
+  }
+  function wireFeed() {
+    const sec = $('#homeFeed'); if (!sec) return;
+    $$('[data-ftype]', sec).forEach((b) => (b.onclick = () => {
+      if (S.feed.type === b.dataset.ftype) return;
+      S.feed.type = b.dataset.ftype;
+      $$('[data-ftype]', sec).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); });
+      feedRefresh(true);
+    }));
+    const sb = $('#fdSearchBtn'), box = $('#fdSearch'), q = $('#fdQ');
+    sb.onclick = () => { box.classList.toggle('hidden'); if (!box.classList.contains('hidden')) q.focus(); else if (S.feed.q) { S.feed.q = ''; q.value = ''; feedRefresh(true); } };
+    let qt = null;
+    q.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { S.feed.q = q.value; feedRefresh(true); }, 250); };
+    $('#fdQx').onclick = () => { q.value = ''; S.feed.q = ''; box.classList.add('hidden'); feedRefresh(true); };
+    // one listener for every row: an open baki → the আদায় sheet; anything else → its details
+    $('#fdList').onclick = (e) => {
+      const r = e.target.closest('[data-fid]'); if (!r) return;
+      e.stopPropagation(); e.preventDefault();
+      const x = S.feed.rows.get(r.dataset.fid); if (!x) return;
+      if ($('#dlg').open) closeDialog();
+      if (x.bk && x.bk.left > 0 && !x.voided && collectFromRow(x, x.id)) return;
+      entrySheet(x.id);
+    };
+    // more as the end comes into view; "↑ আজ" once Home's cards are scrolled past
+    const sc = feedScroller(), root = sc === document.scrollingElement || sc === document.documentElement ? null : sc;
+    if (window.IntersectionObserver) {
+      if (S.feed.io) S.feed.io.disconnect();
+      S.feed.io = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) feedMore(); }, { root, rootMargin: '600px 0px' });
+      S.feed.io.observe($('#fdEnd'));
+    }
+    const top = $('#fdTop');
+    const onScroll = () => { const f = $('#homeFeed'); if (!f || !top) return; const past = f.getBoundingClientRect().top < 0; top.classList.toggle('hidden', !past); };
+    (root || window).addEventListener('scroll', onScroll, { passive: true });
+    top.onclick = () => { (root || window).scrollTo({ top: 0, behavior: 'smooth' }); };
+    const bar = $('#fdBar'); if (bar) requestAnimationFrame(() => { const h = bar.getBoundingClientRect().height; if (h) sec.style.setProperty('--fd-bar', Math.round(h) + 'px'); });
+    S.feed.scrollTo = () => { const f = $('#homeFeed'); if (f) f.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  }
+
   async function renderTodayTx(host) {
+    if (!host && $('#homeFeed')) return feedRefresh(false); // (b075: Home's list is the feed)
     const el = host || $('#todayTx'); if (!el) return;
     try {
       const r = host ? await (async () => { const [from, to] = todayRange(); return fl.call('svc.homeToday', { from, to }); })() : await loadToday();
@@ -2669,7 +2843,8 @@
     } catch (e) { el.innerHTML = `<div class="empty">— <button type="button" class="linkish" data-txretry>${t('try_again')}</button></div>`; const b = el.querySelector('[data-txretry]'); if (b) b.onclick = () => { todayFails = 0; updateTodayStrip(); }; }
   }
   // "See all" / all recent entries
-  function entriesDialog() { openHistory({ range: 'today' }); } // (there is one list of entries: History)
+  /** b075: "সব দেখুন" is Home's সব লেনদেন now: go to Home and scroll there. */
+  function entriesDialog() { if (S.tab !== 'counter') setTab('counter'); setTimeout(() => { if (S.feed.scrollTo) S.feed.scrollTo(); }, 350); }
   // Home "Receive baki": pick a customer who owes, then the usual payment flow
   async function receiveBakiDialog() {
     try { S.qinfo = await fl.call('svc.quickInfo'); } catch (e) { /* the cards show less */ }
@@ -2748,10 +2923,14 @@
         </div>
         <div id="homeTip"></div>
         ${PHONE ? '<div id="setupCard"></div>' : ''}
-        <section class="panel today-entries" style="display:flex;flex-direction:column;flex:1;min-height:0">
-          <div class="panel-h"><h3>${t('todays_entries')}</h3><span style="flex:1"></span>${PHONE ? '' : '<button class="ghost" id="hideAmtBtn" style="font-size:13px"></button>'}<button type="button" class="see-all-pill" id="seeAllTx">${t('see_all')} ›</button></div>
-          <div class="tx-list" id="todayTx">${[0, 1, 2].map(() => `<div class="txr skel-row"><span class="av sm skel-av"></span><div class="txr-m"><b><i class="skel" style="width:9ch"></i></b><small><i class="skel" style="width:6ch"></i></small></div><div class="txr-r"><span class="txr-amt"><i class="skel" style="width:4ch"></i></span></div></div>`).join('')}</div>
+        <section class="feed" id="homeFeed">
+          <h3 class="fd-title">${t('fd_title')}</h3>
+          <div class="fd-bar" id="fdBar"><div class="fd-chips" role="radiogroup">${FEED_TYPES.map(([k, key]) => `<button type="button" role="radio" class="kchip${S.feed.type === k ? ' on' : ''}" data-ftype="${k}" aria-checked="${S.feed.type === k}">${t(key)}</button>`).join('')}</div><button type="button" class="fd-sbtn" id="fdSearchBtn" aria-label="${t('search')}">${li(ICON_SRCH, 20)}</button></div>
+          <div class="fd-search hidden" id="fdSearch"><input id="fdQ" type="search" autocomplete="off" placeholder="${t('fd_search_ph')}" value="${esc(S.feed.q)}"><button type="button" class="kq-x" id="fdQx" aria-label="${t('close')}">×</button></div>
+          <div class="fd-list" id="fdList">${[0, 1, 2].map(() => `<div class="txr skel-row"><span class="av sm skel-av"></span><div class="txr-m"><b><i class="skel" style="width:9ch"></i></b><small><i class="skel" style="width:6ch"></i></small></div></div>`).join('')}</div>
+          <div class="fd-end" id="fdEnd"></div>
         </section>
+        <button type="button" class="fd-top hidden" id="fdTop">↑ ${t('fd_top')}</button>
         ${PHONE ? '' : '<div id="setupCard"></div>'}
       </div>
       <aside class="panel detail" id="detail-counter"></aside>
@@ -2763,7 +2942,7 @@
     renderSetupCard(); renderHomeOwe(); usageAsk();
     $('#cdFoot').onclick = () => setHomeCam(false);
     const hr = $('#homeReceive'); if (hr) hr.onclick = receiveBakiDialog;
-    $('#seeAllTx').onclick = entriesDialog;
+    S.feed.pages = []; S.feed.html = {}; wireFeed(); // (b075: সব লেনদেন; its rows come with updateTodayStrip)
     renderHomeTip();
     const gc = $('#goCams'); if (gc) gc.onclick = () => { S.settingsTab = 'cameras'; S.settingsOpen = true; setTab('settings'); };
     // Wi-Fi camera straight from a photo of its sticker: read it, find the camera, save it

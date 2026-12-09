@@ -45,7 +45,8 @@
         "ট্রানজ্যাকশন"
       ],
       "except": [
-        "todays_entries"
+        "todays_entries",
+        "fd_title"
       ],
       "note": "Home's list heading is \"আজকের লেনদেন\" (b064)."
     },

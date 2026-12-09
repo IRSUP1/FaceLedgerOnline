@@ -100,12 +100,12 @@ async function main() {
     const eye = document.querySelector('#todaySum .ts-eye'), card = R('#todaySum');
     return { pills: pills.map((x) => x.textContent.replace(/\s+/g, ' ').trim()), rows: new Set(pills.map((x) => Math.round(x.getBoundingClientRect().top))).size,
       eye: eye && eye.textContent.trim(), eyeTR: eye && eye.getBoundingClientRect().right > card.right - 30 && eye.getBoundingClientRect().top < card.top + 40,
-      see: document.querySelector('#seeAllTx').textContent.trim(), seeH: Math.round(R('#seeAllTx').height), seeBg: getComputedStyle(document.querySelector('#seeAllTx')).backgroundColor,
+      see: document.querySelector('#homeFeed .fd-title').textContent.trim(), seeH: Math.round(R('#fdSearchBtn').height), seeBg: getComputedStyle(document.querySelector('#fdSearchBtn')).backgroundColor,
       recv: document.querySelector('#homeReceive b').textContent.trim() };
   });
   must(H.pills.length === 3 && /^ক্যাশ/.test(H.pills[0]) && /^বাকি/.test(H.pills[1]) && /^আদায়/.test(H.pills[2]) && H.rows === 1, 'three pills on ONE row: ' + H.pills.join(' · '));
   must(H.eye === 'টাকা লুকান' && H.eyeTR, 'the eye + "টাকা লুকান" at the top right of the card');
-  must(H.see === 'সব দেখুন ›' && H.seeH >= 36 && H.seeBg !== 'rgba(0, 0, 0, 0)', `"সব দেখুন ›" is a pill button (${H.seeH}px)`);
+  must(H.see === 'সব লেনদেন' && H.seeH >= 44 && H.seeBg !== 'rgba(0, 0, 0, 0)', `(b075) "সব লেনদেন" with a 🔍 button (${H.seeH}px) in place of "সব দেখুন ›"`);
   must(H.recv === 'বাকি আদায়', 'the big button says "বাকি আদায়"');
   await p.click('#todaySum .ts-eye'); await p.waitForTimeout(500);
   must(await p.evaluate(() => /•••/.test(document.querySelector('#todaySum').textContent) && document.querySelector('#todaySum .ts-eye').textContent.trim() === 'টাকা দেখান'), 'tap: the money hides, the button says "টাকা দেখান"');
@@ -257,7 +257,7 @@ async function main() {
       ['khata', async () => { await toTab('khata'); }],
       ['customer', async () => { await p.click('#khList .kh-row'); await p.waitForTimeout(700); }],
       ['reports', async () => { await toTab('reports'); await p.waitForTimeout(400); }],
-      ['history', async () => { await toTab('counter'); await p.click('#seeAllTx'); await p.waitForTimeout(800); }],
+      ['history', async () => { await toTab('settings'); await p.click('.snav [data-st="history"]'); await p.waitForTimeout(800); }],
       ['more', async () => { await toTab('settings'); }],
       ['help', async () => { await p.evaluate(() => window.__fl.help()); await p.waitForSelector('#dlg[open] #helpTour'); }],
       ['tour', async () => { await p.click('#helpTour'); await p.waitForSelector('#tour .tour-card', { timeout: 5000 }); await p.waitForTimeout(400); }],

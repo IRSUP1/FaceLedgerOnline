@@ -83,15 +83,15 @@ async function main() {
   const H = await p.evaluate(() => {
     const top = (s) => { const e = document.querySelector(s); return e && e.getClientRects().length ? Math.round(e.getBoundingClientRect().top) : -1; };
     const fab = document.querySelector('#nav .sellfab .ni'), cs = getComputedStyle(fab), ic = document.querySelector('#nav .sellfab .taka-ic');
-    return { sellCards: document.querySelectorAll('#homeSell, .home-big.sell').length, order: ['#todaySum', '#camDrawer', '#homeReceive', '#setupCard .setup-card, #setupCard > *', '.today-entries'].map(top),
+    return { sellCards: document.querySelectorAll('#homeSell, .home-big.sell').length, order: ['#todaySum', '#camDrawer', '#homeReceive', '#setupCard .setup-card, #setupCard > *', '#homeFeed'].map(top),
       taka: ic ? ic.textContent : (fab.querySelector('svg') ? '+' : ''), takaCs: ic && [getComputedStyle(ic).fontSize, getComputedStyle(ic).fontWeight, getComputedStyle(ic).color].join(' '), size: Math.round(fab.getBoundingClientRect().width), bg: cs.backgroundColor, ring: cs.boxShadow,
-      label: document.querySelector('#nav .sellfab .nl').textContent, labelC: getComputedStyle(document.querySelector('#nav .sellfab .nl')).color, heading: document.querySelector('.today-entries h3').textContent,
+      label: document.querySelector('#nav .sellfab .nl').textContent, labelC: getComputedStyle(document.querySelector('#nav .sellfab .nl')).color, heading: document.querySelector('#homeFeed .fd-title').textContent,
       cam: { title: document.querySelector('#cdTitle').textContent, sub: document.querySelector('#cdSub').textContent, btn: document.querySelector('#cdSwitch').textContent, bg: getComputedStyle(document.querySelector('#cdSwitch')).backgroundColor } };
   });
   must(H.sellCards === 0 && H.taka === '+' && H.size === 54 && H.bg === 'rgb(245, 165, 36)', `no sell card; the centre button: b063's amber + (b066), ${H.size}px`);
   must(H.label === 'বিক্রি', 'label "বিক্রি"');
   const ord = H.order.filter((v) => v >= 0);
-  must(ord.every((v, i) => !i || v > ord[i - 1]) && H.order[3] > 0 && H.heading === 'আজকের লেনদেন', `today's sales → camera → বাকি আদায় → setup banner → "${H.heading}"`);
+  must(ord.every((v, i) => !i || v > ord[i - 1]) && H.order[3] > 0 && H.heading === 'সব লেনদেন', `(b075) today's sales → camera → বাকি আদায় → setup banner → "${H.heading}"`);
   must(H.cam.title === 'ক্যামেরা যোগ করুন' && H.cam.sub === 'কাস্টমার এলে মুখ দেখে নাম ও বাকি দেখাবে' && H.cam.btn === 'যোগ করুন' && H.cam.bg === 'rgb(245, 165, 36)', 'no camera: "ক্যামেরা যোগ করুন" + amber "যোগ করুন"');
   await p.screenshot({ path: path.join(OUT, 'b64-home.png') });
   await p.click('#cdSwitch'); await p.waitForTimeout(700);

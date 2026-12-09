@@ -106,7 +106,7 @@ module.exports = {
    * match, the period's totals (sales, cash, baki, received) and each day's sales for the day headers.
    * type: all | cash | baki | received | return. Voided rows are only in "all".
    */
-  history({ from, to, type = 'all', staffId, q, offset = 0, limit = 50, tz } = {}) {
+  history({ from, to, type = 'all', staffId, q, offset = 0, limit = 50, tz, all } = {}) {
     this.session.require('customer.view');
     const a = Number(from) || 0, b = Number(to) || Date.now() + 60000;
     const query = String(q || '').trim();
@@ -120,6 +120,9 @@ module.exports = {
     let rows = this.db.all(sql, ...args).filter((e) => !(e.type === 'adjust' && isMergeNote(e.note)) && !(voids.get(e.id) || {}).edited && !(voids.get(e.id) || {}).undone);
     const want = { cash: 'cash', baki: 'baki', received: 'received', return: 'return', returns: 'return' }[type];
     if (want) rows = rows.filter((e) => !voids.has(e.id) && kindOf(e) === want);
+    // b075 (Home feed): বিক্রি = every sale (cash and baki); বাকি = baki sales only (paid off or not)
+    if (type === 'sales') rows = rows.filter((e) => !voids.has(e.id) && e.type === 'sale');
+    if (type === 'bakisales') rows = rows.filter((e) => !voids.has(e.id) && e.type === 'sale' && e.customer_id !== CASH_SALE_ID && (e.total || 0) - (e.paid || 0) > 0);
     if (query) {
       const qa = TM.asciiDigits(query).replace(/[,৳\s]/g, '');
       const num = /^#?\d+(\.\d{1,2})?$/.test(qa) ? qa : '';
@@ -152,7 +155,7 @@ module.exports = {
       else if (e.type === 'return') sum.returns += e.amount || 0;
       else if (e.type === 'adjust' && e.amount > 0) sum.baki += e.amount;
     }
-    const off = Math.max(0, Number(offset) || 0), lim = Math.min(200, Math.max(1, Number(limit) || 50));
+    const off = Math.max(0, Number(offset) || 0), lim = all ? Math.max(1, rows.length) : Math.min(200, Math.max(1, Number(limit) || 50));
     const page = rows.slice(off, off + lim);
     const full = new Map(page.length ? this.db.all(`SELECT id, items FROM entries WHERE id IN (${page.map(() => '?').join(',')})`, ...page.map((e) => e.id)).map((r) => [r.id, r.items]) : []);
     const names = this.staffNames();
@@ -165,12 +168,44 @@ module.exports = {
         method: e.method || '', note: e.note || '',
         customerId: e.customer_id === CASH_SALE_ID ? null : to || e.customer_id, cash: e.customer_id === CASH_SALE_ID,
         name: toC ? toC.name || '' : c ? c.name || '' : '', quick: !!(c && (c.quick || (to && !c.name))), tag: c && (c.quick || to) ? c.notes || '' : '', movedTo: to || null,
-        items: items.map((it) => ({ n: it.name, p: it.product_id || '', q: it.qty })), no: e.type === 'sale' ? nos.get(e.id) || null : null,
+        items: items.map((it) => ({ n: it.name, p: it.product_id || '', q: it.qty, ...(it.amount ? { a: 1 } : {}) })), no: e.type === 'sale' ? nos.get(e.id) || null : null,
         voided: !!v, edited: e.type === 'sale' && !!e.ref_id, staff: names[e.staff_id] || '', ...bkOf(bks, e),
       };
     });
     const staffList = this.db.all('SELECT id, name FROM staff WHERE deleted = 0 ORDER BY name');
     return { rows: out, count: rows.length, more: off + lim < rows.length, summary: sum, days, staff: staffList };
+  },
+
+  /**
+   * b075: Home's "সব লেনদেন" — one page = 30 Dhaka calendar days ending at `to` (default: the end of today),
+   * moved further back past any empty stretch. rows: newest first, as History has them (with the baki
+   * status); days: each day's FULL totals (whatever the filter), from one grouped query.
+   * type: all | sales | bakisales | received; q: History's search (names, tags, products, amounts).
+   */
+  homeFeed({ to, type = 'all', q } = {}) {
+    this.session.require('customer.view');
+    const DAYMS = 86400000, BDMS = 6 * 3600000;
+    const dayStart = (ts) => Math.floor((ts + BDMS) / DAYMS) * DAYMS - BDMS;
+    let end = Number(to) || dayStart(Date.now()) + DAYMS;
+    const oldest = this.db.get("SELECT MIN(created_at) t FROM entries WHERE deleted = 0 AND type != 'void'").t;
+    const kind = { all: 'all', sales: 'sales', baki: 'bakisales', bakisales: 'bakisales', received: 'received', pay: 'received' }[type] || 'all';
+    let start = end - 30 * DAYMS, h = { rows: [] };
+    for (let i = 0; i < 60; i++) { // (skip months with nothing in them, up to the very first record)
+      h = this.history({ from: start, to: end, type: kind, q, all: true, tz: -360 });
+      if (h.rows.length || oldest == null || start <= oldest) break;
+      end = start; start = end - 30 * DAYMS;
+    }
+    const days = {};
+    for (const r of this.db.all(`SELECT CAST((created_at + ${BDMS}) / ${DAYMS} AS INTEGER) dn,
+        SUM(CASE WHEN type = 'sale' THEN total ELSE 0 END) billed, SUM(CASE WHEN type = 'sale' THEN 1 ELSE 0 END) n,
+        SUM(CASE WHEN type = 'sale' THEN paid ELSE 0 END) cash, SUM(CASE WHEN type = 'sale' THEN total - paid ELSE 0 END) baki,
+        SUM(CASE WHEN type = 'payment' THEN amount ELSE 0 END) recv
+      FROM entries WHERE deleted = 0 AND type != 'void' AND created_at >= ? AND created_at < ?
+        AND id NOT IN (SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL)
+      GROUP BY dn`, start, end)) {
+      days[new Date(r.dn * DAYMS).toISOString().slice(0, 10)] = { billed: r.billed || 0, n: r.n || 0, cash: r.cash || 0, baki: r.baki || 0, recv: r.recv || 0 };
+    }
+    return { from: start, to: end, rows: h.rows, days, atStart: oldest == null || start <= oldest };
   },
 
   /** Balance before and after one entry, on the khata it belongs to. */

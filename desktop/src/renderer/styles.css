@@ -3939,3 +3939,48 @@ html[data-theme="dark"] .cs-full{color:#0D1520!important}
 .pp-pad button{min-height:52px}
 /* the undo bar after a আদায়: ফেরত নিন as amber text (mockup 4) */
 .toast.undo.bkpay .t-undo{background:transparent!important;border:none!important;color:#F5A524!important;font-weight:800;box-shadow:none!important}
+
+/* ===== b075 — Home's "সব লেনদেন": every transaction, by day (mockup feed.png) ===== */
+.feed{display:block;margin-top:14px;--fd-bar:60px}
+.fd-title{margin:0 4px 8px;font-size:18px;font-weight:800}
+/* the chips + 🔍 stay at the top while scrolling; each day's band sits right under them */
+.fd-bar{position:sticky;top:-10px;z-index:6;display:flex;align-items:center;gap:8px;padding:8px 2px;background:var(--bg)}
+.fd-chips{display:flex;gap:8px;overflow-x:auto;flex-wrap:nowrap;flex:1;min-width:0;scrollbar-width:none}
+.fd-chips::-webkit-scrollbar{display:none}
+.fd-chips .kchip{flex:none;white-space:nowrap}
+.fd-sbtn{width:44px;height:44px;min-height:44px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:var(--panel);border:1px solid var(--line);flex:none;margin-left:auto}
+.fd-search{display:flex;gap:6px;align-items:center;padding:4px 2px 8px}
+.fd-search input{flex:1;min-height:44px}
+.fd-list{display:block}
+/* one card per day; it renders only when near the screen (5,000+ rows stay smooth) */
+.fd-day{content-visibility:auto;contain-intrinsic-size:auto 640px;background:var(--panel);border-radius:18px;margin:0 0 12px;box-shadow:0 1px 2px rgba(16,24,40,.05);border:1px solid var(--line2)}
+.fd-dh{position:sticky;top:calc(var(--fd-bar) - 10px);z-index:4;background:#F4F6F9;padding:10px 14px 10px;border-radius:18px 18px 0 0;border-bottom:1px solid var(--line2)}
+.fd-dh1{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.fd-dlab{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fd-dl{font-weight:800;color:var(--ink);font-size:16px}
+.fd-dd{color:var(--muted);font-size:13.5px}
+.fd-dsum{flex:none;font-size:14px;color:var(--ink);font-weight:800;white-space:nowrap}
+.fd-dchips{display:flex;gap:6px;margin-top:8px;flex-wrap:nowrap;overflow:hidden}
+.fd-pill{display:inline-flex;align-items:center;border-radius:999px;font-size:12.5px;font-weight:700;padding:3px 10px;white-space:nowrap;line-height:1.4}
+.fd-pill.cash{background:var(--ok-bg);color:var(--ok)}.fd-pill.baki{background:var(--due-bg);color:var(--due)}.fd-pill.joma{background:var(--rcv-bg);color:var(--rcv)}
+html[data-theme="dark"] .fd-pill.cash{background:#173A28;color:#4FE08F}html[data-theme="dark"] .fd-pill.baki{background:#4A2228;color:#FF8178}html[data-theme="dark"] .fd-pill.joma{background:#1F3459;color:#8CB8FF}
+html[data-theme="dark"] .fd-dh{background:#1E3354;border-color:#2B3A4D}
+html[data-theme="dark"] .fd-dl,html[data-theme="dark"] .fd-dsum{color:#F4F7FB}
+html[data-theme="dark"] .fd-dd{color:#B4C2D3}
+.fd-rows{display:flex;flex-direction:column;padding:2px 0}
+.fd-rows .txr{padding-left:14px;padding-right:14px;min-height:64px}
+.fd-rows .txr + .txr{border-top:1px solid var(--line2)}
+.fd-q{background:#FFF1DA!important;color:#C77B00!important;font-weight:800;border:none!important}
+html[data-theme="dark"] .fd-q{background:#3A2E14!important;color:#F5C56A!important}
+.fd-other{background:var(--grey-bg)!important;color:var(--grey-tag)!important;font-weight:800}
+.fd-empty{padding:28px 14px;background:var(--panel);border-radius:18px}
+.fd-end{display:flex;justify-content:center;align-items:center;min-height:56px;padding:6px 0 10px;text-align:center}
+.fd-start{color:var(--muted);font-size:13px}
+.fd-more{min-height:44px;font-size:13.5px;color:var(--muted)}
+.fd-loader{width:22px;height:22px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--navy);animation:fdSpin .8s linear infinite}
+@keyframes fdSpin{to{transform:rotate(360deg)}}
+/* "↑ আজ": bottom-right, above the nav, clear of the + button */
+.fd-top{position:fixed;right:14px;bottom:calc(var(--nav-h,78px) + 18px + env(safe-area-inset-bottom));z-index:30;min-height:44px;padding:0 18px;border-radius:999px;background:var(--navy)!important;color:#fff!important;border:none!important;font-weight:800;font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+html[data-theme="dark"] .fd-top{background:#2B4A78!important}
+.fd-rows .cash-av{background:#1F9D57!important;color:#fff!important;font-weight:800}
+html[data-theme="dark"] .fd-rows .cash-av{background:#2E8B57!important}

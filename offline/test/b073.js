@@ -131,7 +131,7 @@ async function main() {
   step('2 · a nameless ৳৫০ → "পুরো ৳৫০ পেলাম" → ফেরত নিন');
   const q = await p.evaluate(() => window.fl.call('svc.createQuickBaki', { amount: 5000, amountSale: true, amountName: 'x', paid: 0, tag: 'lal genji' }));
   await toTab(p, 'counter'); await home(p); await p.waitForTimeout(900);
-  const sel = `#todayTx [data-bkrow="${q.entryId}"]`;
+  const sel = `#todayTx [data-fid="${q.entryId}"]`;
   await p.waitForSelector(sel);
   const homeNums = () => p.evaluate(() => ({ sum: document.querySelector('#todaySum').innerText.replace(/\s+/g, ' '), owe: document.querySelector('#hbOwe').innerText, tx: document.querySelector('#todayTx').innerText.replace(/\s+/g, ' ') }));
   const row0 = await p.evaluate((s) => { const r = document.querySelector(s); return { text: r.innerText.replace(/\s+/g, ' '), h: r.getBoundingClientRect().height }; }, sel);
@@ -308,7 +308,7 @@ async function main() {
 
   // the History list on the first phone shows the same statuses
   await toTab(p, 'counter');
-  await p.evaluate(() => window.__fl && window.__fl.openHistory ? window.__fl.openHistory({ range: 'today' }) : document.querySelector('#seeAllTx').click());
+  await toTab(p, 'settings'); await p.click('.snav [data-st="history"]'); // (b075: Home's সব দেখুন is now Home's own list; History stays in আরও)
   await p.waitForSelector('#hvList .hrow', { timeout: 15000 });
   const hv = await p.evaluate(() => document.querySelector('#hvList').innerText.replace(/\s+/g, ' '));
   must(/বাকি আদায় · lal genji/.test(hv) && /আদায় হয়েছে/.test(hv) && /৳২০ বাকি/.test(hv), 'History: payment lines, ✓ আদায় হয়েছে and "৳২০ বাকি" the same way');

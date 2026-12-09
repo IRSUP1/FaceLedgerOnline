@@ -112,9 +112,8 @@ async function main() {
   const chk0 = await fl('svc.checkBalances', {});
   must(!chk0.bad.length, `balance check: ${chk0.checked} khatas, every running balance = Owes now`);
 
-  step('Home → Today’s entries → See all opens History with Today selected');
-  await p.evaluate(() => document.querySelector('#v-counter').scrollTo(0, 99999)); await p.waitForTimeout(300);
-  await p.click('#seeAllTx');
+  step('History (আরও › History; b075: Home lists everything itself) opens with Today selected');
+  await toTab('settings'); await p.click('.snav [data-st="history"]');
   await p.waitForSelector('#v-history:not(.hidden) .hv'); await histReady();
   let H = await hist();
   must(H.count === 3 && (await p.$eval('#hvRange .hchip.on', (b) => b.dataset.hr)) === 'today', 'Today: 3 entries, Today chip on');
@@ -289,7 +288,7 @@ async function main() {
   step('History: voided entries under All only; Reports → All transactions; More → History');
   await p.evaluate(() => { const d = document.querySelector('#dlg'); if (d.open) d.close(); });
   await toTab('counter'); await p.waitForTimeout(300);
-  await p.click('#seeAllTx'); await histReady();
+  await toTab('settings'); await p.click('.snav [data-st="history"]'); await histReady();
   must(await p.$(`.hrow.voided[data-he="${seed.s465}"]`), 'the voided sale is greyed and struck through under All');
   await p.click('#hvTypes [data-ht=baki]'); await p.waitForTimeout(500); await histReady();
   must(!(await hist()).ids.includes(seed.s465), '…and hidden under Baki');
@@ -323,7 +322,7 @@ async function main() {
   await p.evaluate(async () => { try { const st = await window.fl.call('auth.staff'); await window.fl.call('auth.login', { staffId: st.find((x) => x.role === 'owner').id, pin: '1234' }); } catch (e) {} });
   await home(); await p.waitForTimeout(600);
   await p.evaluate(() => document.querySelector('#v-counter').scrollTo(0, 99999)); await p.waitForTimeout(200);
-  await p.click('#seeAllTx'); await histReady();
+  await toTab('settings'); await p.click('.snav [data-st="history"]'); await histReady();
   await p.waitForFunction(() => (document.querySelector('#crumbPage') || {}).textContent === 'সব হিসাব', null, { timeout: 5000 }).catch(() => {});
   must((await p.textContent('#crumbPage')).trim() === 'সব হিসাব' && /আজ/.test(await p.textContent('#hvRange')), 'Bangla: "সব হিসাব", chips আজ · গতকাল …');
   must(/[০-৯]/.test(await p.textContent('#hvSum')), 'Bangla digits in the summary');
