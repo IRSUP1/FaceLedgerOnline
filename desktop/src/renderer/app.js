@@ -2625,7 +2625,7 @@
       const qc = c && c.quick ? c : null;
       const whoP = qc ? ((qc.notes || '').trim() || t('quick_baki')) : who;
       return `<div class="txr simple pay${x.voided ? ' voided' : ''}" ${x.customerId && !x.cash ? `data-open="${esc(x.customerId)}"` : `data-txprint="${esc(x.id)}"`}>
-      ${payAv()}<div class="txr-m"><b>${esc(t('bk_pay_title'))} · ${esc(whoP)}</b><small class="muted">${esc(t('bk_pay_sub'))} · ${fmtTime(x.at)}</small></div>
+      ${payAv()}<div class="txr-m"><b>${esc(t('bk_pay_title'))} · ${esc(whoP)}</b><small class="muted">${esc([t('bk_pay_sub'), x.method && x.method !== 'cash' ? methodName(x.method) : '', fmtTime(x.at)].filter(Boolean).join(' · '))}</small></div>
       <div class="txr-r"><span class="txr-amt k-joma">${amountsHidden() ? '•••' : '+' + fmt(amt)}</span></div></div>`;
     }
     if (PHONE && x.bk && !x.voided) { // b073: a baki entry: only what is left of it, in red; tap → আদায়
@@ -6011,12 +6011,12 @@
     if (x.name && x.tag && x.quick === false && x.movedTo) sub = t('hs_quick_tag', { tag: x.tag }) + ' · ' + sub;
     // b073: a payment: blue ✓, "বাকি আদায় · <who>", "টাকা পেলাম · <time>"; a baki entry: only what is left of it
     if (x.type === 'payment' && !x.voided) {
-      return `<button type="button" class="hrow pay" data-he="${esc(x.id)}">${payAv()}<span class="hr-m"><b>${esc(t('bk_pay_title'))} · ${esc(x.quick && !x.name ? x.tag || t('quick_baki') : who)}</b><small>${esc([t('bk_pay_sub'), time].join(' · '))}</small></span>
+      return `<button type="button" class="hrow pay" data-he="${esc(x.id)}">${payAv()}<span class="hr-m"><b>${esc(t('bk_pay_title'))} · ${esc(x.quick && !x.name ? x.tag || t('quick_baki') : who)}</b><small>${esc([t('bk_pay_sub'), x.method && x.method !== 'cash' ? methodName(x.method) : '', time].filter(Boolean).join(' · '))}</small></span>
       <span class="hr-r"><span class="hr-a k-received">${amountsHidden() ? '•••' : '+' + fmt(x.amount)}</span></span></button>`;
     }
     if (x.bk && !x.voided) {
       const part = bkSub(x.bk);
-      return `<button type="button" class="hrow bkrow${x.bk.left > 0 ? ' open' : ' done'}" data-he="${esc(x.id)}" data-bkh="1">${tile}<span class="hr-m"><b>${esc(x.quick && !x.name ? x.tag || t('quick_baki') : who)}</b><small>${esc(part ? part : sub)}</small></span>
+      return `<button type="button" class="hrow bkrow${x.bk.left > 0 ? ' open' : ' done'}" data-he="${esc(x.id)}" data-bkh="1">${tile}<span class="hr-m"><b>${esc(who)}</b><small>${esc(part ? part : sub)}</small></span>
       ${bkRight(x.bk)}</button>`;
     }
     const money = amountsHidden() ? '•••' : (x.kind === 'received' ? '+' : '') + fmt(x.amount);

@@ -207,7 +207,7 @@ async function main() {
   ok('৳৫০ বাকি on রহিমা বেগম: 2 taps after the amount');
   // the khata: a নাম ছাড়া বাকি's "link to a customer" is the same screen too
   await p.evaluate(() => { document.querySelector('#dlg').close(); [...document.querySelectorAll('#nav button')].find((b) => b.dataset.tab === 'khata').click(); }); await p.waitForTimeout(700);
-  await p.click('.kq-row'); await p.click('#qsName'); await p.waitForSelector('#qdLink'); await p.click('#qdLink'); await p.waitForSelector('.who-wrap');
+  await p.click('.kq-row'); await p.click('#csName'); /* (b073: the আদায় sheet's "+ নাম যোগ") */ await p.waitForSelector('#qdLink'); await p.click('#qdLink'); await p.waitForSelector('.who-wrap');
   must(await p.evaluate(() => document.querySelector('#whoH').textContent === 'কার বাকি?' && !!document.querySelector('.who-grid')), 'নাম ছাড়া বাকি › "link to a customer" is the same picture screen');
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'desktop', 'src', 'renderer', 'app.js'), 'utf8');
   must(!/quickBakiConfirm|class="qb-quick|function pickCustomer|class="pc-list/.test(src) && (src.match(/whoPicker\(/g) || []).length >= 4, 'only ONE "whose baki" screen in the app (the second sheet and the old picker are gone)');

@@ -145,10 +145,10 @@ async function main() {
   await p.evaluate(() => document.querySelector('#dlg form').requestSubmit()); await p.waitForTimeout(900);
   must(/বাকি আদায়|বাকি শোধ/.test(jh + payTitle) && !/জমা/.test(jh + payTitle), `বাকি আদায়: "${jh}" → "${payTitle}" → ৳১০০`);
   await p.waitForTimeout(500);
-  const rows = await p.evaluate(() => [...document.querySelectorAll('#todayTx .txr')].map((r) => ({ t: r.querySelector('.txr-m b').textContent, s: r.querySelector('.txr-m small').textContent, a: r.querySelector('.txr-amt').textContent, k: r.querySelector('.txr-amt').className, av: r.querySelector('.av').textContent.trim() })));
+  const rows = await p.evaluate(() => [...document.querySelectorAll('#todayTx .txr')].map((r) => ({ t: r.querySelector('.txr-m b').textContent, s: r.querySelector('.txr-m small').textContent, a: (r.querySelector('.txr-amt') || r.querySelector('.bk-due')).textContent, k: (r.querySelector('.txr-amt') || r.querySelector('.bk-due')).className + (r.classList.contains('bkrow') ? ' k-baki' : ''), av: r.querySelector('.av').textContent.trim() })));
   console.log('   ' + rows.map((r) => `[${r.av}] ${r.t} — ${r.s} — ${r.a}`).join('\n   '));
   const pay = rows.find((r) => /k-joma/.test(r.k)), cash = rows.find((r) => /k-cash/.test(r.k)), bk = rows.find((r) => /k-baki/.test(r.k) && /ক্ষিতিশ/.test(r.t)), qk = rows.find((r) => r.t === 'নাম ছাড়া বাকি');
-  must(pay && /^\+৳১০০ আদায়$/.test(pay.a) && / · /.test(pay.s), `"+৳১০০ আদায়" in blue, "${pay && pay.s}"`);
+  must(pay && /^\+৳১০০$/.test(pay.a) && /^বাকি আদায় · রহিমা বেগম$/.test(pay.t) && /^টাকা পেলাম · /.test(pay.s), `b073: "বাকি আদায় · রহিমা বেগম" · "+৳১০০" in blue, "${pay && pay.s}"`);
   must(bk && /^৳৪৬৫ বাকি$/.test(bk.a) && bk.av === 'ক্ষ', `"৳৪৬৫ বাকি" in red, avatar "${bk && bk.av}" (the conjunct kept whole)`);
   must(cash && cash.t === 'নগদ বিক্রি' && /^৳১৫০$/.test(cash.a) && /^ক্যাশ · /.test(cash.s), `cash: "${cash && cash.t}" — "${cash && cash.s}" — ${cash && cash.a} in green`);
   must(qk && qk.av === '?', 'নাম ছাড়া বাকি: the dashed "?" avatar');
@@ -178,9 +178,9 @@ async function main() {
   must(!KO.oldBtns && KO.menu, 'no big SMS / CSV buttons; the header ⋮ is there');
   await p.click('#kqToggle'); await p.waitForTimeout(200);
   must(await p.evaluate(() => !document.querySelector('#khQuick').classList.contains('open')), 'the group folds');
-  await p.click('#kqToggle'); await p.click('.kq-row'); await p.waitForSelector('#dlg[open] #qsPay');
-  const qs = await p.evaluate(() => [...document.querySelectorAll('#dlg .qs-acts button')].map((b) => b.textContent.trim()));
-  must(qs[0] === 'আদায় নিন' && qs[1] === '+ নাম দিন', 'a nameless row opens a small sheet: ' + qs.join(' | '));
+  await p.click('#kqToggle'); await p.click('.kq-row'); await p.waitForSelector('#dlg[open] #csFull');
+  const qs = await p.evaluate(() => [...document.querySelectorAll('#dlg .cs button')].map((b) => b.textContent.trim()));
+  must(qs.some((b) => /^✓ পুরো ৳[০-৯,]+ পেলাম$/.test(b)) && qs.includes('কিছু টাকা পেলাম…') && qs.some((b) => /নাম যোগ/.test(b)), 'a nameless row opens the আদায় sheet (b073): ' + qs.join(' | '));
   await p.evaluate(() => history.back()); await p.waitForTimeout(400);
   must(await p.evaluate(() => !document.querySelector('#dlg').open && !document.querySelector('#v-khata').classList.contains('hidden')), 'Android back closes it (still on খাতা)');
   await p.click('#hdrMenuBtn'); await p.waitForSelector('#hmWrap .hm-row'); // (b065: the অপশন sheet)

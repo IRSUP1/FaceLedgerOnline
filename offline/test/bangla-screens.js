@@ -213,7 +213,7 @@ async function main() {
     // History
     const hb = await p.$('[data-st="history"]'); if (hb) { await hb.click(); await p.waitForFunction(() => window.__flHistory, null, { timeout: 10000 }).catch(() => {}); await p.waitForTimeout(600); await audit(p, theme, 'history', 'History'); }
     // one entry's sheet (receipt preview stays white like paper)
-    const he = await p.$('[data-he]'); if (he) {
+    const he = await p.$('[data-he]:not([data-bkh])'); if (he) { // (b073: a baki row opens the আদায় sheet instead)
       await he.click(); await dlgOpen().catch(() => {}); await p.waitForTimeout(500); await audit(p, theme, 'entry', 'entry detail sheet');
       if (theme === 'light') {
         // print on a 58 mm printer with no Bangla font: one picture, 384 dots wide, no text sent

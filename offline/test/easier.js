@@ -130,10 +130,10 @@ async function main() {
   must(km.join(' | ') === 'আজ এসেছেন | কমপক্ষে বাকি | যাদের বাকি সবাইকে মেসেজ | বাকির তালিকা ডাউনলোড', '⋮: ' + km.join(' | '));
   await p.click('.kh-sort [data-ksort="due"]');
   await p.screenshot({ path: path.join(OUT, 'ez-khata.png'), fullPage: false });
-  await p.click('.kq-row >> nth=0'); await p.waitForSelector('#dlg[open] .qs-acts');
-  const QS = await p.evaluate(() => ({ btns: [...document.querySelectorAll('#dlg .qs-acts button')].map((b) => b.innerText.trim()), items: document.querySelector('#dlg .qs-items') ? document.querySelector('#dlg .qs-items').innerText : '' }));
+  await p.click('.kq-row >> nth=0'); await p.waitForSelector('#dlg[open] .cs');
+  const QS = await p.evaluate(() => ({ btns: [...document.querySelectorAll('#dlg .cs button')].map((b) => b.innerText.trim()), due: document.querySelector('#dlg .cs-due').innerText.replace(/\s+/g, ' ') }));
   await noNaN('the nameless baki sheet');
-  must(QS.btns[0] === 'আদায় নিন' && QS.btns[1] === '+ নাম দিন' && QS.items, 'the sheet: amount, date, items; ' + QS.btns.join(' · '));
+  must(/^✓ পুরো ৳[০-৯,]+ পেলাম$/.test(QS.btns.find((b) => /পুরো/.test(b)) || '') && QS.btns.includes('কিছু টাকা পেলাম…') && QS.btns.some((b) => /নাম যোগ/.test(b)) && /বাকি আছে ৳/.test(QS.due), 'b073: the আদায় sheet: ' + QS.btns.join(' · '));
   await p.evaluate(() => document.querySelector('#dlg').close());
 
   step('আরও › কাস্টমার opens খাতা; one floating button');

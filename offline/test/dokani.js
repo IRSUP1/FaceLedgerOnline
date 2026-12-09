@@ -113,7 +113,7 @@ async function main() {
   must(/বিক্রি/.test(H.sell) && H.sellH === 54, `b066: the sale button is b063's + in the bar: "${H.sell}" ${H.sellH}px`);
   must(/বাকি আদায়/.test(H.joma) && /মোট পাওনা ৳[০-৯,]+ · [০-৯]+ জন/.test(H.joma) && H.jomaH >= 76, `big navy button: "${H.joma}"`);
   must(H.order.every((y, i) => i === 0 || y > H.order[i - 1]), 'order: sales card, camera card, বাকি আদায়, today\'s list');
-  must(H.rows.some((x) => /৳[০-৯,]+ বাকি$/.test(x)) && H.rows.some((x) => /\+৳[০-৯,]+ আদায়$/.test(x)), 'entries: name, time, "৳… বাকি" / "+৳… আদায়": ' + H.rows.join(' | '));
+  must(H.rows.some((x) => /৳[০-৯,]+ বাকি\s*চাপ দিন ›$/.test(x)) && H.rows.some((x) => /^✓\s*বাকি আদায় · .*\+৳[০-৯,]+$/.test(x)), 'entries (b073): name, time, "৳… বাকি · চাপ দিন ›" / "বাকি আদায় · … +৳…": ' + H.rows.join(' | '));
   // the camera: one tap
   await p.click('#cdSwitch'); await p.waitForTimeout(500);
   must(await p.evaluate(() => !!document.querySelector('#v-settings:not(.hidden) #cfCams, #cfCams')), 'with no camera, "যোগ করুন" opens camera setup');

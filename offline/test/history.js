@@ -39,6 +39,8 @@ async function main() {
   const home = () => p.waitForFunction(() => { const v = document.querySelector('#v-counter'); return v && !v.classList.contains('hidden') && v.querySelector('.home'); }, null, { timeout: 30000 });
   const dlgOpen = () => p.waitForFunction(() => { const d = document.querySelector('#dlg'); return d && d.open && !d.classList.contains('closing'); }, null, { timeout: 8000 });
   const dlgSettled = () => p.waitForTimeout(450);
+  // b073: an unpaid baki line opens the আদায় sheet first; "Details ›" is the entry's own sheet
+  const viaDetails = async () => { if (await p.$('#dlg[open] .cs #csDet')) { await p.click('#csDet'); await p.waitForSelector('#dlg .ed'); await dlgSettled(); } };
   const toTab = async (tab) => { await p.evaluate((x) => { const d = document.querySelector('#dlg'); if (d.open) d.close(); [...document.querySelectorAll('#nav button')].find((b) => b.dataset.tab === x).click(); }, tab); await p.waitForTimeout(400); };
   const hist = () => p.evaluate(() => window.__flHistory);
   const histReady = async () => { await p.waitForFunction(() => { const H = window.__flHistory; const l = document.querySelector('#hvList'); return H && l && !l.querySelector('.hv-skel'); }, null, { timeout: 10000 }); await p.waitForTimeout(150); };
@@ -120,9 +122,9 @@ async function main() {
   const dh = await p.textContent('.hv-dh');
   must(/TODAY/.test(dh) && /Sales ৳\s?5[,]?(85|850)/.test(dh.replace(/\s+/g, ' ')) && /· 2/.test(dh), 'day header: ' + dh.replace(/\s+/g, ' ').trim());
   const rowTxt = await p.$$eval('.hrow', (r) => r.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
-  must(rowTxt.some((x) => /Rahima Begum/.test(x) && /Soybean Oil 1L/.test(x) && /৳\s?465/.test(x) && /Baki/.test(x)), 'Rahima row: items, ৳465, Baki tag');
+  must(rowTxt.some((x) => /Rahima Begum/.test(x) && /Soybean Oil 1L/.test(x) && /৳\s?465 due/.test(x) && /Tap/.test(x)), 'Rahima row: items, "৳465 due · Tap ›" (b073)');
   must(rowTxt.some((x) => /Cash sale/.test(x) && /Cash/.test(x)), 'cash sale row with a Cash tag');
-  must(rowTxt.some((x) => /Jamal Uddin/.test(x) && /Baki received · bKash/.test(x) && /\+৳\s?200/.test(x) && /Received/.test(x)), 'payment row: "Baki received · bKash", +৳200, Received');
+  must(rowTxt.some((x) => /Baki collected · Jamal Uddin/.test(x) && /Money received · bKash/.test(x) && /\+৳\s?200/.test(x)), 'payment row (b073): "Baki collected · Jamal Uddin", "Money received · bKash", +৳200');
   const sum = (await p.textContent('#hvSum')).replace(/\s+/g, ' ');
   must(/585/.test(sum) && /Cash ৳\s?120/.test(sum) && /Baki ৳\s?465/.test(sum) && /Received ৳\s?200/.test(sum), 'summary card: ' + sum.trim());
   const sumBox = await p.$eval('#hvSum', (e) => { const r = e.getBoundingClientRect(), n = document.querySelector('#sidebar').getBoundingClientRect(); return { bottom: r.bottom, navTop: n.top, bg: getComputedStyle(e).backgroundColor }; });
@@ -190,6 +192,9 @@ async function main() {
   step('Open the ৳465 sale: items, totals, customer box');
   await p.click('#hvRange [data-hr=today]'); await histReady();
   await p.click(`[data-he="${seed.s465}"]`); await dlgOpen(); await dlgSettled();
+  // b073: an unpaid baki opens the আদায় sheet; "Details ›" is the entry itself
+  must(/Still due\s*৳\s?465/.test(await p.textContent('#dlg .cs-due')), 'b073: the unpaid ৳465 opens the আদায় sheet first');
+  await p.click('#csDet'); await p.waitForSelector('#dlg .ed'); await dlgSettled();
   let E = await p.evaluate(() => window.__flEntry);
   const edTxt = (await p.textContent('#dlg .ed')).replace(/\s+/g, ' ');
   must(new RegExp('Sale #' + E.no).test(edTxt) && /Baki/.test(await p.textContent('#dlg .ed-top .htag')), `"Sale #${E.no}" with a Baki tag`);
@@ -242,7 +247,7 @@ async function main() {
   step('Edit a sale from the khata: the running balance and Owes now follow');
   // the newest Rahima sale before today: change its quantity
   const lastSale = await p.evaluate((skip) => { const rows = [...document.querySelectorAll('.kh-tbl tr[data-ke]')]; const r = rows.reverse().find((x) => x.querySelector('.kw .hitem') && !/^Return/.test(x.querySelector('.kw').textContent.trim()) && x.dataset.ke !== skip); return r && r.dataset.ke; }, seed.s465);
-  await p.click(`.kh-tbl tr[data-ke="${lastSale}"]`); await dlgOpen(); await dlgSettled();
+  await p.click(`.kh-tbl tr[data-ke="${lastSale}"]`); await dlgOpen(); await dlgSettled(); await viaDetails();
   const before2 = await p.evaluate(() => window.__flEntry);
   const d2 = await fl('svc.entryDetail', { id: lastSale });
   await p.click('#edEdit'); await dlgOpen(); await p.waitForTimeout(600);
@@ -265,7 +270,7 @@ async function main() {
   step('Void the ৳465 sale: its return goes too, stock and baki back');
   const owesBeforeVoid = await owesNow(seed.rahima);
   const oilBV = (await fl('svc.stockLevels', {}))[oilId];
-  await p.click(`.kh-tbl tr[data-ke="${seed.s465}"]`); await dlgOpen(); await dlgSettled();
+  await p.click(`.kh-tbl tr[data-ke="${seed.s465}"]`); await dlgOpen(); await dlgSettled(); await viaDetails();
   await p.click('#edVoid'); await dlgOpen(); await dlgSettled();
   must(/Void this entry\?/.test(await p.textContent('#dlg h2')) && /can’t be undone/.test(await p.textContent('#dlg')), 'confirm: "Void this entry? This can’t be undone."');
   await p.click('#dlg .dlg-foot .primary'); await p.waitForTimeout(700); await dlgOpen(); await dlgSettled();
@@ -323,7 +328,7 @@ async function main() {
   must((await p.textContent('#crumbPage')).trim() === 'সব হিসাব' && /আজ/.test(await p.textContent('#hvRange')), 'Bangla: "সব হিসাব", chips আজ · গতকাল …');
   must(/[০-৯]/.test(await p.textContent('#hvSum')), 'Bangla digits in the summary');
   await shot('hs-11-today-bn-dark');
-  await p.click(`[data-he="${disc.id}"]`); await dlgOpen(); await dlgSettled();
+  await p.click(`[data-he="${disc.id}"]`); await dlgOpen(); await dlgSettled(); await viaDetails();
   const bnTxt = (await p.textContent('#dlg .ed')).replace(/\s+/g, ' ');
   must(/ছাড়\s?− ৳\s?১৪/.test(bnTxt) && /\sমোট\s?৳\s?৫৩০/.test(bnTxt) && /এখন দিলেন · নগদ \(মোবাইল\)\s?৳\s?৩০০/.test(bnTxt) && /বাকিতে যোগ\s?৳\s?২৩০/.test(bnTxt), 'a discounted sale: ছাড়, মোট ৳৫৩০, Nagad ৳৩০০, বাকিতে যোগ ৳২৩০');
   await shot('hs-12b-discount-bn-dark');
