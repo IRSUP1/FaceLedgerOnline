@@ -271,7 +271,8 @@ async function main() {
     const [fc] = await Promise.all([B2.p.waitForEvent('filechooser'), B2.p.evaluate(() => { window.fl.call('backup.restore', {}).catch(() => {}); })]);
     await Promise.all([B2.p.waitForEvent('load', { timeout: 60000 }), fc.setFiles(file)]);
     await unlock(B2.p);
-    must(JSON.stringify(await money(B2.p)) === JSON.stringify(want) && (await statusAddsUp(B2.p)).length === 0, `${label} file backup → the same dues and statuses`);
+    let got = null; for (let i = 0; i < 12; i++) { got = await money(B2.p); if (JSON.stringify(got) === JSON.stringify(want)) break; await B2.p.waitForTimeout(500); } // (the restored page settles)
+    must(JSON.stringify(got) === JSON.stringify(want) && (await statusAddsUp(B2.p)).length === 0, `${label} file backup → the same dues and statuses`);
   }
 
   // ================================================================================================

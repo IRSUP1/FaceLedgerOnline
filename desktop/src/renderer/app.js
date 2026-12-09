@@ -4058,9 +4058,9 @@
     afterSave(msg, entryId, conf, async () => { try { await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await reloadCustomers(); if (S.tab === 'khata') renderKhata(); else updateTodayStrip(); } catch (e) { toast(e.message, 'bad'); } });
   }
   /** A toast with an Undo button (5 s), instead of asking "are you sure?" before everyday saves. */
-  function toastUndo(msg, onUndo, ms, host) {
+  function toastUndo(msg, onUndo, ms, host, cls) {
     const el = document.createElement('div');
-    el.className = 'toast undo';
+    el.className = 'toast undo' + (cls ? ' ' + cls : '');
     el.innerHTML = `<span>${esc(msg)}</span><button type="button" class="t-undo">${t('undo')}</button>`;
     // host: a sheet that is open (b070, the day close) — the toast goes inside it, so it sits on top and can be tapped
     let box = $('#toasts');
@@ -5035,13 +5035,14 @@
     const allowed = can('payment.create');
     const q = o.quick;
     const av = q ? '<span class="av cs-av anon q dashed">?</span>' : avatar(o.customer || { name: o.title }, 'av cs-av');
-    openDialog({ sheet: 'up', html: `<div class="cs">
-      ${q && can('customer.edit') ? `<div class="cs-links"><button type="button" class="linkish" id="csName">+ ${t('cs_add_name')}</button>${CAN_CAM_SCAN ? `<button type="button" class="linkish" id="csPhoto">+ ${t('cs_add_photo')}</button>` : ''}</div>` : ''}
+    const links = [q && can('customer.edit') ? `<button type="button" class="linkish" id="csName">+ ${t('cs_add_name')}</button>` : '', q && can('customer.edit') && CAN_CAM_SCAN ? `<button type="button" class="linkish" id="csPhoto">+ ${t('cs_add_photo')}</button>` : '', o.detail ? `<button type="button" class="linkish cs-det" id="csDet">${t('cs_details')} ›</button>` : ''].filter(Boolean).join('');
+    openDialog({ sheet: 'up', html: `<div class="cs"><span class="cs-grip" aria-hidden="true"></span>
+      ${links ? `<div class="cs-links">${links}</div>` : ''}
       <div class="cs-who">${av}<div class="cs-wt"><b>${esc(o.title)}</b><small class="muted">${esc(o.sub || '')}</small></div></div>
       <div class="cs-due"><span>${t('cs_has_due')}</span><b>${amountsHidden() ? '•••' : fmt(o.left)}</b></div>
       ${allowed ? `<button type="button" class="cs-full" id="csFull">✓ ${t('cs_full', { a: fmt(o.left) })}</button>
       <button type="button" class="cs-part" id="csPart">${t('cs_part')}</button>` : `<p class="cs-noperm">${t('cs_no_perm')}</p>`}
-      <div class="cs-foot"><button type="button" class="linkish cs-cancel" data-close>${t('cancel')}</button>${o.detail ? `<button type="button" class="linkish cs-det" id="csDet">${t('cs_details')} ›</button>` : ''}</div></div>`,
+      <div class="cs-foot"><button type="button" class="linkish cs-cancel" data-close>${t('cancel')}</button></div></div>`,
       onOpen() {
         const nm = $('#csName'); if (nm) nm.onclick = () => { closeDialog(); quickDetails(q); };
         const ph = $('#csPhoto'); if (ph) ph.onclick = () => { closeDialog(); addFaceDialog(q); };
@@ -5056,20 +5057,20 @@
     const steps = [1000, 2000, 3000, 5000, 10000, 20000, 50000, 100000];
     const chips = steps.filter((v) => v < due).slice(-3);
     let val = 0, over = false;
-    openDialog({ sheet: 'up', html: `<div class="pp">
-      <h2>${t('pp_title')}</h2><p class="muted pp-sub">${esc(t('pp_sub', { name: o.title, a: fmt(due) }))}</p>
-      <div class="pp-amt" id="ppAmt" aria-live="polite">${fmt(0)}</div>
+    const av = o.quick ? '<span class="av pp-av anon q dashed">?</span>' : avatar(o.customer || { name: o.title }, 'av pp-av');
+    openDialog({ sheet: 'up', html: `<div class="pp"><span class="cs-grip" aria-hidden="true"></span>
+      <div class="pp-head">${av}<div><h2>${t('pp_title')}</h2><p class="muted pp-sub">${esc(t('pp_sub', { name: o.title, a: fmt(due) }))}</p></div></div>
+      <div class="pp-amtw"><span class="pp-amt" id="ppAmt" aria-live="polite">${fmt(0)}</span><i class="pp-caret" aria-hidden="true"></i></div>
       <div class="pp-left" id="ppLeft"></div>
       <div class="pp-chips">${chips.map((v) => `<button type="button" class="pp-chip" data-pv="${v}">${fmt(v)}</button>`).join('')}<button type="button" class="pp-chip" data-pv="${due}">${t('pp_full_chip', { a: fmt(due) })}</button></div>
       <div class="keypad pp-pad" id="ppPad">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', 'del'].map((k) => `<button type="button" data-k="${k}" ${k === 'del' ? `aria-label="${t('delete')}"` : ''}>${k === 'del' ? '⌫' : esc(locDigits(k))}</button>`).join('')}</div>
-      <button type="button" class="cs-full pp-go" id="ppGo" disabled></button>
-      <div class="cs-foot"><button type="button" class="linkish cs-cancel" data-close>${t('cancel')}</button></div></div>`,
+      <button type="button" class="cs-full pp-go" id="ppGo" disabled></button></div>`,
       onOpen(f) {
         const draw = () => {
           $('#ppAmt', f).textContent = fmt(val);
           const l = $('#ppLeft', f);
           if (over) { l.className = 'pp-left over'; l.textContent = t('pp_over', { a: fmt(due) }); }
-          else if (val > 0 && val < due) { l.className = 'pp-left'; l.textContent = `${t('remaining_baki')} ${fmt(due - val)}`; }
+          else if (val > 0 && val < due) { l.className = 'pp-left'; l.innerHTML = `${esc(t('remaining_baki'))} <b>${fmt(due - val)}</b>`; }
           else { l.className = 'pp-left'; l.textContent = ''; }
           const go = $('#ppGo', f); go.disabled = !(val > 0); go.textContent = `✓ ${t('pp_go', { a: fmt(val) })}`;
           $$('[data-pv]', f).forEach((b) => b.classList.toggle('on', Number(b.dataset.pv) === val));
@@ -5106,7 +5107,7 @@
     toastUndo(`✓ ${t('bk_paid_toast', { a: fmt(r.amount), name: o.title })}`, async () => {
       try { await call('svc.undoPayment', { id: r.id }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; }
       await redraw();
-    }, 6000);
+    }, 6000, null, 'bkpay');
   }
   /** The sheet for a list row that carries a baki entry (Home, History, a customer's khata). */
   function collectFromRow(x, detail) {
@@ -6391,7 +6392,7 @@
       ${quickList.length || paidList.length ? `<section class="kh-quick${S.khata.quickOpen ? ' open' : ''}" id="khQuick">
         <button type="button" class="kq-head" id="kqToggle" aria-expanded="${S.khata.quickOpen}"><span class="kq-ttl"><span>${t('quick_baki')} · ${t('n_nameless_short', { n: digits(quickList.length) })} · <b class="kq-sum">${amountsHidden() ? '•••' : fmt(quickSum)}</b>${staleN ? `<span class="kq-badge">${digits(staleN)}</span>` : ''}</span><small class="kq-sub">${t('kq_tap_sub2')}</small></span><span class="kq-chev" aria-hidden="true">▾</span></button>
         ${staleN && !nudgeOff ? `<div class="kq-nudge" id="kqNudge"><span>${t('quick_stale_nudge', { n: digits(staleN) })}</span><button type="button" class="kq-x" id="kqDismiss" aria-label="${t('dismiss')}">×</button></div>` : ''}
-        <div class="kq-rows">${quickList.map((c) => { const st = qst[c.id]; const part = st && st.collected > 0 && st.left > 0; return `<button type="button" class="kq-row" data-qsheet="${esc(c.id)}"><span class="av sm anon q">?</span><span class="kq-m"><b>${esc(quickTitle(c))}</b><small>${esc(part ? t('bk_part_left', { a: fmt(st.collected), b: fmt(st.left) }) : quickSub(c, qinfo[c.id]))}</small></span><span class="bk-r"><span class="bk-due kq-amt">${amountsHidden() ? '•••' : t('bk_left', { a: fmt(c.due) })}</span><small class="bk-tap">${t('bk_tap')} ›</small></span></button>`; }).join('')}</div>
+        <div class="kq-rows">${quickList.map((c) => { const st = qst[c.id]; const part = st && st.collected > 0 && st.left > 0; return `<button type="button" class="kq-row" data-qsheet="${esc(c.id)}"><span class="av sm anon q">?</span><span class="kq-m"><b>${esc(quickTitle(c))}</b><small>${esc(part ? t('bk_part_left', { a: fmt(st.collected), b: fmt(st.left) }) : quickSub(c, qinfo[c.id]))}</small></span><span class="bk-r"><span class="bk-due kq-amt">${amountsHidden() ? '•••' : fmt(c.due)}</span></span></button>`; }).join('')}</div>
         ${paidList.length ? `<details class="kq-paid" id="kqPaid"><summary>${t('bk_settled_n', { n: digits(paidList.length) })} ›</summary>
           <div class="kq-rows">${paidList.map((c) => `<button type="button" class="kq-row done" data-qdone="${esc(c.id)}"><span class="av sm anon q">?</span><span class="kq-m"><b>${esc(quickTitle(c))}</b><small>${esc(relWhen(qst[c.id].lastAt))}</small></span><span class="bk-r"><s class="bk-struck">${fmt(qst[c.id].orig)}</s><span class="bk-done">✓ ${t('bk_done')}</span></span></button>`).join('')}</div></details>` : ''}
       </section>` : ''}
