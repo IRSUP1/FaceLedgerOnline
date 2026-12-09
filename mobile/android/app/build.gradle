@@ -113,7 +113,7 @@ dependencies {
     implementation "com.google.android.gms:play-services-base:18.5.0" // download the scanner in advance
     // b071: FaceLedger ক্লাউড (online backup, Firestore) + opt-in anonymous usage / crash data. The Firebase
     // project comes from google-services.json; without it the app runs with these switched off.
-    implementation platform("com.google.firebase:firebase-bom:33.1.2")
+    implementation platform("com.google.firebase:firebase-bom:32.8.1") // (32.x: firebase-auth 22 still runs on Android 5.1, this app's minSdk 22)
     implementation "com.google.firebase:firebase-auth"
     implementation "com.google.firebase:firebase-firestore"
     implementation "com.google.firebase:firebase-analytics"

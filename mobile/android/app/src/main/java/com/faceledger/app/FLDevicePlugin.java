@@ -983,7 +983,7 @@ public class FLDevicePlugin extends Plugin {
                     throw ee;
                 }
                 CloudBackup.keyPut(c, "");
-                CloudBackup.prefs(c).edit().clear().apply();
+                CloudBackup.prefs(c).edit().remove("last").remove("lastBytes").remove("lastHash").remove("error").apply(); // (the usage answer stays)
                 CloudBackup.schedule(c);
                 o.put("ok", true);
             } catch (Exception e) { o.put("error", CloudBackup.online(c) ? "failed" : "offline"); o.put("message", String.valueOf(e.getMessage())); }

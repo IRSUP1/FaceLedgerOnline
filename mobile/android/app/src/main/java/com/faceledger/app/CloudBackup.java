@@ -4,9 +4,11 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
+import android.os.Build;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import androidx.annotation.RequiresApi;
 import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.NetworkType;
@@ -92,6 +94,8 @@ final class CloudBackup {
     static boolean online(Context c) {
         try {
             ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (Build.VERSION.SDK_INT < 23) { //noinspection deprecation (Android 5.1)
+                android.net.NetworkInfo ni = cm.getActiveNetworkInfo(); return ni != null && ni.isConnected(); }
             NetworkCapabilities nc = cm.getNetworkCapabilities(cm.getActiveNetwork());
             return nc != null && nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
         } catch (Exception e) { return true; }
@@ -297,6 +301,7 @@ final class CloudBackup {
     }
 
     // ================= "remember the backup password on this phone": the key, wrapped by Android Keystore =================
+    @RequiresApi(23)
     private static SecretKey wrapKey() throws Exception {
         KeyStore ks = KeyStore.getInstance(KS); ks.load(null);
         if (ks.containsAlias(KEY_ALIAS)) return ((KeyStore.SecretKeyEntry) ks.getEntry(KEY_ALIAS, null)).getSecretKey();
@@ -306,8 +311,9 @@ final class CloudBackup {
         return g.generateKey();
     }
 
+    /** (Android 5.1 has no Keystore AES key: there the password is not remembered, and is typed for each backup.) */
     static void keyPut(Context c, String b64) throws Exception {
-        if (b64 == null || b64.isEmpty()) { prefs(c).edit().remove("wrapped").remove("wrapIv").apply(); return; }
+        if (b64 == null || b64.isEmpty() || Build.VERSION.SDK_INT < 23) { prefs(c).edit().remove("wrapped").remove("wrapIv").apply(); return; }
         Cipher ci = Cipher.getInstance("AES/GCM/NoPadding");
         ci.init(Cipher.ENCRYPT_MODE, wrapKey());
         byte[] ct = ci.doFinal(b64.getBytes(StandardCharsets.UTF_8));
@@ -318,7 +324,7 @@ final class CloudBackup {
         try {
             SharedPreferences p = prefs(c);
             String w = p.getString("wrapped", null), iv = p.getString("wrapIv", null);
-            if (w == null || iv == null) return null;
+            if (w == null || iv == null || Build.VERSION.SDK_INT < 23) return null;
             Cipher ci = Cipher.getInstance("AES/GCM/NoPadding");
             ci.init(Cipher.DECRYPT_MODE, wrapKey(), new GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)));
             return new String(ci.doFinal(Base64.decode(w, Base64.NO_WRAP)), StandardCharsets.UTF_8);
