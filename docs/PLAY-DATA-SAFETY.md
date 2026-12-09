@@ -22,7 +22,7 @@ responsible for the final answers; check them against the Play help page before 
 |---|---|---|---|---|
 | Personal info → **Email address** | Collected, not shared | Optional (only if the owner turns on the online backup) | App functionality; Account management | Google sign-in for the online backup (Firebase Authentication) |
 | Personal info → **User IDs** | Collected, not shared | Optional (online backup) | App functionality; Account management | The Firebase user ID that owns `users/{uid}/backups` |
-| App activity → **App interactions** | Collected, not shared | Optional (OFF until the owner taps হ্যাঁ) | Analytics | Only 8 events: app_open, sale_done{mode, by}, baki_collected, customer_added{has_name, has_photo}, product_added{via}, camera_on, backup_done{where}, restore_done{where}. No amounts, names, phone numbers, photos or faces |
+| App activity → **App interactions** | Collected, not shared | Optional (OFF until the owner taps হ্যাঁ) | Analytics | Only 8 events: app_open, sale_done{mode, by}, baki_collected{part}, customer_added{has_name, has_photo}, product_added{via}, camera_on, backup_done{where}, restore_done{where}. No amounts, names, phone numbers, photos or faces |
 | App info and performance → **Crash logs** | Collected, not shared | Optional (same switch) | Analytics (app stability) | Crashlytics |
 | App info and performance → **Diagnostics** | Collected, not shared | Optional (same switch) | Analytics | Crashlytics device metadata |
 | Device or other IDs → **Device or other IDs** | Collected, not shared | Optional (same switch) | Analytics | Firebase app instance / installation IDs. The advertising ID is **not** collected (AD_ID permission removed; ADID and SSAID collection off; no ad personalisation) |

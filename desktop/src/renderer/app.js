@@ -2621,6 +2621,21 @@
     const rest = fromItem ? items.slice(1) : items;
     const det = isPay ? t('payment_received') : (rest.length ? rest.slice(0, 2).join(', ') + (rest.length > 2 ? '…' : '') : fmtTime(x.at));
     const amt = isPay ? x.amount : x.total;
+    if (PHONE && isPay) { // b073: a payment: blue ✓ · "বাকি আদায় · <who>" · "টাকা পেলাম · <time>" · +৳৫০
+      const qc = c && c.quick ? c : null;
+      const whoP = qc ? ((qc.notes || '').trim() || t('quick_baki')) : who;
+      return `<div class="txr simple pay${x.voided ? ' voided' : ''}" ${x.customerId && !x.cash ? `data-open="${esc(x.customerId)}"` : `data-txprint="${esc(x.id)}"`}>
+      ${payAv()}<div class="txr-m"><b>${esc(t('bk_pay_title'))} · ${esc(whoP)}</b><small class="muted">${esc(t('bk_pay_sub'))} · ${fmtTime(x.at)}</small></div>
+      <div class="txr-r"><span class="txr-amt k-joma">${amountsHidden() ? '•••' : '+' + fmt(amt)}</span></div></div>`;
+    }
+    if (PHONE && x.bk && !x.voided) { // b073: a baki entry: only what is left of it, in red; tap → আদায়
+      const qc = c && c.quick ? c : null;
+      const title = qc ? ((qc.notes || '').trim() || t('quick_baki')) : who;
+      const part = bkSub(x.bk);
+      return `<div class="txr simple bkrow${x.bk.left > 0 ? ' open' : ' done'}" data-bkrow="${esc(x.id)}" role="button" tabindex="0">
+      ${pic}<div class="txr-m"><b>${esc(title)}</b><small class="muted">${esc(part || ((x.paid || 0) > 0 ? t('part_paid') : t('baki')) + ' · ' + fmtTime(x.at))}</small></div>
+      <div class="txr-r">${bkRight(x.bk)}</div></div>`;
+    }
     if (PHONE) { // simple: who, when, and the amount with its kind in colour (৳৪৬৫ বাকি · ৳১৩৮ · +৳৫০০ আদায়)
       const kind = isPay ? 'joma' : owes ? 'baki' : 'cash';
       const right = amountsHidden() ? '•••' : isPay ? `+${fmt(amt)} ${t('hs_tag_received')}` : owes ? `${fmt(amt)} ${t('baki')}` : fmt(amt);
@@ -2643,6 +2658,13 @@
       const list = r.transactions.slice().reverse();
       el.innerHTML = list.length ? list.map(txRow).join('') : `<div class="empty"><span class="ico">${li('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>', 32)}</span>${t('no_entries_today')}</div>`;
       $$('[data-open]', el).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.open); if (c && c.quick) { if ($('#dlg').open) closeDialog(); quickDetails(c); } else showCustomer(b.dataset.open, false, false); }));
+      // b073: a baki row: open → the আদায় sheet; paid off → who it was
+      $$('[data-bkrow]', el).forEach((b) => (b.onclick = () => {
+        const x = list.find((y) => y.id === b.dataset.bkrow); if (!x) return;
+        if ($('#dlg').open) closeDialog();
+        if (collectFromRow(x)) return;
+        const c = S.byId.get(x.customerId); if (c && c.quick) quickDetails(c); else if (x.customerId) showCustomer(x.customerId, false, false);
+      }));
       $$('[data-txprint]', el).forEach((b) => (b.onclick = () => { if (can('receipt.print')) printEntry(b.dataset.txprint); }));
     } catch (e) { el.innerHTML = `<div class="empty">— <button type="button" class="linkish" data-txretry>${t('try_again')}</button></div>`; const b = el.querySelector('[data-txretry]'); if (b) b.onclick = () => { todayFails = 0; updateTodayStrip(); }; }
   }
@@ -4994,6 +5016,110 @@
 
   // Add details to a quick baki later — all optional: a name/nickname, a photo (so the camera knows
   // them next time), or link to a saved customer (merges the balance into that customer's khata).
+  // ---------- b073: "টাকা পেলাম" — closing one baki entry ----------
+  /** The right side of a row holding a baki entry: red "৳৫০ বাকি" + grey "চাপ দিন ›"; paid off: struck "৳৫০" + ✓ আদায় হয়েছে. */
+  function bkRight(bk) {
+    if (amountsHidden()) return `<span class="bk-r"><span class="bk-due">•••</span></span>`;
+    if (bk.left > 0) return `<span class="bk-r"><span class="bk-due">${t('bk_left', { a: fmt(bk.left) })}</span><small class="bk-tap">${t('bk_tap')} ›</small></span>`;
+    return `<span class="bk-r"><s class="bk-struck">${fmt(bk.orig)}</s><span class="bk-done">✓ ${t('bk_done')}</span></span>`;
+  }
+  /** Under a part-paid entry: "৳৩০ আদায় · সকাল ৮:১০" ('' when nothing has come yet, or it is paid off) */
+  const bkSub = (bk) => (bk && bk.left > 0 && bk.collected > 0 ? t('bk_part_sub', { a: fmt(bk.collected), when: I18N.okTs(bk.lastAt) ? fmtTime(bk.lastAt) : '' }) : '');
+  /** A payment line: blue ✓, "বাকি আদায় · <who>", "টাকা পেলাম · <time>", "+৳৫০" */
+  const payAv = () => `<span class="av sm pay-av" aria-hidden="true">✓</span>`;
+  /**
+   * The আদায় sheet for one baki entry. o = { entryId, left, title, sub, quick (the nameless customer, for
+   * নাম যোগ / ছবি যোগ), customer (a named one, for the avatar), detail (an entry id: "বিস্তারিত ›") }
+   */
+  function collectSheet(o) {
+    const allowed = can('payment.create');
+    const q = o.quick;
+    const av = q ? '<span class="av cs-av anon q dashed">?</span>' : avatar(o.customer || { name: o.title }, 'av cs-av');
+    openDialog({ sheet: 'up', html: `<div class="cs">
+      ${q && can('customer.edit') ? `<div class="cs-links"><button type="button" class="linkish" id="csName">+ ${t('cs_add_name')}</button>${CAN_CAM_SCAN ? `<button type="button" class="linkish" id="csPhoto">+ ${t('cs_add_photo')}</button>` : ''}</div>` : ''}
+      <div class="cs-who">${av}<div class="cs-wt"><b>${esc(o.title)}</b><small class="muted">${esc(o.sub || '')}</small></div></div>
+      <div class="cs-due"><span>${t('cs_has_due')}</span><b>${amountsHidden() ? '•••' : fmt(o.left)}</b></div>
+      ${allowed ? `<button type="button" class="cs-full" id="csFull">✓ ${t('cs_full', { a: fmt(o.left) })}</button>
+      <button type="button" class="cs-part" id="csPart">${t('cs_part')}</button>` : `<p class="cs-noperm">${t('cs_no_perm')}</p>`}
+      <div class="cs-foot"><button type="button" class="linkish cs-cancel" data-close>${t('cancel')}</button>${o.detail ? `<button type="button" class="linkish cs-det" id="csDet">${t('cs_details')} ›</button>` : ''}</div></div>`,
+      onOpen() {
+        const nm = $('#csName'); if (nm) nm.onclick = () => { closeDialog(); quickDetails(q); };
+        const ph = $('#csPhoto'); if (ph) ph.onclick = () => { closeDialog(); addFaceDialog(q); };
+        const dt = $('#csDet'); if (dt) dt.onclick = () => { closeDialog(); entrySheet(o.detail); };
+        const fu = $('#csFull'); if (fu) fu.onclick = () => { fu.disabled = true; collectPay(o, o.left).finally(() => { if (fu.isConnected) fu.disabled = false; }); };
+        const pa = $('#csPart'); if (pa) pa.onclick = () => partialSheet(o);
+      } });
+  }
+  /** "কত টাকা পেলেন?": a Bangla keypad, quick chips, what stays owed; never more than the baki (no advance here). */
+  function partialSheet(o) {
+    const due = o.left;
+    const steps = [1000, 2000, 3000, 5000, 10000, 20000, 50000, 100000];
+    const chips = steps.filter((v) => v < due).slice(-3);
+    let val = 0, over = false;
+    openDialog({ sheet: 'up', html: `<div class="pp">
+      <h2>${t('pp_title')}</h2><p class="muted pp-sub">${esc(t('pp_sub', { name: o.title, a: fmt(due) }))}</p>
+      <div class="pp-amt" id="ppAmt" aria-live="polite">${fmt(0)}</div>
+      <div class="pp-left" id="ppLeft"></div>
+      <div class="pp-chips">${chips.map((v) => `<button type="button" class="pp-chip" data-pv="${v}">${fmt(v)}</button>`).join('')}<button type="button" class="pp-chip" data-pv="${due}">${t('pp_full_chip', { a: fmt(due) })}</button></div>
+      <div class="keypad pp-pad" id="ppPad">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', 'del'].map((k) => `<button type="button" data-k="${k}" ${k === 'del' ? `aria-label="${t('delete')}"` : ''}>${k === 'del' ? '⌫' : esc(locDigits(k))}</button>`).join('')}</div>
+      <button type="button" class="cs-full pp-go" id="ppGo" disabled></button>
+      <div class="cs-foot"><button type="button" class="linkish cs-cancel" data-close>${t('cancel')}</button></div></div>`,
+      onOpen(f) {
+        const draw = () => {
+          $('#ppAmt', f).textContent = fmt(val);
+          const l = $('#ppLeft', f);
+          if (over) { l.className = 'pp-left over'; l.textContent = t('pp_over', { a: fmt(due) }); }
+          else if (val > 0 && val < due) { l.className = 'pp-left'; l.textContent = `${t('remaining_baki')} ${fmt(due - val)}`; }
+          else { l.className = 'pp-left'; l.textContent = ''; }
+          const go = $('#ppGo', f); go.disabled = !(val > 0); go.textContent = `✓ ${t('pp_go', { a: fmt(val) })}`;
+          $$('[data-pv]', f).forEach((b) => b.classList.toggle('on', Number(b.dataset.pv) === val));
+        };
+        // the amount is typed in whole taka (the keypad has no paisa); capped at the baki
+        let digitsTyped = '';
+        const set = (s) => { digitsTyped = s.replace(/^0+/, '').slice(0, 9); const v = (Number(digitsTyped) || 0) * 100; over = v > due; val = Math.min(v, due); draw(); };
+        $('#ppPad', f).addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k; set(k === 'del' ? digitsTyped.slice(0, -1) : digitsTyped + k); });
+        $$('[data-pv]', f).forEach((b) => (b.onclick = () => { over = false; val = Number(b.dataset.pv); digitsTyped = String(Math.round(val / 100)); draw(); }));
+        // a keyboard works too: Bangla or English digits, Backspace
+        f.addEventListener('keydown', (e) => {
+          const d = '০১২৩৪৫৬৭৮৯'.indexOf(e.key), k = d >= 0 ? String(d) : /^[0-9]$/.test(e.key) ? e.key : null;
+          if (k != null) { e.preventDefault(); set(digitsTyped + k); } else if (e.key === 'Backspace') { e.preventDefault(); set(digitsTyped.slice(0, -1)); } else if (e.key === 'Enter' && val > 0) { e.preventDefault(); $('#ppGo', f).click(); }
+        });
+        $('#ppGo', f).onclick = () => { if (!(val > 0)) return; const b = $('#ppGo', f); b.disabled = true; collectPay(o, val).finally(() => { if (b.isConnected) b.disabled = false; }); };
+        f.tabIndex = -1; f.focus();
+        draw();
+      } });
+  }
+  /** Record it: one payment for this entry; light tick, the voice line, "✓ ৳৫০ আদায় হয়েছে — <who>" with ফেরত নিন for 6 s. */
+  async function collectPay(o, amount) {
+    let r;
+    try { r = await call('svc.createPayment', { entryId: o.entryId, amount, method: 'cash' }, { quiet: true }); }
+    catch (e) { toast(e.message, 'bad'); return; }
+    closeDialog();
+    try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) { /* no vibration */ }
+    if (speakOn()) {
+      const tk = (p) => Math.round(Math.max(0, p) / 100), bn = (S.lang || I18N.getLang()) === 'bn';
+      const text = t('say_pay', { amt: locDigits(tk(r.amount)), rest: locDigits(tk(r.left)) });
+      FLSay.say({ kind: 'pay', amt: tk(r.amount), rest: tk(r.left), text, lang: bn ? 'bn' : 'en' }).catch(() => {});
+    }
+    const redraw = async () => { await reloadCustomers(); updateTodayStrip(); if (S.tab === 'khata') renderKhata(); };
+    await redraw();
+    toastUndo(`✓ ${t('bk_paid_toast', { a: fmt(r.amount), name: o.title })}`, async () => {
+      try { await call('svc.undoPayment', { id: r.id }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; }
+      await redraw();
+    }, 6000);
+  }
+  /** The sheet for a list row that carries a baki entry (Home, History, a customer's khata). */
+  function collectFromRow(x, detail) {
+    const bk = x.bk; if (!bk || !(bk.left > 0)) return false;
+    const c = S.byId.get(bk.customerId) || S.byId.get(x.customerId);
+    const quick = c && c.quick ? c : null;
+    const at = x.at || x.created_at;
+    const title = quick ? ((quick.notes || '').trim() || t('quick_baki')) : (c && c.name) || x.name || x.customer || t('quick_baki');
+    const sub = quick ? [t('cs_nameless_sub'), I18N.okTs(at) ? relWhen(at) : ''].filter(Boolean).join(' · ') : [c && c.name !== title ? c.name : '', c && c.phone ? showPhone(c.phone) : ''].filter(Boolean).join(' · ');
+    collectSheet({ entryId: x.id, left: bk.left, title, sub, quick, customer: c, detail });
+    return true;
+  }
+
   function quickDetails(c) {
     const tag = (c.notes || '').trim();
     openDialog({
@@ -5883,6 +6009,16 @@
     else if (x.type === 'adjust') sub = [x.note === '#change-back' ? t('tx_change_back') : x.amount > 0 && x.kind === 'baki' ? t('hs_baki_added') : t('tx_adjust'), time].join(' · ');
     else sub = [itemsShort(x.items, 3), time].filter(Boolean).join(' · ');
     if (x.name && x.tag && x.quick === false && x.movedTo) sub = t('hs_quick_tag', { tag: x.tag }) + ' · ' + sub;
+    // b073: a payment: blue ✓, "বাকি আদায় · <who>", "টাকা পেলাম · <time>"; a baki entry: only what is left of it
+    if (x.type === 'payment' && !x.voided) {
+      return `<button type="button" class="hrow pay" data-he="${esc(x.id)}">${payAv()}<span class="hr-m"><b>${esc(t('bk_pay_title'))} · ${esc(x.quick && !x.name ? x.tag || t('quick_baki') : who)}</b><small>${esc([t('bk_pay_sub'), time].join(' · '))}</small></span>
+      <span class="hr-r"><span class="hr-a k-received">${amountsHidden() ? '•••' : '+' + fmt(x.amount)}</span></span></button>`;
+    }
+    if (x.bk && !x.voided) {
+      const part = bkSub(x.bk);
+      return `<button type="button" class="hrow bkrow${x.bk.left > 0 ? ' open' : ' done'}" data-he="${esc(x.id)}" data-bkh="1">${tile}<span class="hr-m"><b>${esc(x.quick && !x.name ? x.tag || t('quick_baki') : who)}</b><small>${esc(part ? part : sub)}</small></span>
+      ${bkRight(x.bk)}</button>`;
+    }
     const money = amountsHidden() ? '•••' : (x.kind === 'received' ? '+' : '') + fmt(x.amount);
     return `<button type="button" class="hrow${x.voided ? ' voided' : ''}" data-he="${esc(x.id)}">${tile}<span class="hr-m"><b>${esc(who)}</b><small>${esc(sub)}</small></span>
       <span class="hr-r"><span class="hr-a k-${x.voided ? 'void' : x.kind}">${money}</span>${hTag(x.kind, x.voided)}</span></button>`;
@@ -5902,7 +6038,7 @@
         html += histRow(x);
       }
       list.innerHTML = html + '</div>' + (H.more ? '<div class="hv-loading">…</div>' : '');
-      $$('[data-he]', list).forEach((b) => (b.onclick = () => entrySheet(b.dataset.he)));
+      $$('[data-he]', list).forEach((b) => (b.onclick = () => { const x = b.dataset.bkh && H.rows.find((y) => y.id === b.dataset.he); if (x && collectFromRow(x, x.id)) return; entrySheet(b.dataset.he); }));
       loadProdPhotos(list);
     }
     const s = H.sum || { sales: 0, cash: 0, baki: 0, received: 0 }, m = (v) => (amountsHidden() ? '•••' : fmt(v));
@@ -5996,7 +6132,7 @@
           ${e.type === 'sale' || e.type === 'payment' ? `<button type="button" id="edShare">${li('<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/>', 18)}<span>${t('share')}</span></button>` : ''}
           ${canEdit ? `<button type="button" id="edEdit">${li('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>', 18)}<span>${t('edit')}</span></button>` : ''}
           ${canRet ? `<button type="button" id="edReturn">${li('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>', 18)}<span>${t('hs_return_btn')}</span></button>` : ''}</div>
-        ${canVoid ? `<button type="button" class="ed-void" id="edVoid">${e.type === 'sale' ? t('hs_void_sale') : t('hs_void_entry')}</button>` : ''}
+        ${canVoid ? `<button type="button" class="ed-void" id="edVoid">${e.type === 'sale' ? t('hs_void_sale') : e.type === 'payment' ? t('pay_void') : t('hs_void_entry')}</button>` : ''}
         ${moved ? `<p class="muted ed-note">${t('hs_moved_note')}</p>` : ''}
         <div class="ed-foot muted">${d.edited ? `<div>${t('hs_edited_by', { time: fmtDateTime(d.edited.at), name: d.edited.by || '—' })} · <button type="button" class="linkish" data-he="${esc(d.edited.prevId)}">${t('hs_see_earlier')}</button></div>` : ''}<small>${t('hs_log_note')}</small></div>
         <div class="dlg-foot"><span></span><button type="button" data-close>${t('close')}</button></div></div>`,
@@ -6023,7 +6159,7 @@
   function voidSheet(d) {
     const e = d.entry;
     openDialog({ sheet: PHONE ? 'up' : false,
-      html: `<h2>${t('hs_void_q')}</h2><p class="muted">${t('hs_void_cant')}</p>${e.type === 'sale' ? `<p class="muted"><small>${t('hs_void_what')}</small></p>` : ''}
+      html: `<h2>${e.type === 'payment' ? t('pay_void_q') : t('hs_void_q')}</h2><p class="muted">${e.type === 'payment' ? t('pay_void_back') : t('hs_void_cant')}</p>${e.type === 'sale' ? `<p class="muted"><small>${t('hs_void_what')}</small></p>` : ''}
         <label>${t('reason')}<input name="reason" autocomplete="off" placeholder="${t('hs_reason_ph')}"></label>${foot(t('hs_void_yes'))}`,
       onOpen(f) { const b = f.querySelector('.dlg-foot button.primary'); if (b) b.classList.add('danger'); },
       async onSubmit(f) {
@@ -6140,6 +6276,8 @@
     else w = r.note === '#change-back' ? t('tx_change_back') : r.note === 'Opening due' ? t('opening_due_note') : r.note === '#quick baki' ? t('hs_baki_added') : t('tx_adjust') + (r.note && !r.note.startsWith('#') ? ' · ' + esc(noteText(r.note)) : '');
     if (r.fromQuick) w += `<small class="muted kq">${esc(t('hs_quick_tag', { tag: r.quickTag || '' }))}</small>`;
     if (r.voided) w += ` <small class="htag void">${t('hs_tag_voided')}</small>`;
+    // b073: each baki line says where it stands: "৳২০ বাকি · ৳৩০ আদায়" (tap → আদায়), or ✓ আদায় হয়েছে
+    else if (r.bk && !amountsHidden()) w += r.bk.left > 0 ? `<small class="kh-bk"><span class="bk-due">${t('bk_left', { a: fmt(r.bk.left) })}</span>${r.bk.collected > 0 ? ' · ' + esc(t('bk_collected', { a: fmt(r.bk.collected) })) : ''} <span class="bk-tap">${t('bk_tap')} ›</span></small>` : `<small class="kh-bk"><span class="bk-done">✓ ${t('bk_done')}</span></small>`;
     return w;
   };
   /** The customer page's khata: filled in after the page is drawn. */
@@ -6163,7 +6301,7 @@
     hosts.forEach((h) => {
       h.innerHTML = html;
       $$('[data-kp]', h).forEach((b) => (b.onclick = () => { if (b.dataset.kp === 'custom') { histCalendar((a, z) => { S.khPer = { k: 'custom', from: a, to: z }; loadKhataTable(); }); return; } S.khPer = { k: b.dataset.kp }; loadKhataTable(); }));
-      $$('[data-ke]', h).forEach((r) => (r.onclick = () => entrySheet(r.dataset.ke)));
+      $$('[data-ke]', h).forEach((r) => (r.onclick = () => { const x = st.rows.find((y) => y.id === r.dataset.ke); if (x && !x.voided && collectFromRow({ ...x, customerId: id }, x.id)) return; entrySheet(r.dataset.ke); }));
       const sh = h.querySelector('[data-kshare]'); if (sh) sh.onclick = () => { const c = S.detail && S.detail.customer; if (c) shareKhataDialog(c, S.khPer.k === 'custom' ? 'month' : S.khPer.k); };
       const v = h.querySelector('[data-kvoid]'); if (v) v.onchange = () => { S.khVoid = v.checked; loadKhataTable(); };
       loadProdPhotos(h);
@@ -6222,12 +6360,17 @@
     try { anal = await call('svc.analytics', { from: kf, to: kt }); } catch (e) { anal = null; }
     try { qinfo = await fl.call('svc.quickInfo'); } catch (e) { qinfo = {}; }
     S.qinfo = qinfo;
+    let qst = {}; try { qst = await fl.call('svc.quickStatus'); } catch (e) { qst = {}; } // b073: what is left / collected on each
+    S.qstat = qst;
     const need = (S.customers || []).filter((c) => !c.quick && c.has_photo !== 0).map((c) => c.id).filter((id) => { const c = S.byId.get(id), ph = S.photos.get(id); return c && (!ph || ph.v !== c.updated_at); }).slice(0, 200);
     if (need.length) { try { const res = await fl.call('svc.photos', { ids: need }); for (const [id, v] of Object.entries(res)) S.photos.set(id, v); } catch (e) {} }
     if (!S.settingsOk) { try { await reloadSettings(); } catch (e) {} }
     const o = owingCounts();
     const quickList = S.customers.filter((c) => c.quick && c.due > 0).sort((a, b) => (b.created_at || (qinfo[b.id] || {}).at || 0) - (a.created_at || (qinfo[a.id] || {}).at || 0));
     const quickSum = quickList.reduce((a, c) => a + c.due, 0);
+    // b073: nameless baki paid off in the last 30 days: folded at the bottom of the box ("শোধ হয়েছে (N) ›")
+    const paidList = S.customers.filter((c) => c.quick && c.due <= 0 && qst[c.id] && qst[c.id].left === 0 && qst[c.id].lastAt && Date.now() - qst[c.id].lastAt < 30 * DAY)
+      .sort((a, b) => qst[b.id].lastAt - qst[a.id].lastAt);
     const staleDays = Math.max(0, parseInt((S.settings && S.settings.counter && S.settings.counter.quickBakiStaleDays), 10) || 0);
     const staleN = staleDays ? quickList.filter((c) => { const at = c.created_at || (qinfo[c.id] || {}).at; return at && Date.now() - at > staleDays * DAY; }).length : 0;
     const nudgeOff = (() => { try { return localStorage.getItem('fl.quickNudgeOff') === toDateInput(Date.now()); } catch (e) { return false; } })();
@@ -6245,10 +6388,12 @@
       <div class="kh-sort" role="radiogroup">${[['due', t('kf_owing')], ['long', t('kf_long')], ['all', t('kf_all', { n: digits(S.customers.filter((c) => !c.quick).length) })]].map(([v, lab]) => `<button type="button" role="radio" class="kchip${S.khata.sort === v ? ' on' : ''}" data-ksort="${v}" aria-checked="${S.khata.sort === v}">${esc(lab)}</button>`).join('')}</div>
       ${S.khata.min || S.khata.today ? `<div class="kh-minnote">${[S.khata.today ? t('kh_today_on') : '', S.khata.min ? t('kh_min_on', { amt: fmt(S.khata.min) }) : ''].filter(Boolean).join(' · ')} <button type="button" class="linkish" id="khMinOff">${t('kh_min_off')}</button></div>` : ''}
       <div class="kh-list" id="khList"></div>
-      ${quickList.length ? `<section class="kh-quick${S.khata.quickOpen ? ' open' : ''}" id="khQuick">
-        <button type="button" class="kq-head" id="kqToggle" aria-expanded="${S.khata.quickOpen}"><span class="kq-ttl"><span>${t('quick_baki')} · ${t('n_nameless_short', { n: digits(quickList.length) })} · <b class="kq-sum">${amountsHidden() ? '•••' : fmt(quickSum)}</b>${staleN ? `<span class="kq-badge">${digits(staleN)}</span>` : ''}</span><small class="kq-sub">${t('kq_tap_sub')}</small></span><span class="kq-chev" aria-hidden="true">▾</span></button>
+      ${quickList.length || paidList.length ? `<section class="kh-quick${S.khata.quickOpen ? ' open' : ''}" id="khQuick">
+        <button type="button" class="kq-head" id="kqToggle" aria-expanded="${S.khata.quickOpen}"><span class="kq-ttl"><span>${t('quick_baki')} · ${t('n_nameless_short', { n: digits(quickList.length) })} · <b class="kq-sum">${amountsHidden() ? '•••' : fmt(quickSum)}</b>${staleN ? `<span class="kq-badge">${digits(staleN)}</span>` : ''}</span><small class="kq-sub">${t('kq_tap_sub2')}</small></span><span class="kq-chev" aria-hidden="true">▾</span></button>
         ${staleN && !nudgeOff ? `<div class="kq-nudge" id="kqNudge"><span>${t('quick_stale_nudge', { n: digits(staleN) })}</span><button type="button" class="kq-x" id="kqDismiss" aria-label="${t('dismiss')}">×</button></div>` : ''}
-        <div class="kq-rows">${quickList.map((c) => `<button type="button" class="kq-row" data-qsheet="${esc(c.id)}"><span class="av sm anon q">?</span><span class="kq-m"><b>${esc(quickTitle(c))}</b><small>${esc(quickSub(c, qinfo[c.id]))}</small></span><b class="kq-amt">${fmtDue(c.due)}</b></button>`).join('')}</div>
+        <div class="kq-rows">${quickList.map((c) => { const st = qst[c.id]; const part = st && st.collected > 0 && st.left > 0; return `<button type="button" class="kq-row" data-qsheet="${esc(c.id)}"><span class="av sm anon q">?</span><span class="kq-m"><b>${esc(quickTitle(c))}</b><small>${esc(part ? t('bk_part_left', { a: fmt(st.collected), b: fmt(st.left) }) : quickSub(c, qinfo[c.id]))}</small></span><span class="bk-r"><span class="bk-due kq-amt">${amountsHidden() ? '•••' : t('bk_left', { a: fmt(c.due) })}</span><small class="bk-tap">${t('bk_tap')} ›</small></span></button>`; }).join('')}</div>
+        ${paidList.length ? `<details class="kq-paid" id="kqPaid"><summary>${t('bk_settled_n', { n: digits(paidList.length) })} ›</summary>
+          <div class="kq-rows">${paidList.map((c) => `<button type="button" class="kq-row done" data-qdone="${esc(c.id)}"><span class="av sm anon q">?</span><span class="kq-m"><b>${esc(quickTitle(c))}</b><small>${esc(relWhen(qst[c.id].lastAt))}</small></span><span class="bk-r"><s class="bk-struck">${fmt(qst[c.id].orig)}</s><span class="bk-done">✓ ${t('bk_done')}</span></span></button>`).join('')}</div></details>` : ''}
       </section>` : ''}
       ${can('customer.create') ? `<button type="button" class="kh-new2 big outline" id="khNew">+ ${t('new_customer')}</button>` : ''}
       <p class="kh-legend">${li('<path d="M4 8h3l2-2.500h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.200"/>', 14)}<span>${t('kh_legend')}</span></p>
@@ -6292,6 +6437,7 @@
     if (kq) {
       $('#kqToggle').onclick = () => { S.khata.quickOpen = !S.khata.quickOpen; kq.classList.toggle('open', S.khata.quickOpen); $('#kqToggle').setAttribute('aria-expanded', String(S.khata.quickOpen)); };
       $$('[data-qsheet]', kq).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.qsheet); if (c) quickSheet(c); }));
+      $$('[data-qdone]', kq).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.qdone); if (c) quickDetails(c); }));
       const dz = $('#kqDismiss'); if (dz) dz.onclick = () => { try { localStorage.setItem('fl.quickNudgeOff', toDateInput(Date.now())); } catch (e) {} const n = $('#kqNudge'); if (n) n.remove(); };
     }
     $$('[data-open]', $('.kh-slow') || el).forEach((b) => { if (!b.closest('#khList')) b.onclick = () => showCustomer(b.dataset.open, false, false); });
@@ -6322,6 +6468,13 @@
   }
   /** A nameless baki: amount, when, what was bought — আদায় নিন · + নাম দিন · মুখের ছবি যোগ */
   function quickSheet(c) {
+    // b073: a nameless baki with money still owed opens the আদায় sheet (নাম যোগ / ছবি যোগ at its top)
+    const qs = (S.qstat || {})[c.id];
+    if (qs && qs.entryId && qs.entryLeft > 0) {
+      const at = I18N.okTs(c.created_at) ? c.created_at : ((S.qinfo || {})[c.id] || {}).at;
+      collectSheet({ entryId: qs.entryId, left: qs.entryLeft, title: quickTitle(c), sub: [t('cs_nameless_sub'), I18N.okTs(at) ? relWhen(at) : ''].filter(Boolean).join(' · '), quick: c });
+      return;
+    }
     const q = (S.qinfo || {})[c.id] || {};
     const at = I18N.okTs(c.created_at) ? c.created_at : q.at;
     openDialog({ sheet: PHONE, html: `<div class="qs-top"><span class="av anon q">?</span><div><b>${esc(quickTitle(c))}</b><small class="muted">${esc(I18N.okTs(at) ? fmtDate(at, { day: 'numeric', month: 'long' }) + ' · ' + fmtTime(at) : '')}</small></div><b class="kq-amt">${fmtDue(c.due)}</b></div>

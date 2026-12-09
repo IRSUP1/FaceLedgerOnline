@@ -109,7 +109,7 @@ async function main() {
   });
   sent = await usageSent(p);
   const names = sent.map((x) => x.name);
-  const ALLOWED = { app_open: [], sale_done: ['mode', 'by'], baki_collected: [], customer_added: ['has_name', 'has_photo'], product_added: ['via'], camera_on: [], backup_done: ['where'], restore_done: ['where'] };
+  const ALLOWED = { app_open: [], sale_done: ['mode', 'by'], baki_collected: ['part'], customer_added: ['has_name', 'has_photo'], product_added: ['via'], camera_on: [], backup_done: ['where'], restore_done: ['where'] };
   must(names.includes('customer_added') && names.includes('sale_done') && names.includes('baki_collected') && !names.includes('customer_name'), `events sent: ${names.join(', ')}`);
   must(sent.every((x) => ALLOWED[x.name] && Object.keys(x.params).every((k) => ALLOWED[x.name].includes(k))), 'every event is on the allow-list, with only its allowed keys (amount / name dropped)');
   must(!JSON.stringify(sent).match(/সালমা|0171|12000/), 'no name, phone or amount in anything sent');

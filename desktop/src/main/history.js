@@ -16,6 +16,14 @@ const crypto = require('node:crypto');
 const MERGE_FROM = '#merged from quick baki';
 const isMergeNote = (n) => typeof n === 'string' && n.startsWith('#merged');
 const EDITED = '#edited';
+const UNDO = '#undo'; // b073: a payment taken back with ফেরত নিন right after it was made: as if it never happened
+/** b073: the status fields a row carries (baki: what is left of it; a payment: what it paid). */
+function bkOf(m, e) {
+  const b = m.get(e.id);
+  if (!b) return {};
+  if (b.applies) return { applies: b.applies };
+  return { bk: { orig: b.orig, left: b.left, collected: b.collected, lastAt: b.lastAt, debtId: b.debtId, customerId: b.customerId } };
+}
 // by time; entries saved in the same millisecond keep the order they were saved in (rowid)
 const byTime = (a, b) => a.created_at - b.created_at || (a._r || 0) - (b._r || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const dayKey = (ts, tzMin) => new Date(ts - (Number(tzMin) || 0) * 60000).toISOString().slice(0, 10);
@@ -63,7 +71,7 @@ module.exports = {
   voidMap() {
     const m = new Map();
     for (const v of this.db.all("SELECT ref_id, note, created_at, staff_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL")) {
-      m.set(v.ref_id, { at: v.created_at, staffId: v.staff_id, reason: v.note === EDITED ? '' : v.note || '', edited: v.note === EDITED });
+      m.set(v.ref_id, { at: v.created_at, staffId: v.staff_id, reason: v.note === EDITED || v.note === UNDO ? '' : v.note || '', edited: v.note === EDITED, undone: v.note === UNDO });
     }
     return m;
   },
@@ -109,7 +117,7 @@ module.exports = {
     sql += ' ORDER BY created_at DESC, rowid DESC';
     const voids = this.voidMap(), nos = this.saleNos(), moved = this.mergeMap();
     const cust = new Map(this.db.all('SELECT id, name, quick, notes, deleted FROM customers').map((c) => [c.id, c]));
-    let rows = this.db.all(sql, ...args).filter((e) => !(e.type === 'adjust' && isMergeNote(e.note)) && !(voids.get(e.id) || {}).edited);
+    let rows = this.db.all(sql, ...args).filter((e) => !(e.type === 'adjust' && isMergeNote(e.note)) && !(voids.get(e.id) || {}).edited && !(voids.get(e.id) || {}).undone);
     const want = { cash: 'cash', baki: 'baki', received: 'received', return: 'return', returns: 'return' }[type];
     if (want) rows = rows.filter((e) => !voids.has(e.id) && kindOf(e) === want);
     if (query) {
@@ -148,6 +156,7 @@ module.exports = {
     const page = rows.slice(off, off + lim);
     const full = new Map(page.length ? this.db.all(`SELECT id, items FROM entries WHERE id IN (${page.map(() => '?').join(',')})`, ...page.map((e) => e.id)).map((r) => [r.id, r.items]) : []);
     const names = this.staffNames();
+    const bks = this.bakiStatusFor(page.map((e) => ({ ...e, customer_id: e.customer_id })));
     const out = page.map((e) => {
       let items = []; try { items = JSON.parse(full.get(e.id) || '[]') || []; } catch (x) { items = []; }
       const c = cust.get(e.customer_id), to = moved.get(e.customer_id), toC = to ? cust.get(to) : null, v = voids.get(e.id);
@@ -157,7 +166,7 @@ module.exports = {
         customerId: e.customer_id === CASH_SALE_ID ? null : to || e.customer_id, cash: e.customer_id === CASH_SALE_ID,
         name: toC ? toC.name || '' : c ? c.name || '' : '', quick: !!(c && (c.quick || (to && !c.name))), tag: c && (c.quick || to) ? c.notes || '' : '', movedTo: to || null,
         items: items.map((it) => ({ n: it.name, p: it.product_id || '', q: it.qty })), no: e.type === 'sale' ? nos.get(e.id) || null : null,
-        voided: !!v, edited: e.type === 'sale' && !!e.ref_id, staff: names[e.staff_id] || '',
+        voided: !!v, edited: e.type === 'sale' && !!e.ref_id, staff: names[e.staff_id] || '', ...bkOf(bks, e),
       };
     });
     const staffList = this.db.all('SELECT id, name FROM staff WHERE deleted = 0 ORDER BY name');
@@ -263,10 +272,11 @@ module.exports = {
     const a = Number(from) || 0, b = Number(to) || Date.now() + 60000;
     let bal = 0, opening = 0, took = 0, paid = 0, returned = 0, opened = false;
     const rows = [];
+    const bks = this.bakiStatusFor(list.filter((e) => e.type !== 'void'));
     for (const e of list) {
       if (e.type === 'void') continue;
       const v = voids.get(e.id);
-      if (v && v.edited) continue; // replaced by its edit: the edit is the line
+      if (v && (v.edited || v.undone)) continue; // replaced by its edit: the edit is the line (a payment taken back: gone)
       const delta = v ? 0 : dueDelta(e);
       if (e.created_at < a) { bal += delta; continue; }
       if (e.created_at >= b) break;
@@ -281,7 +291,7 @@ module.exports = {
       }
       rows.push({ id: e.id, at: e.created_at, type: e.type, kind: kindOf(e), items: (e.items || []).map((it) => ({ n: it.name, p: it.product_id || '', q: it.qty })),
         total: e.total, paid: e.paid, amount: e.amount, refunded: e.refunded, method: e.method || '', note: e.note || '', no: e.type === 'sale' ? nos.get(e.id) || null : null,
-        delta, balance: bal, voided: !!v, edited: e.type === 'sale' && !!e.ref_id, fromQuick: e.fromQuick || null, quickTag: e.quickTag || '' });
+        delta, balance: bal, voided: !!v, edited: e.type === 'sale' && !!e.ref_id, fromQuick: e.fromQuick || null, quickTag: e.quickTag || '', ...bkOf(bks, e) });
     }
     if (!opened) opening = bal;
     const owes = summarize(list).due;

@@ -80,6 +80,61 @@ function nextDue(rows, sum) {
 
 const RETENTION_CHOICES = ['0', '6', '12', '24'];
 
+/**
+ * b073: which baki each payment paid off — the ONE calculation every screen uses for a baki entry's
+ * status (the customer's total due stays the plain sum of their entries, and always equals the sum of
+ * what is left here minus any advance).
+ *   baki entries: a sale's unpaid part (total − paid), and a positive adjustment (opening / moved due)
+ *   money in: payments, returns (amount − refunded) and negative adjustments
+ *   1. a payment made for one entry (ref_id = that entry; "টাকা পেলাম" on a row) goes to it first;
+ *   2. everything else — customer-level আদায় and every payment from before b073 — pays the oldest
+ *      unpaid entries first (FIFO). Nothing stored is changed, so every old due is exactly what it was,
+ *      and a backup from b072 or older reads the same way.
+ * rows: one customer's entries, voids included. → { debts: Map(id → {id, at, orig, left, pays[]}),
+ *   applies: Map(creditId → [{saleId, amount}]), advance }
+ */
+function allocateBaki(rows) {
+  const voided = new Set(rows.filter((e) => e.type === 'void' && !e.deleted).map((e) => e.ref_id));
+  const live = rows.filter((e) => !e.deleted && e.type !== 'void' && !voided.has(e.id))
+    .sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const debts = new Map(), applies = new Map(), pool = [];
+  for (const e of live) {
+    const d = e.type === 'sale' ? (e.total || 0) - (e.paid || 0) : e.type === 'adjust' && e.amount > 0 ? e.amount : 0;
+    if (d > 0) debts.set(e.id, { id: e.id, at: e.created_at, orig: d, left: d, pays: [] });
+  }
+  const give = (c, d, amt) => {
+    d.left -= amt; d.pays.push({ id: c.id, amount: amt, at: c.created_at, type: c.type });
+    if (!applies.has(c.id)) applies.set(c.id, []);
+    applies.get(c.id).push({ saleId: d.id, amount: amt });
+  };
+  for (const e of live) {
+    const amt = e.type === 'payment' ? e.amount || 0 : e.type === 'return' ? (e.amount || 0) - (e.refunded || 0) : e.type === 'adjust' && e.amount < 0 ? -e.amount : 0;
+    if (!(amt > 0)) continue;
+    let rest = amt;
+    const target = (e.type === 'payment' || e.type === 'return') && e.ref_id ? debts.get(e.ref_id) : null;
+    if (target && target.left > 0) { const u = Math.min(target.left, rest); give(e, target, u); rest -= u; }
+    if (rest > 0) pool.push({ e, rest });
+  }
+  const order = [...debts.values()];
+  let i = 0;
+  for (const p of pool) {
+    while (p.rest > 0 && i < order.length) {
+      const d = order[i];
+      if (d.left <= 0) { i++; continue; }
+      const u = Math.min(d.left, p.rest); give(p.e, d, u); p.rest -= u;
+    }
+  }
+  return { debts, applies, advance: pool.reduce((t, p) => t + p.rest, 0) };
+}
+const UNDO = '#undo'; // a payment taken back with ফেরত নিন: gone from every list and total
+/** b073: the status fields a list row carries (baki: what is left of it; a payment: what it paid). */
+function bkFields(m, e) {
+  const b = m.get(e.id);
+  if (!b) return {};
+  if (b.applies) return { applies: b.applies };
+  return { bk: { orig: b.orig, left: b.left, collected: b.collected, lastAt: b.lastAt, debtId: b.debtId, customerId: b.customerId } };
+}
+
 class Service {
   /**
    * @param {LocalDB} db
@@ -1026,15 +1081,89 @@ class Service {
     return this.db.all('SELECT * FROM expenses WHERE deleted = 0 AND at >= ? AND at < ? ORDER BY at DESC', from, to)
       .map((e) => ({ id: e.id, amount: e.amount, category: e.category, note: e.note, method: e.method || 'cash', at: e.at, staff: names[e.staff_id] || '' }));
   }
-  createPayment({ customerId, amount, note, method }) {
+  createPayment({ customerId, amount, note, method, entryId }) {
     const staff = this.session.require('payment.create');
+    // b073: "টাকা পেলাম" on one baki entry: the payment is for that entry (never more than is left on it)
+    let target = null;
+    if (entryId) {
+      const row = this.db.getRow('entries', String(entryId));
+      target = row && !row.deleted ? this.bakiStatusFor([row]).get(row.id) : null;
+      if (!target || !(target.left > 0)) throw err('This baki is already paid', 'invalid');
+      customerId = target.customerId;
+      amount = Math.min(Number(amount), target.left);
+    }
     this.customerOrThrow(customerId);
     const entry = { id: uid(), customer_id: customerId, type: 'payment', amount: Number(amount), note: str(note, 300), method: str(method, 30), staff_id: staff.id, device_id: this.ctx.deviceId() };
+    if (target) entry.ref_id = target.debtId;
     const e = validateEntry(entry);
     if (e) throw err(e, 'invalid');
-    this.db.tx(() => { this.save('entries', entry); this.audit('payment.create', entry.id, { customerId, amount: entry.amount }); this.markCame(customerId); this.checkPromise(customerId); });
+    this.db.tx(() => { this.save('entries', entry); this.audit('payment.create', entry.id, { customerId, amount: entry.amount, entryId: target ? target.debtId : undefined }); this.markCame(customerId); this.checkPromise(customerId); });
     this.changed('entries');
-    return { id: entry.id };
+    // part: something is still owed after it (on that entry; or, for a customer-level আদায়, on the khata)
+    const part = target ? target.left - entry.amount > 0 : summarize(this.entriesOf(customerId)).due > 0;
+    return { id: entry.id, amount: entry.amount, left: target ? target.left - entry.amount : null, part };
+  }
+  /** b073: ফেরত নিন right after a payment: it is taken back completely (a void the lists and totals skip). */
+  undoPayment({ id }) {
+    const staff = this.session.require('payment.create');
+    const p = this.db.getRow('entries', String(id || ''));
+    if (!p || p.deleted || p.type !== 'payment') throw err('Entry not found', 'not_found');
+    if (this.db.get("SELECT 1 FROM entries WHERE type = 'void' AND ref_id = ? AND deleted = 0", p.id)) throw err('Already cancelled', 'invalid');
+    if (Date.now() - p.created_at > 10 * 60000 || (p.staff_id !== staff.id && staff.role !== 'owner')) throw err('This can no longer be undone', 'invalid');
+    const v = { id: uid(), customer_id: p.customer_id, type: 'void', ref_id: p.id, note: UNDO, staff_id: staff.id, device_id: this.ctx.deviceId() };
+    this.db.tx(() => { this.save('entries', v); this.audit('payment.undo', p.id, { customerId: p.customer_id, amount: p.amount }); });
+    this.changed('entries');
+    return { ok: true };
+  }
+  /**
+   * b073: the status of these baki entries and payments, from allocateBaki (one calculation everywhere).
+   * A nameless baki moved onto a khata reads the balance it moved as. → Map(entryId → {orig, left,
+   * collected, lastAt, debtId, customerId} for baki; {applies:[{saleId, amount}]} for a payment)
+   */
+  bakiStatusFor(rows) {
+    const moved = this.mergeMap();
+    const allocs = new Map();
+    const alloc = (cid) => {
+      if (!allocs.has(cid)) allocs.set(cid, allocateBaki(this.db.all('SELECT id, type, total, paid, amount, refunded, ref_id, note, created_at, deleted FROM entries WHERE customer_id = ? AND deleted = 0', cid)));
+      return allocs.get(cid);
+    };
+    const view = (d, orig, cid) => { const last = d.pays.length ? d.pays[d.pays.length - 1].at : null; const left = Math.min(orig, d.left); return { orig, left, collected: orig - left, lastAt: last, debtId: d.id, customerId: cid }; };
+    const out = new Map();
+    for (const e of rows) {
+      if (!e || e.customer_id === CASH_SALE_ID || out.has(e.id)) continue;
+      if (e.type === 'sale' || e.type === 'adjust') {
+        const own = alloc(e.customer_id).debts.get(e.id);
+        if (!own) continue;
+        const to = moved.get(e.customer_id);
+        if (to) {
+          const adj = this.db.get("SELECT id FROM entries WHERE customer_id = ? AND type = 'adjust' AND ref_id = ? AND deleted = 0 ORDER BY created_at DESC LIMIT 1", to, e.customer_id);
+          const d = adj && alloc(to).debts.get(adj.id);
+          if (d) out.set(e.id, view(d, own.orig, to));
+          continue;
+        }
+        out.set(e.id, view(own, own.orig, e.customer_id));
+      } else if (e.type === 'payment') {
+        const a = alloc(e.customer_id).applies.get(e.id);
+        if (a) out.set(e.id, { applies: a });
+      }
+    }
+    return out;
+  }
+  /** b073: every nameless baki's status (for the খাতা box: remaining, collected, paid off). */
+  quickStatus() {
+    this.session.require('customer.view');
+    const moved = this.mergeMap();
+    const ids = this.db.all('SELECT id FROM customers WHERE deleted = 0 AND quick = 1').map((r) => r.id).filter((id) => !moved.has(id));
+    const out = {};
+    for (const id of ids) {
+      const a = allocateBaki(this.db.all('SELECT id, type, total, paid, amount, refunded, ref_id, note, created_at, deleted FROM entries WHERE customer_id = ? AND deleted = 0', id));
+      let orig = 0, left = 0, lastAt = null, open = null;
+      for (const d of a.debts.values()) { orig += d.orig; left += d.left; if (!open && d.left > 0) open = d; for (const p of d.pays) if (!lastAt || p.at > lastAt) lastAt = p.at; }
+      const l = Math.max(0, left - a.advance);
+      // entryId / entryLeft: the (oldest) entry still open — what "টাকা পেলাম" on this row pays
+      if (orig > 0) out[id] = { orig, left: l, collected: orig - l, lastAt, entryId: open ? open.id : null, entryLeft: open ? Math.min(open.left, l) : 0 };
+    }
+    return out;
   }
   adjustDue({ customerId, amount, note }) {
     const staff = this.session.require('due.adjust');
@@ -1716,7 +1845,9 @@ class Service {
     from = Number(from); to = Number(to);
     if (!(to > from)) throw err('Invalid date range', 'invalid');
     const voided = new Set(this.db.all("SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0").map((r) => r.ref_id));
-    const rows = this.db.all("SELECT * FROM entries WHERE deleted = 0 AND type != 'void' AND created_at >= ? AND created_at < ? ORDER BY created_at", from, to).map((e) => this.db.decode('entries', e));
+    const undone = new Set(this.db.all("SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND note = ?", UNDO).map((r) => r.ref_id));
+    const rows = this.db.all("SELECT * FROM entries WHERE deleted = 0 AND type != 'void' AND created_at >= ? AND created_at < ? ORDER BY created_at", from, to).map((e) => this.db.decode('entries', e)).filter((e) => !undone.has(e.id));
+    const bk = this.bakiStatusFor(rows);
     const staffNames = Object.fromEntries(this.db.all('SELECT id, name FROM staff').map((s) => [s.id, s.name]));
     const custNames = Object.fromEntries(this.db.all('SELECT id, name FROM customers').map((s) => [s.id, s.name]));
     custNames[CASH_SALE_ID] = 'Cash sale';
@@ -1802,7 +1933,7 @@ class Service {
       items: [...items.values()].map((i) => ({ ...i, profit: i.costed - i.cost })).sort((a, b) => b.amount - a.amount).slice(0, 30),
       staff: [...byStaff.values()].sort((a, b) => b.billed - a.billed).map((s) => ({ ...s, photo: (this.db.get('SELECT photo FROM staff WHERE id = ?', s.id || '') || {}).photo || null })),
       days: [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1)),
-      transactions: rows.map((e) => ({ id: e.id, at: e.created_at, type: e.type, customerId: e.customer_id, cash: e.customer_id === CASH_SALE_ID, customer: custNames[e.customer_id] || '', total: e.total, paid: e.paid, amount: e.amount, items: Array.isArray(e.items) ? e.items.map((i) => i.name) : [], staff: staffNames[e.staff_id] || '', voided: voided.has(e.id), note: e.note })),
+      transactions: rows.map((e) => ({ id: e.id, at: e.created_at, type: e.type, customerId: e.customer_id, cash: e.customer_id === CASH_SALE_ID, customer: custNames[e.customer_id] || '', total: e.total, paid: e.paid, amount: e.amount, items: Array.isArray(e.items) ? e.items.map((i) => i.name) : [], staff: staffNames[e.staff_id] || '', voided: voided.has(e.id), note: e.note, ...bkFields(bk, e) })),
     };
   }
   /**
@@ -1814,7 +1945,9 @@ class Service {
     from = Number(from); to = Number(to);
     if (!(to > from)) throw err('Invalid date range', 'invalid');
     const voided = new Set(this.db.all("SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL").map((r) => r.ref_id));
-    const rows = this.db.all("SELECT * FROM entries WHERE deleted = 0 AND type != 'void' AND created_at >= ? AND created_at < ? ORDER BY created_at", from, to).map((e) => this.db.decode('entries', e));
+    const undone = new Set(this.db.all("SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND note = ?", UNDO).map((r) => r.ref_id));
+    const rows = this.db.all("SELECT * FROM entries WHERE deleted = 0 AND type != 'void' AND created_at >= ? AND created_at < ? ORDER BY created_at", from, to).map((e) => this.db.decode('entries', e)).filter((e) => !undone.has(e.id));
+    const bk = this.bakiStatusFor(rows);
     const staffNames = Object.fromEntries(this.db.all('SELECT id, name FROM staff').map((x) => [x.id, x.name]));
     const custNames = Object.fromEntries(this.db.all('SELECT id, name FROM customers').map((x) => [x.id, x.name]));
     const totals = { sales: 0, billed: 0, cashFromSales: 0, credit: 0, payments: 0 };
@@ -1825,7 +1958,7 @@ class Service {
     }
     return {
       totals,
-      transactions: rows.map((e) => ({ id: e.id, at: e.created_at, type: e.type, customerId: e.customer_id, cash: e.customer_id === CASH_SALE_ID, customer: custNames[e.customer_id] || '', total: e.total, paid: e.paid, amount: e.amount, items: Array.isArray(e.items) ? e.items.map((i) => i.name) : [], staff: staffNames[e.staff_id] || '', voided: voided.has(e.id), note: e.note, method: e.method || '', amountOnly: Array.isArray(e.items) && e.items.length === 1 && !!e.items[0].amount })),
+      transactions: rows.map((e) => ({ id: e.id, at: e.created_at, type: e.type, customerId: e.customer_id, cash: e.customer_id === CASH_SALE_ID, customer: custNames[e.customer_id] || '', total: e.total, paid: e.paid, amount: e.amount, items: Array.isArray(e.items) ? e.items.map((i) => i.name) : [], staff: staffNames[e.staff_id] || '', voided: voided.has(e.id), note: e.note, method: e.method || '', ...bkFields(bk, e), amountOnly: Array.isArray(e.items) && e.items.length === 1 && !!e.items[0].amount })),
     };
   }
   /** An online-backup problem, kept in the Activity log (code + message only). */
@@ -1844,4 +1977,4 @@ class Service {
 
 Object.assign(Service.prototype, require('./history'));
 
-module.exports = { Service, DEFAULT_SETTINGS, productId };
+module.exports = { Service, DEFAULT_SETTINGS, productId, allocateBaki };

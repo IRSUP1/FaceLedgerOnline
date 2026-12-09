@@ -3881,3 +3881,51 @@ html[data-ts="s"] .wq-chip,html[data-ts="s"] .cdq-chip,html[data-ts="s"] .wq-new
 .privacy-doc p,.privacy-doc li{line-height:1.55}
 .home-tip .ht-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .home-tip .ht-acts button{min-height:44px;border-radius:10px;padding:0 12px;font-weight:700}
+
+/* ===== b073 — "টাকা পেলাম": one baki entry at a time ===== */
+/* an unpaid entry: only what is left, in red, with a grey "চাপ দিন ›" — never green */
+.bk-r{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:2px;margin-left:auto;text-align:right;white-space:nowrap}
+.bk-due{color:var(--due);font-weight:800;font-size:16px}
+.bk-tap{color:var(--muted);font-size:12px;font-weight:500}
+.bk-struck{color:var(--muted);font-size:14px;font-weight:600;text-decoration:line-through}
+.bk-done{display:inline-block;background:var(--ok-bg);color:var(--ok);border-radius:999px;padding:2px 8px;font-size:12px;font-weight:700}
+.txr.bkrow,.hrow.bkrow,.kq-row,.txr.pay,.hrow.pay{min-height:56px}
+.txr.bkrow.open,.hrow.bkrow.open{cursor:pointer}
+.pay-av{display:inline-flex;align-items:center;justify-content:center;background:var(--rcv-bg);color:var(--rcv);font-weight:800;font-size:18px;flex:none}
+.txr.pay .txr-amt,.hrow.pay .hr-a{color:var(--rcv);font-weight:800}
+.kh-bk{display:block;margin-top:2px;font-size:12.5px;color:var(--muted)}
+.kh-bk .bk-due{font-size:12.5px}
+.kh-bk .bk-tap{font-size:12px}
+.kq-row .bk-r .kq-amt{font-size:16px}
+.kq-paid{margin-top:6px;border-top:1px solid var(--line)}
+.kq-paid summary{cursor:pointer;color:var(--muted);font-weight:600;font-size:14px;min-height:44px;display:flex;align-items:center;padding:0 12px;list-style:none}
+.kq-paid summary::-webkit-details-marker{display:none}
+/* the আদায় sheet */
+.cs{display:flex;flex-direction:column;gap:12px;padding-top:4px}
+.cs-links{display:flex;gap:14px;justify-content:flex-end;font-size:14px}
+.cs-links .linkish{min-height:36px}
+.cs-who{display:flex;align-items:center;gap:12px}
+.cs-av{width:52px;height:52px;flex:none;font-size:20px}
+.cs-av.dashed{border:2px dashed var(--muted)!important;background:transparent!important;color:var(--muted)}
+.cs-wt{display:flex;flex-direction:column;min-width:0}
+.cs-wt b{font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cs-due{display:flex;justify-content:space-between;align-items:center;background:var(--due-bg);color:var(--due);border-radius:14px;padding:14px 16px;font-weight:600}
+.cs-due b{font-size:24px;font-weight:800}
+.cs-full{min-height:56px;border-radius:14px;background:var(--ok)!important;color:#fff!important;border:none!important;font-size:18px;font-weight:800;width:100%}
+.cs-full:disabled{opacity:.45}
+html[data-theme="dark"] .cs-full{color:#0D1520!important}
+.cs-part{min-height:52px;border-radius:14px;background:transparent!important;color:var(--ok)!important;border:2px solid var(--ok)!important;font-size:16px;font-weight:700;width:100%}
+.cs-noperm{margin:0;padding:12px 14px;border-radius:12px;background:var(--soft);color:var(--muted);text-align:center}
+.cs-foot{display:flex;justify-content:space-between;align-items:center}
+.cs-foot .linkish{min-height:44px;font-size:15px}
+.cs-cancel{color:var(--muted)}
+/* partial payment */
+.pp h2{margin:0}
+.pp-sub{margin:2px 0 6px}
+.pp-amt{font-size:40px;font-weight:800;text-align:center;padding:6px 0;letter-spacing:.5px}
+.pp-left{min-height:22px;text-align:center;color:var(--due);font-weight:700}
+.pp-left.over{color:var(--warn)}
+.pp-chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:8px 0}
+.pp-chip{min-height:40px;border-radius:999px;padding:0 14px;font-weight:700;background:var(--soft);border:1px solid var(--line)}
+.pp-chip.on{border-color:var(--ok);color:var(--ok)}
+.pp-pad button{min-height:52px}

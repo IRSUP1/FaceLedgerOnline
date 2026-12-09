@@ -996,7 +996,7 @@ public class FLDevicePlugin extends Plugin {
     static {
         USAGE_EVENTS.put("app_open", new String[]{});
         USAGE_EVENTS.put("sale_done", new String[]{"mode", "by"});
-        USAGE_EVENTS.put("baki_collected", new String[]{});
+        USAGE_EVENTS.put("baki_collected", new String[]{"part"});
         USAGE_EVENTS.put("customer_added", new String[]{"has_name", "has_photo"});
         USAGE_EVENTS.put("product_added", new String[]{"via"});
         USAGE_EVENTS.put("camera_on", new String[]{});

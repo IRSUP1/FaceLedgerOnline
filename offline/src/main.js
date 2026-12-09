@@ -435,7 +435,7 @@ const cloudBackup = {
 // ---------- anonymous usage + crash data (b071): OFF until the owner says হ্যাঁ ----------
 // One allow-list. No amounts, names, phones, ids or free text ever: only these events and these values.
 const USAGE = {
-  app_open: {}, sale_done: { mode: ['cash', 'baki'], by: ['amount', 'items'] }, baki_collected: {},
+  app_open: {}, sale_done: { mode: ['cash', 'baki'], by: ['amount', 'items'] }, baki_collected: { part: 'bool' },
   customer_added: { has_name: 'bool', has_photo: 'bool' }, product_added: { via: ['type', 'scan'] }, camera_on: {},
   backup_done: { where: ['cloud', 'file'] }, restore_done: { where: ['cloud', 'file'] },
 };
@@ -457,7 +457,7 @@ function usage(name, params) {
 const USAGE_HOOK = {
   'svc.createSale': (a, r) => ['sale_done', { mode: r && r.due > 0 ? 'baki' : 'cash', by: a.items ? 'items' : 'amount' }],
   'svc.createQuickBaki': (a) => ['sale_done', { mode: 'baki', by: a.items ? 'items' : 'amount' }],
-  'svc.createPayment': () => ['baki_collected'],
+  'svc.createPayment': (a, r) => ['baki_collected', { part: !!(r && r.part) }],
   'svc.createCustomer': (a) => ['customer_added', { has_name: !!String(a.name || '').trim(), has_photo: !!(a.photo || a.descriptors || a.sface) }],
   'svc.saveProduct': (a) => (a.id ? null : ['product_added', { via: a.barcode || (a.looks && a.looks.length) ? 'scan' : 'type' }]),
   'backup.export': (a, r) => (r ? ['backup_done', { where: 'file' }] : null),
