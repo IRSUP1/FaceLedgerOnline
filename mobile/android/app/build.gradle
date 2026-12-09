@@ -111,18 +111,12 @@ dependencies {
     // barcode scanning with the phone camera (Google's code scanner: no camera permission, Play services)
     implementation "com.google.android.gms:play-services-code-scanner:16.1.0"
     implementation "com.google.android.gms:play-services-base:18.5.0" // download the scanner in advance
-    // b071: FaceLedger ক্লাউড (online backup, Firestore) + opt-in anonymous usage / crash data. The Firebase
-    // project comes from google-services.json; without it the app runs with these switched off.
-    implementation platform("com.google.firebase:firebase-bom:32.8.1") // (32.x: firebase-auth 22 still runs on Android 5.1, this app's minSdk 22)
-    implementation "com.google.firebase:firebase-auth"
-    implementation "com.google.firebase:firebase-firestore"
+    // b071: opt-in anonymous usage / crash data (Firebase). The Firebase project comes from google-services.json;
+    // without it the app runs with these switched off. (b077: the online backup moved to FaceLedger's own
+    // server, so Firestore, Firebase Auth, App Check and Google sign-in are gone.)
+    implementation platform("com.google.firebase:firebase-bom:32.8.1") // (32.x still runs on Android 5.1, this app's minSdk 22)
     implementation "com.google.firebase:firebase-analytics"
     implementation "com.google.firebase:firebase-crashlytics"
-    implementation "com.google.firebase:firebase-appcheck-playintegrity"
-    // Google sign-in for Firebase Auth: Android's Credential Manager ("Sign in with Google" sheet)
-    implementation "androidx.credentials:credentials:1.2.2"
-    implementation "androidx.credentials:credentials-play-services-auth:1.2.2"
-    implementation "com.google.android.libraries.identity.googleid:googleid:1.1.1"
     implementation platform("org.jetbrains.kotlin:kotlin-bom:1.9.22") // (one Kotlin standard library for all of the above)
     // the nightly online backup, with the app closed and after restarts
     implementation "androidx.work:work-runtime:2.9.1"

@@ -75,12 +75,8 @@ public class FLDevicePlugin extends Plugin {
         instance = this;
         resumed = true;
         prefetchScanner();
-        // b071: App Check (Play Integrity) for Firestore / Auth, when a Firebase project is built in
-        if (CloudBackup.configured(getContext())) {
-            try { com.google.firebase.appcheck.FirebaseAppCheck.getInstance().installAppCheckProviderFactory(com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory.getInstance()); }
-            catch (Exception ignored) { /* runs without it (not enforced yet) */ }
-            CloudBackup.schedule(getContext());
-        }
+        // the nightly online backup (FaceLedger's own server, b077)
+        CloudBackup.schedule(getContext());
     }
 
     @Override protected void handleOnResume() { resumed = true; cleanKhataImages(60000); }
@@ -816,18 +812,23 @@ public class FLDevicePlugin extends Plugin {
 
     private static JSObject js(org.json.JSONObject o) { try { return JSObject.fromJSONObject(o); } catch (Exception e) { return new JSObject(); } }
 
+    /** The page passes the shop's FaceLedger login on every check: { server, token, uid } (empty token = logged out). */
+    private static void takeAccount(Context c, PluginCall call) {
+        if (call.getData().has("token")) CloudBackup.setAccount(c, call.getString("server", ""), call.getString("token", ""), call.getString("uid", ""));
+    }
+
     @PluginMethod
     public void cloudStatus(PluginCall call) {
         Context c = getContext();
+        takeAccount(c, call);
         SharedPreferences p = CloudBackup.prefs(c);
-        boolean conf = CloudBackup.configured(c);
-        com.google.firebase.auth.FirebaseUser u = conf ? CloudBackup.user(c) : null;
+        boolean in = CloudBackup.signedIn(c);
         JSObject o = new JSObject();
-        o.put("configured", conf);
-        o.put("available", conf && CloudBackup.webClientId(c) != null);
-        o.put("signedIn", u != null);
-        o.put("uid", u == null ? "" : u.getUid());
-        o.put("email", u == null || u.getEmail() == null ? "" : u.getEmail());
+        o.put("configured", true);
+        o.put("available", true);
+        o.put("signedIn", in);
+        o.put("uid", in ? CloudBackup.uid(c) : "");
+        o.put("email", "");
         o.put("last", p.getLong("last", 0));
         o.put("lastBytes", p.getLong("lastBytes", 0));
         o.put("lastHash", p.getString("lastHash", ""));
@@ -838,59 +839,20 @@ public class FLDevicePlugin extends Plugin {
         call.resolve(o);
     }
 
-    /** "Google দিয়ে ঢুকুন": Android's Credential Manager sheet → a Google ID token → Firebase Auth. */
+    /** No separate sign-in any more: the FaceLedger login is the backup account (b077). Kept for older pages. */
     @PluginMethod
     public void cloudSignIn(PluginCall call) {
         Context c = getContext();
-        String webId = CloudBackup.configured(c) ? CloudBackup.webClientId(c) : null;
-        if (webId == null) { JSObject o = new JSObject(); o.put("error", "unavailable"); call.resolve(o); return; }
-        if (!CloudBackup.online(c)) { JSObject o = new JSObject(); o.put("error", "offline"); call.resolve(o); return; }
-        androidx.credentials.CredentialManager cm = androidx.credentials.CredentialManager.create(getActivity());
-        com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption opt =
-                new com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption.Builder(webId).build();
-        androidx.credentials.GetCredentialRequest req = new androidx.credentials.GetCredentialRequest.Builder().addCredentialOption(opt).build();
-        cm.getCredentialAsync(getActivity(), req, new android.os.CancellationSignal(), CLOUD_IO,
-                new androidx.credentials.CredentialManagerCallback<androidx.credentials.GetCredentialResponse, androidx.credentials.exceptions.GetCredentialException>() {
-                    @Override public void onResult(androidx.credentials.GetCredentialResponse r) {
-                        JSObject o = new JSObject();
-                        try {
-                            androidx.credentials.Credential cr = r.getCredential();
-                            if (!(cr instanceof androidx.credentials.CustomCredential) || !com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(cr.getType())) throw new Exception("not a Google account");
-                            String idToken = com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.createFrom(((androidx.credentials.CustomCredential) cr).getData()).getIdToken();
-                            com.google.firebase.auth.AuthResult ar = com.google.android.gms.tasks.Tasks.await(com.google.firebase.auth.FirebaseAuth.getInstance()
-                                    .signInWithCredential(com.google.firebase.auth.GoogleAuthProvider.getCredential(idToken, null)), 60, java.util.concurrent.TimeUnit.SECONDS);
-                            com.google.firebase.auth.FirebaseUser u = ar.getUser();
-                            o.put("uid", u == null ? "" : u.getUid());
-                            o.put("email", u == null || u.getEmail() == null ? "" : u.getEmail());
-                            CloudBackup.schedule(getContext());
-                        } catch (Exception e) {
-                            o.put("error", CloudBackup.online(getContext()) ? "failed" : "offline");
-                            o.put("message", String.valueOf(e.getMessage()));
-                        }
-                        call.resolve(o);
-                    }
-                    @Override public void onError(androidx.credentials.exceptions.GetCredentialException e) {
-                        JSObject o = new JSObject();
-                        boolean cancel = e instanceof androidx.credentials.exceptions.GetCredentialCancellationException;
-                        o.put("error", cancel ? "cancel" : (CloudBackup.online(getContext()) ? "failed" : "offline"));
-                        o.put("message", e.getClass().getSimpleName() + ": " + e.getMessage());
-                        call.resolve(o);
-                    }
-                });
+        takeAccount(c, call);
+        JSObject o = new JSObject();
+        if (!CloudBackup.signedIn(c)) o.put("error", "signin");
+        else { o.put("uid", CloudBackup.uid(c)); o.put("email", ""); CloudBackup.schedule(c); }
+        call.resolve(o);
     }
 
     @PluginMethod
     public void cloudSignOut(PluginCall call) {
-        Context c = getContext();
-        try { if (CloudBackup.configured(c)) com.google.firebase.auth.FirebaseAuth.getInstance().signOut(); } catch (Exception ignored) { /* signed out */ }
-        CLOUD_IO.execute(() -> {
-            try { androidx.credentials.CredentialManager.create(c).clearCredentialStateAsync(new androidx.credentials.ClearCredentialStateRequest(), null, CLOUD_IO,
-                    new androidx.credentials.CredentialManagerCallback<Void, androidx.credentials.exceptions.ClearCredentialException>() {
-                        @Override public void onResult(Void v) { }
-                        @Override public void onError(androidx.credentials.exceptions.ClearCredentialException e) { }
-                    }); } catch (Exception ignored) { /* nothing to clear */ }
-        });
-        CloudBackup.schedule(c);
+        CloudBackup.setAccount(getContext(), "", "", "");
         call.resolve();
     }
 
@@ -931,7 +893,7 @@ public class FLDevicePlugin extends Plugin {
         CLOUD_IO.execute(() -> {
             JSObject o = new JSObject();
             try { o.put("backups", CloudBackup.readyBackups(getContext())); }
-            catch (Exception e) { o.put("error", "signin".equals(e.getMessage()) ? "signin" : (CloudBackup.online(getContext()) ? "failed" : "offline")); o.put("message", String.valueOf(e.getMessage())); }
+            catch (Exception e) { o.put("error", CloudBackup.errorCode(getContext(), e)); o.put("message", String.valueOf(e.getMessage())); }
             call.resolve(o);
         });
     }
@@ -940,17 +902,11 @@ public class FLDevicePlugin extends Plugin {
     public void cloudDownload(PluginCall call) {
         String id = call.getString("id", "");
         CLOUD_IO.execute(() -> {
-            try {
-                com.google.firebase.auth.FirebaseUser u = CloudBackup.user(getContext());
-                if (u == null) { JSObject o = new JSObject(); o.put("error", "signin"); call.resolve(o); return; }
-                org.json.JSONObject b = CloudBackup.store().loadBackup(u.getUid(), id);
-                b.put("uid", u.getUid());
-                call.resolve(js(b));
-            } catch (Exception e) {
+            try { call.resolve(js(CloudBackup.loadBackup(getContext(), id))); }
+            catch (Exception e) {
                 JSObject o = new JSObject();
-                String m = String.valueOf(e.getMessage());
-                o.put("error", "none".equals(m) ? "none" : "damaged".equals(m) ? "damaged" : (CloudBackup.online(getContext()) ? "failed" : "offline"));
-                o.put("message", m);
+                o.put("error", CloudBackup.errorCode(getContext(), e));
+                o.put("message", String.valueOf(e.getMessage()));
                 call.resolve(o);
             }
         });
@@ -961,32 +917,24 @@ public class FLDevicePlugin extends Plugin {
         CLOUD_IO.execute(() -> {
             JSObject o = new JSObject();
             try { CloudBackup.deleteAll(getContext()); CloudBackup.staged(getContext()).delete(); o.put("ok", true); }
-            catch (Exception e) { o.put("error", CloudBackup.online(getContext()) ? "failed" : "offline"); o.put("message", String.valueOf(e.getMessage())); }
+            catch (Exception e) { o.put("error", CloudBackup.errorCode(getContext(), e)); o.put("message", String.valueOf(e.getMessage())); }
             call.resolve(o);
         });
     }
 
-    /** "অ্যাকাউন্ট মুছুন": every backup under users/{uid}, then the Firebase Auth user itself. */
+    /** "Delete account" = every online backup of this shop + the remembered key (the login itself stays: it is the shop's account). */
     @PluginMethod
     public void cloudDeleteAccount(PluginCall call) {
         CLOUD_IO.execute(() -> {
             JSObject o = new JSObject();
             Context c = getContext();
             try {
-                com.google.firebase.auth.FirebaseUser u = CloudBackup.user(c);
-                if (u == null) { o.put("error", "signin"); call.resolve(o); return; }
                 CloudBackup.deleteAll(c);
                 CloudBackup.staged(c).delete();
-                try { com.google.android.gms.tasks.Tasks.await(u.delete(), 60, java.util.concurrent.TimeUnit.SECONDS); }
-                catch (java.util.concurrent.ExecutionException ee) {
-                    if (ee.getCause() instanceof com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException) { o.put("error", "reauth"); call.resolve(o); return; }
-                    throw ee;
-                }
                 CloudBackup.keyPut(c, "");
                 CloudBackup.prefs(c).edit().remove("last").remove("lastBytes").remove("lastHash").remove("error").apply(); // (the usage answer stays)
-                CloudBackup.schedule(c);
                 o.put("ok", true);
-            } catch (Exception e) { o.put("error", CloudBackup.online(c) ? "failed" : "offline"); o.put("message", String.valueOf(e.getMessage())); }
+            } catch (Exception e) { o.put("error", CloudBackup.errorCode(c, e)); o.put("message", String.valueOf(e.getMessage())); }
             call.resolve(o);
         });
     }

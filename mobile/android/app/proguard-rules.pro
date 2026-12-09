@@ -22,7 +22,4 @@
 # the phone checks (androidTest) wait on them with calls the app itself does not make
 -keep class com.google.android.gms.common.moduleinstall.** { *; }
 -keep class com.google.android.gms.tasks.Tasks { *; }
-# b071: Credential Manager finds its Google Play services provider by reflection
--if class androidx.credentials.CredentialManager
--keep class androidx.credentials.playservices.** { *; }
-# Firestore model maps are plain Maps (no POJOs); Firebase ships its own consumer rules
+# Firebase (usage / crash data) ships its own consumer rules

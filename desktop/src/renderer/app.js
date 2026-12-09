@@ -7383,10 +7383,11 @@
     md.getUserMedia = async (c) => { const st = await orig(c); if (!sent && c && c.video) { sent = true; fl.call('usage.event', { name: 'camera_on' }).catch(() => {}); } return st; };
   })();
 
-  // ---------- b071: FaceLedger ক্লাউড — the online backup (Firebase), locked with the owner's backup password ----------
+  // ---------- b071: FaceLedger ক্লাউড — the online backup (b077: on FaceLedger's server, the shop's login), locked with the owner's backup password ----------
   /** The engine's online-backup codes, in the shopkeeper's words. */
   const cloudMsg = (e) => ({ offline: t('cloud_e_offline'), bad_password: t('cloud_e_password'), none: t('cloud_e_none'), damaged: t('cloud_e_damaged'),
-    signin: t('cloud_e_signin'), cancel: t('cloud_e_cancel'), too_big: t('cloud_e_big'), unavailable: t('cloud_e_unavailable'), reauth: t('cloud_e_reauth'), nothing: t('cloud_e_nothing'), need_password: t('cloud_pw_ask') }[e && e.code] || t('cloud_e_failed'));
+    signin: t('cloud_e_signin'), cancel: t('cloud_e_cancel'), too_big: t('cloud_e_big'), unavailable: t('cloud_e_unavailable'), reauth: t('cloud_e_reauth'), nothing: t('cloud_e_nothing'), need_password: t('cloud_pw_ask'),
+    too_many: t('cloud_e_too_many'), not_ready: t('cloud_e_not_ready') }[e && e.code] || t('cloud_e_failed'));
   async function cloudCall(name, args) {
     try { return await fl.call(name, args || {}); }
     catch (e) { toast(cloudMsg(e), 'bad'); throw e; }
@@ -7410,7 +7411,7 @@
       <label class="check"><input type="checkbox" id="clRemember" ${o.remember !== false ? 'checked' : ''}> ${t('cloud_remember')}</label>
       <div class="actions"><button class="primary" id="clNow">${t('cloud_now')}</button><button id="clRestore">${t('cloud_restore')}</button></div>`}
       <details class="cl-more"><summary>${t('cloud_more')}</summary><div class="actions">
-        <button class="danger ghost" id="clDelBackups">${t('cloud_delete_backups')}</button><button class="danger ghost" id="clDelAccount">${t('cloud_delete_account')}</button><button class="ghost" id="clSignOut">${t('cloud_signout')}</button></div></details></div>`;
+        <button class="danger ghost" id="clDelBackups">${t('cloud_delete_backups')}</button></div></details></div>`;
   }
   function wireCloud(rerender) {
     const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
@@ -7456,7 +7457,7 @@
       },
     });
   }
-  /** Restore: Google sign-in (if needed) → the list (date, size) → the password → the existing restore. */
+  /** Restore: the shop's login (if needed) → the list (date, size) → the password → the existing restore. */
   async function cloudRestoreFlow(after) {
     let d = null; try { d = await fl.call('cloud.status'); } catch (e) { d = null; }
     if (!d || !d.available) { toast(cloudMsg({ code: 'unavailable' }), 'bad'); return; }

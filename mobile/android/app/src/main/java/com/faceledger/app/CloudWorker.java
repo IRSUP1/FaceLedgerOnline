@@ -14,10 +14,10 @@ public class CloudWorker extends Worker {
     @Override
     public Result doWork() {
         Context c = getApplicationContext();
-        if (!CloudBackup.configured(c) || CloudBackup.user(c) == null) return Result.success();
+        if (!CloudBackup.signedIn(c)) return Result.success();
         JSONObject r = CloudBackup.uploadNow(c);
         if (r.optBoolean("ok")) return Result.success();
-        // a network hiccup: try again a little later (at most 3 times tonight); sign-in / nothing staged waits
+        // a network hiccup: try again a little later (at most 3 times tonight); logged out / nothing staged / today's limit waits
         String err = r.optString("error", "");
         if (getRunAttemptCount() < 3 && ("offline".equals(err) || "failed".equals(err))) return Result.retry();
         return Result.success();

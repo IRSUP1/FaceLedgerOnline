@@ -278,8 +278,9 @@ const autoBackup = {
 };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && changesSinceAuto > 0 && backend) autoBackup.run({ reason: 'hidden' }); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && changesSinceCloud > 0 && backend) cloudBackup.stage().catch(() => {}); });
-// ---------- FaceLedger ক্লাউড: the online backup (Firebase), encrypted on the phone first (b071) ----------
-// Only the Android app signs in to Google (Firebase Auth) and talks to Firestore. The page makes the backup:
+// ---------- FaceLedger ক্লাউড: the online backup, encrypted on the phone first (b071; b077: on FaceLedger's server) ----------
+// The account is the shop's FaceLedger login (this device's token, the shop's id); the Android app talks to
+// the server (the same Worker as the login and licence: /api/v1/backups). The page makes the backup:
 // the same database the file backup holds (customers' face photos and face codes left out unless the owner
 // turns them on), gzip → AES-256-GCM chunks with the key from the owner's BACKUP password (PBKDF2-SHA256,
 // 600,000 rounds; shared/backup-crypto.js) — and hands the sealed chunks to the app, which keeps the newest
@@ -293,22 +294,28 @@ const cloudNative = () => {
   const cap = nativeApp();
   return cap ? { call: (m, o) => cap.nativePromise('FLDevice', m, o || {}) } : null;
 };
+/** The shop's FaceLedger login, handed to the app with every status check (no token = logged out). */
+const cloudAccount = () => {
+  const token = (localDb && localDb.kvGet('device.token')) || '', shop = (localDb && localDb.kvGet('shop')) || {};
+  return { server: String(ONLINE.serverUrl || ''), token: ONLINE.serverUrl ? String(token) : '', uid: shop.id ? 'shop_' + shop.id : '' };
+};
 const cloudErr = (code, extra) => Object.assign(err({
-  offline: 'No internet connection.', signin: 'Sign in with Google first.', none: 'There is no online backup yet.',
+  offline: 'No internet connection.', signin: 'Log in to your FaceLedger account first.', none: 'There is no online backup yet.',
   damaged: 'This backup is damaged.', bad_password: 'Wrong backup password.', need_password: 'Type your backup password.',
   too_big: 'The backup is over 10 MB.', unavailable: 'Online backup works in the phone app.', cancel: 'Sign-in was cancelled.',
   reauth: 'Sign in with Google again to delete the account.', failed: 'Online backup failed. Try again.', nothing: 'Nothing to back up yet.',
+  too_many: 'Too many online backups today. Try again tomorrow.', not_ready: 'The backup is still being saved. Try again in a minute.',
 }[code] || 'Online backup failed. Try again.', code), extra || {});
 const cloudBackup = {
   async options() { return { auto: true, wifiOnly: true, faces: false, remember: true, ...((localDb && localDb.kvGet('cloud.options')) || {}) }; },
   async status() {
     const n = cloudNative();
     if (!n) return { available: false, signedIn: false };
-    let st = {}; try { st = (await n.call('cloudStatus')) || {}; } catch (e) { st = {}; }
+    let st = {}; try { st = (await n.call('cloudStatus', cloudAccount())) || {}; } catch (e) { st = {}; }
     const o = await this.options();
     let firstUse = localDb.kvGet('app.firstUse'); if (!firstUse) { firstUse = Date.now(); localDb.kvSet('app.firstUse', firstUse); }
     const empty = !localDb.get('SELECT (SELECT COUNT(*) FROM customers WHERE deleted = 0) + (SELECT COUNT(*) FROM entries) n').n;
-    return { empty, tipDue: Date.now() - firstUse > 3 * 86400e3, available: !!st.available, configured: !!st.configured, signedIn: !!st.signedIn, email: st.email || '', last: Number(st.last) || 0, bytes: Number(st.lastBytes) || 0,
+    return { empty, tipDue: Date.now() - firstUse > 3 * 86400e3, available: !!st.available, configured: !!st.configured, signedIn: !!st.signedIn, email: st.email || String(localDb.kvGet('account.phone') || ''), last: Number(st.last) || 0, bytes: Number(st.lastBytes) || 0,
       error: st.error || '', hasKey: !!(cloudKeyMem || st.remembered), remembered: !!st.remembered, options: o };
   },
   async key() {
@@ -338,7 +345,7 @@ const cloudBackup = {
   async stage(force) {
     const n = cloudNative(); if (!n) return false;
     const k = await this.key(); if (!k) return false;
-    let st = {}; try { st = (await n.call('cloudStatus')) || {}; } catch (e) { return false; }
+    let st = {}; try { st = (await n.call('cloudStatus', cloudAccount())) || {}; } catch (e) { return false; }
     if (!st.available || !st.signedIn || !st.uid) return false;
     if (!force && changesSinceCloud === 0) return true;
     // an empty shop (a new phone before its restore) never replaces the backups online
@@ -358,7 +365,7 @@ const cloudBackup = {
   },
   async signIn() {
     const n = cloudNative(); if (!n) throw cloudErr('unavailable');
-    const r = await n.call('cloudSignIn', {});
+    const r = await n.call('cloudSignIn', cloudAccount());
     if (!r || r.error) throw cloudErr((r && r.error) || 'failed', { detail: r && r.message });
     return this.status();
   },

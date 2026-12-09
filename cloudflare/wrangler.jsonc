@@ -1,0 +1,15 @@
+// The live licence + login + online-backup server (Cloudflare Worker "faceledger-licence").
+// Deploy from this folder with: npx wrangler deploy   (secrets such as GITHUB_TOKEN stay as they are)
+{
+  "name": "faceledger-licence",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-30",
+  "observability": { "enabled": true },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "faceledger-licence", "database_id": "54e54724-a891-440f-bf1d-87080cece503" }
+  ],
+  "kv_namespaces": [
+    // b077: the online backups (encrypted on the phone; the list is in D1, table backups)
+    { "binding": "BACKUPS", "id": "285b9fe229754b23a1de38768da5a773" }
+  ]
+}

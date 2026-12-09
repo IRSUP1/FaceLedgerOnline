@@ -4,10 +4,10 @@
  * (test/cloud-mock.js: the same uploading → ready rules as CloudBackup.java). 360×800, Bangla:
  *  1. the one-time consent card: না → no usage traffic at all (also after a reload: never asked again);
  *     later turned on in আরও → গোপনীয়তা → only allow-listed events with allow-listed values
- *  2. backup screen: অনলাইন ব্যাকআপ + ফোনে ফাইল রাখুন; Google sign-in → password (≥ 6, twice, the warning,
+ *  2. backup screen: অনলাইন ব্যাকআপ + ফোনে ফাইল রাখুন; the shop's login is the account (b077: no Google) → password (≥ 6, twice, the warning,
  *     remember ON) → first backup; face photos left out unless turned on; the newest 2 kept
- *  3. airplane mode mid-upload leaves no "ready" backup; wrong password → ভুল পাসওয়ার্ড;
- *     a tampered chunk → ফাইল নষ্ট; another Google account sees none of these backups
+ *  3. airplane mode mid-upload leaves nothing half-sent; wrong password → ভুল পাসওয়ার্ড;
+ *     a tampered chunk → ফাইল নষ্ট; another shop sees none of these backups
  *  4. reinstall (a new browser) → the Home card → online restore → the same khata
  *  5. file export / import with no internet; delete backups / delete account; no console errors
  *   node test/b071.js
@@ -58,7 +58,7 @@ async function main() {
   const toBackup = async (p) => { await toTab(p, 'settings'); await p.click('.snav [data-st="backup"]'); await p.waitForSelector('#cloudBox'); await p.waitForTimeout(300); };
   const usageSent = (p) => p.evaluate(() => window.__cloud.calls.filter((c) => c.m === 'usageEvent').map((c) => c.o));
   const server = (p) => p.evaluate(() => JSON.parse(JSON.stringify(window.__cloud.srv)));
-  const readyOf = (s, uid) => Object.entries((s.users[uid] || { backups: {} }).backups).filter(([, b]) => b.status === 'ready');
+  const readyOf = (s, uid) => Object.entries((s.users[uid] || { backups: {} }).backups);
   const callErr = (p, name, args) => p.evaluate(async ([n, a]) => { try { await window.fl.call(n, a); return null; } catch (e) { return { code: e.code, message: e.message }; } }, [name, args]);
   const snapshot = (p) => p.evaluate(async () => {
     const d = await window.fl.call('svc.exportData');
@@ -121,9 +121,10 @@ async function main() {
   await toBackup(p);
   const bk = await p.evaluate(() => document.querySelector('#sbody').innerText);
   must(/অনলাইন ব্যাকআপ/.test(bk) && /ফোনে ফাইল রাখুন/.test(bk) && !/drive|ড্রাইভ/i.test(bk.replace(/পেনড্রাইভ/g, '')), 'two ways only: অনলাইন ব্যাকআপ (recommended) and ফোনে ফাইল রাখুন; no Drive');
-  must((await p.textContent('#clSignIn')).includes('Google দিয়ে ঢুকুন'), '"Google দিয়ে ঢুকুন"');
+  must(!/Google/.test(bk) && !(await p.$('#clSignIn')) && (await p.$('#clSetPw')), 'no Google sign-in: the FaceLedger login is the account, so it goes straight to the backup password');
+  must((await p.textContent('.cl-acc')).includes('01711000001'), 'the account line shows the shop\'s login number');
   await p.screenshot({ path: path.join(OUT, 'b071-2-backup.png') });
-  await p.click('#clSignIn');
+  await p.click('#clSetPw');
   await p.waitForSelector('#dlg[open] input[name=pw2]');
   must((await dlgText(p)).includes('এই পাসওয়ার্ড ভুলে গেলে অনলাইন ব্যাকআপ খোলা যাবে না। লিখে রাখুন।'), 'the warning is shown');
   must(await p.isChecked('#dlg[open] input[name=remember]'), '"remember on this phone" is ON by default');
@@ -138,8 +139,8 @@ async function main() {
   const last = await p.textContent('.cl-last');
   must(/শেষ অনলাইন ব্যাকআপ: আজ (ভোর|সকাল|দুপুর|বিকাল|সন্ধ্যা|রাত) [০-৯]+:[০-৯]{2}/.test(last), `status line: "${last.trim()}"`);
   let S1 = await server(p);
-  const uidA = await p.evaluate(() => window.__cloud.ACCOUNTS.a.uid);
-  must(readyOf(S1, uidA).length === 1, 'one "ready" backup under users/{uid}/backups');
+  const uidA = await p.evaluate(() => window.__cloud.uid());
+  must(/^shop_/.test(uidA) && readyOf(S1, uidA).length === 1, `one backup for this shop (${uidA})`);
   must(await p.evaluate(() => !!window.__cloud.dev.key && !/khata-2026/.test(JSON.stringify(window.__cloud.calls))), 'the key is remembered by the app; the password itself never went to the app/server');
   const [, b1] = readyOf(S1, uidA)[0];
   must(b1.iter >= 600000 && b1.sha256.length === 64 && Object.values(b1.parts).every((x) => Buffer.from(x.data, 'base64').length <= 900000 && Buffer.from(x.iv, 'base64').length === 12), `header: PBKDF2 ${b1.iter} rounds, sha256, ${b1.chunks} chunk(s) ≤ 900 KB, 12-byte IVs`);
@@ -156,7 +157,7 @@ async function main() {
   must(pk.head === 'SQLite format 3' && pk.photoBytes === 0, `the backup opens with the password: the shop database (${pk.bytes} bytes), face photos left out`);
   await p.click('#clFaces'); await p.waitForTimeout(300);
   await p.click('#clNow');
-  await p.waitForFunction(() => Object.values(window.__cloud.srv.users[window.__cloud.ACCOUNTS.a.uid].backups).filter((b) => b.status === 'ready').length === 2, null, { timeout: 30000 });
+  await p.waitForFunction(() => Object.keys(window.__cloud.srv.users[window.__cloud.uid()].backups).length === 2, null, { timeout: 30000 });
   S1 = await server(p);
   const newest = readyOf(S1, uidA).sort((x, y) => y[1].createdAt - x[1].createdAt)[0][0];
   must((await peek(newest)).photoBytes > 0, 'with "কাস্টমারের মুখের ছবিসহ" ON the photo goes too (default OFF)');
@@ -165,21 +166,20 @@ async function main() {
   await p.click('#clNow');
   await p.waitForTimeout(2500);
   S1 = await server(p);
-  must(readyOf(S1, uidA).length === 2 && Object.keys(S1.users[uidA].backups).length === 2, 'a third backup → the newest 2 ready backups are kept, the oldest deleted');
+  must(readyOf(S1, uidA).length === 2, 'a third backup → the newest 2 backups are kept, the oldest deleted');
   must((await usageSent(p)).some((x) => x.name === 'backup_done' && x.params.where === 'cloud'), 'backup_done{where:cloud} (usage is ON now)');
 
   step('3 · airplane mode mid-upload, wrong password, tampered chunk, another account');
   const readyBefore = readyOf(S1, uidA).map((x) => x[0]).sort();
-  await p.evaluate(() => { window.__cloud.net.dropAfter = 0; });
+  await p.evaluate(() => { window.__cloud.net.dropUpload = true; });
   await p.evaluate(() => window.fl.call('svc.createCustomer', { name: 'আরেকজন', phone: '01710000010' }));
   await p.click('#clNow'); await p.waitForTimeout(2500);
   must(/ইন্টারনেট নেই/.test(await toastText(p)), 'the upload stops: "ইন্টারনেট নেই"');
   S1 = await server(p);
-  const stuck = Object.entries(S1.users[uidA].backups).filter(([, b]) => b.status === 'uploading');
-  must(stuck.length === 1 && JSON.stringify(readyOf(S1, uidA).map((x) => x[0]).sort()) === JSON.stringify(readyBefore), 'the half-sent backup stays "uploading" — never "ready"; the 2 ready ones are untouched');
+  must(JSON.stringify(readyOf(S1, uidA).map((x) => x[0]).sort()) === JSON.stringify(readyBefore), 'nothing half-sent is kept; the 2 backups are untouched');
   const list = await p.evaluate(() => window.fl.call('cloud.list'));
-  must(list.length === 2 && !list.some((x) => x.id === stuck[0][0]), 'the restore list shows only the 2 ready backups');
-  await p.evaluate(() => { window.__cloud.net.dropAfter = -1; });
+  must(list.length === 2, 'the restore list shows the 2 backups');
+  await p.evaluate(() => { window.__cloud.net.dropUpload = false; });
   // wrong password, through the screens
   await toBackup(p);
   await p.click('#clRestore');
@@ -195,20 +195,23 @@ async function main() {
   await p.evaluate(() => document.querySelector('#dlg').close());
   // a tampered chunk
   const keepId = list[0].id;
-  await p.evaluate((id) => { const b = window.__cloud.srv.users[window.__cloud.ACCOUNTS.a.uid].backups[id]; const d = b.parts[0].data; b.__orig = d; b.parts[0].data = (d[40] === 'A' ? 'B' : 'A') + d.slice(1, 40) + (d[40] === 'A' ? 'B' : 'A') + d.slice(41); }, keepId);
+  await p.evaluate((id) => { const b = window.__cloud.srv.users[window.__cloud.uid()].backups[id]; const d = b.parts[0].data; b.__orig = d; b.parts[0].data = (d[40] === 'A' ? 'B' : 'A') + d.slice(1, 40) + (d[40] === 'A' ? 'B' : 'A') + d.slice(41); }, keepId);
   let e = await callErr(p, 'cloud.restore', { id: keepId, password: PW });
   must(e && e.code === 'damaged' && e.message === 'ফাইল নষ্ট', `a changed byte in a chunk → "${e && e.message}"`);
-  await p.evaluate((id) => { const b = window.__cloud.srv.users[window.__cloud.ACCOUNTS.a.uid].backups[id]; b.parts[0].data = b.__orig; delete b.__orig; }, keepId);
+  await p.evaluate((id) => { const b = window.__cloud.srv.users[window.__cloud.uid()].backups[id]; b.parts[0].data = b.__orig; delete b.__orig; }, keepId);
   e = await callErr(p, 'cloud.restore', { id: keepId, password: 'wrong-pass' });
   must(e && e.code === 'bad_password' && e.message === 'ভুল পাসওয়ার্ড', 'wrong password through the engine → bad_password / "ভুল পাসওয়ার্ড"');
-  // another Google account
-  await p.evaluate(async () => { await window.fl.call('cloud.signOut'); window.__cloud.dev.acc = 'b'; await window.fl.call('cloud.signIn'); });
+  // another shop (the server knows the shop from the device token)
+  await p.evaluate(() => { window.__cloud.dev.asUid = 'shop_other'; });
   e = await callErr(p, 'cloud.list', {});
-  must(e && e.code === 'none' && e.message === 'কোনো ব্যাকআপ নেই', 'a second account: "কোনো ব্যাকআপ নেই" (sees none of the first account\'s backups)');
+  must(e && e.code === 'none' && e.message === 'কোনো ব্যাকআপ নেই', 'another shop: "কোনো ব্যাকআপ নেই" (sees none of the first shop\'s backups)');
   e = await callErr(p, 'cloud.restore', { id: keepId, password: PW });
-  must(e && e.code === 'none', 'and cannot open the first account\'s backup by its id');
-  await p.evaluate(async () => { await window.fl.call('cloud.signOut'); window.__cloud.dev.acc = 'a'; await window.fl.call('cloud.signIn'); });
-  e = await callErr(p, 'cloud.list', {}); must(!e, 'back on the first account: the list is there');
+  must(e && e.code === 'none', 'and cannot open the first shop\'s backup by its id');
+  await p.evaluate(() => { window.__cloud.dev.asUid = ''; });
+  e = await callErr(p, 'cloud.list', {}); must(!e, 'back on the first shop: the list is there');
+  // logged out of FaceLedger: no backup account either
+  const tok = await p.evaluate(() => window.__cloud.dev.acct.token);
+  must(tok && !(await p.evaluate(() => JSON.stringify(window.__cloud.calls.filter((c) => c.m === 'cloudStatus').slice(-1)))).includes('khata-2026'), 'the page hands the app its login (token + shop), never the backup password');
   // no internet for the list
   await p.evaluate(() => { window.__cloud.net.online = false; });
   e = await callErr(p, 'cloud.list', {}); must(e && e.message === 'ইন্টারনেট নেই', 'no internet → "ইন্টারনেট নেই"');
@@ -242,7 +245,7 @@ async function main() {
     `restored: ${after.customers.length} customers with the same dues, ${after.entries} entries, ${after.products.length} products — the same as before`);
   must(after.photos === 0 && before.photos === 1, `(photos ${before.photos} → ${after.photos}) the face photo stayed on the old phone (the switch was OFF)`);
   const st = await q.evaluate(() => window.fl.call('cloud.status'));
-  must(st.signedIn && st.hasKey && st.remembered, 'signed in, and the password remembered on the new phone for the next backups');
+  must(st.signedIn && st.hasKey && st.remembered, 'logged in = backup account, and the password remembered on the new phone for the next backups');
   must(!(await q.$('#htCloud')), 'the fresh-install card is gone');
   must((await q.evaluate(() => window.fl.call('usage.get'))).consent === true, 'this phone keeps its own usage answer (হ্যাঁ) through the restore (the backup carries না)');
   must(await q.evaluate(() => (window.__cloud.dev.events || []).some((x) => x.name === 'restore_done' && x.params.where === 'cloud')), 'restore_done{where:cloud}');
@@ -269,10 +272,11 @@ async function main() {
   let S2 = await server(q);
   must(Object.keys(S2.users[uidA].backups).length === 0, '"অনলাইন ব্যাকআপ মুছুন": every backup of this account is gone');
   must((await q.evaluate(() => document.querySelector('#sbody').innerText)).includes('এখনো কোনো অনলাইন ব্যাকআপ নেই'), 'the screen says there is none');
-  await q.evaluate(() => { document.querySelector('.cl-more').open = true; });
-  await q.click('#clDelAccount'); await q.waitForTimeout(1200);
+  must(!(await q.$('#clDelAccount')) && !(await q.$('#clSignOut')), 'no separate "delete account" / "sign out" for the backup: it is the shop\'s login');
+  await q.evaluate(() => window.fl.call('cloud.backupNow', {}));
+  await q.evaluate(() => window.fl.call('cloud.deleteAccount'));
   S2 = await server(q);
-  must(!S2.users[uidA] && !(await q.evaluate(() => window.__cloud.dev.signedIn)), '"অ্যাকাউন্ট মুছুন": all users/{uid} data and the sign-in are gone');
+  must(Object.keys(S2.users[uidA].backups).length === 0 && !(await q.evaluate(() => window.__cloud.dev.key)), 'deleteAccount (older screens): every backup and the remembered key are gone');
   await q.screenshot({ path: path.join(OUT, 'b071-6-after-delete.png') });
   must(errs.length === 0, 'no console errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
 
