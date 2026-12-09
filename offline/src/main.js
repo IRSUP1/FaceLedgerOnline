@@ -74,14 +74,18 @@ let vaultKey = null, protMeta = null;
 let bg = null; // Android: background watching (service, alerts, restart)
 let cams = null; // Wi-Fi/IP camera reader (Android plugin or the PC Camera Helper) // set when the owner turns on at-rest encryption
 let changesSinceAuto = 0;
+// b079: set once a restore has written its database — no ordinary save may land after it (the old database in
+// memory would otherwise be saved with a newer number and opened again after the reload: the restore lost)
+let restoring = false;
 function markDirty() {
+  if (restoring) return;
   dirty = true; changesSinceAuto++; changesSinceCloud++;
   if (saveTimer) return;
   saveTimer = setTimeout(save, 150);
 }
 async function save() {
   saveTimer = null;
-  if (!dirty || !driver) return;
+  if (restoring || !dirty || !driver) return;
   if (saving || (localDb && localDb.inTx)) { saveTimer = setTimeout(save, 200); return; }
   saving = true; dirty = false;
   try {
@@ -289,7 +293,11 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // (wrapped by the Android Keystore).
 let changesSinceCloud = 1, cloudKeyMem = null;
 const MAX_CLOUD_BYTES = 10 * 1024 * 1024;
-const MEDIA_TABLES = ['customers', 'products', 'staff']; // b078: every table with an image column (shared/schema.js: photo)
+// b079: what NEVER goes online — photos (customers, products, staff), voice notes and face recognition data.
+// They stay on this phone and in the phone file backup ("ফোনে ফাইল রাখুন"). Each group: [table, columns],
+// the first column says whether the row has it.
+const LOCAL_ONLY = [['customers', ['photo']], ['customers', ['descriptors', 'sface']], ['customers', ['voice', 'voice_ms']], ['products', ['photo']], ['staff', ['photo']]];
+const isText = (col) => col === 'photo' || col === 'voice';
 const cloudNative = () => {
   if (window.__flCloudMock) return window.__flCloudMock; // (tests: a stand-in for the Android side)
   const cap = nativeApp();
@@ -308,7 +316,7 @@ const cloudErr = (code, extra) => Object.assign(err({
   too_many: 'Too many online backups today. Try again tomorrow.', not_ready: 'The backup is still being saved. Try again in a minute.',
 }[code] || 'Online backup failed. Try again.', code), extra || {});
 const cloudBackup = {
-  async options() { return { auto: true, wifiOnly: true, faces: false, remember: true, ...((localDb && localDb.kvGet('cloud.options')) || {}) }; },
+  async options() { const o = { auto: true, wifiOnly: true, remember: true, ...((localDb && localDb.kvGet('cloud.options')) || {}) }; delete o.faces; return o; },
   async status() {
     const n = cloudNative();
     if (!n) return { available: false, signedIn: false };
@@ -332,28 +340,27 @@ const cloudBackup = {
   /** The database as it goes online: customers' face photos / face codes out unless the owner turned them on. */
   async plainBytes() {
     await flushAll();
-    const o = await this.options();
     const c = new SqlJsDriver(SQL, driver.export(), () => {});
-    // b078: images NEVER go online (customers', products' and staff photos; videos are separate files and
-    // never in any backup) — they stay on this phone. The file backup ("ফোনে ফাইল রাখুন") keeps them all.
-    for (const tbl of MEDIA_TABLES) c.exec(`UPDATE ${tbl} SET photo = '' WHERE photo IS NOT NULL AND photo != ''`);
-    // face codes are not images: they follow the "মুখ চেনার তথ্যসহ" switch (off by default)
-    if (!o.faces) c.exec('UPDATE customers SET descriptors = NULL, sface = NULL WHERE descriptors IS NOT NULL OR sface IS NOT NULL');
+    // b078/b079: photos, voice notes and face data NEVER go online (no switch) — they stay on this phone and in the
+    // file backup ("ফোনে ফাইল রাখুন"); videos are separate files and never in any backup.
+    for (const [tbl, cols] of LOCAL_ONLY) c.exec(`UPDATE ${tbl} SET ${cols.map((k) => `${k} = ${isText(k) ? "''" : 'NULL'}`).join(', ')} WHERE ${cols[0]} IS NOT NULL${isText(cols[0]) ? ` AND ${cols[0]} != ''` : ''}`);
     c.exec('VACUUM'); // (the old bytes would otherwise stay in SQLite's free pages)
     const bytes = c.export(); c.close();
     return bytes;
   },
-  /** b078: an online backup has no photos — keep the ones this phone already has (same row id, photo empty there). */
+  /** b078/b079: an online backup has no photos, voice notes or face data — keep the ones this phone already has
+   *  (same row id, empty in the restored row). A new phone has none. */
   keepLocalPhotos(plain) {
     if (!localDb) return plain;
     const c = new SqlJsDriver(SQL, plain, () => {});
     try {
-      for (const tbl of MEDIA_TABLES) {
+      for (const [tbl, cols] of LOCAL_ONLY) {
+        const k0 = cols[0];
         let rows = [];
-        try { rows = localDb.all(`SELECT id, photo FROM ${tbl} WHERE photo IS NOT NULL AND photo != ''`); } catch (e) { rows = []; }
+        try { rows = localDb.all(`SELECT id, ${cols.join(', ')} FROM ${tbl} WHERE ${k0} IS NOT NULL${isText(k0) ? ` AND ${k0} != ''` : ''}`); } catch (e) { rows = []; }
         if (!rows.length) continue;
-        const up = c.prepare(`UPDATE ${tbl} SET photo = ? WHERE id = ? AND (photo IS NULL OR photo = '')`);
-        for (const r of rows) up.run(r.photo, r.id);
+        const up = c.prepare(`UPDATE ${tbl} SET ${cols.map((k) => `${k} = ?`).join(', ')} WHERE id = ? AND (${k0} IS NULL${isText(k0) ? ` OR ${k0} = ''` : ''})`);
+        for (const r of rows) up.run(...cols.map((k) => r[k]), r.id);
       }
       return c.export();
     } finally { c.close(); }
@@ -411,7 +418,6 @@ const cloudBackup = {
     localDb.kvSet('cloud.options', o);
     const n = cloudNative(); if (n) await n.call('cloudSchedule', { auto: o.auto, wifiOnly: o.wifiOnly }).catch(() => {});
     if (patch.remember !== undefined && cloudKeyMem) await this.keep(cloudKeyMem, o.remember);
-    if (patch.faces !== undefined) { changesSinceCloud = 1; this.stage(true).catch(() => {}); }
     return o;
   },
   async list() {
@@ -686,7 +692,7 @@ function platformHandlers() {
     'cloud.signIn': () => { if (!backend.svc.needsOwnerSetup()) backend.sess.require('backup.manage'); return cloudBackup.signIn(); },
     'cloud.setPassword': ({ password, remember }) => { backend.sess.require('backup.manage'); return cloudBackup.setPassword(String(password || ''), remember !== false); },
     'cloud.backupNow': (o) => { backend.sess.require('backup.manage'); return cloudBackup.backupNow(o && o.password ? String(o.password) : ''); },
-    'cloud.options': (o) => { backend.sess.require('backup.manage'); const p = {}; for (const k of ['auto', 'wifiOnly', 'faces', 'remember']) if (o && o[k] !== undefined) p[k] = !!o[k]; return cloudBackup.setOptions(p); },
+    'cloud.options': (o) => { backend.sess.require('backup.manage'); const p = {}; for (const k of ['auto', 'wifiOnly', 'remember']) if (o && o[k] !== undefined) p[k] = !!o[k]; return cloudBackup.setOptions(p); },
     'cloud.list': () => { if (!backend.svc.needsOwnerSetup()) backend.sess.require('backup.manage'); return cloudBackup.list(); },
     'cloud.restore': ({ id, password }) => { if (!backend.svc.needsOwnerSetup()) backend.sess.require('backup.manage'); return cloudBackup.restore(id, String(password || '')); },
     'cloud.deleteBackups': () => { backend.sess.require('backup.manage'); return cloudBackup.deleteBackups(); },
@@ -746,8 +752,12 @@ async function restoreBytes(bytes, fromName) {
       if (test.kvGet('local.settings') == null && localDb.kvGet('local.settings') != null) test.kvSet('local.settings', localDb.kvGet('local.settings'));
       test.kvDel('backup.lastExport');
       const merged = test.db.export();
+      // b079: freeze ordinary saves first, and let one already under way finish, so the restored copy is the newest
+      restoring = true; clearTimeout(saveTimer); saveTimer = null;
+      for (let i = 0; saving && i < 400; i++) await new Promise((r) => setTimeout(r, 25));
       seq++; slot = slot === 'A' ? 'B' : 'A';
-      await idbPut(store, slot, { bytes: merged, seq, savedAt: Date.now(), version: VERSION, restoredFrom: fromName });
+      try { await idbPut(store, slot, { bytes: merged, seq, savedAt: Date.now(), version: VERSION, restoredFrom: fromName }); }
+      catch (e) { restoring = false; throw e; }
       dirty = false;
       location.reload();
       return true;

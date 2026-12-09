@@ -981,7 +981,6 @@
     cloud_set_pw_go: "Save and back up",
     cloud_auto: "Back up by itself every day (only if something changed)",
     cloud_wifi: "Only on Wi-Fi",
-    cloud_faces: "Include face recognition data",
     cloud_remember: "Remember the password on this phone",
     cloud_now: "Back up now",
     cloud_more: "More",
@@ -1025,7 +1024,7 @@
     pv_h_phone: "On this phone",
     pv_phone: "Your khata — customers, photos, faces, sales and baki — is kept on this phone.",
     pv_h_cloud: "Online backup (only if you turn it on)",
-    pv_cloud: "A copy goes to FaceLedger’s online storage (FaceLedger’s own server, on Cloudflare), locked on this phone with your backup password first. Nobody else, not even FaceLedger, can open it. Photos and videos are not in the online backup — they stay on this phone. Face recognition data is left out unless you turn it on. The newest 2 backups are kept.",
+    pv_cloud: "A copy goes to FaceLedger’s online storage (FaceLedger’s own server, on Cloudflare), locked on this phone with your backup password first. Nobody else, not even FaceLedger, can open it. Photos, videos, voice notes and face recognition data are never in the online backup — they stay on this phone and in the phone file backup. The newest 2 backups are kept.",
     pv_h_usage: "Usage data (only if you said yes)",
     pv_usage: "Which buttons are used and when the app crashes, without your name or identity. Never names, phone numbers, amounts, photos or faces. No advertising ID.",
     pv_h_delete: "Deleting",
@@ -1079,7 +1078,7 @@
     fd_search_ph: "Name, product or amount",
     cloud_e_too_many: "Too many online backups today. Try again tomorrow.",
     cloud_e_not_ready: "The backup is still being saved. Try again in a minute.",
-    cloud_no_media: "Photos and videos are not in the online backup — they stay on this phone.",
+    cloud_no_media: "Photos, videos, voice notes and face recognition data are not in the online backup — they stay on this phone and in the phone file backup.",
     // b055 (en) end
   };
 
@@ -2057,7 +2056,6 @@
     cloud_set_pw_go: "সেভ করে ব্যাকআপ নিন",
     cloud_auto: "প্রতিদিন নিজে থেকে ব্যাকআপ (কিছু বদলালে তবেই)",
     cloud_wifi: "শুধু ওয়াই-ফাইতে",
-    cloud_faces: "মুখ চেনার তথ্যসহ",
     cloud_remember: "এই ফোনে পাসওয়ার্ড মনে রাখুন",
     cloud_now: "এখনই ব্যাকআপ",
     cloud_more: "আরও",
@@ -2101,7 +2099,7 @@
     pv_h_phone: "এই ফোনে",
     pv_phone: "আপনার খাতা — কাস্টমার, ছবি, মুখ, বিক্রি আর বাকি — এই ফোনেই থাকে।",
     pv_h_cloud: "অনলাইন ব্যাকআপ (শুধু আপনি চালু করলে)",
-    pv_cloud: "একটি কপি FaceLedger-এর অনলাইন জায়গায় (FaceLedger-এর নিজের সার্ভার, Cloudflare) যায়, তার আগে এই ফোনেই আপনার ব্যাকআপ পাসওয়ার্ড দিয়ে তালা দেওয়া হয়। আর কেউ, FaceLedger-ও, খুলতে পারে না। ছবি ও ভিডিও অনলাইন ব্যাকআপে যায় না — সেগুলো এই ফোনেই থাকে। আপনি চালু না করলে মুখ চেনার তথ্য যায় না। সবচেয়ে নতুন ২টি ব্যাকআপ রাখা হয়।",
+    pv_cloud: "একটি কপি FaceLedger-এর অনলাইন জায়গায় (FaceLedger-এর নিজের সার্ভার, Cloudflare) যায়, তার আগে এই ফোনেই আপনার ব্যাকআপ পাসওয়ার্ড দিয়ে তালা দেওয়া হয়। আর কেউ, FaceLedger-ও, খুলতে পারে না। ছবি, ভিডিও, ভয়েস আর মুখ চেনার তথ্য কখনো অনলাইন ব্যাকআপে যায় না — সেগুলো এই ফোনে আর ফোনের ফাইল ব্যাকআপে থাকে। সবচেয়ে নতুন ২টি ব্যাকআপ রাখা হয়।",
     pv_h_usage: "ব্যবহারের তথ্য (শুধু আপনি হ্যাঁ বললে)",
     pv_usage: "কোন বোতাম চাপা হয় আর অ্যাপ কখন বন্ধ হয়ে যায় — নাম-পরিচয় ছাড়া। নাম, মোবাইল, টাকার অঙ্ক, ছবি বা মুখ কখনো না। বিজ্ঞাপনের কোনো আইডি নয়।",
     pv_h_delete: "মুছে ফেলা",
@@ -2155,7 +2153,7 @@
     fd_search_ph: "নাম, পণ্য বা টাকা খুঁজুন",
     cloud_e_too_many: "আজ অনেকবার অনলাইন ব্যাকআপ হয়েছে। কাল আবার চেষ্টা করুন।",
     cloud_e_not_ready: "ব্যাকআপটি এখনো সেভ হচ্ছে। এক মিনিট পরে আবার চেষ্টা করুন।",
-    cloud_no_media: "ছবি ও ভিডিও অনলাইন ব্যাকআপে যায় না — সেগুলো এই ফোনেই থাকে।",
+    cloud_no_media: "ছবি, ভিডিও, ভয়েস আর মুখ চেনার তথ্য অনলাইন ব্যাকআপে যায় না — সেগুলো এই ফোনে আর ফোনের ফাইল ব্যাকআপে থাকে।",
     // b055 (bn) end
   };
 

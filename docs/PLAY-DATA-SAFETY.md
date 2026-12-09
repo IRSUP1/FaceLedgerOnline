@@ -31,16 +31,17 @@ responsible for the final answers; check them against the Play help page before 
 
 ## Not declared, and why
 
-- **The backup itself** (customers, photos, faces, sales, baki): it leaves the phone only encrypted with
+- **The backup itself** (customers, sales, baki — never photos, voice notes or face data, which stay on the phone): it leaves the phone only encrypted with
   the owner’s backup password (AES-256-GCM, key from PBKDF2-SHA256 with 600,000 rounds). Neither
   FaceLedger nor Google can read it. Play’s rules say end-to-end-encrypted data that only the user can
   read does not need to be disclosed. The backup’s header (date, size, app version, chunk count) holds
   no personal data.
-- **Photos / face data / financial info**: never in usage data; in the backup only encrypted as above.
+- **Photos / voice notes / face data**: never leave the phone (not in usage data, not in the online backup).
+- **Financial info**: never in usage data; in the online backup only encrypted as above.
 - **Location**: not collected.
 
 ## Store listing / privacy policy
 
 Update the privacy policy page linked from the listing to match the in-app গোপনীয়তা page: what stays on
 the phone, the online backup (FaceLedger's own server on Cloudflare, encrypted with the owner’s password, newest 2 kept,
-face photos only if turned on), usage data (only after হ্যাঁ), and how to delete.
+no photos, voice notes or face data), usage data (only after হ্যাঁ), and how to delete.

@@ -93,6 +93,8 @@ async function main() {
     // b078: a product photo and a staff photo too (never online)
     await window.fl.call('svc.saveProduct', { name: 'সয়াবিন তেল ১ লি', price: 19000, photo: photo.replace(/BwcH/g, 'CAgI') });
     await window.fl.call('svc.saveStaff', { name: 'রিনা', role: 'cashier', pin: '5555', photo: photo.replace(/BwcH/g, 'CQkJ') });
+    // b079: a nameless baki with a voice note (audio never goes online either)
+    await window.fl.call('svc.createQuickBaki', { amount: 4000, amountSale: true, amountName: 'x', paid: 0, tag: 'নীল শার্ট', voice: 'data:audio/webm;base64,' + 'BQUF'.repeat(600), voiceMs: 3000 });
   }, PHOTO);
   let sent = await usageSent(p);
   const consentCalls = await p.evaluate(() => window.__cloud.calls.filter((c) => c.m === 'usageConsent').map((c) => c.o.on));
@@ -161,26 +163,29 @@ async function main() {
     const txt = Buffer.from(plain).toString('latin1');
     const SQLm = await require('../node_modules/sql.js')(), db = new SQLm.Database(plain);
     const n = (q) => db.exec(q)[0].values[0][0];
-    const out = { bytes: plain.length, head: txt.slice(0, 15), anyImage: (txt.match(/data:image|BwcH|CAgI|CQkJ/g) || []).length,
+    const out = { bytes: plain.length, head: txt.slice(0, 15), anyImage: (txt.match(/data:image|data:audio|BwcH|CAgI|CQkJ|BQUF/g) || []).length,
+      voice: n("SELECT COUNT(*) FROM customers WHERE (voice IS NOT NULL AND voice != '') OR voice_ms IS NOT NULL"),
       photos: { customers: n("SELECT COUNT(*) FROM customers WHERE photo IS NOT NULL AND photo != ''"), products: n("SELECT COUNT(*) FROM products WHERE photo IS NOT NULL AND photo != ''"), staff: n("SELECT COUNT(*) FROM staff WHERE photo IS NOT NULL AND photo != ''") },
       faceCodes: n('SELECT COUNT(*) FROM customers WHERE descriptors IS NOT NULL OR sface IS NOT NULL'), products: n('SELECT COUNT(*) FROM products WHERE deleted = 0'), staff: n('SELECT COUNT(*) FROM staff WHERE deleted = 0') };
     db.close();
     return out;
   };
-  const local = await p.evaluate(async () => ({ c: (await window.fl.call('svc.listCustomers')).filter((x) => x.has_photo).length, pr: (await window.fl.call('svc.listProducts', {})).filter((x) => x.pv > 0).length, st: (await window.fl.call('svc.listStaff')).filter((x) => x.photo).length }));
-  must(local.c === 1 && local.pr === 1 && local.st === 1, 'on this phone: a customer photo, a product photo and a staff photo');
+  // what stays on this phone: photos (customer, product, staff), a voice note, face data
+  const media = (pg) => pg.evaluate(async () => { const cs = await window.fl.call('svc.listCustomers'); return { c: cs.filter((x) => x.has_photo).length, pr: (await window.fl.call('svc.listProducts', {})).filter((x) => x.pv > 0).length, st: (await window.fl.call('svc.listStaff')).filter((x) => x.photo).length, voice: cs.filter((x) => x.voice_ms > 0).length, faces: cs.filter((x) => x.faces > 0).length }; });
+  const local = await media(p);
+  must(JSON.stringify(local) === '{"c":1,"pr":1,"st":1,"voice":1,"faces":1}', 'on this phone: a customer, product and staff photo, a voice note and a customer\'s face data');
   const pk = await peek(readyOf(S1, uidA)[0][0]);
-  must(pk.head === 'SQLite format 3' && pk.anyImage === 0 && JSON.stringify(pk.photos) === '{"customers":0,"products":0,"staff":0}' && pk.faceCodes === 0 && pk.products === 3 && pk.staff === 2,
-    `faces OFF: the backup opens with the password (${pk.bytes} bytes): no photo in customers / products / staff (no image bytes anywhere), no face codes; the 3 products and 2 staff are there`);
-  await p.click('#clFaces'); await p.waitForTimeout(300);
+  must(pk.head === 'SQLite format 3' && pk.anyImage === 0 && JSON.stringify(pk.photos) === '{"customers":0,"products":0,"staff":0}' && pk.faceCodes === 0 && pk.voice === 0 && pk.products === 3 && pk.staff === 2,
+    `the backup opens with the password (${pk.bytes} bytes): no photo in customers / products / staff, no voice note, no face data (no image or audio bytes anywhere); the 3 products and 2 staff are there`);
+  must(!(await p.$('#clFaces')) && !/মুখ চেনার তথ্যসহ/.test(await p.textContent('#cloudBox')), 'b079: no switch to send face data (or anything else) online');
+  await p.evaluate(() => window.fl.call('cloud.options', { faces: true })); // (an old b071–b078 setting is ignored)
   await p.click('#clNow');
   await p.waitForFunction(() => Object.keys(window.__cloud.srv.users[window.__cloud.uid()].backups).length === 2, null, { timeout: 30000 });
   S1 = await server(p);
   const newest = readyOf(S1, uidA).sort((x, y) => y[1].createdAt - x[1].createdAt)[0][0];
   const pkOn = await peek(newest);
-  must(pkOn.anyImage === 0 && JSON.stringify(pkOn.photos) === '{"customers":0,"products":0,"staff":0}' && pkOn.faceCodes === 1, 'faces ON ("মুখ চেনার তথ্যসহ"): the face codes go, still no photo anywhere');
-  must((await p.textContent('#cloudBox')).includes('ছবি ও ভিডিও অনলাইন ব্যাকআপে যায় না — সেগুলো এই ফোনেই থাকে।') && /মুখ চেনার তথ্যসহ/.test(await p.textContent('#cloudBox')), 'the screen says: "ছবি ও ভিডিও অনলাইন ব্যাকআপে যায় না — সেগুলো এই ফোনেই থাকে।" and the switch reads "মুখ চেনার তথ্যসহ"');
-  await p.click('#clFaces'); await p.waitForTimeout(300);
+  must(pkOn.anyImage === 0 && JSON.stringify(pkOn.photos) === '{"customers":0,"products":0,"staff":0}' && pkOn.faceCodes === 0 && pkOn.voice === 0, 'even with an old "faces" setting saved: no face data, no voice, no photo');
+  must((await p.textContent('#cloudBox')).includes('ছবি, ভিডিও, ভয়েস আর মুখ চেনার তথ্য অনলাইন ব্যাকআপে যায় না — সেগুলো এই ফোনে আর ফোনের ফাইল ব্যাকআপে থাকে।'), 'the screen says: "ছবি, ভিডিও, ভয়েস আর মুখ চেনার তথ্য অনলাইন ব্যাকআপে যায় না — সেগুলো এই ফোনে আর ফোনের ফাইল ব্যাকআপে থাকে।"');
   await p.evaluate(() => window.fl.call('svc.createCustomer', { name: 'নতুন একজন', phone: '01710000009' }));
   await p.click('#clNow');
   await p.waitForTimeout(2500);
@@ -251,17 +256,17 @@ async function main() {
   await p.fill('#dlg[open] input[name=pw]', PW);
   await Promise.all([p.waitForEvent('load', { timeout: 60000 }), p.press('#dlg[open] input[name=pw]', 'Enter')]);
   await unlock(p); await home(p); await p.waitForTimeout(800);
-  const kept = await p.evaluate(async () => ({ c: (await window.fl.call('svc.listCustomers')).filter((x) => x.has_photo).length, pr: (await window.fl.call('svc.listProducts', {})).filter((x) => x.pv > 0).length, st: (await window.fl.call('svc.listStaff')).filter((x) => x.photo).length }));
+  const kept = await media(p);
   const post = await snapshot(p);
-  must(kept.c === 1 && kept.pr === 1 && kept.st === 1 && JSON.stringify(post.customers) === JSON.stringify(pre.customers), 'restored from online on the same phone: the khata is the backup\'s, and the customer, product and staff photos are still here');
+  must(JSON.stringify(kept) === JSON.stringify(local) && JSON.stringify(post.customers) === JSON.stringify(pre.customers), 'restored from online on the same phone: the khata is the backup\'s; the photos, the voice note and the face data are still here');
   // the phone file backup ("ফোনে ফাইল রাখুন") stays a full copy, photos and all
   const [dlA] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => window.fl.call('backup.export'))]);
   const FILEA = path.join(TMP, 'full.db'); await dlA.saveAs(FILEA);
   { const SQLm = await require('../node_modules/sql.js')(), db = new SQLm.Database(fs.readFileSync(FILEA));
     const n = (q) => db.exec(q)[0].values[0][0];
-    const ph = [n("SELECT COUNT(*) FROM customers WHERE photo != ''"), n("SELECT COUNT(*) FROM products WHERE photo != ''"), n("SELECT COUNT(*) FROM staff WHERE photo != ''")];
+    const ph = [n("SELECT COUNT(*) FROM customers WHERE photo != ''"), n("SELECT COUNT(*) FROM products WHERE photo != ''"), n("SELECT COUNT(*) FROM staff WHERE photo != ''"), n("SELECT COUNT(*) FROM customers WHERE voice != ''"), n('SELECT COUNT(*) FROM customers WHERE descriptors IS NOT NULL OR sface IS NOT NULL')];
     db.close();
-    must(ph.join() === '1,1,1', `the phone file backup is unchanged: a full copy with the customer, product and staff photos (${ph.join(' / ')})`); }
+    must(ph.join() === '1,1,1,1,1', `the phone file backup is a full copy: customer, product and staff photos, the voice note and the face data (${ph.join(' / ')})`); }
 
   // ================================================================================================
   step('4 · reinstall → the Home card → online restore → the same khata');
@@ -283,8 +288,8 @@ async function main() {
   const after = await snapshot(q);
   must(JSON.stringify(after.customers) === JSON.stringify(before.customers) && after.entries === before.entries && JSON.stringify(after.products) === JSON.stringify(before.products),
     `restored: ${after.customers.length} customers with the same dues, ${after.entries} entries, ${after.products.length} products — the same as before`);
-  const fresh = await q.evaluate(async () => ({ pr: (await window.fl.call('svc.listProducts', {})).filter((x) => x.pv > 0).length, st: (await window.fl.call('svc.listStaff')).filter((x) => x.photo).length }));
-  must(after.photos === 0 && before.photos === 1 && fresh.pr === 0 && fresh.st === 0, `a fresh install: no photos at all (customer ${before.photos} → ${after.photos}, product 0, staff 0) — they stayed on the old phone`);
+  const fresh = await media(q);
+  must(after.photos === 0 && before.photos === 1 && JSON.stringify(fresh) === '{"c":0,"pr":0,"st":0,"voice":0,"faces":0}', 'a fresh install: no photos, no voice note, no face data — they stayed on the old phone (and in its file backup)');
   const st = await q.evaluate(() => window.fl.call('cloud.status'));
   must(st.signedIn && st.hasKey && st.remembered, 'logged in = backup account, and the password remembered on the new phone for the next backups');
   must(!(await q.$('#htCloud')), 'the fresh-install card is gone');

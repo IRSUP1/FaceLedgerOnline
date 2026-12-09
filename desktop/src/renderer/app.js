@@ -7408,7 +7408,6 @@
         : `${d.error ? `<p class="err" style="margin:0">${esc(cloudMsg({ code: d.error }))}</p>` : ''}${lastLine}
       <label class="check"><input type="checkbox" id="clAuto" ${o.auto !== false ? 'checked' : ''}> ${t('cloud_auto')}</label>
       <label class="check"><input type="checkbox" id="clWifi" ${o.wifiOnly !== false ? 'checked' : ''}> ${t('cloud_wifi')}</label>
-      <label class="check"><input type="checkbox" id="clFaces" ${o.faces ? 'checked' : ''}> ${t('cloud_faces')}</label>
       <label class="check"><input type="checkbox" id="clRemember" ${o.remember !== false ? 'checked' : ''}> ${t('cloud_remember')}</label>
       <div class="actions"><button class="primary" id="clNow">${t('cloud_now')}</button><button id="clRestore">${t('cloud_restore')}</button></div>`}
       <details class="cl-more"><summary>${t('cloud_more')}</summary><div class="actions">
@@ -7431,7 +7430,7 @@
       }
     }));
     on('#clRestore', () => cloudRestoreFlow(rerender));
-    for (const [id, k] of [['#clAuto', 'auto'], ['#clWifi', 'wifiOnly'], ['#clFaces', 'faces'], ['#clRemember', 'remember']]) { const c = $(id); if (c) c.onchange = () => call('cloud.options', { [k]: c.checked }); }
+    for (const [id, k] of [['#clAuto', 'auto'], ['#clWifi', 'wifiOnly'], ['#clRemember', 'remember']]) { const c = $(id); if (c) c.onchange = () => call('cloud.options', { [k]: c.checked }); }
     on('#clDelBackups', async () => { if (!confirm(t('cloud_delete_backups_q'))) return; await busy('#clDelBackups', async () => { await cloudCall('cloud.deleteBackups'); toast(t('cloud_deleted')); }); });
     on('#clDelAccount', async () => {
       if (!confirm(t('cloud_delete_account_q'))) return;
