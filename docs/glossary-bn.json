@@ -312,7 +312,8 @@
         "cloud_e_too_many",
         "cloud_e_not_ready",
         "errBn: Too many online backups today. Try again",
-        "errBn: The backup is still being saved. Try aga"
+        "errBn: The backup is still being saved. Try aga",
+        "cloud_no_media"
       ]
     },
     {

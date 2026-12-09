@@ -7396,7 +7396,8 @@
     let d = null;
     try { d = await fl.call('cloud.status'); } catch (e) { d = null; }
     S.cloud = d;
-    const head = `<div class="cl-h"><b>${t('cloud_title')}</b><span class="chip clear">${t('cloud_recommended')}</span></div>`;
+    // b078: one line under the title, in every state: photos and videos never go online
+    const head = `<div class="cl-h"><b>${t('cloud_title')}</b><span class="chip clear">${t('cloud_recommended')}</span></div><p class="muted cl-media" style="margin:0">${t('cloud_no_media')}</p>`;
     if (!d || !d.available) return `<div class="cam-cfg cloud-box" id="cloudBox">${head}<p class="muted" style="margin:0">${t(d && d.configured === false && NATIVE ? 'cloud_not_ready' : 'cloud_phone_only')}</p></div>`;
     if (!d.signedIn) return `<div class="cam-cfg cloud-box" id="cloudBox">${head}<p class="muted" style="margin:0">${t('cloud_hint')}</p>
       <div class="actions"><button class="primary" id="clSignIn">${t('cloud_signin')}</button><button id="clRestore">${t('cloud_restore')}</button></div></div>`;

@@ -289,6 +289,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // (wrapped by the Android Keystore).
 let changesSinceCloud = 1, cloudKeyMem = null;
 const MAX_CLOUD_BYTES = 10 * 1024 * 1024;
+const MEDIA_TABLES = ['customers', 'products', 'staff']; // b078: every table with an image column (shared/schema.js: photo)
 const cloudNative = () => {
   if (window.__flCloudMock) return window.__flCloudMock; // (tests: a stand-in for the Android side)
   const cap = nativeApp();
@@ -331,15 +332,31 @@ const cloudBackup = {
   /** The database as it goes online: customers' face photos / face codes out unless the owner turned them on. */
   async plainBytes() {
     await flushAll();
-    let bytes = driver.export();
     const o = await this.options();
-    if (!o.faces) {
-      const c = new SqlJsDriver(SQL, bytes, () => {});
-      c.exec("UPDATE customers SET photo = '', descriptors = NULL, sface = NULL WHERE (photo IS NOT NULL AND photo != '') OR descriptors IS NOT NULL OR sface IS NOT NULL");
-      c.exec('VACUUM'); // (the old bytes would otherwise stay in SQLite's free pages)
-      bytes = c.export(); c.close();
-    }
+    const c = new SqlJsDriver(SQL, driver.export(), () => {});
+    // b078: images NEVER go online (customers', products' and staff photos; videos are separate files and
+    // never in any backup) — they stay on this phone. The file backup ("ফোনে ফাইল রাখুন") keeps them all.
+    for (const tbl of MEDIA_TABLES) c.exec(`UPDATE ${tbl} SET photo = '' WHERE photo IS NOT NULL AND photo != ''`);
+    // face codes are not images: they follow the "মুখ চেনার তথ্যসহ" switch (off by default)
+    if (!o.faces) c.exec('UPDATE customers SET descriptors = NULL, sface = NULL WHERE descriptors IS NOT NULL OR sface IS NOT NULL');
+    c.exec('VACUUM'); // (the old bytes would otherwise stay in SQLite's free pages)
+    const bytes = c.export(); c.close();
     return bytes;
+  },
+  /** b078: an online backup has no photos — keep the ones this phone already has (same row id, photo empty there). */
+  keepLocalPhotos(plain) {
+    if (!localDb) return plain;
+    const c = new SqlJsDriver(SQL, plain, () => {});
+    try {
+      for (const tbl of MEDIA_TABLES) {
+        let rows = [];
+        try { rows = localDb.all(`SELECT id, photo FROM ${tbl} WHERE photo IS NOT NULL AND photo != ''`); } catch (e) { rows = []; }
+        if (!rows.length) continue;
+        const up = c.prepare(`UPDATE ${tbl} SET photo = ? WHERE id = ? AND (photo IS NULL OR photo = '')`);
+        for (const r of rows) up.run(r.photo, r.id);
+      }
+      return c.export();
+    } finally { c.close(); }
   },
   /** Seal this shop's data and hand it to the app (kept until the next one). → true | false (nothing to do) */
   async stage(force) {
@@ -416,7 +433,7 @@ const cloudBackup = {
     // before the restore, which reloads the page
     const o = await this.options(), k = await BackupCrypto.newKey(password);
     await this.keep(k, o.remember);
-    const out = await restoreBytes(plain, 'FaceLedger ক্লাউড ' + new Date(Number(r.createdAt) || Date.now()).toISOString().slice(0, 16));
+    const out = await restoreBytes(this.keepLocalPhotos(plain), 'FaceLedger ক্লাউড ' + new Date(Number(r.createdAt) || Date.now()).toISOString().slice(0, 16));
     usage('restore_done', { where: 'cloud' });
     return out;
   },
