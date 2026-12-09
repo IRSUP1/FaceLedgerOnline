@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
  * b037: supplier dena + buy on credit, close the day, sell by taka, baki limit, share khata picture,
- * reorder list, payment methods, Drive backup (with a stand-in for the Android side), night summary.
+ * reorder list, payment methods, online backup (with a stand-in for the Android side), night summary.
  * 720x1600 phone (360x800 @2x), English and Bangla, light and dark, offline (no network after login).
  *
  *   node test/shopbooks.js            (SHOTS=1 keeps every screenshot)

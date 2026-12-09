@@ -1828,10 +1828,10 @@ class Service {
       transactions: rows.map((e) => ({ id: e.id, at: e.created_at, type: e.type, customerId: e.customer_id, cash: e.customer_id === CASH_SALE_ID, customer: custNames[e.customer_id] || '', total: e.total, paid: e.paid, amount: e.amount, items: Array.isArray(e.items) ? e.items.map((i) => i.name) : [], staff: staffNames[e.staff_id] || '', voided: voided.has(e.id), note: e.note, method: e.method || '', amountOnly: Array.isArray(e.items) && e.items.length === 1 && !!e.items[0].amount })),
     };
   }
-  /** A Google Drive problem, kept in the Activity log (code + message only). */
+  /** An online-backup problem, kept in the Activity log (code + message only). */
   logEvent({ action, detail }) {
     this.session.require('backup.manage');
-    const a = String(action || ''); if (!/^drive\.[a-z_]{2,30}$/.test(a)) throw err('Unknown event', 'invalid');
+    const a = String(action || ''); if (!/^cloud\.[a-z_]{2,30}$/.test(a)) throw err('Unknown event', 'invalid');
     this.audit(a, '', { detail: str(detail, 400) });
     return { ok: true };
   }

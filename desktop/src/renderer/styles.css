@@ -2448,7 +2448,7 @@ dialog.pscan-dlg.reviewing .ps-list{display:none}
 .rv-chip:hover,.rv-chip:focus{background:#1c2430;color:#fff}
 .rv-chip.on:hover,.rv-chip.on:focus{background:color-mix(in srgb,var(--amber) 24%,#1c2430)}
 
-/* ================= b037: dena, buy on credit, reorder, close the day, sell by taka, baki limit, share khata, Drive ================= */
+/* ================= b037: dena, buy on credit, reorder, close the day, sell by taka, baki limit, share khata ================= */
 .flab{font-size:13.5px;color:var(--muted);margin:10px 0 6px;font-weight:600}
 .mpick{display:flex;gap:6px;flex-wrap:wrap}
 .mpick button{flex:1 1 0;min-width:62px;min-height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);font-weight:600;padding:6px 8px}
@@ -2606,10 +2606,10 @@ button.wa-btn .wa-logo{width:22px;height:22px}
 .greyrow td{color:var(--muted)}
 .warnc{color:#B7791F}
 [data-theme="dark"] .warnc{color:var(--amber)}
-/* daily summary / Drive */
+/* daily summary / online backup */
 .ns-preview{display:flex;flex-direction:column;gap:2px;background:var(--soft);border-radius:12px;padding:10px 12px;font-size:13.5px}
-.drive-box{margin-bottom:14px}
-.drive-acc{font-weight:700}
+.cloud-box{margin-bottom:14px}
+.cl-acc{font-weight:700}
 dialog#dlg.sheet .sheet-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:18px 16px 0;display:flex;flex-direction:column;gap:12px}
 dialog#dlg.sheet .sheet-body>.dlg-foot{position:sticky;bottom:0;margin-top:auto}
 .prwrap .sfx{color:var(--muted);flex:none;font-size:13px}
@@ -2624,7 +2624,7 @@ html.phone button.wa-btn,button.wa-btn{white-space:normal;overflow:visible;line-
 button.wa-btn span{min-width:0}
 html.phone .ro-two button{white-space:normal;overflow:visible;line-height:1.2;padding:6px 8px}
 .ro-m b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.drive-box p{white-space:normal;overflow-wrap:anywhere}
+.cloud-box p{white-space:normal;overflow-wrap:anywhere}
 .ci.taka .ci-step{display:none}
 dialog#dlg.sheet form#dlgForm:has(>.sheet-body){display:flex;flex-direction:column;height:100%;padding:0;gap:0}
 .bl-c{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2667,10 +2667,6 @@ html.phone #sbody.acc-page{padding-bottom:calc(var(--nav-h,90px) + 24px)}
 .ps-menu{margin-left:auto;align-self:flex-start}
 .ps-menu .menu-list{right:0;left:auto;min-width:200px}
 .ps-noname{color:var(--muted);font-weight:500}
-/* Drive error */
-.drive-err{background:var(--due-bg);color:var(--due);border-radius:12px;padding:10px 12px}
-.drive-err b{display:block}
-.drive-err code{display:block;font-size:12.5px;color:var(--ink);opacity:.8;margin-top:4px;word-break:break-word}
 .ts-retry{position:absolute;right:52px;top:10px;z-index:2;min-height:34px;border-radius:999px;font-size:13px}
 @media (orientation:portrait){
   html.phone[data-theme="dark"] .nav button.on,html.phone[data-theme="dark"] .nav button.on:hover{background:none}
@@ -3868,3 +3864,20 @@ html[data-ts="s"] .wq-chip,html[data-ts="s"] .cdq-chip,html[data-ts="s"] .wq-new
 .toasts-in{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:8px;z-index:60;pointer-events:none}
 .toasts-in .toast{pointer-events:auto;max-width:100%}
 .toasts-in .toast{animation:tin .2s var(--ease),tout .25s ease-in 5.75s forwards} /* (visible the whole 6 s) */
+
+/* ===== b071 — FaceLedger ক্লাউড (online backup) + anonymous usage ===== */
+.cl-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cl-h b{font-size:16px}
+.cl-warn{background:var(--warn-bg);color:var(--warn);border-radius:12px;padding:10px 12px;font-weight:600;margin:0 0 6px}
+.cl-more{margin-top:6px}
+.cl-more summary{cursor:pointer;color:var(--muted);font-size:14px;min-height:44px;display:flex;align-items:center}
+.bk-file-h{font-size:16px;margin:18px 0 4px}
+.usage-card{position:fixed;left:12px;right:12px;bottom:calc(var(--nav-h,90px) + 14px + env(safe-area-inset-bottom));z-index:120;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.2);padding:14px;display:flex;flex-direction:column;gap:10px;max-width:520px;margin:0 auto}
+.usage-card p{margin:0;font-size:15px;line-height:1.5}
+.usage-card .uc-btns{display:flex;gap:8px}
+.usage-card .uc-btns button{flex:1;min-height:48px;border-radius:12px;font-weight:700;font-size:16px}
+.usage-card .uc-yes{background:#F5A524!important;color:#1E1E1E!important;border:none!important}
+.privacy-doc h3{font-size:15.5px;margin:14px 0 4px}
+.privacy-doc p,.privacy-doc li{line-height:1.55}
+.home-tip .ht-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.home-tip .ht-acts button{min-height:44px;border-radius:10px;padding:0 12px;font-weight:700}

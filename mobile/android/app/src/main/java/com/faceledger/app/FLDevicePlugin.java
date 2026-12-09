@@ -2,15 +2,8 @@ package com.faceledger.app;
 
 import android.Manifest;
 import android.app.Activity;
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.IntentSenderRequest;
-import androidx.activity.result.contract.ActivityResultContracts;
-import com.google.android.gms.auth.api.identity.AuthorizationResult;
-import com.google.android.gms.auth.api.identity.Identity;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import com.google.android.gms.common.api.ApiException;
-import com.google.android.gms.common.api.CommonStatusCodes;
 import android.app.Notification;
 import android.app.PendingIntent;
 import android.content.ComponentName;
@@ -61,7 +54,7 @@ import androidx.documentfile.provider.DocumentFile;
 /**
  * Things a web page cannot do inside the Android app:
  *   share({name, base64, mime})  save or send a file (backup, CSV, statement picture) through the
- *                                Android share sheet: Files, Google Drive, WhatsApp, email...
+ *                                Android share sheet: Files, WhatsApp, email...
  *   print({html, name})          print a receipt or report through Android printing
  *                                (Wi-Fi / Bluetooth printers via their print service, or Save as PDF)
  *   keepRunning({on, camera, texts})  start/stop the background watch service
@@ -82,6 +75,12 @@ public class FLDevicePlugin extends Plugin {
         instance = this;
         resumed = true;
         prefetchScanner();
+        // b071: App Check (Play Integrity) for Firestore / Auth, when a Firebase project is built in
+        if (CloudBackup.configured(getContext())) {
+            try { com.google.firebase.appcheck.FirebaseAppCheck.getInstance().installAppCheckProviderFactory(com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory.getInstance()); }
+            catch (Exception ignored) { /* runs without it (not enforced yet) */ }
+            CloudBackup.schedule(getContext());
+        }
     }
 
     @Override protected void handleOnResume() { resumed = true; cleanKhataImages(60000); }
@@ -718,7 +717,7 @@ public class FLDevicePlugin extends Plugin {
         });
     }
 
-    // ================= b037: night summary, share a picture, Google Drive backup =================
+    // ================= b037: night summary, share a picture =================
 
     private static String pendingScreen = null;
     /** Opened from the night summary: go to Close the day (now, or when the page asks). */
@@ -812,114 +811,238 @@ public class FLDevicePlugin extends Plugin {
         } catch (Exception ignored) { /* nothing to clean */ }
     }
 
-    // ---------- Google Drive (drive.file only) ----------
-    private ActivityResultLauncher<IntentSenderRequest> driveAuth;
-    private PluginCall driveCall;
-    private ActivityResultLauncher<IntentSenderRequest> driveLauncher() {
-        if (driveAuth == null) {
-            driveAuth = getActivity().getActivityResultRegistry().register("fl-drive-auth", new ActivityResultContracts.StartIntentSenderForResult(), (res) -> {
-                PluginCall call = driveCall; driveCall = null;
-                if (call == null) return;
-                if (res.getData() == null) { driveFail(call, null, 12501, "The Google screen was closed."); return; }
-                try { // also on "cancelled": the intent carries Google's status, which is the real reason
-                    AuthorizationResult r = Identity.getAuthorizationClient(getActivity()).getAuthorizationResultFromIntent(res.getData());
-                    if (res.getResultCode() != Activity.RESULT_OK && r.getAccessToken() == null) { driveFail(call, null, 12501, "The Google screen was closed."); return; }
-                    driveConnected(call, r.getAccessToken());
-                } catch (Exception e) { driveFail(call, e, CommonStatusCodes.ERROR, "Google sign-in failed"); }
-            });
-        }
-        return driveAuth;
-    }
-    /** Google's real reason: the status code, its name and message (e.g. 10 DEVELOPER_ERROR). */
-    private static void driveFail(PluginCall call, Exception e, int fallbackCode, String fallback) {
+    // ================= b071: FaceLedger ক্লাউড (online backup) + opt-in anonymous usage / crash data =================
+    private static final java.util.concurrent.ExecutorService CLOUD_IO = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    private static JSObject js(org.json.JSONObject o) { try { return JSObject.fromJSONObject(o); } catch (Exception e) { return new JSObject(); } }
+
+    @PluginMethod
+    public void cloudStatus(PluginCall call) {
+        Context c = getContext();
+        SharedPreferences p = CloudBackup.prefs(c);
+        boolean conf = CloudBackup.configured(c);
+        com.google.firebase.auth.FirebaseUser u = conf ? CloudBackup.user(c) : null;
         JSObject o = new JSObject();
-        o.put("connected", false);
-        int code = fallbackCode;
-        String msg = e == null ? fallback : String.valueOf(e.getMessage());
-        if (e instanceof ApiException) { code = ((ApiException) e).getStatusCode(); }
-        o.put("code", code);
-        o.put("codeName", code == 12501 ? "SIGN_IN_CANCELLED" : CommonStatusCodes.getStatusCodeString(code));
-        o.put("message", msg == null ? "" : msg);
-        o.put("error", code + " " + o.getString("codeName") + (msg == null || msg.isEmpty() ? "" : ": " + msg));
+        o.put("configured", conf);
+        o.put("available", conf && CloudBackup.webClientId(c) != null);
+        o.put("signedIn", u != null);
+        o.put("uid", u == null ? "" : u.getUid());
+        o.put("email", u == null || u.getEmail() == null ? "" : u.getEmail());
+        o.put("last", p.getLong("last", 0));
+        o.put("lastBytes", p.getLong("lastBytes", 0));
+        o.put("lastHash", p.getString("lastHash", ""));
+        o.put("error", p.getString("error", ""));
+        o.put("auto", p.getBoolean("auto", true));
+        o.put("wifiOnly", p.getBoolean("wifiOnly", true));
+        o.put("remembered", CloudBackup.keyGet(c) != null);
         call.resolve(o);
     }
-    private void driveConnected(PluginCall call, String token) {
-        new Thread(() -> {
-            String email = token == null ? "" : DriveBackup.email(token);
-            DriveBackup.prefs(getContext()).edit().putBoolean("connected", true).putString("email", email).putString("error", "").apply();
-            DriveBackup.schedule(getContext());
-            JSObject o = new JSObject(); o.put("connected", true); o.put("email", email); call.resolve(o);
-        }).start();
-    }
+
+    /** "Google দিয়ে ঢুকুন": Android's Credential Manager sheet → a Google ID token → Firebase Auth. */
     @PluginMethod
-    public void driveConnect(PluginCall call) {
-        try {
-            Identity.getAuthorizationClient(getActivity()).authorize(DriveBackup.request())
-                .addOnSuccessListener((r) -> {
-                    if (r.hasResolution() && r.getPendingIntent() != null) {
-                        driveCall = call;
-                        try { driveLauncher().launch(new IntentSenderRequest.Builder(r.getPendingIntent().getIntentSender()).build()); }
-                        catch (Exception e) { driveCall = null; driveFail(call, e, CommonStatusCodes.ERROR, "Could not open the Google screen"); }
-                    } else driveConnected(call, r.getAccessToken());
-                })
-                .addOnFailureListener((e) -> driveFail(call, e, CommonStatusCodes.ERROR, "Google sign-in is not available"));
-        } catch (Exception e) { driveFail(call, e, CommonStatusCodes.DEVELOPER_ERROR, "Google sign-in is not available"); }
+    public void cloudSignIn(PluginCall call) {
+        Context c = getContext();
+        String webId = CloudBackup.configured(c) ? CloudBackup.webClientId(c) : null;
+        if (webId == null) { JSObject o = new JSObject(); o.put("error", "unavailable"); call.resolve(o); return; }
+        if (!CloudBackup.online(c)) { JSObject o = new JSObject(); o.put("error", "offline"); call.resolve(o); return; }
+        androidx.credentials.CredentialManager cm = androidx.credentials.CredentialManager.create(getActivity());
+        com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption opt =
+                new com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption.Builder(webId).build();
+        androidx.credentials.GetCredentialRequest req = new androidx.credentials.GetCredentialRequest.Builder().addCredentialOption(opt).build();
+        cm.getCredentialAsync(getActivity(), req, new android.os.CancellationSignal(), CLOUD_IO,
+                new androidx.credentials.CredentialManagerCallback<androidx.credentials.GetCredentialResponse, androidx.credentials.exceptions.GetCredentialException>() {
+                    @Override public void onResult(androidx.credentials.GetCredentialResponse r) {
+                        JSObject o = new JSObject();
+                        try {
+                            androidx.credentials.Credential cr = r.getCredential();
+                            if (!(cr instanceof androidx.credentials.CustomCredential) || !com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(cr.getType())) throw new Exception("not a Google account");
+                            String idToken = com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.createFrom(((androidx.credentials.CustomCredential) cr).getData()).getIdToken();
+                            com.google.firebase.auth.AuthResult ar = com.google.android.gms.tasks.Tasks.await(com.google.firebase.auth.FirebaseAuth.getInstance()
+                                    .signInWithCredential(com.google.firebase.auth.GoogleAuthProvider.getCredential(idToken, null)), 60, java.util.concurrent.TimeUnit.SECONDS);
+                            com.google.firebase.auth.FirebaseUser u = ar.getUser();
+                            o.put("uid", u == null ? "" : u.getUid());
+                            o.put("email", u == null || u.getEmail() == null ? "" : u.getEmail());
+                            CloudBackup.schedule(getContext());
+                        } catch (Exception e) {
+                            o.put("error", CloudBackup.online(getContext()) ? "failed" : "offline");
+                            o.put("message", String.valueOf(e.getMessage()));
+                        }
+                        call.resolve(o);
+                    }
+                    @Override public void onError(androidx.credentials.exceptions.GetCredentialException e) {
+                        JSObject o = new JSObject();
+                        boolean cancel = e instanceof androidx.credentials.exceptions.GetCredentialCancellationException;
+                        o.put("error", cancel ? "cancel" : (CloudBackup.online(getContext()) ? "failed" : "offline"));
+                        o.put("message", e.getClass().getSimpleName() + ": " + e.getMessage());
+                        call.resolve(o);
+                    }
+                });
     }
+
     @PluginMethod
-    public void driveStatus(PluginCall call) {
-        SharedPreferences p = DriveBackup.prefs(getContext());
-        JSObject o = new JSObject();
-        o.put("connected", p.getBoolean("connected", false)); o.put("email", p.getString("email", ""));
-        o.put("last", p.getLong("last", 0)); o.put("size", p.getLong("size", 0)); o.put("error", p.getString("error", ""));
-        call.resolve(o);
-    }
-    @PluginMethod
-    public void driveSchedule(PluginCall call) {
-        DriveBackup.prefs(getContext()).edit().putBoolean("nightly", !Boolean.FALSE.equals(call.getBoolean("nightly", true)))
-                .putBoolean("wifiOnly", Boolean.TRUE.equals(call.getBoolean("wifiOnly", false))).apply();
-        DriveBackup.schedule(getContext());
+    public void cloudSignOut(PluginCall call) {
+        Context c = getContext();
+        try { if (CloudBackup.configured(c)) com.google.firebase.auth.FirebaseAuth.getInstance().signOut(); } catch (Exception ignored) { /* signed out */ }
+        CLOUD_IO.execute(() -> {
+            try { androidx.credentials.CredentialManager.create(c).clearCredentialStateAsync(new androidx.credentials.ClearCredentialStateRequest(), null, CLOUD_IO,
+                    new androidx.credentials.CredentialManagerCallback<Void, androidx.credentials.exceptions.ClearCredentialException>() {
+                        @Override public void onResult(Void v) { }
+                        @Override public void onError(androidx.credentials.exceptions.ClearCredentialException e) { }
+                    }); } catch (Exception ignored) { /* nothing to clear */ }
+        });
+        CloudBackup.schedule(c);
         call.resolve();
     }
+
+    /** The derived backup key (base64), kept wrapped by Android Keystore ("remember on this phone"); empty = forget. */
     @PluginMethod
-    public void driveStage(PluginCall call) {
-        String b64 = call.getString("base64");
-        if (b64 == null) { call.reject("no file"); return; }
-        new Thread(() -> {
-            try { DriveBackup.stage(getContext(), Base64.decode(b64, Base64.DEFAULT)); call.resolve(); }
-            catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
-        }).start();
+    public void cloudKeyPut(PluginCall call) {
+        try { CloudBackup.keyPut(getContext(), call.getString("key", "")); call.resolve(); }
+        catch (Exception e) { call.reject("Could not keep the key: " + e.getMessage()); }
     }
+
     @PluginMethod
-    public void driveUpload(PluginCall call) {
-        new Thread(() -> {
-            JSONObject r = DriveBackup.uploadNow(getContext(), true);
+    public void cloudKeyGet(PluginCall call) {
+        JSObject o = new JSObject(); String k = CloudBackup.keyGet(getContext()); o.put("key", k == null ? "" : k); call.resolve(o);
+    }
+
+    @PluginMethod
+    public void cloudStage(PluginCall call) {
+        String json = call.getString("json", "");
+        CLOUD_IO.execute(() -> {
+            try { CloudBackup.stage(getContext(), new org.json.JSONObject(json)); call.resolve(); }
+            catch (Exception e) { call.reject("Could not keep the backup: " + e.getMessage()); }
+        });
+    }
+
+    @PluginMethod
+    public void cloudUpload(PluginCall call) { CLOUD_IO.execute(() -> call.resolve(js(CloudBackup.uploadNow(getContext())))); }
+
+    @PluginMethod
+    public void cloudSchedule(PluginCall call) {
+        CloudBackup.prefs(getContext()).edit().putBoolean("auto", !Boolean.FALSE.equals(call.getBoolean("auto", true)))
+                .putBoolean("wifiOnly", !Boolean.FALSE.equals(call.getBoolean("wifiOnly", true))).apply();
+        CloudBackup.schedule(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void cloudList(PluginCall call) {
+        CLOUD_IO.execute(() -> {
             JSObject o = new JSObject();
-            if (r.optBoolean("ok")) o.put("ok", true); else o.put("error", r.optString("error", "failed"));
+            try { o.put("backups", CloudBackup.readyBackups(getContext())); }
+            catch (Exception e) { o.put("error", "signin".equals(e.getMessage()) ? "signin" : (CloudBackup.online(getContext()) ? "failed" : "offline")); o.put("message", String.valueOf(e.getMessage())); }
             call.resolve(o);
-        }).start();
+        });
     }
+
     @PluginMethod
-    public void driveList(PluginCall call) {
-        new Thread(() -> {
-            try { JSObject o = new JSObject(); o.put("files", DriveBackup.list(getContext())); call.resolve(o); }
-            catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
-        }).start();
-    }
-    @PluginMethod
-    public void driveDownload(PluginCall call) {
+    public void cloudDownload(PluginCall call) {
         String id = call.getString("id", "");
-        new Thread(() -> {
-            try { JSObject o = new JSObject(); o.put("base64", Base64.encodeToString(DriveBackup.download(getContext(), id), Base64.NO_WRAP)); call.resolve(o); }
-            catch (Exception e) { JSObject o = new JSObject(); o.put("error", String.valueOf(e.getMessage())); call.resolve(o); }
-        }).start();
+        CLOUD_IO.execute(() -> {
+            try {
+                com.google.firebase.auth.FirebaseUser u = CloudBackup.user(getContext());
+                if (u == null) { JSObject o = new JSObject(); o.put("error", "signin"); call.resolve(o); return; }
+                org.json.JSONObject b = CloudBackup.store().loadBackup(u.getUid(), id);
+                b.put("uid", u.getUid());
+                call.resolve(js(b));
+            } catch (Exception e) {
+                JSObject o = new JSObject();
+                String m = String.valueOf(e.getMessage());
+                o.put("error", "none".equals(m) ? "none" : "damaged".equals(m) ? "damaged" : (CloudBackup.online(getContext()) ? "failed" : "offline"));
+                o.put("message", m);
+                call.resolve(o);
+            }
+        });
     }
+
     @PluginMethod
-    public void driveDisconnect(PluginCall call) {
+    public void cloudDeleteAll(PluginCall call) {
+        CLOUD_IO.execute(() -> {
+            JSObject o = new JSObject();
+            try { CloudBackup.deleteAll(getContext()); CloudBackup.staged(getContext()).delete(); o.put("ok", true); }
+            catch (Exception e) { o.put("error", CloudBackup.online(getContext()) ? "failed" : "offline"); o.put("message", String.valueOf(e.getMessage())); }
+            call.resolve(o);
+        });
+    }
+
+    /** "অ্যাকাউন্ট মুছুন": every backup under users/{uid}, then the Firebase Auth user itself. */
+    @PluginMethod
+    public void cloudDeleteAccount(PluginCall call) {
+        CLOUD_IO.execute(() -> {
+            JSObject o = new JSObject();
+            Context c = getContext();
+            try {
+                com.google.firebase.auth.FirebaseUser u = CloudBackup.user(c);
+                if (u == null) { o.put("error", "signin"); call.resolve(o); return; }
+                CloudBackup.deleteAll(c);
+                CloudBackup.staged(c).delete();
+                try { com.google.android.gms.tasks.Tasks.await(u.delete(), 60, java.util.concurrent.TimeUnit.SECONDS); }
+                catch (java.util.concurrent.ExecutionException ee) {
+                    if (ee.getCause() instanceof com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException) { o.put("error", "reauth"); call.resolve(o); return; }
+                    throw ee;
+                }
+                CloudBackup.keyPut(c, "");
+                CloudBackup.prefs(c).edit().clear().apply();
+                CloudBackup.schedule(c);
+                o.put("ok", true);
+            } catch (Exception e) { o.put("error", CloudBackup.online(c) ? "failed" : "offline"); o.put("message", String.valueOf(e.getMessage())); }
+            call.resolve(o);
+        });
+    }
+
+    // ---------- anonymous usage + crash data: OFF until the shopkeeper says হ্যাঁ; only allow-listed events ----------
+    private static final java.util.Map<String, String[]> USAGE_EVENTS = new java.util.HashMap<>();
+    static {
+        USAGE_EVENTS.put("app_open", new String[]{});
+        USAGE_EVENTS.put("sale_done", new String[]{"mode", "by"});
+        USAGE_EVENTS.put("baki_collected", new String[]{});
+        USAGE_EVENTS.put("customer_added", new String[]{"has_name", "has_photo"});
+        USAGE_EVENTS.put("product_added", new String[]{"via"});
+        USAGE_EVENTS.put("camera_on", new String[]{});
+        USAGE_EVENTS.put("backup_done", new String[]{"where"});
+        USAGE_EVENTS.put("restore_done", new String[]{"where"});
+    }
+
+    @PluginMethod
+    public void usageConsent(PluginCall call) {
         Context c = getContext();
-        DriveBackup.prefs(c).edit().clear().apply();
-        //noinspection ResultOfMethodCallIgnored
-        DriveBackup.staged(c).delete();
-        DriveBackup.schedule(c);
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        c.getSharedPreferences(CloudBackup.PREFS, Context.MODE_PRIVATE).edit().putBoolean("usage", on).apply();
+        if (CloudBackup.configured(c)) {
+            try {
+                com.google.firebase.analytics.FirebaseAnalytics fa = com.google.firebase.analytics.FirebaseAnalytics.getInstance(c);
+                fa.setAnalyticsCollectionEnabled(on);
+                java.util.Map<com.google.firebase.analytics.FirebaseAnalytics.ConsentType, com.google.firebase.analytics.FirebaseAnalytics.ConsentStatus> m = new java.util.EnumMap<>(com.google.firebase.analytics.FirebaseAnalytics.ConsentType.class);
+                m.put(com.google.firebase.analytics.FirebaseAnalytics.ConsentType.ANALYTICS_STORAGE, on ? com.google.firebase.analytics.FirebaseAnalytics.ConsentStatus.GRANTED : com.google.firebase.analytics.FirebaseAnalytics.ConsentStatus.DENIED);
+                m.put(com.google.firebase.analytics.FirebaseAnalytics.ConsentType.AD_STORAGE, com.google.firebase.analytics.FirebaseAnalytics.ConsentStatus.DENIED);
+                m.put(com.google.firebase.analytics.FirebaseAnalytics.ConsentType.AD_USER_DATA, com.google.firebase.analytics.FirebaseAnalytics.ConsentStatus.DENIED);
+                m.put(com.google.firebase.analytics.FirebaseAnalytics.ConsentType.AD_PERSONALIZATION, com.google.firebase.analytics.FirebaseAnalytics.ConsentStatus.DENIED);
+                fa.setConsent(m);
+                if (!on) fa.resetAnalyticsData();
+            } catch (Exception ignored) { /* no analytics */ }
+            try {
+                com.google.firebase.crashlytics.FirebaseCrashlytics.getInstance().setCrashlyticsCollectionEnabled(on);
+                if (!on) com.google.firebase.crashlytics.FirebaseCrashlytics.getInstance().deleteUnsentReports();
+            } catch (Exception ignored) { /* no crash reports */ }
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void usageEvent(PluginCall call) {
+        Context c = getContext();
+        String name = call.getString("name", "");
+        String[] allowed = USAGE_EVENTS.get(name);
+        if (allowed == null || !c.getSharedPreferences(CloudBackup.PREFS, Context.MODE_PRIVATE).getBoolean("usage", false) || !CloudBackup.configured(c)) { call.resolve(); return; }
+        android.os.Bundle b = new android.os.Bundle();
+        JSObject params = call.getObject("params", new JSObject());
+        for (String k : allowed) {
+            Object v = params == null ? null : params.opt(k);
+            if (v instanceof Boolean) b.putString(k, ((Boolean) v) ? "yes" : "no");
+            else if (v instanceof String && ((String) v).matches("[a-z_]{1,12}")) b.putString(k, (String) v);
+        }
+        try { com.google.firebase.analytics.FirebaseAnalytics.getInstance(c).logEvent(name, b); } catch (Exception ignored) { /* no analytics */ }
         call.resolve();
     }
 }

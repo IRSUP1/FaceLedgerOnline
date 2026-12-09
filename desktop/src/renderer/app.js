@@ -723,9 +723,10 @@
       ${sellerLine()}${keyBox('lic')}
       <form id="licForm"><label>${t('enter_key')}<textarea name="key" rows="4" placeholder="${t('key_ph')}" style="font-family:ui-monospace,Consolas,monospace"></textarea></label>
       <div class="err" id="licErr"></div><button class="primary big">${t('apply_key')}</button>
-      <button type="button" class="ghost" id="licRestore">${t('restore_first')}</button></form>${langSwitch()}</div></div>`;
+      <button type="button" class="ghost" id="licRestore">${t('restore_first')}</button>${NATIVE ? `<button type="button" class="ghost" id="licCloud">${t('cloud_restore_from')}</button>` : ''}</form>${langSwitch()}</div></div>`;
     wireLang($('#root')); wireCopy('lic');
     $('#licRestore').onclick = () => fl.call('backup.restore').catch((e) => { $('#licErr').textContent = e.message; });
+    if ($('#licCloud')) $('#licCloud').onclick = () => cloudRestoreFlow();
     $('#licForm').onsubmit = async (e) => {
       e.preventDefault();
       try { await fl.call('licence.apply', { key: e.target.key.value }); await refreshState(); }
@@ -2737,7 +2738,7 @@
     attachCamDrag($('#cdHandle'));
     $('#cdSwitch').onclick = (e) => { e.stopPropagation(); if (!hasHomeCam()) { openCamSetup(); return; } setHomeCam(homeCamOff()); };
     renderCamCard();
-    renderSetupCard(); renderHomeOwe();
+    renderSetupCard(); renderHomeOwe(); usageAsk();
     $('#cdFoot').onclick = () => setHomeCam(false);
     const hr = $('#homeReceive'); if (hr) hr.onclick = receiveBakiDialog;
     $('#seeAllTx').onclick = entriesDialog;
@@ -6942,7 +6943,6 @@
     pushDaySnapshot();
   }
 
-  // ---------- Google Drive backup (owner's own Drive, encrypted on the phone) ----------
   /** Home (phones): ONE small card under today's list while setting up is not finished; ✕ hides it. */
   function renderSetupCard() {
     const host = $('#setupCard'); if (!host) return;
@@ -6984,91 +6984,143 @@
         $('#htProd').onclick = () => starterDialog();
       }).catch(() => {});
     }
-    if (!NATIVE || !can('backup.manage')) return;
-    fl.call('drive.status').then((d) => {
-      if (!d || d.connected || !d.tipDue) return;
-      let off = false; try { off = localStorage.getItem('fl.driveTipOff') === '1'; } catch (e) {}
+    if (!OFFLINE || !can('backup.manage')) return;
+    fl.call('cloud.status').then((d) => {
+      if (!d) return;
+      // a fresh install (an empty shop): bring the old khata back — online or from a file
+      let roff = false; try { roff = localStorage.getItem('fl.restoreTipOff') === '1'; } catch (e) {}
+      if (d.empty && d.available && !roff && !host.innerHTML) {
+        host.innerHTML = `<div class="home-tip"><span class="ht-ic">${SET_ICON.backup}</span><div class="ht-t"><b>${t('fresh_restore_q')}</b><small>${t('fresh_restore_sub')}</small>
+          <span class="ht-acts"><button type="button" class="primary" id="htCloud">${t('cloud_restore_from')}</button><button type="button" id="htFile">${t('backup_restore_file')}</button></span></div><button type="button" class="kq-x" id="htX" aria-label="${t('dismiss')}">×</button></div>`;
+        $('#htCloud').onclick = () => cloudRestoreFlow();
+        $('#htFile').onclick = () => fl.call('backup.restore', {}).catch((e) => toast(e.message, 'bad'));
+        $('#htX').onclick = () => { try { localStorage.setItem('fl.restoreTipOff', '1'); } catch (e) {} host.innerHTML = ''; };
+        return;
+      }
+      if (!d.available || (d.signedIn && d.hasKey) || !d.tipDue) return;
+      let off = false; try { off = localStorage.getItem('fl.cloudTipOff') === '1'; } catch (e) {}
       if (off) return;
-      host.innerHTML = `<div class="home-tip"><span class="ht-ic">${SET_ICON.backup}</span><button type="button" class="ht-t" id="htGo"><b>${t('drive_tip')}</b><small>${t('drive_tip_sub')}</small></button><button type="button" class="kq-x" id="htX" aria-label="${t('dismiss')}">×</button></div>`;
+      host.innerHTML = `<div class="home-tip"><span class="ht-ic">${SET_ICON.backup}</span><button type="button" class="ht-t" id="htGo"><b>${t('cloud_tip')}</b><small>${t('cloud_tip_sub')}</small></button><button type="button" class="kq-x" id="htX" aria-label="${t('dismiss')}">×</button></div>`;
       $('#htGo').onclick = () => { S.settingsTab = 'backup'; S.settingsOpen = true; setTab('settings'); };
-      $('#htX').onclick = () => { try { localStorage.setItem('fl.driveTipOff', '1'); } catch (e) {} host.innerHTML = ''; };
+      $('#htX').onclick = () => { try { localStorage.setItem('fl.cloudTipOff', '1'); } catch (e) {} host.innerHTML = ''; };
     }).catch(() => {});
   }
-  /** Google's status codes, in words the shopkeeper (or support) can act on. */
-  function driveHint(code) {
-    const c = Number(code);
-    if (c === 10) return t('drive_err_10');
-    if (c === 7 || (c === 8 && !navigator.onLine)) return t('drive_err_7');
-    if (c === 12501 || c === 16 || c === 13) return t('drive_err_cancel');
-    if (c === 17 || c === 2 || c === 9) return t('drive_err_play');
-    return t('drive_err_other');
+  // ---------- b071: anonymous usage + crash data — asked ONCE, OFF until হ্যাঁ ----------
+  async function usageAsk() {
+    if (!(NATIVE || window.__flCloudMock) || $('#usageCard')) return;
+    let u = null; try { u = await fl.call('usage.get'); } catch (e) { return; }
+    if (!u || u.asked) return;
+    // never on top of the first-run tour or an open dialog: wait until they are closed
+    const busy = () => document.querySelector('#tour') || (document.querySelector('#dlg') && document.querySelector('#dlg').open) || S.app.locked;
+    if (busy()) { setTimeout(usageAsk, 1500); return; }
+    if ($('#usageCard')) return;
+    const el = document.createElement('div');
+    el.className = 'usage-card'; el.id = 'usageCard'; el.setAttribute('role', 'dialog');
+    el.innerHTML = `<p>${t('usage_q')}</p><div class="uc-btns"><button type="button" class="uc-yes" id="ucYes">${t('yes')}</button><button type="button" id="ucNo">${t('no')}</button></div>`;
+    document.body.appendChild(el);
+    const pick = async (on) => { el.remove(); try { await fl.call('usage.set', { on }); if (on) fl.call('usage.event', { name: 'app_open' }).catch(() => {}); } catch (e) { /* asked again next time */ } };
+    $('#ucYes').onclick = () => pick(true);
+    $('#ucNo').onclick = () => pick(false);
   }
-  const driveErrText = (d) => `Google Drive connect: ${d.code} ${d.name || ''}${d.message ? ' — ' + d.message : ''} · ${new Date(d.at || Date.now()).toISOString()} · ${(window.FL_VERSION || '')}`;
-  async function driveSection() {
+  // camera_on: once per app session, when a camera picture starts (no picture, no count of anything)
+  (function () {
+    const md = navigator.mediaDevices; if (!md || !md.getUserMedia) return;
+    const orig = md.getUserMedia.bind(md); let sent = false;
+    md.getUserMedia = async (c) => { const st = await orig(c); if (!sent && c && c.video) { sent = true; fl.call('usage.event', { name: 'camera_on' }).catch(() => {}); } return st; };
+  })();
+
+  // ---------- b071: FaceLedger ক্লাউড — the online backup (Firebase), locked with the owner's backup password ----------
+  /** The engine's online-backup codes, in the shopkeeper's words. */
+  const cloudMsg = (e) => ({ offline: t('cloud_e_offline'), bad_password: t('cloud_e_password'), none: t('cloud_e_none'), damaged: t('cloud_e_damaged'),
+    signin: t('cloud_e_signin'), cancel: t('cloud_e_cancel'), too_big: t('cloud_e_big'), unavailable: t('cloud_e_unavailable'), reauth: t('cloud_e_reauth'), nothing: t('cloud_e_nothing'), need_password: t('cloud_pw_ask') }[e && e.code] || t('cloud_e_failed'));
+  async function cloudCall(name, args) {
+    try { return await fl.call(name, args || {}); }
+    catch (e) { toast(cloudMsg(e), 'bad'); throw e; }
+  }
+  async function cloudSection() {
     let d = null;
-    try { d = await fl.call('drive.status'); } catch (e) { d = null; }
-    if (!d) return '';
+    try { d = await fl.call('cloud.status'); } catch (e) { d = null; }
+    S.cloud = d;
+    const head = `<div class="cl-h"><b>${t('cloud_title')}</b><span class="chip clear">${t('cloud_recommended')}</span></div>`;
+    if (!d || !d.available) return `<div class="cam-cfg cloud-box" id="cloudBox">${head}<p class="muted" style="margin:0">${t(d && d.configured === false && NATIVE ? 'cloud_not_ready' : 'cloud_phone_only')}</p></div>`;
+    if (!d.signedIn) return `<div class="cam-cfg cloud-box" id="cloudBox">${head}<p class="muted" style="margin:0">${t('cloud_hint')}</p>
+      <div class="actions"><button class="primary" id="clSignIn">${t('cloud_signin')}</button><button id="clRestore">${t('cloud_restore')}</button></div></div>`;
     const o = d.options || {};
-    if (!d.available) return `<div class="cam-cfg drive-box"><b>${t('drive_title')}</b><p class="muted" style="margin:0">${t('drive_phone_only')}</p></div>`;
-    if (!d.connected) return `<div class="cam-cfg drive-box"><b>${t('drive_title')}</b><p class="muted" style="margin:0">${t('drive_hint')}</p>
-      ${S.driveErr ? `<div class="drive-err" id="dErr"><b>${t('drive_err_title')}</b>${esc(driveHint(S.driveErr.code))}<code>${esc(driveErrText(S.driveErr))}</code></div><div class="actions"><button type="button" id="dErrCopy">${t('drive_err_copy')}</button></div>` : ''}
-      <div class="actions"><button class="primary" id="dConnect">${t(S.driveErr ? 'try_again' : 'drive_connect')}</button></div></div>`;
-    return `<div class="cam-cfg drive-box"><b>${t('drive_title')}</b>
-      <div class="drive-acc">${esc(d.email || '')}</div>
-      ${d.error ? `<p class="err" style="margin:0">${t('drive_failed', { err: esc(d.error) })}</p><div class="actions"><button class="primary" id="dRetry">${t('try_again')}</button></div>`
-        : d.last ? `<p class="minus" style="margin:0">${t('drive_last', { when: fmtDate(d.last), size: fmtSize(d.size) })} ✓</p>` : `<p class="muted" style="margin:0">${t('drive_none_yet')}</p>`}
-      <label class="check"><input type="checkbox" id="dNightly" ${o.nightly !== false ? 'checked' : ''}> ${t('drive_nightly')}</label>
-      <label class="check"><input type="checkbox" id="dWifi" ${o.wifiOnly ? 'checked' : ''}> ${t('drive_wifi')}</label>
-      <label class="check"><input type="checkbox" id="dPhotos" ${o.photos !== false ? 'checked' : ''}> ${t('drive_photos')}</label>
-      <div class="actions"><button class="primary" id="dNow">${t('drive_now')}</button><button id="dRestore">${t('drive_restore')}</button><button class="danger ghost" id="dOff">${t('drive_disconnect')}</button></div>
-      <small class="muted">${t('drive_keep7')}</small></div>`;
+    const lastLine = d.last ? `<p class="minus cl-last" style="margin:0">${t('cloud_last', { when: relWhen(d.last) })} ✓ <small class="muted">${digits(fmtSize(d.bytes))}</small></p>` : `<p class="muted cl-last" style="margin:0">${t('cloud_never')}</p>`;
+    return `<div class="cam-cfg cloud-box" id="cloudBox">${head}<div class="cl-acc">${esc(d.email || '')}</div>
+      ${!d.hasKey ? `<p class="hint" style="margin:0">${t('cloud_need_pw')}</p><div class="actions"><button class="primary" id="clSetPw">${t('cloud_set_pw')}</button><button id="clRestore">${t('cloud_restore')}</button></div>`
+        : `${d.error ? `<p class="err" style="margin:0">${esc(cloudMsg({ code: d.error }))}</p>` : ''}${lastLine}
+      <label class="check"><input type="checkbox" id="clAuto" ${o.auto !== false ? 'checked' : ''}> ${t('cloud_auto')}</label>
+      <label class="check"><input type="checkbox" id="clWifi" ${o.wifiOnly !== false ? 'checked' : ''}> ${t('cloud_wifi')}</label>
+      <label class="check"><input type="checkbox" id="clFaces" ${o.faces ? 'checked' : ''}> ${t('cloud_faces')}</label>
+      <label class="check"><input type="checkbox" id="clRemember" ${o.remember !== false ? 'checked' : ''}> ${t('cloud_remember')}</label>
+      <div class="actions"><button class="primary" id="clNow">${t('cloud_now')}</button><button id="clRestore">${t('cloud_restore')}</button></div>`}
+      <details class="cl-more"><summary>${t('cloud_more')}</summary><div class="actions">
+        <button class="danger ghost" id="clDelBackups">${t('cloud_delete_backups')}</button><button class="danger ghost" id="clDelAccount">${t('cloud_delete_account')}</button><button class="ghost" id="clSignOut">${t('cloud_signout')}</button></div></details></div>`;
   }
-  function wireDrive(rerender) {
+  function wireCloud(rerender) {
     const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
-    const busy = async (btn, fn) => { const b = $(btn); if (b) { b.disabled = true; b.dataset.l = b.textContent; b.textContent = t('working'); } try { await fn(); } catch (e) { toast(e.message || String(e), 'bad'); } finally { rerender(); } };
-    on('#dConnect', () => drivePasswordDialog(true, async (pw) => {
-      const r = await call('drive.connect', { password: pw }, { quiet: true });
-      if (r && r.failed) { S.driveErr = { ...r.failed, at: Date.now() }; fl.call('svc.logEvent', { action: 'drive.connect_failed', detail: `${r.failed.code} ${r.failed.name}: ${r.failed.message}` }).catch(() => {}); setTimeout(rerender, 60); return; }
-      S.driveErr = null; toast(t('drive_connected')); rerender();
+    const busy = async (id, fn) => { const b = $(id); if (b) b.disabled = true; try { await fn(); } catch (e) { /* shown */ } finally { if (b && b.isConnected) b.disabled = false; } rerender(); };
+    on('#clSignIn', () => busy('#clSignIn', async () => {
+      await cloudCall('cloud.signIn');
+      const d = await fl.call('cloud.status');
+      if (!d.hasKey) cloudPasswordDialog(true, async (pw, remember) => { await cloudCall('cloud.setPassword', { password: pw, remember }); toast(t('cloud_done')); rerender(); });
     }));
-    on('#dErrCopy', async () => { const d = S.driveErr; if (!d) return; const txt = driveErrText(d); try { await navigator.clipboard.writeText(txt); toast(t('copied')); } catch (e) { prompt(t('drive_err_copy'), txt); } });
-    on('#dNow', () => busy('#dNow', async () => { await call('drive.backupNow', {}, { quiet: true }); toast(t('drive_done')); }));
-    on('#dRetry', () => busy('#dRetry', async () => { await call('drive.backupNow', {}, { quiet: true }); toast(t('drive_done')); }));
-    on('#dOff', async () => { if (!confirm(t('drive_disconnect_q'))) return; await call('drive.disconnect'); rerender(); });
-    on('#dRestore', () => driveRestoreDialog());
-    for (const [id, k] of [['#dNightly', 'nightly'], ['#dWifi', 'wifiOnly'], ['#dPhotos', 'photos']]) { const c = $(id); if (c) c.onchange = () => call('drive.options', { [k]: c.checked }).then(() => toast(t('saved'))); }
+    on('#clSetPw', () => cloudPasswordDialog(true, async (pw, remember) => { await cloudCall('cloud.setPassword', { password: pw, remember }); toast(t('cloud_done')); rerender(); }));
+    on('#clNow', () => busy('#clNow', async () => {
+      try { await fl.call('cloud.backupNow', {}); toast(t('cloud_done')); }
+      catch (e) {
+        if (e.code === 'need_password') { cloudPasswordDialog(false, async (pw) => { await cloudCall('cloud.backupNow', { password: pw }); toast(t('cloud_done')); rerender(); }, t('cloud_now')); return; }
+        toast(cloudMsg(e), 'bad');
+      }
+    }));
+    on('#clRestore', () => cloudRestoreFlow(rerender));
+    for (const [id, k] of [['#clAuto', 'auto'], ['#clWifi', 'wifiOnly'], ['#clFaces', 'faces'], ['#clRemember', 'remember']]) { const c = $(id); if (c) c.onchange = () => call('cloud.options', { [k]: c.checked }); }
+    on('#clDelBackups', async () => { if (!confirm(t('cloud_delete_backups_q'))) return; await busy('#clDelBackups', async () => { await cloudCall('cloud.deleteBackups'); toast(t('cloud_deleted')); }); });
+    on('#clDelAccount', async () => {
+      if (!confirm(t('cloud_delete_account_q'))) return;
+      await busy('#clDelAccount', async () => {
+        try { await fl.call('cloud.deleteAccount'); }
+        catch (e) { if (e.code !== 'reauth') { toast(cloudMsg(e), 'bad'); return; } await cloudCall('cloud.signIn'); await cloudCall('cloud.deleteAccount'); }
+        toast(t('cloud_account_deleted'));
+      });
+    });
+    on('#clSignOut', () => busy('#clSignOut', () => cloudCall('cloud.signOut')));
   }
-  /** The backup password: the owner's account password, typed twice when connecting (never stored, never sent). */
-  function drivePasswordDialog(twice, then, title) {
+  /** The backup password: set once (typed twice, ≥ 6, with the warning and "remember on this phone"), or typed to open a backup. */
+  function cloudPasswordDialog(twice, then, title) {
     openDialog({
-      html: `<h2>${title || t('drive_connect')}</h2><p class="muted">${t(twice ? 'drive_pw_hint' : 'drive_pw_restore')}</p>
-        <label>${t('drive_pw')}<input name="pw" type="password" autocomplete="current-password"></label>
-        ${twice ? `<label>${t('drive_pw2')}<input name="pw2" type="password" autocomplete="off"></label>` : ''}${foot(t(twice ? 'drive_connect' : 'drive_restore'))}`,
+      html: `<h2>${title || t('cloud_set_pw')}</h2>${twice ? `<p class="cl-warn">${t('cloud_pw_warn')}</p>` : `<p class="muted">${t('cloud_pw_restore')}</p>`}
+        <label>${t('cloud_pw')}<input name="pw" type="password" autocomplete="${twice ? 'new-password' : 'current-password'}" minlength="6"></label>
+        ${twice ? `<label>${t('cloud_pw2')}<input name="pw2" type="password" autocomplete="new-password"></label>
+        <label class="check"><input type="checkbox" name="remember" checked> ${t('cloud_remember')}</label>` : ''}${foot(twice ? t('cloud_set_pw_go') : (title || t('cloud_restore')))}`,
       async onSubmit(f) {
-        if (String(f.pw.value).length < 6) fail(t('drive_pw_short'));
-        if (twice && f.pw.value !== f.pw2.value) fail(t('drive_pw_mismatch'));
-        const btn = f.querySelector('.dlg-foot .primary'); if (btn) btn.textContent = t('working');
-        await then(f.pw.value);
+        if (String(f.pw.value).length < 6) fail(t('cloud_pw_short'));
+        if (twice && f.pw.value !== f.pw2.value) fail(t('cloud_pw_mismatch'));
+        try { await then(f.pw.value, twice ? !!f.remember.checked : true); }
+        catch (e) { fail(cloudMsg(e)); }
       },
     });
   }
-  async function driveRestoreDialog() {
+  /** Restore: Google sign-in (if needed) → the list (date, size) → the password → the existing restore. */
+  async function cloudRestoreFlow(after) {
+    let d = null; try { d = await fl.call('cloud.status'); } catch (e) { d = null; }
+    if (!d || !d.available) { toast(cloudMsg({ code: 'unavailable' }), 'bad'); return; }
+    if (!d.signedIn) { try { await cloudCall('cloud.signIn'); } catch (e) { return; } }
     let list = [];
-    try { list = await call('drive.list'); } catch (e) { return; }
+    try { list = await fl.call('cloud.list'); } catch (e) { toast(cloudMsg(e), 'bad'); return; }
     openDialog({
-      html: `<h2>${t('drive_restore')}</h2><p class="muted">${t('drive_restore_hint')}</p>
-        <div class="sup-list">${list.slice(0, 7).map((b) => `<button type="button" class="sup-row" data-bid="${esc(b.id)}"><span class="sup-m"><b>${fmtDate(b.time)}</b><small class="muted">${fmtSize(b.size)}</small></span><i class="chev">›</i></button>`).join('') || `<div class="empty">${t('drive_none_yet')}</div>`}</div>
-        <div class="dlg-foot"><span></span><button type="button" data-close>${t('cancel')}</button></div>`,
-      onOpen() {
-        $$('[data-bid]').forEach((b) => (b.onclick = () => {
-          const it = list.find((x) => x.id === b.dataset.bid);
-          if (!confirm(t('drive_restore_confirm', { when: fmtDate(it.time) }))) return;
-          drivePasswordDialog(false, async (pw) => { await call('drive.restore', { id: it.id, password: pw }, { quiet: true }); }, t('drive_restore'));
+      html: `<h2>${t('cloud_restore')}</h2><p class="muted">${t('cloud_restore_hint')}</p>
+        <div class="sup-list">${list.map((b) => `<button type="button" class="sup-row cl-row" data-cid="${esc(b.id)}"><span class="sup-m"><b>${esc(fmtDateTime(b.at))}</b><small>${esc(digits(fmtSize(b.bytes)))}</small></span></button>`).join('')}</div>${foot(null)}`,
+      onOpen(f) {
+        $$('[data-cid]', f).forEach((b) => (b.onclick = () => {
+          const it = list.find((x) => x.id === b.dataset.cid);
+          if (!confirm(t('cloud_restore_confirm', { when: fmtDateTime(it.at) }))) return;
+          cloudPasswordDialog(false, async (pw) => { await fl.call('cloud.restore', { id: it.id, password: pw }); if (after) after(); }, t('cloud_restore'));
         }));
       },
     });
   }
-
 
   async function setProducts(body) {
     let list = [];
@@ -8800,7 +8852,15 @@
         ${canManage ? `<div><button id="purgeNow">${t('purge_now')}</button></div>` : ''}
       </div>
       ${OFFLINE ? '<div id="vaultBox"></div>' : ''}
+      ${OFFLINE ? `<h3 style="margin-top:22px">${t('usage_h')}</h3>
+      <div class="form"><label class="check"><input type="checkbox" id="usageOn"> ${t('usage_toggle')}</label>
+        <small class="muted" style="margin-top:-6px">${t('usage_hint')}</small></div>
+      <div class="privacy-doc"><h3>${t('pv_h_phone')}</h3><p>${t('pv_phone')}</p>
+        <h3>${t('pv_h_cloud')}</h3><p>${t('pv_cloud')}</p>
+        <h3>${t('pv_h_usage')}</h3><p>${t('pv_usage')}</p>
+        <h3>${t('pv_h_delete')}</h3><p>${t('pv_delete')}</p></div>` : ''}
       <p class="muted" style="margin-top:18px"><small>${t('privacy_law_note')}</small></p>`;
+    if (OFFLINE) fl.call('usage.get').then((u) => { const c = $('#usageOn'); if (!c) return; c.checked = u.consent === true; c.onchange = async () => { await fl.call('usage.set', { on: c.checked }); toast(t('saved')); }; }).catch(() => {});
     if (OFFLINE) renderVault();
     const bo = $('#bioOpen'); if (bo) bo.onclick = () => { S.settingsTab = 'fingerprint'; S.settingsOpen = true; renderSettings(); backGuard(); };
     const dav = $('#delAllVisits');
@@ -8992,14 +9052,14 @@
       ${A.folder ? (A.permission === 'granted' ? `<p class="minus" style="margin:0">${t('auto_status', { folder: esc(A.folder), when: A.last ? fmtDate(A.last) : t('never') })}</p>` : `<p class="hint" style="margin:0">${t(NATIVE ? 'auto_paused_phone' : 'auto_paused')}</p>`) : ''}
       ${A.error ? `<p class="err" style="margin:0">${t('auto_failed', { err: esc(A.error) })}</p>` : ''}
       <div class="actions">${A.folder ? (A.permission === 'granted' ? `<button class="primary" id="aNow">${t('auto_now')}</button>` : `<button class="primary" id="aResume">${t('auto_resume')}</button>`) + `<button id="aChoose">${t('auto_change')}</button><button class="danger" id="aOff">${t('auto_off')}</button>` : `<button class="primary" id="aChoose">${t('auto_choose')}</button>`}</div></div>`;
-    const driveHtml = OFFLINE ? await driveSection() : '';
-    body.innerHTML = `<h2>${t('set_backup')}</h2>${driveHtml}<p>${OFFLINE ? t(NATIVE ? 'backup_offline_phone' : 'backup_offline') : WEB ? t('web_backup') : t('backup_auto')}</p>${OFFLINE && S.backup ? `<p><b>${t('last_backup', { when: S.backup.lastExport ? fmtDate(S.backup.lastExport) : t('never') })}</b></p>` : ''}
+    const cloudHtml = OFFLINE ? await cloudSection() : '';
+    body.innerHTML = `<h2>${t('set_backup')}</h2>${cloudHtml}${OFFLINE ? `<h3 class="bk-file-h">${t('backup_file_title')}</h3>` : ''}<p>${OFFLINE ? t(NATIVE ? 'backup_offline_phone' : 'backup_offline') : WEB ? t('web_backup') : t('backup_auto')}</p>${OFFLINE && S.backup ? `<p><b>${t('last_backup', { when: S.backup.lastExport ? fmtDate(S.backup.lastExport) : t('never') })}</b></p>` : ''}
       ${autoHtml}
       <div class="actions"><button class="${A ? '' : 'primary'}" id="bExp">${t('backup_export')}</button><button id="bImp">${t('backup_restore_file')}</button></div><br>
       <table><tbody>${list.map((b) => `<tr><td>${esc(b.name)}</td><td class="num">${fmtNum(Math.round(b.size / 1024))} KB</td><td><button data-b="${esc(b.name)}">${t('backup_restore')}</button></td></tr>`).join('')}</tbody></table>
       ${can('reports.view') ? `<div class="cam-cfg" style="margin-top:16px"><b>${t('export_data')}</b><p class="muted" style="margin:0">${t('export_hint')}</p>
         <div class="actions"><button id="xJson">${t('export_json')}</button><button id="xCustCsv">${t('export_customers_csv')}</button><button id="xTxCsv">${t('export_tx_csv')}</button></div></div>` : ''}`;
-    wireDrive(() => { if (S.tab === 'settings' && S.settingsTab === 'backup') renderSettings(); });
+    wireCloud(() => { if (S.tab === 'settings' && S.settingsTab === 'backup') renderSettings(); });
     $('#bExp').onclick = async () => { const p = await call('backup.export'); if (p) toast(t('saved')); if (OFFLINE) { S.backup = await fl.call('backup.status'); renderSettings(); renderBanners(); } };
     $('#bImp').onclick = async () => { if (await sure()) call('backup.restore', {}); };
     const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };

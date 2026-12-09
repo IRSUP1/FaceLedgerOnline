@@ -91,10 +91,9 @@ module.exports = async function (T) {
   await p.waitForTimeout(400); await shot('sb-33-limit-dark');
   await p.evaluate(() => { const w = document.querySelector('.lim-wrap'); if (w) w.remove(); document.querySelector('#dlg').close(); });
   await more('reorder'); await shot('sb-34-reorder-dark');
-  await p.evaluate(() => {
-    const st = { connected: true, staged: null, files: [{ id: 'f1', time: Date.now() - 3600e3, size: 812000 }], email: 'karim.store@gmail.com', last: Date.now() - 3600e3, size: 812000 };
-    window.__flDriveMock = { async call(m) { if (m === 'driveStatus') return { connected: true, email: st.email, last: st.last, size: st.size, error: '' }; if (m === 'driveList') return { files: st.files }; return {}; } };
-  });
+  await p.addScriptTag({ content: require('fs').readFileSync(require('path').join(__dirname, 'cloud-mock.js'), 'utf8') });
+  await p.evaluate(() => window.fl.call('usage.set', { on: false })); // (the one-time question, answered)
+  await p.evaluate(() => { const d = window.__cloud.dev; d.signedIn = true; d.key = JSON.stringify({ salt: 'AAAAAAAAAAAAAAAAAAAAAA==', iter: 600000, key: 'x' }); d.prefs = { last: Date.now() - 3600e3, lastBytes: 812000, lastHash: 'x', error: '' }; });
   await more('backup'); await shot('sb-35-backup-dark');
   await theme('light');
   await require('./shopbooks-steps4.js')(T);

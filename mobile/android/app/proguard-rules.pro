@@ -8,12 +8,12 @@
 -keep class com.faceledger.app.FaceNative { native <methods>; }
 # WebView bridges
 -keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
-# WorkManager creates the nightly Drive backup worker by class name
--keep class com.faceledger.app.DriveWorker { <init>(android.content.Context, androidx.work.WorkerParameters); }
+# WorkManager creates the nightly online-backup worker by class name
+-keep class com.faceledger.app.CloudWorker { <init>(android.content.Context, androidx.work.WorkerParameters); }
 # keep line numbers in crash reports, hide source file names
 -keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
 -renamesourcefileattribute SourceFile
-# Google sign-in / Drive (play-services-auth) and the Tasks API: their own rules + no warnings for optional parts
+# Google sign-in (play-services-auth) and the Tasks API: their own rules + no warnings for optional parts
 -dontwarn com.google.android.gms.**
 -dontwarn org.checkerframework.**
 -dontwarn javax.annotation.**
@@ -22,3 +22,7 @@
 # the phone checks (androidTest) wait on them with calls the app itself does not make
 -keep class com.google.android.gms.common.moduleinstall.** { *; }
 -keep class com.google.android.gms.tasks.Tasks { *; }
+# b071: Credential Manager finds its Google Play services provider by reflection
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** { *; }
+# Firestore model maps are plain Maps (no POJOs); Firebase ships its own consumer rules

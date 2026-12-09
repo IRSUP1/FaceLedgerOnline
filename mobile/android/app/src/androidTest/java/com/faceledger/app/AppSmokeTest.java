@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * The shipped app (R8-shrunk release build) opened for real: the page loads, and native features are
  * called the way the page calls them (through the app's bridge): the face engine on a photo, ML Kit
- * reading English, the page's files (face models, Bangla OCR), Drive and the night summary.
+ * reading English, the page's files (face models, Bangla OCR), the online backup and the night summary.
  */
 @RunWith(AndroidJUnit4.class)
 public class AppSmokeTest {
@@ -61,7 +61,7 @@ public class AppSmokeTest {
                 + "await t('bangla',async()=>FLPackReader.available()?String(await FLPackReader.start())+(FLPackReader.lastError?' '+FLPackReader.lastError:''):'no WebAssembly SIMD in this WebView');"
                 + "await t('banglaRead',async()=>{const c=document.createElement('canvas');c.width=900;c.height=300;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,900,300);g.fillStyle='#000';g.font='bold 90px sans-serif';g.fillText('\u099a\u09be\u09b2',60,190);const l=await FLPackReader.lines(c,'ben');return l.map(x=>x.text).join('|');});"
                 + "await t('product',async()=>{await FLProductEye.start();return FLProductEye.backend;});"
-                + "await t('drive',async()=>JSON.stringify(await fl.call('drive.status')));"
+                + "await t('cloud',async()=>JSON.stringify(await fl.call('cloud.status')));"
                 + "await t('summary',async()=>String(await fl.call('device.scheduleSummary',{on:false})));"
                 + "await t('device',async()=>JSON.stringify(Object.keys(await fl.call('device.status')||{})));"
                 + "window.__smoke=JSON.stringify(r);})();";
@@ -80,7 +80,7 @@ public class AppSmokeTest {
             assertTrue("English from the pack reader goes to ML Kit: " + r.opt("english"), r.optString("english").contains(notReady ? "ocr_not_ready" : "mlkit"));
             assertTrue("the app carries only the phone face engine: " + r.opt("faceClassic"), "false".equals(r.optString("faceClassic")));
             assertTrue("the product model still runs (its TensorFlow comes with the face library file): " + r.opt("product"), !r.optString("product").startsWith("ERROR") && r.optString("product").length() > 0);
-            assertTrue("drive status answers: " + r.opt("drive"), r.optString("drive").startsWith("{"));
+            assertTrue("online backup status answers: " + r.opt("cloud"), r.optString("cloud").startsWith("{"));
             assertTrue("night summary can be scheduled: " + r.opt("summary"), "true".equals(r.optString("summary")));
             assertTrue("Bangla OCR starts (or this WebView has no SIMD): " + r.opt("bangla"), !r.optString("bangla").startsWith("ERROR") && !"false".equals(r.optString("bangla")));
         }

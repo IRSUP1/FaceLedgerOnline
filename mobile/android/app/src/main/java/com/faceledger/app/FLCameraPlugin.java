@@ -354,7 +354,7 @@ public class FLCameraPlugin extends Plugin {
         }
     }
 
-    /** Send through the share sheet (WhatsApp, Drive, email...). */
+    /** Send through the share sheet (WhatsApp, email...). */
     @PluginMethod
     public void recordingShare(PluginCall call) {
         try {

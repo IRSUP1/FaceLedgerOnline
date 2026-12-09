@@ -62,47 +62,33 @@ module.exports = async function (T) {
   must(pre.length === 1 && pre[0].name === 'ACI Salt 1kg' && pre[0].qty === 24 && pre[0].cost === 3800, 'pre-filled: ' + JSON.stringify(pre));
   await p.evaluate(() => document.querySelector('#dlg').close());
 
-  step('Google Drive backup (stand-in for the Android side): connect, back up, keep 7, restore');
-  await p.evaluate(() => {
-    const st = { connected: false, staged: null, files: [], email: 'karim.store@gmail.com', last: 0, size: 0 };
-    window.__driveState = st;
-    window.__flDriveMock = { async call(m, o) {
-      if (m === 'driveStatus') return { connected: st.connected, email: st.email, last: st.last, size: st.size, error: '' };
-      if (m === 'driveConnect') { st.connected = true; return { connected: true, email: st.email }; }
-      if (m === 'driveSchedule') { st.schedule = o; return {}; }
-      if (m === 'driveStage') { st.staged = o.base64; return {}; }
-      if (m === 'driveUpload') { const id = 'f' + (st.files.length + 1); st.files.unshift({ id, name: 'FaceLedger-backup-' + id + '.flbk', time: Date.now() + st.files.length, size: o && o.size || st.staged.length, data: st.staged }); st.files = st.files.slice(0, 7); st.last = Date.now(); st.size = st.staged.length * 0.75; return { ok: true }; }
-      if (m === 'driveList') return { files: st.files.map(({ data, ...x }) => x) };
-      if (m === 'driveDownload') { const f = st.files.find((x) => x.id === o.id); return { base64: f.data }; }
-      if (m === 'driveDisconnect') { st.connected = false; return {}; }
-      return {};
-    } };
-  });
+  step('Online backup (stand-in for the Android side): sign in, password, back up, keep 2, restore');
+  await p.addScriptTag({ content: require('fs').readFileSync(require('path').join(__dirname, 'cloud-mock.js'), 'utf8') });
+  await p.evaluate(() => window.fl.call('usage.set', { on: false })); // (the one-time question, answered)
   await more('backup');
   await shot('sb-16-backup-before');
-  await p.click('#dConnect'); await dlgOpen();
+  await p.click('#clSignIn'); await dlgOpen();
   await p.fill('#dlg [name=pw]', 'start-1234'); await p.fill('#dlg [name=pw2]', 'start-1234');
-  await p.click('#dlg .dlg-foot .primary'); await dlgClosed(); await p.waitForTimeout(800);
-  await p.waitForSelector('#dNow');
-  const staged = await p.evaluate(() => window.__driveState.staged);
-  const head = Buffer.from(staged.slice(0, 400), 'base64').toString('latin1');
-  must(head.startsWith('FLBK') && /PBKDF2-SHA256/.test(head) && /"iter":600000/.test(head) && /AES-256-GCM/.test(head), 'staged file is FLBK, PBKDF2 600k, AES-256-GCM');
-  const raw = Buffer.from(staged, 'base64').toString('latin1');
-  must(!/Jamal Uddin|Karim Store|SQLite format/.test(raw.slice(200)), 'no customer name or SQLite header readable in the file');
-  for (let i = 0; i < 8; i++) { await p.click('#dNow'); await p.waitForTimeout(250); await p.waitForSelector('#dNow:not([disabled])'); }
-  must((await p.evaluate(() => window.__driveState.files.length)) === 7, 'only the last 7 backups are kept');
-  const bt = await p.textContent('.drive-box');
-  must(/karim\.store@gmail\.com/.test(bt) && /Last backup:/.test(bt) && /✓/.test(bt), 'shows the account and "Last backup … ✓"');
-  await shot('sb-17-backup-drive');
+  await p.click('#dlg .dlg-foot .primary'); await dlgClosed();
+  await p.waitForSelector('.cl-last', { timeout: 30000 });
+  const sv = await p.evaluate(() => Object.values(window.__cloud.srv.users[window.__cloud.ACCOUNTS.a.uid].backups));
+  must(sv.length === 1 && sv[0].status === 'ready' && sv[0].iter === 600000 && sv[0].sha256.length === 64, 'one ready backup: PBKDF2 600k, sha256');
+  const raw = Buffer.from(Object.values(sv[0].parts)[0].data, 'base64').toString('latin1');
+  must(!/Jamal Uddin|Karim Store|SQLite format/.test(raw), 'no customer name or SQLite header readable in what goes online');
+  for (let i = 0; i < 3; i++) { await fl('svc.createCustomer', { name: 'Backup ' + i }); await p.click('#clNow'); await p.waitForTimeout(400); await p.waitForSelector('#clNow:not([disabled])'); }
+  must((await p.evaluate(() => Object.keys(window.__cloud.srv.users[window.__cloud.ACCOUNTS.a.uid].backups).length)) === 2, 'only the newest 2 backups are kept');
+  const bt = await p.textContent('.cloud-box');
+  must(/karim\.store@gmail\.com/.test(bt) && /Last online backup:/.test(bt) && /✓/.test(bt), 'shows the account and "Last online backup … ✓"');
+  await shot('sb-17-backup-online');
   // a change after the backup, then restore the backup: the change is gone, the data is back
   const before = (await fl('svc.listCustomers')).length;
   await fl('svc.createCustomer', { name: 'After Backup' });
-  await p.click('#dRestore'); await dlgOpen();
-  must((await p.$$('#dlg [data-bid]')).length === 7, 'pick from the last 7 backups');
-  await p.click('#dlg [data-bid]'); await dlgOpen();
+  await p.click('#clRestore'); await dlgOpen();
+  must((await p.$$('#dlg [data-cid]')).length === 2, 'pick from the 2 kept backups');
+  await p.click('#dlg [data-cid]'); await dlgOpen();
   await p.fill('#dlg [name=pw]', 'wrong-pass');
-  await p.click('#dlg .dlg-foot .primary'); await p.waitForTimeout(3500);
-  must(/Wrong password/.test(await p.textContent('#dlg .err')), 'a wrong password is refused');
+  await p.click('#dlg .dlg-foot .primary'); await p.waitForFunction(() => /Wrong password/.test((document.querySelector('#dlg .err') || {}).textContent || ''), null, { timeout: 15000 });
+  ok('a wrong password is refused');
   const nav = p.waitForEvent('load', { timeout: 30000 });
   await p.fill('#dlg [name=pw]', 'start-1234'); await p.click('#dlg .dlg-foot .primary');
   await nav; await p.waitForTimeout(2500);

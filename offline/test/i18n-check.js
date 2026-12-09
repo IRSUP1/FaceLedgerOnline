@@ -27,7 +27,7 @@ for (const k of Object.keys(en)) {
   if (!(k in bn)) { bad(`no Bangla for "${k}": ${JSON.stringify(en[k])}`); continue; }
   const v = bn[k];
   // (words shops use as they are: SMS, PIN, WhatsApp, CSV …)
-  const rest = typeof v === 'string' ? v.replace(/\{\w+\}/g, '').replace(/\b(SMS|PIN|WhatsApp|CSV|JSON|PDF|QR|IP|Wi-Fi|FaceLedger|Google Drive|bKash|MRP)\b/g, '') : '';
+  const rest = typeof v === 'string' ? v.replace(/\{\w+\}/g, '').replace(/\b(SMS|PIN|WhatsApp|CSV|JSON|PDF|QR|IP|Wi-Fi|FaceLedger|Google Firebase|Google|bKash|MRP)\b/g, '') : '';
   if (typeof v === 'string' && !NOT_WORDS.has(k) && /[A-Za-z]{2,}/.test(rest) && !bnLetters.test(v)) bad(`Bangla text of "${k}" is English: ${JSON.stringify(v)}`);
 }
 for (const k of Object.keys(bn)) if (!(k in en)) bad(`Bangla key "${k}" has no English`);
@@ -56,7 +56,7 @@ const calleeName = (c) => (c.type === 'Identifier' ? c.name : c.type === 'Member
 // ---- 2 + 3. the page's code ----
 const PAGE = ['app.js', 'vision.js', 'receipt.js', 'packreader.js', 'producteye.js'].map((f) => R('desktop/src/renderer/' + f));
 // English that is fine: brand and product names, font lists, stored note markers, diagnostics the owner copies for support
-const OK_TEXT = [/^Face ?Ledger$/, /Noto Sans Bengali|Segoe UI|system-ui/, /^Opening due$/, /^Adjustment$/, /^Google Drive connect:/, /^TP-Link Tapo$/, /^Phone: IP Webcam app$/, /^English$/];
+const OK_TEXT = [/^Face ?Ledger$/, /Noto Sans Bengali|Segoe UI|system-ui/, /^Opening due$/, /^Adjustment$/, /^TP-Link Tapo$/, /^Phone: IP Webcam app$/, /^English$/];
 const looksEnglish = (s) => {
   const t = s.replace(/<(script|style)[\s\S]*?<\/\1>/g, '').replace(/<[^>]*>/g, ' ').replace(/&\w+;/g, ' ').replace(/\s+/g, ' ').trim();
   if (!/[A-Za-z]/.test(t) || OK_TEXT.some((r) => r.test(t))) return '';

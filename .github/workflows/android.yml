@@ -131,7 +131,7 @@ jobs:
           "$BT/aapt2" dump badging "$APK_NAME" | head -3
           "$BT/aapt2" dump badging "$APK_NAME" | grep -q "package: name='com.faceledger.online' versionCode='$FL_BUILD'" || { echo "::error::wrong app ID or build number"; exit 1; }
           "$BT/apksigner" verify --print-certs "$APK_NAME" | grep -i 'SHA-256'
-          # Google sign-in (Drive backup) is registered to this exact certificate: any other key fails the build
+          # Google sign-in (the online backup) is registered to this exact certificate: any other key fails the build
           "$BT/apksigner" verify --print-certs "$APK_NAME" | grep -qi 'SHA-1 digest: ef98bc27e1cac3013e0f2d9e898b0c157ac40637' || { echo "::error::APK is not signed with the FaceLedger release key (SHA-1 EF:98:BC:27:...:06:37)"; exit 1; }
 
       # one universal APK: both ARM ABIs, nothing else; no unused native library; the page is small
@@ -149,6 +149,12 @@ jobs:
           done
           PAGE=$(unzip -l "$APK_NAME" | awk '$4=="assets/public/index.html"{print $1}')
           echo "index.html: $PAGE bytes"; [ "$PAGE" -lt 3000000 ] || { echo "::error::index.html is over 3 MB"; exit 1; }
+          # b071: Google Drive is gone — the page, the manifest and the app's own classes never mention it
+          if unzip -p "$APK_NAME" assets/public/index.html | grep -qiE 'google ?drive|drive\.(status|connect|restore|backupNow|list)|driveStatus|driveUpload|drive\.file|DriveWorker|DriveBackup'; then echo "::error::the page still mentions Google Drive"; exit 1; fi
+          if unzip -l "$APK_NAME" | grep -qiE 'drive'; then unzip -l "$APK_NAME" | grep -i drive; echo "::error::a Drive file is in the APK"; exit 1; fi
+          for d in $(unzip -l "$APK_NAME" | awk '{print $4}' | grep -E '^classes[0-9]*\.dex$'); do unzip -p "$APK_NAME" "$d" | strings | grep -iE 'drive' | grep -viE 'driver' | sort -u | head -20 | sed "s/^/  $d: /"; done | tee /tmp/drive-strings.txt
+          if grep -qE 'com/faceledger/app/Drive|googleapis.com/auth/drive' /tmp/drive-strings.txt; then echo "::error::Drive code or the Drive scope is still in the app"; exit 1; fi
+          echo "Drive check: OK (any library strings above are listed for the record)"
           ls -l "$APK_NAME"
 
       # for the ARM phone check (next job): the face engine test and the APK under test

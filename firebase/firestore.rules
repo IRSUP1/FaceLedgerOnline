@@ -1,0 +1,64 @@
+rules_version = '2';
+// FaceLedger ক্লাউড (online backup), build 71.
+// Only the signed-in owner can read or write users/{uid}/**. Backups are encrypted on the phone with the
+// owner's backup password (AES-256-GCM, PBKDF2-SHA256 600,000 rounds); Firestore only ever sees ciphertext.
+// Everything else is denied.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedInAs(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function backupPath(uid, backupId) {
+      return /databases/$(database)/documents/users/$(uid)/backups/$(backupId);
+    }
+
+    // the backup's header: sizes and crypto parameters (nothing secret)
+    function validHeader(d) {
+      return d.keys().hasOnly(['createdAt', 'appVersion', 'bytes', 'chunks', 'sha256', 'salt', 'iter', 'status'])
+        && d.keys().hasAll(['createdAt', 'appVersion', 'bytes', 'chunks', 'sha256', 'salt', 'iter', 'status'])
+        && d.createdAt is timestamp
+        && d.appVersion is string && d.appVersion.size() <= 20
+        && d.bytes is int && d.bytes > 0 && d.bytes <= 10485760        // at most 10 MB per backup
+        && d.chunks is int && d.chunks >= 1 && d.chunks <= 12
+        && d.sha256 is string && d.sha256.size() == 64
+        && d.salt is bytes && d.salt.size() == 16
+        && d.iter is int && d.iter >= 600000
+        && d.status in ['uploading', 'ready'];
+    }
+
+    match /users/{uid} {
+      // (no user document is written; "delete account" removes the backups below)
+      allow read, write: if false;
+
+      match /backups/{backupId} {
+        allow get, list, delete: if signedInAs(uid);
+        allow create: if signedInAs(uid) && validHeader(request.resource.data)
+          && request.resource.data.status == 'uploading';
+        // only uploading -> ready, with the header otherwise unchanged; a ready backup never changes
+        allow update: if signedInAs(uid) && validHeader(request.resource.data)
+          && resource.data.status == 'uploading' && request.resource.data.status == 'ready'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+
+        match /chunks/{i} {
+          allow get, list, delete: if signedInAs(uid);
+          // a chunk: ≤ 950,000 bytes of ciphertext + its 12-byte IV, only while its backup is uploading,
+          // and only for an index the header announced
+          allow create: if signedInAs(uid)
+            && request.resource.data.keys().hasOnly(['data', 'iv'])
+            && request.resource.data.data is bytes && request.resource.data.data.size() <= 950000
+            && request.resource.data.iv is bytes && request.resource.data.iv.size() == 12
+            && exists(backupPath(uid, backupId))
+            && get(backupPath(uid, backupId)).data.status == 'uploading'
+            && int(i) >= 0 && int(i) < get(backupPath(uid, backupId)).data.chunks;
+          allow update: if false;
+        }
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

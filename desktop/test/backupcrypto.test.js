@@ -1,5 +1,5 @@
 'use strict';
-// The Google Drive backup file: AES-256-GCM, key from the account password (PBKDF2-SHA256 600k).
+// The encrypted backup file: AES-256-GCM, key from the account password (PBKDF2-SHA256 600k).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const BC = require('../src/shared/backup-crypto');

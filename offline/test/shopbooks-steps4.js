@@ -77,19 +77,16 @@ module.exports = async function (T) {
   await more('privacy');
   must(await p.$('#sbody .share-cat #shareCat'), 'Share product info is in Privacy & data');
 
-  step('Google Drive: the real reason when Connect fails, with a hint, Copy details and the Activity log');
-  await p.evaluate(() => { window.__flDriveMock = { async call(m) { if (m === 'driveStatus') return { connected: false }; if (m === 'driveConnect') return { connected: false, code: 10, codeName: 'DEVELOPER_ERROR', message: '10: ' }; return {}; } }; });
-  await p.evaluate(async () => { await window.fl.call('drive.disconnect').catch(() => {}); });
+  step('Online backup: a failed Google sign-in says why (no internet)');
+  await p.addScriptTag({ content: require('fs').readFileSync(require('path').join(__dirname, 'cloud-mock.js'), 'utf8') });
+  await p.evaluate(() => window.fl.call('usage.set', { on: false })); // (the one-time question, answered)
+  await p.evaluate(() => { window.__cloud.dev.signedIn = false; window.__cloud.net.online = false; });
   await more('backup');
-  await p.click('#dConnect'); await dlgOpen();
-  await p.fill('#dlg [name=pw]', 'start-1234'); await p.fill('#dlg [name=pw2]', 'start-1234');
-  await p.click('#dlg .dlg-foot .primary'); await p.waitForSelector('#dErr', { timeout: 8000 });
-  const de = await p.textContent('#dErr');
-  must(/isn’t registered with Google yet/.test(de) && /10 DEVELOPER_ERROR/.test(de), 'shows: ' + de.replace(/\s+/g, ' '));
-  must(await p.$('#dErrCopy'), 'Copy error details');
-  const log = await fl('svc.auditLog', { limit: 5 });
-  must(log.some((a) => a.action === 'drive.connect_failed' && /10 DEVELOPER_ERROR/.test(a.detail)), 'logged in the Activity log');
-  await shot('b39-05-drive-error');
+  await p.click('#clSignIn');
+  await p.waitForFunction(() => /No internet/.test(document.body.innerText), null, { timeout: 8000 });
+  ok('shows: No internet');
+  await p.evaluate(() => { window.__cloud.net.online = true; });
+  await shot('b39-05-cloud-error');
 
   step('Scan product: nothing on screen (a floor) → no photo, still "Show the FRONT of the pack"');
   await p.evaluate(() => { const floor = () => { const c = document.createElement('canvas'); c.width = c.height = 720; const g = c.getContext('2d'); const gr = g.createLinearGradient(0, 0, 720, 720); gr.addColorStop(0, '#9a8b76'); gr.addColorStop(1, '#7d6e5a'); g.fillStyle = gr; g.fillRect(0, 0, 720, 720); g.strokeStyle = 'rgba(60,50,40,.35)'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 400); g.lineTo(720, 380); g.stroke(); return c; }; window.__flScanFrame = floor; window.__flScanStill = () => floor(); window.__flLastReject = 0; });

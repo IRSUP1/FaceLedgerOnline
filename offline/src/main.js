@@ -75,7 +75,7 @@ let bg = null; // Android: background watching (service, alerts, restart)
 let cams = null; // Wi-Fi/IP camera reader (Android plugin or the PC Camera Helper) // set when the owner turns on at-rest encryption
 let changesSinceAuto = 0;
 function markDirty() {
-  dirty = true; changesSinceAuto++; changesSinceDrive++;
+  dirty = true; changesSinceAuto++; changesSinceCloud++;
   if (saveTimer) return;
   saveTimer = setTimeout(save, 150);
 }
@@ -182,8 +182,9 @@ const ready = (async () => {
   setInterval(() => backend.pushState(), 10 * 60e3); // licence countdown, backup reminder
   setTimeout(() => autoBackup.run({ reason: 'start' }), 5000);
   setInterval(() => autoBackup.run({ reason: 'timer' }), 60 * 60e3); // hourly
-  setInterval(() => driveBackup.stage().catch(() => {}), 60 * 60e3); // the file the 11 PM Drive backup sends
-  setTimeout(() => driveBackup.stage().catch(() => {}), 20000);
+  setInterval(() => cloudBackup.stage().catch(() => {}), 60 * 60e3); // what the 11 PM online backup sends
+  setTimeout(() => cloudBackup.stage().catch(() => {}), 20000);
+  usage('app_open');
 })();
 
 // ---------- automatic backup to a folder the owner chose ----------
@@ -276,97 +277,193 @@ const autoBackup = {
   },
 };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && changesSinceAuto > 0 && backend) autoBackup.run({ reason: 'hidden' }); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && changesSinceDrive > 0 && backend) driveBackup.stage().catch(() => {}); });
-// ---------- Google Drive backup: the owner's own Drive, encrypted on the phone first ----------
-// Only the Android app can sign in to Google (drive.file scope: the app sees only the files it made).
-// The page encrypts the database (shared/backup-crypto.js) and hands the file to the app, which keeps
-// the latest one and uploads it: now ("Back up now") or at 11 PM by WorkManager, even with the app closed.
-// The key comes from the owner's account password and stays on this phone (never in a backup or online).
-let changesSinceDrive = 1;
-const driveNative = () => {
-  if (window.__flDriveMock) return window.__flDriveMock; // (tests: a stand-in for the Android side)
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && changesSinceCloud > 0 && backend) cloudBackup.stage().catch(() => {}); });
+// ---------- FaceLedger ক্লাউড: the online backup (Firebase), encrypted on the phone first (b071) ----------
+// Only the Android app signs in to Google (Firebase Auth) and talks to Firestore. The page makes the backup:
+// the same database the file backup holds (customers' face photos and face codes left out unless the owner
+// turns them on), gzip → AES-256-GCM chunks with the key from the owner's BACKUP password (PBKDF2-SHA256,
+// 600,000 rounds; shared/backup-crypto.js) — and hands the sealed chunks to the app, which keeps the newest
+// and uploads them: now ("এখনই ব্যাকআপ") or at 11 PM by WorkManager, even with the app closed.
+// The password never leaves the phone; the derived key is kept only if the owner chose "এই ফোনে মনে রাখুন"
+// (wrapped by the Android Keystore).
+let changesSinceCloud = 1, cloudKeyMem = null;
+const MAX_CLOUD_BYTES = 10 * 1024 * 1024;
+const cloudNative = () => {
+  if (window.__flCloudMock) return window.__flCloudMock; // (tests: a stand-in for the Android side)
   const cap = nativeApp();
   return cap ? { call: (m, o) => cap.nativePromise('FLDevice', m, o || {}) } : null;
 };
-const driveBackup = {
-  async key() { return idbGet(store, 'driveKey').catch(() => null); },
-  async options() { return { nightly: true, wifiOnly: false, photos: true, ...((localDb && localDb.kvGet('drive.options')) || {}) }; },
-  firstUse() { let f = localDb.kvGet('app.firstUse'); if (!f) { f = Date.now(); localDb.kvSet('app.firstUse', f); } return f; },
+const cloudErr = (code, extra) => Object.assign(err({
+  offline: 'No internet connection.', signin: 'Sign in with Google first.', none: 'There is no online backup yet.',
+  damaged: 'This backup is damaged.', bad_password: 'Wrong backup password.', need_password: 'Type your backup password.',
+  too_big: 'The backup is over 10 MB.', unavailable: 'Online backup works in the phone app.', cancel: 'Sign-in was cancelled.',
+  reauth: 'Sign in with Google again to delete the account.', failed: 'Online backup failed. Try again.', nothing: 'Nothing to back up yet.',
+}[code] || 'Online backup failed. Try again.', code), extra || {});
+const cloudBackup = {
+  async options() { return { auto: true, wifiOnly: true, faces: false, remember: true, ...((localDb && localDb.kvGet('cloud.options')) || {}) }; },
   async status() {
-    const n = driveNative();
-    const firstUse = this.firstUse();
-    const tipDue = Date.now() - firstUse > 3 * 86400e3;
-    if (!n) return { available: false, connected: false, tipDue: false };
-    const k = await this.key();
-    let st = {}; try { st = (await n.call('driveStatus')) || {}; } catch (e) { st = {}; }
-    return { available: true, connected: !!(k && st.connected), email: st.email || '', last: Number(st.last) || 0, size: Number(st.size) || 0, error: st.error || '', options: await this.options(), tipDue };
+    const n = cloudNative();
+    if (!n) return { available: false, signedIn: false };
+    let st = {}; try { st = (await n.call('cloudStatus')) || {}; } catch (e) { st = {}; }
+    const o = await this.options();
+    let firstUse = localDb.kvGet('app.firstUse'); if (!firstUse) { firstUse = Date.now(); localDb.kvSet('app.firstUse', firstUse); }
+    const empty = !localDb.get('SELECT (SELECT COUNT(*) FROM customers WHERE deleted = 0) + (SELECT COUNT(*) FROM entries) n').n;
+    return { empty, tipDue: Date.now() - firstUse > 3 * 86400e3, available: !!st.available, configured: !!st.configured, signedIn: !!st.signedIn, email: st.email || '', last: Number(st.last) || 0, bytes: Number(st.lastBytes) || 0,
+      error: st.error || '', hasKey: !!(cloudKeyMem || st.remembered), remembered: !!st.remembered, options: o };
   },
-  /** The encrypted file of this shop's data, handed to the app (kept until the next one). */
-  async stage(force) {
-    const n = driveNative(), k = await this.key();
-    if (!n || !k) return false;
-    if (!force && changesSinceDrive === 0) return true;
-    // an empty shop (a new phone before its restore) never replaces the backups in Drive
-    const has = localDb.get('SELECT (SELECT COUNT(*) FROM customers WHERE deleted = 0) + (SELECT COUNT(*) FROM entries) + (SELECT COUNT(*) FROM products WHERE deleted = 0) n').n;
-    if (!has) return false;
+  async key() {
+    if (cloudKeyMem) return cloudKeyMem;
+    const n = cloudNative(); if (!n) return null;
+    try { const r = await n.call('cloudKeyGet'); if (r && r.key) { cloudKeyMem = JSON.parse(r.key); return cloudKeyMem; } } catch (e) { /* none */ }
+    return null;
+  },
+  async keep(k, remember) {
+    cloudKeyMem = k;
+    const n = cloudNative(); if (n) await n.call('cloudKeyPut', { key: remember ? JSON.stringify(k) : '' }).catch(() => {});
+  },
+  /** The database as it goes online: customers' face photos / face codes out unless the owner turned them on. */
+  async plainBytes() {
     await flushAll();
     let bytes = driver.export();
     const o = await this.options();
-    if (!o.photos) { // "Include product photos" off: a copy without them
+    if (!o.faces) {
       const c = new SqlJsDriver(SQL, bytes, () => {});
-      c.exec("UPDATE products SET photo = NULL WHERE photo IS NOT NULL AND photo != ''");
+      c.exec("UPDATE customers SET photo = '', descriptors = NULL, sface = NULL WHERE (photo IS NOT NULL AND photo != '') OR descriptors IS NOT NULL OR sface IS NOT NULL");
+      c.exec('VACUUM'); // (the old bytes would otherwise stay in SQLite's free pages)
       bytes = c.export(); c.close();
     }
-    const shop = localDb.kvGet('shop') || {};
-    const file = await BackupCrypto.encrypt(bytes, k, { at: Date.now(), shop: shop.id || '', app: VERSION });
-    changesSinceDrive = 0;
-    await n.call('driveStage', { base64: BackupCrypto.b64(file), size: file.length, nightly: o.nightly, wifiOnly: o.wifiOnly });
+    return bytes;
+  },
+  /** Seal this shop's data and hand it to the app (kept until the next one). → true | false (nothing to do) */
+  async stage(force) {
+    const n = cloudNative(); if (!n) return false;
+    const k = await this.key(); if (!k) return false;
+    let st = {}; try { st = (await n.call('cloudStatus')) || {}; } catch (e) { return false; }
+    if (!st.available || !st.signedIn || !st.uid) return false;
+    if (!force && changesSinceCloud === 0) return true;
+    // an empty shop (a new phone before its restore) never replaces the backups online
+    const has = localDb.get('SELECT (SELECT COUNT(*) FROM customers WHERE deleted = 0) + (SELECT COUNT(*) FROM entries) + (SELECT COUNT(*) FROM products WHERE deleted = 0) n').n;
+    if (!has) return false;
+    const plain = await this.plainBytes();
+    const plainHash = await BackupCrypto.sha256hex(plain);
+    changesSinceCloud = 0;
+    if (!force && plainHash === st.lastHash) return true; // unchanged since the last online backup
+    const backupId = Array.from(crypto.getRandomValues(new Uint8Array(15)), (b) => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[b % 62]).join('');
+    const sealed = await BackupCrypto.sealChunks(plain, k, { uid: st.uid, backupId });
+    if (sealed.bytes > MAX_CLOUD_BYTES) throw cloudErr('too_big');
+    const stage = { uid: st.uid, backupId, appVersion: String(VERSION).slice(0, 20), bytes: sealed.bytes, sha256: sealed.sha256, salt: sealed.salt, iter: sealed.iter,
+      plainHash, force: !!force, parts: sealed.parts.map((x) => ({ data: BackupCrypto.b64(x.data), iv: BackupCrypto.b64(x.iv) })) };
+    await n.call('cloudStage', { json: JSON.stringify(stage) });
     return true;
   },
-  async connect(password) {
-    const n = driveNative(); if (!n) throw err('Google Drive backup works in the phone app.');
-    const r = await n.call('driveConnect', {}); // Google's own sign-in sheet (drive.file only)
-    // not connected: hand back Google's own reason (status code, name, message) for the screen to explain
-    if (!r || !r.connected) return { failed: { code: Number(r && r.code) || 0, name: (r && r.codeName) || '', message: (r && (r.message || r.error)) || '' } };
-    await idbPut(store, 'driveKey', await BackupCrypto.newKey(password));
-    const o = await this.options();
-    await n.call('driveSchedule', { nightly: o.nightly, wifiOnly: o.wifiOnly });
-    changesSinceDrive = 1; await this.stage(true);
+  async signIn() {
+    const n = cloudNative(); if (!n) throw cloudErr('unavailable');
+    const r = await n.call('cloudSignIn', {});
+    if (!r || r.error) throw cloudErr((r && r.error) || 'failed', { detail: r && r.message });
     return this.status();
   },
-  async backupNow() {
-    const n = driveNative(); if (!n) throw err('Google Drive backup works in the phone app.');
+  /** First use: the backup password (typed twice on the screen) → the key; then the first backup. */
+  async setPassword(password, remember) {
+    if (String(password).length < 6) throw err('The password must be at least 6 characters.', 'invalid');
+    const k = await BackupCrypto.newKey(password);
+    const o = await this.options(); o.remember = remember !== false; localDb.kvSet('cloud.options', o);
+    await this.keep(k, o.remember);
+    const n = cloudNative(); if (n) await n.call('cloudSchedule', { auto: o.auto, wifiOnly: o.wifiOnly }).catch(() => {});
+    return this.backupNow();
+  },
+  async backupNow(password) {
+    const n = cloudNative(); if (!n) throw cloudErr('unavailable');
+    if (password) { const o = await this.options(); await this.keep(await BackupCrypto.newKey(password), o.remember); }
+    if (!(await this.key())) throw cloudErr('need_password');
     const staged = await this.stage(true);
-    if (!staged) throw err('Nothing to back up yet.');
-    const r = await n.call('driveUpload', {});
-    if (r && r.error) throw err(r.error);
+    if (!staged) throw cloudErr('nothing');
+    const r = await n.call('cloudUpload', {});
+    if (!r || r.error) throw cloudErr((r && r.error) || 'failed', { detail: r && r.message });
+    usage('backup_done', { where: 'cloud' });
     return this.status();
   },
   async setOptions(patch) {
     const o = { ...(await this.options()), ...patch };
-    localDb.kvSet('drive.options', o);
-    const n = driveNative(); if (n) await n.call('driveSchedule', { nightly: o.nightly, wifiOnly: o.wifiOnly }).catch(() => {});
-    changesSinceDrive = 1; this.stage(true).catch(() => {});
+    localDb.kvSet('cloud.options', o);
+    const n = cloudNative(); if (n) await n.call('cloudSchedule', { auto: o.auto, wifiOnly: o.wifiOnly }).catch(() => {});
+    if (patch.remember !== undefined && cloudKeyMem) await this.keep(cloudKeyMem, o.remember);
+    if (patch.faces !== undefined) { changesSinceCloud = 1; this.stage(true).catch(() => {}); }
     return o;
   },
-  async disconnect() {
-    const n = driveNative(); if (n) await n.call('driveDisconnect', {}).catch(() => {});
-    await idbPut(store, 'driveKey', null);
+  async list() {
+    const n = cloudNative(); if (!n) throw cloudErr('unavailable');
+    const r = await n.call('cloudList', {});
+    if (!r || r.error) throw cloudErr((r && r.error) || 'failed');
+    if (!(r.backups || []).length) throw cloudErr('none');
+    return r.backups.map((b) => ({ id: b.id, at: Number(b.createdAt) || 0, bytes: Number(b.bytes) || 0, app: b.appVersion || '' }));
+  },
+  async restore(id, password) {
+    const n = cloudNative(); if (!n) throw cloudErr('unavailable');
+    const r = await n.call('cloudDownload', { id: String(id) });
+    if (!r || r.error) throw cloudErr((r && r.error) || 'failed');
+    let plain;
+    try {
+      plain = await BackupCrypto.openChunks({ parts: (r.parts || []).map((x) => ({ data: BackupCrypto.unb64(x.data), iv: BackupCrypto.unb64(x.iv) })), sha256: r.sha256, salt: r.salt, iter: r.iter, uid: r.uid, backupId: r.id || id }, { password: String(password) });
+    } catch (e) { throw cloudErr(e.code === 'bad_password' ? 'bad_password' : 'damaged'); }
+    // new backups from this phone: the same password (a new salt), remembered as the owner chose — kept
+    // before the restore, which reloads the page
+    const o = await this.options(), k = await BackupCrypto.newKey(password);
+    await this.keep(k, o.remember);
+    const out = await restoreBytes(plain, 'FaceLedger ক্লাউড ' + new Date(Number(r.createdAt) || Date.now()).toISOString().slice(0, 16));
+    usage('restore_done', { where: 'cloud' });
+    return out;
+  },
+  async deleteBackups() {
+    const n = cloudNative(); if (!n) throw cloudErr('unavailable');
+    const r = await n.call('cloudDeleteAll', {});
+    if (!r || r.error) throw cloudErr((r && r.error) || 'failed');
     return this.status();
   },
-  async list() { const n = driveNative(); if (!n) return []; const r = await n.call('driveList', {}); return (r && r.files) || []; },
-  async restore(id, password) {
-    const n = driveNative(); if (!n) throw err('Google Drive backup works in the phone app.');
-    const r = await n.call('driveDownload', { id: String(id) });
-    if (!r || !r.base64) throw err((r && r.error) || 'Could not download the backup.');
-    let opened;
-    try { opened = await BackupCrypto.decrypt(BackupCrypto.unb64(r.base64), password); }
-    catch (e) { throw err(e.code === 'bad_password' ? 'Wrong password: use the account password you had when this backup was made.' : 'This file is not a FaceLedger backup.', e.code || 'invalid'); }
-    // the key for new backups on this phone: the same password (a new salt)
-    await idbPut(store, 'driveKey', await BackupCrypto.newKey(password));
-    return restoreBytes(opened.bytes, 'Google Drive ' + new Date(Number(opened.header.at) || Date.now()).toISOString().slice(0, 16));
+  async deleteAccount() {
+    const n = cloudNative(); if (!n) throw cloudErr('unavailable');
+    const r = await n.call('cloudDeleteAccount', {});
+    if (!r || r.error) throw cloudErr((r && r.error) || 'failed');
+    cloudKeyMem = null; localDb.kvSet('cloud.options', null);
+    return this.status();
+  },
+  async signOut() {
+    const n = cloudNative(); if (n) await n.call('cloudSignOut', {}).catch(() => {});
+    return this.status();
   },
 };
+
+// ---------- anonymous usage + crash data (b071): OFF until the owner says হ্যাঁ ----------
+// One allow-list. No amounts, names, phones, ids or free text ever: only these events and these values.
+const USAGE = {
+  app_open: {}, sale_done: { mode: ['cash', 'baki'], by: ['amount', 'items'] }, baki_collected: {},
+  customer_added: { has_name: 'bool', has_photo: 'bool' }, product_added: { via: ['type', 'scan'] }, camera_on: {},
+  backup_done: { where: ['cloud', 'file'] }, restore_done: { where: ['cloud', 'file'] },
+};
+function usage(name, params) {
+  try {
+    const spec = USAGE[name];
+    if (!spec || !localDb || localDb.kvGet('usage.consent') !== true) return false;
+    const p = {};
+    for (const [k, allow] of Object.entries(spec)) {
+      const v = params && params[k];
+      if (allow === 'bool') { if (typeof v === 'boolean') p[k] = v; } else if (allow.includes(v)) p[k] = v;
+    }
+    (window.__flUsageLog || (window.__flUsageLog = [])).push({ name, p });
+    const n = cloudNative(); if (n) n.call('usageEvent', { name, params: p }).catch(() => {});
+    return true;
+  } catch (e) { return false; }
+}
+// which saves count as which event (only the allow-listed facts: never an amount, a name or a phone)
+const USAGE_HOOK = {
+  'svc.createSale': (a, r) => ['sale_done', { mode: r && r.due > 0 ? 'baki' : 'cash', by: a.items ? 'items' : 'amount' }],
+  'svc.createQuickBaki': (a) => ['sale_done', { mode: 'baki', by: a.items ? 'items' : 'amount' }],
+  'svc.createPayment': () => ['baki_collected'],
+  'svc.createCustomer': (a) => ['customer_added', { has_name: !!String(a.name || '').trim(), has_photo: !!(a.photo || a.descriptors || a.sface) }],
+  'svc.saveProduct': (a) => (a.id ? null : ['product_added', { via: a.barcode || (a.looks && a.looks.length) ? 'scan' : 'type' }]),
+  'backup.export': (a, r) => (r ? ['backup_done', { where: 'file' }] : null),
+  'backup.restore': (a, r) => (r ? ['restore_done', { where: 'file' }] : null),
+};
+const usageConsent = (on) => { localDb.kvSet('usage.consent', !!on); const n = cloudNative(); if (n) n.call('usageConsent', { on: !!on }).catch(() => {}); return { consent: !!on }; };
 
 ready.catch((e) => showFatal(e.message));
 
@@ -400,7 +497,7 @@ function promptUnlock(vault) {
 
 // ---------- things the browser does ----------
 // Inside the Android app a web download goes nowhere: hand the file to Android's share sheet
-// (Files, Google Drive, WhatsApp...) and print through Android printing instead.
+// (Files, WhatsApp...) and print through Android printing instead.
 function nativeDevice() {
   const cap = window.Capacitor;
   return cap && cap.isNativePlatform && cap.isNativePlatform() && cap.Plugins && cap.Plugins.FLDevice ? cap : null;
@@ -560,14 +657,21 @@ function platformHandlers() {
       if (!file) return null;
       return restoreBytes(new Uint8Array(await file.arrayBuffer()), file.name);
     },
-    // ---- Google Drive backup (owner only) ----
-    'drive.status': () => driveBackup.status(),
-    'drive.connect': ({ password }) => { backend.sess.require('backup.manage'); return driveBackup.connect(String(password || '')); },
-    'drive.backupNow': () => { backend.sess.require('backup.manage'); return driveBackup.backupNow(); },
-    'drive.options': (o) => { backend.sess.require('backup.manage'); const p = {}; for (const k of ['nightly', 'wifiOnly', 'photos']) if (o && o[k] !== undefined) p[k] = !!o[k]; return driveBackup.setOptions(p); },
-    'drive.disconnect': () => { backend.sess.require('backup.manage'); return driveBackup.disconnect(); },
-    'drive.list': () => { backend.sess.require('backup.manage'); return driveBackup.list(); },
-    'drive.restore': ({ id, password }) => { if (!backend.svc.needsOwnerSetup()) backend.sess.require('backup.manage'); return driveBackup.restore(id, String(password || '')); },
+    // ---- FaceLedger ক্লাউড: the online backup (owner only) ----
+    'cloud.status': () => cloudBackup.status(),
+    'cloud.signIn': () => { if (!backend.svc.needsOwnerSetup()) backend.sess.require('backup.manage'); return cloudBackup.signIn(); },
+    'cloud.setPassword': ({ password, remember }) => { backend.sess.require('backup.manage'); return cloudBackup.setPassword(String(password || ''), remember !== false); },
+    'cloud.backupNow': (o) => { backend.sess.require('backup.manage'); return cloudBackup.backupNow(o && o.password ? String(o.password) : ''); },
+    'cloud.options': (o) => { backend.sess.require('backup.manage'); const p = {}; for (const k of ['auto', 'wifiOnly', 'faces', 'remember']) if (o && o[k] !== undefined) p[k] = !!o[k]; return cloudBackup.setOptions(p); },
+    'cloud.list': () => { if (!backend.svc.needsOwnerSetup()) backend.sess.require('backup.manage'); return cloudBackup.list(); },
+    'cloud.restore': ({ id, password }) => { if (!backend.svc.needsOwnerSetup()) backend.sess.require('backup.manage'); return cloudBackup.restore(id, String(password || '')); },
+    'cloud.deleteBackups': () => { backend.sess.require('backup.manage'); return cloudBackup.deleteBackups(); },
+    'cloud.deleteAccount': () => { backend.sess.require('backup.manage'); return cloudBackup.deleteAccount(); },
+    'cloud.signOut': () => { backend.sess.require('backup.manage'); return cloudBackup.signOut(); },
+    // ---- anonymous usage + crash data (asked once; changed in আরও → গোপনীয়তা) ----
+    'usage.get': () => ({ consent: localDb.kvGet('usage.consent'), asked: localDb.kvGet('usage.consent') === true || localDb.kvGet('usage.consent') === false }),
+    'usage.set': ({ on }) => usageConsent(!!on),
+    'usage.event': ({ name, params }) => usage(String(name || ''), params || {}),
     // ---- night summary notification + share a picture (Android) ----
     'device.daySummary': (o) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'daySummary', o || {}).then(() => true) : false; },
     'device.scheduleSummary': (o) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'scheduleSummary', o || {}).then(() => true) : false; },
@@ -613,6 +717,8 @@ async function restoreBytes(bytes, fromName) {
       const DEVICE_KEYS = ['install.id', 'account.created', 'account.phone', 'account.ownerName', 'account.address', 'account.extraPhone', 'device.localId', 'device.id', 'device.token', 'licence', 'shop', 'account.signedOut', 'sync.cursor', 'sync.lastOk'];
       for (const k of [...DEVICE_KEYS, 'sync.cleared', 'licence.publicKey', 'device.revoked', 'offline.installId', 'offline.keys', 'offline.firstRun', 'clock.maxSeen']) test.kvDel(k);
       for (const k of DEVICE_KEYS) { const v = localDb.kvGet(k); if (v != null) test.kvSet(k, v); }
+      // (b071) the usage-data answer belongs to this phone, not to the backup
+      { const u = localDb.kvGet('usage.consent'); if (u === true || u === false) test.kvSet('usage.consent', u); else test.kvDel('usage.consent'); }
       if (test.kvGet('local.settings') == null && localDb.kvGet('local.settings') != null) test.kvSet('local.settings', localDb.kvGet('local.settings'));
       test.kvDel('backup.lastExport');
       const merged = test.db.export();
@@ -644,6 +750,7 @@ window.fl = {
     const r = await backend.invoke(name, args);
     // (the records engine writes its messages in English; the page shows them in its language)
     if (!r.ok) throw { name: 'FaceLedgerError', message: window.I18N && window.I18N.tErr ? window.I18N.tErr(r.error) : r.error, code: r.code };
+    const u = USAGE_HOOK[name]; if (u) { try { const e = u(args || {}, r.data); if (e) usage(e[0], e[1]); } catch (x) { /* never in the way */ } }
     return r.data;
   },
   on(event, cb) {

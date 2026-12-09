@@ -1,14 +1,17 @@
 // GENERATED from /shared/backup-crypto.js by scripts/sync-shared.js - edit the original.
 /*
- * backup-crypto — the encrypted backup file sent to the owner's own Google Drive.
+ * backup-crypto — encrypted backups (FaceLedger ক্লাউড, b071).
  *
- * The database is encrypted on the phone with AES-256-GCM before it leaves it. The key is derived from
- * the owner's account password with PBKDF2-SHA256 (600,000 rounds, random 16-byte salt per phone), so
- * neither Google nor anyone else who gets the file can read it without that password.
+ * Everything is encrypted on the phone with AES-256-GCM before it leaves it. The key is derived from the
+ * owner's backup password with PBKDF2-SHA256 (600,000 rounds, random 16-byte salt), so nobody who gets the
+ * data — Google / Firebase included — can read it without that password, which never leaves the phone.
  *
- * File: "FLBK" | version (1 byte) | header length (4 bytes, big-endian) | header JSON | ciphertext.
- * The header (salt, rounds, iv, when, which shop) is not secret but is bound to the ciphertext as
- * GCM additional data, so it cannot be changed without the file failing to open.
+ * Online backup (sealChunks / openChunks): gzip → chunks of ≤ 899,984 bytes, each sealed with its own random
+ * 12-byte IV and AAD = "uid|backupId|index" (a chunk cannot be moved to another backup, account or place);
+ * sha256 (hex) over all ciphertext chunks in order, checked before anything is opened.
+ *
+ * Single file (encrypt / decrypt): "FLBK" | version (1 byte) | header length (4 bytes, big-endian) | header
+ * JSON | ciphertext; the header (salt, rounds, iv, when, which shop) is bound to the ciphertext as GCM AAD.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -60,5 +63,63 @@
       return { bytes: new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv: unb64(header.iv), additionalData: raw }, key, body)), header };
     } catch (e) { throw Object.assign(new Error('wrong password'), { code: 'bad_password' }); }
   }
-  return { ITER, newKey, deriveRaw, encrypt, decrypt, readHeader, b64, unb64 };
+  // ---------- online backup: chunks ----------
+  const CHUNK = 900000 - 16; // plaintext per chunk: + the 16-byte GCM tag = at most 900,000 bytes stored
+  const hex = (u8) => Array.from(u8, (b) => b.toString(16).padStart(2, '0')).join('');
+  async function sha256hex(u8) { return hex(new Uint8Array(await subtle().digest('SHA-256', u8))); }
+  async function pipe(u8, stream) { const r = new Response(new Blob([u8]).stream().pipeThrough(stream)); return new Uint8Array(await r.arrayBuffer()); }
+  const gzip = (u8) => pipe(u8, new CompressionStream('gzip'));
+  const gunzip = (u8) => pipe(u8, new DecompressionStream('gzip'));
+  const aad = (uid, backupId, i) => enc.encode(`${uid}|${backupId}|${i}`);
+  /** sha256 over the ciphertext chunks, in order */
+  async function partsHash(parts) {
+    const n = parts.reduce((a, p) => a + p.length, 0), all = new Uint8Array(n);
+    let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+    return sha256hex(all);
+  }
+  /**
+   * plain bytes + k ({ salt, iter, key } from newKey) → { parts: [{ data, iv }] (Uint8Array), sha256, bytes, salt, iter }
+   * bytes = the gzip size (what is stored, before the tags).
+   */
+  async function sealChunks(plain, k, { uid, backupId }) {
+    const z = await gzip(plain);
+    const key = await subtle().importKey('raw', unb64(k.key), { name: 'AES-GCM' }, false, ['encrypt']);
+    const parts = [];
+    for (let i = 0, off = 0; off < z.length || i === 0; i++, off += CHUNK) {
+      const iv = rand(12);
+      const data = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv, additionalData: aad(uid, backupId, i) }, key, z.subarray(off, off + CHUNK)));
+      parts.push({ data, iv });
+    }
+    return { parts, sha256: await partsHash(parts.map((p) => p.data)), bytes: z.length, salt: k.salt, iter: k.iter };
+  }
+  /**
+   * Opens an online backup. Throws code 'damaged' (the chunks are not what was stored: missing, changed, moved)
+   * or 'bad_password' (the stored chunks are intact but the password does not open them).
+   * key: { password } or { raw } (32 bytes).
+   */
+  async function openChunks({ parts, sha256, salt, iter, uid, backupId }, key) {
+    if (!Array.isArray(parts) || !parts.length) throw Object.assign(new Error('damaged'), { code: 'damaged' });
+    if ((await partsHash(parts.map((p) => p.data))) !== sha256) throw Object.assign(new Error('damaged'), { code: 'damaged' });
+    const raw = key.raw || await deriveRaw(key.password, unb64(salt), Number(iter) || ITER);
+    const k = await subtle().importKey('raw', raw, { name: 'AES-GCM' }, false, ['decrypt']);
+    const out = [];
+    for (let i = 0; i < parts.length; i++) {
+      try { out.push(new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv: parts[i].iv, additionalData: aad(uid, backupId, i) }, k, parts[i].data))); }
+      catch (e) {
+        if (i > 0) throw Object.assign(new Error('damaged'), { code: 'damaged' });
+        // chunk 0 does not open: a wrong password — unless it opens at another place (chunks moved around)
+        for (let j = 1; j < parts.length; j++) {
+          try { await subtle().decrypt({ name: 'AES-GCM', iv: parts[0].iv, additionalData: aad(uid, backupId, j) }, k, parts[0].data); throw Object.assign(new Error('damaged'), { code: 'damaged' }); }
+          catch (e2) { if (e2.code === 'damaged') throw e2; }
+        }
+        throw Object.assign(new Error('wrong password'), { code: 'bad_password' });
+      }
+    }
+    const n = out.reduce((a, p) => a + p.length, 0), z = new Uint8Array(n);
+    let o = 0; for (const p of out) { z.set(p, o); o += p.length; }
+    try { return await gunzip(z); } catch (e) { throw Object.assign(new Error('damaged'), { code: 'damaged' }); }
+  }
+  /** the same key again from a password and a stored salt (restoring, then backing up with it) */
+  async function keyFrom(password, salt, iter) { return { salt, iter: Number(iter) || ITER, key: b64(await deriveRaw(password, unb64(salt), Number(iter) || ITER)) }; }
+  return { ITER, CHUNK, newKey, keyFrom, deriveRaw, encrypt, decrypt, readHeader, b64, unb64, sha256hex, sealChunks, openChunks };
 });

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "617669699514",
+    "project_id": "faceledger-dac83",
+    "storage_bucket": "faceledger-dac83.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:617669699514:android:dff42270e754864ef05f83",
+        "android_client_info": {
+          "package_name": "com.faceledger.online"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyByg7pFDv09yUfMeTdEBtwHDyH_qGJ3dPg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

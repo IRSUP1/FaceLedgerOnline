@@ -37,7 +37,7 @@ const DEFAULT_LOCAL = {
   background: { watch: true, notify: 'due', newFaces: true }, // notify: 'all' | 'due' | 'off'
 };
 
-const QUIET_CODES = ['bad_pin', 'over_limit', 'bad_password', 'invalid', 'locked', 'consent', 'licence', 'forbidden', 'opt_out', 'not_logged_in', 'offline', 'bad_credentials', 'device_limit', 'suspended', 'device_revoked', 'bad_signature', 'server_error', 'bad_phone', 'short_password', 'other_shop',
+const QUIET_CODES = ['damaged', 'none', 'signin', 'cancel', 'too_big', 'unavailable', 'reauth', 'need_password', 'nothing', 'bad_pin', 'over_limit', 'bad_password', 'invalid', 'locked', 'consent', 'licence', 'forbidden', 'opt_out', 'not_logged_in', 'offline', 'bad_credentials', 'device_limit', 'suspended', 'device_revoked', 'bad_signature', 'server_error', 'bad_phone', 'short_password', 'other_shop',
   'phone_taken', 'trial_used', 'signup_limit', 'signup_closed'];
 
 /**
