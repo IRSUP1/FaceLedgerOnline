@@ -6890,8 +6890,10 @@
     const why = (k) => (attn.includes(k) ? `<small class="row-why">${k === 'cameras' ? subOf(k) : t({ shop: 'dot_shop', backup: 'dot_backup', background: 'dot_background' }[k] || 'dot_other')}</small>`
       : subOf(k) ? `<small class="row-sub">${esc(subOf(k))}</small>` : '');
     const btn = (k) => `<button data-st="${k}" class="${k === S.settingsTab ? 'on' : ''}"><span class="si">${SET_ICON[k] || SET_ICON.about}</span><span class="sl">${t(label[k])}${why(k)}</span>${k === 'reorder' && S.reorderN > 0 ? `<i class="row-count">${digits(S.reorderN)}</i>` : attn.includes(k) ? `<i class="row-dot" aria-label="${t('needs_attention')}"></i>` : ''}</button>`;
-    const GROUPS = [['set_grp_shop', ['shop', 'products', 'sms', 'staff']], ['set_grp_devices', ['cameras', 'printer']], ['set_grp_other', ['summary', 'help']],
-      ['set_grp_more', ['history', 'suppliers', 'reorder', 'backup', 'look', 'see', 'background', 'recordings', 'account', 'privacy', 'activity', 'about']]];
+    // b080: every row sits in a group by what it is for (no long "আরও সেটিং" list at the end)
+    const GROUPS = [['set_grp_shop', ['shop', 'products', 'suppliers', 'reorder']], ['set_grp_records', ['history', 'summary', 'sms']],
+      ['set_grp_people', ['staff', 'activity', 'account']], ['set_grp_devices', ['cameras', 'recordings', 'background', 'printer']],
+      ['set_grp_data', ['backup', 'privacy']], ['set_grp_app', ['look', 'see', 'help', 'about']]];
     const grouped = new Set(GROUPS.flatMap(([, ks]) => ks));
     const navHtml = GROUPS.map(([gl, ks]) => { const present = ks.filter((k) => label[k]); return present.length ? `<div class="snav-h">${t(gl)}</div>${present.map(btn).join('')}` : ''; }).join('')
       + tabs.filter(([k]) => !grouped.has(k)).map(([k]) => btn(k)).join('');

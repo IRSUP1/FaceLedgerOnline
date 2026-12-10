@@ -191,7 +191,7 @@ async function main() {
   const M = await p.evaluate(() => ({ heads: [...document.querySelectorAll('.snav-h')].map((h) => h.textContent), rows: [...document.querySelectorAll('.snav [data-st]')].map((b) => ({ k: b.dataset.st, t: b.querySelector('.sl').childNodes[0].textContent.trim(), sub: (b.querySelector('.row-sub, .row-why') || {}).textContent || '', dot: !!b.querySelector('.row-why') })),
     strip: (document.querySelector('#movedStrip') || {}).textContent || '' }));
   must(!M.rows.some((r) => r.k === 'customers') && M.rows.every((r) => r.sub), 'no কাস্টমার row; every row has a one-line explanation');
-  must(M.heads.slice(0, 3).join(' | ') === 'দোকান | যন্ত্র | অন্যান্য' && M.rows.slice(0, 8).map((r) => r.t).join(' · ') === 'দোকানের তথ্য · পণ্য · মেসেজ (SMS) · কর্মী · ক্যামেরা ও মুখ চেনা · প্রিন্টার · দিনের সারাংশ · সাহায্য', 'groups: ' + M.rows.slice(0, 8).map((r) => r.t).join(' · '));
+  must(M.heads.join(' | ') === 'দোকান | হিসাব | মানুষ | যন্ত্র | ডেটা | অ্যাপ' && M.rows.map((r) => r.k).join(' ') === 'shop products suppliers reorder history summary sms staff activity account cameras recordings background printer backup privacy look see help about'.split(' ').filter((k) => M.rows.some((r) => r.k === k)).join(' '), `b080 groups: ${M.heads.join(' | ')} — ${M.rows.map((r) => r.t).join(' · ')}`);
   must(/কাস্টমারের তালিকা এখন শুধু খাতা ট্যাবে/.test(M.strip), 'the info strip: "কাস্টমারের তালিকা এখন শুধু খাতা ট্যাবে"');
   const shopDot = () => p.evaluate(() => { const b = document.querySelector('.snav [data-st="shop"]'); return !!(b && b.querySelector('.row-why')); });
   // the dot and the header read the same name: the account's shop name counts (no dot while the header shows a name)
