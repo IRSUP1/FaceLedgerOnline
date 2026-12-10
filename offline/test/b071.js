@@ -166,7 +166,7 @@ async function main() {
     const out = { bytes: plain.length, head: txt.slice(0, 15), anyImage: (txt.match(/data:image|data:audio|BwcH|CAgI|CQkJ|BQUF/g) || []).length,
       voice: n("SELECT COUNT(*) FROM customers WHERE (voice IS NOT NULL AND voice != '') OR voice_ms IS NOT NULL"),
       photos: { customers: n("SELECT COUNT(*) FROM customers WHERE photo IS NOT NULL AND photo != ''"), products: n("SELECT COUNT(*) FROM products WHERE photo IS NOT NULL AND photo != ''"), staff: n("SELECT COUNT(*) FROM staff WHERE photo IS NOT NULL AND photo != ''") },
-      faceCodes: n('SELECT COUNT(*) FROM customers WHERE descriptors IS NOT NULL OR sface IS NOT NULL'), products: n('SELECT COUNT(*) FROM products WHERE deleted = 0'), staff: n('SELECT COUNT(*) FROM staff WHERE deleted = 0') };
+      faceCodes: n('SELECT COUNT(*) FROM customers WHERE descriptors IS NOT NULL OR sface IS NOT NULL'), vnotes: n('SELECT COUNT(*) FROM voice_notes'), vaudio: n("SELECT COUNT(*) FROM sqlite_master WHERE name = 'voice_audio'"), products: n('SELECT COUNT(*) FROM products WHERE deleted = 0'), staff: n('SELECT COUNT(*) FROM staff WHERE deleted = 0') };
     db.close();
     return out;
   };
@@ -179,12 +179,14 @@ async function main() {
     `the backup opens with the password (${pk.bytes} bytes): no photo in customers / products / staff, no voice note, no face data (no image or audio bytes anywhere); the 3 products and 2 staff are there`);
   must(!(await p.$('#clFaces')) && !/মুখ চেনার তথ্যসহ/.test(await p.textContent('#cloudBox')), 'b079: no switch to send face data (or anything else) online');
   await p.evaluate(() => window.fl.call('cloud.options', { faces: true })); // (an old b071–b078 setting is ignored)
+  await p.evaluate(async () => { await window.fl.call('svc.createVoiceNote', { id: 'vn_b083test', ms: 4000 }); await window.fl.call('svc.updateVoiceNote', { id: 'vn_b083test', title: 'মাল অর্ডার', text: 'চাল ২ বস্তা' }); }); // b083
   await p.click('#clNow');
   await p.waitForFunction(() => Object.keys(window.__cloud.srv.users[window.__cloud.uid()].backups).length === 2, null, { timeout: 30000 });
   S1 = await server(p);
   const newest = readyOf(S1, uidA).sort((x, y) => y[1].createdAt - x[1].createdAt)[0][0];
   const pkOn = await peek(newest);
   must(pkOn.anyImage === 0 && JSON.stringify(pkOn.photos) === '{"customers":0,"products":0,"staff":0}' && pkOn.faceCodes === 0 && pkOn.voice === 0, 'even with an old "faces" setting saved: no face data, no voice, no photo');
+  must(pkOn.vnotes === 0 && pkOn.vaudio === 0, 'b083: no ভয়েস নোট online — not the notes, not their audio');
   must((await p.textContent('#cloudBox')).includes('ছবি, ভিডিও, ভয়েস আর মুখ চেনার তথ্য অনলাইন ব্যাকআপে যায় না — সেগুলো এই ফোনে আর ফোনের ফাইল ব্যাকআপে থাকে।'), 'the screen says: "ছবি, ভিডিও, ভয়েস আর মুখ চেনার তথ্য অনলাইন ব্যাকআপে যায় না — সেগুলো এই ফোনে আর ফোনের ফাইল ব্যাকআপে থাকে।"');
   await p.evaluate(() => window.fl.call('svc.createCustomer', { name: 'নতুন একজন', phone: '01710000009' }));
   await p.click('#clNow');
@@ -258,6 +260,8 @@ async function main() {
   await unlock(p); await home(p); await p.waitForTimeout(800);
   const kept = await media(p);
   const post = await snapshot(p);
+  { const vn = await p.evaluate(() => window.fl.call('svc.getVoiceNote', { id: 'vn_b083test' }).then((n) => n.title).catch((e) => 'ERR ' + e.message));
+    must(vn === 'মাল অর্ডার', `b083: this phone's voice notes stay after an online restore ("${vn}")`); }
   must(JSON.stringify(kept) === JSON.stringify(local) && JSON.stringify(post.customers) === JSON.stringify(pre.customers), 'restored from online on the same phone: the khata is the backup\'s; the photos, the voice note and the face data are still here');
   // the phone file backup ("ফোনে ফাইল রাখুন") stays a full copy, photos and all
   const [dlA] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => window.fl.call('backup.export'))]);

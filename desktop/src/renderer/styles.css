@@ -4118,3 +4118,135 @@ html[data-theme="dark"] .nw .prwrap:focus-within{border-color:var(--amber);box-s
 .dock2 .d2-hint.d2-hint-s svg{width:16px;height:16px}
 /* b082: the backup folder line wraps — the whole folder name always shows */
 #sbody .cam-cfg p.minus,#sbody .cam-cfg p.hint{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:anywhere;word-break:break-word;max-width:100%;line-height:1.4}
+
+/* ================= b083: ভয়েস নোট ================= */
+/* the floating 🎙: white, 2.5dp amber ring, amber-dark mic, soft shadow (never solid amber like the + button) */
+.vnfab{position:fixed;z-index:60;touch-action:none;-webkit-user-select:none;user-select:none;transition:top .22s ease-out,left .22s ease-out,right .22s ease-out}
+.vnfab.dragging{transition:none}
+.vnfab.hidden{display:none}
+.vnf-b{position:relative;width:58px;height:58px;min-height:58px!important;border-radius:50%;padding:0;border:none!important;background:#fff!important;box-shadow:inset 0 0 0 2.5px #F5A524,0 6px 18px rgba(16,32,56,.22)!important;color:#B86E00!important;display:grid;place-items:center;cursor:pointer;touch-action:none}
+.vnf-b .vnf-mic svg{width:26px;height:26px}
+.vnf-badge{position:absolute;top:-3px;right:-3px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#E5483D;color:#fff;font-size:12.5px;font-weight:800;line-height:22px;text-align:center;box-shadow:0 0 0 2px #fff}
+.vnf-pill{display:flex;align-items:center;gap:6px;height:58px;padding:0 6px 0 14px;border-radius:29px;background:#D93A2F;color:#fff;box-shadow:0 6px 20px rgba(217,58,47,.35)}
+.vnf-pill.hidden{display:none}
+.vnf-time{display:flex;align-items:center;gap:8px;background:transparent!important;border:none!important;color:#fff!important;padding:0 4px;min-height:44px!important;font-size:20px;font-variant-numeric:tabular-nums;box-shadow:none!important}
+.vnf-time b{font-weight:800;letter-spacing:.5px}
+.vnf-dot{width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px rgba(255,255,255,.3);animation:vnPulse 1.2s ease-in-out infinite}
+.vnfab.paused .vnf-dot{animation:none;opacity:.55}
+@keyframes vnPulse{50%{opacity:.35}}
+.vnf-stop{width:46px;height:46px;min-height:46px!important;border-radius:50%;padding:0;border:none!important;background:rgba(0,0,0,.18)!important;display:grid;place-items:center;box-shadow:none!important}
+.vnf-stop i{width:16px;height:16px;border-radius:3px;background:#fff}
+.vnf-tip{position:absolute;bottom:6px;width:max-content;max-width:62vw;padding:10px 12px;border-radius:12px;background:#12263F;color:#fff;font-size:13.5px;font-weight:600;line-height:1.35;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.vnfab[data-side="r"] .vnf-tip{right:70px}.vnfab[data-side="l"] .vnf-tip{left:70px}
+.vnf-menu{position:absolute;bottom:66px;min-width:200px;padding:6px;border-radius:14px;background:var(--panel);box-shadow:0 10px 30px rgba(16,32,56,.25);display:flex;flex-direction:column;gap:2px}
+.vnfab[data-side="r"] .vnf-menu{right:0}.vnfab[data-side="l"] .vnf-menu{left:0}
+.vnf-menu button{display:flex;align-items:center;gap:10px;justify-content:flex-start;min-height:46px!important;padding:0 12px;border:none!important;background:transparent!important;color:var(--ink)!important;font-size:15px;font-weight:600;border-radius:10px;box-shadow:none!important}
+.vnf-menu button:active{background:var(--navy-tint)!important}
+html[data-theme="dark"] .vnf-b{background:#1A2638!important;box-shadow:inset 0 0 0 2.5px #F5A524,0 6px 18px rgba(0,0,0,.45)!important;color:#FFB938!important}
+html[data-theme="dark"] .vnf-badge{box-shadow:0 0 0 2px #1A2638}
+html[data-theme="dark"] .vnf-pill{background:#E5483D}
+/* the big recording sheet */
+.vn-rec{display:flex;flex-direction:column;align-items:center;gap:10px;padding:6px 4px 4px;text-align:center}
+.vnr-h{display:flex;align-items:center;gap:8px;font-size:17px}
+.vnr-dot{width:14px;height:14px;border-radius:50%;background:#E5483D;box-shadow:0 0 0 5px rgba(229,72,61,.16);animation:vnPulse 1.2s ease-in-out infinite}
+.vn-rec.paused .vnr-dot{animation:none;background:#9AA8B8;box-shadow:none}
+.vnr-time{font-size:54px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums;color:var(--ink)}
+.vnr-wave{display:flex;align-items:center;justify-content:center;gap:4px;height:70px;width:100%;max-width:340px}
+.vnr-wave i{flex:1;max-width:6px;min-height:6px;height:12%;border-radius:3px;background:#E5483D;opacity:.85;transition:height .15s ease-out}
+.vn-rec.paused .vnr-wave i{background:#B9C6D6}
+.vnr-hint{margin:4px 0;padding:10px 14px;border-radius:12px;background:var(--bg-soft,#F1F4F8);color:var(--muted);font-size:14px;line-height:1.4;width:100%}
+.vnr-ctl{display:flex;align-items:center;justify-content:space-around;width:100%;margin-top:6px}
+.vnr-x,.vnr-p{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:84px;min-height:64px!important;background:transparent!important;border:none!important;color:var(--ink)!important;box-shadow:none!important;font-size:22px}
+.vnr-x small,.vnr-p small{font-size:14px;color:var(--muted)}
+.vnr-stop{width:96px;height:96px;min-height:96px!important;border-radius:50%;padding:0;border:none!important;background:#E5483D!important;box-shadow:0 0 0 10px rgba(229,72,61,.14)!important;display:grid;place-items:center}
+.vnr-stop i{width:28px;height:28px;border-radius:5px;background:#fff}
+.vnr-foot{font-size:13.5px;margin:4px 0 0}
+html[data-theme="dark"] .vnr-hint{background:#16202E}
+/* Home: "২টি নোট শোনা বাকি" */
+.vnh-box.hidden{display:none}
+.vn-home{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 14px;border-radius:16px;border:1.5px solid #F2D49A!important;background:#FFF6E5!important;color:var(--ink)!important;text-align:left;box-shadow:none!important}
+.vn-home .vnh-ic{color:#B86E00;flex:none}
+.vn-home .vnh-t{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.vn-home .vnh-t b{font-size:16px}.vn-home .vnh-t small{font-size:13px;color:#8A5A00}
+.vn-home .vnh-go{flex:none;color:var(--accent);font-weight:700;font-size:15px}
+html[data-theme="dark"] .vn-home{background:#2A2312!important;border-color:#4A3A1A!important}
+html[data-theme="dark"] .vn-home .vnh-t small{color:#E7C27A}
+html[data-theme="dark"] .vn-home .vnh-ic{color:#FFB938}
+/* the list */
+.vnl{padding:10px 10px 140px}
+.vnl-top{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.vnl-chips{display:flex;gap:8px;flex:1;flex-wrap:wrap}
+.vnl-s{width:46px;height:46px;min-height:46px!important;border-radius:50%;padding:0;display:grid;place-items:center}
+.vnl-s.on{background:var(--navy-tint)!important}
+.vnl-q{margin-bottom:8px}.vnl-q.hidden{display:none}
+.vnl-q input{width:100%;min-height:46px}
+.vnl-day{background:var(--panel);border-radius:16px;overflow:hidden;margin-bottom:10px;box-shadow:0 1px 2px rgba(31,39,46,.05)}
+.vnl-dh{border-bottom:1px solid var(--line)}
+.vnr-wrap{position:relative;overflow:hidden;border-bottom:1px solid var(--line)}
+.vnr-wrap:last-child{border-bottom:none}
+.vn-del{position:absolute;right:0;top:0;bottom:0;width:96px;min-height:0!important;border:none!important;border-radius:0!important;background:#D93A2F!important;color:#fff!important;font-weight:700;font-size:15px;box-shadow:none!important}
+.vn-row{position:relative;display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--panel);transition:transform .2s ease-out;cursor:pointer;touch-action:pan-y}
+.vnr-wrap.open .vn-row{transform:translateX(-96px)}
+.vn-row .vpc{margin:0}
+.vn-m{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.vn-m b{font-size:16.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vn-m b.none{color:var(--muted);font-weight:600}
+.vn-m small{color:var(--muted);font-size:13.5px}
+.vn-line{color:var(--navy-text);font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vn-chip{flex:none;padding:4px 10px;border-radius:999px;font-size:13px;font-weight:700;white-space:nowrap}
+.vn-chip.new{background:#FFE8B8;color:#8A5A00}
+.vn-chip.done{background:#E4F5EA;color:#1B7F45}
+html[data-theme="dark"] .vn-chip.new{background:#4A3A1A;color:#FFB938}
+html[data-theme="dark"] .vn-chip.done{background:#173A28;color:#4FE08F}
+.vnl-empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:40px 20px;color:var(--muted);text-align:center}
+/* one note */
+.vnn{padding:10px 10px 150px;display:flex;flex-direction:column;gap:10px}
+.vnn-card{background:var(--panel);border-radius:18px;padding:14px;box-shadow:0 1px 2px rgba(31,39,46,.05)}
+.vnn-title{width:100%;border:none!important;background:transparent!important;box-shadow:none!important;padding:2px 0!important;font-size:22px;font-weight:800;color:var(--ink);min-height:40px}
+.vnn-title::placeholder{color:var(--muted);font-weight:700}
+.vnn-sub{margin:0 0 4px;font-size:14px}
+.vpbar-note .vp.big{background:#F5A524!important;box-shadow:none!important;color:#1E3A5F!important}
+.vpbar-note .vp-wave{cursor:pointer;touch-action:manipulation;height:44px}
+.vnn-speed{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.vnn-h{display:block;font-weight:700;color:var(--muted);font-size:14.5px;margin:4px 0 6px}
+.vnn textarea{width:100%;min-height:76px;font-size:16px;line-height:1.45;resize:none;border-radius:12px}
+.vnn-calc{display:flex;flex-direction:column;gap:6px}
+.vc-line{display:flex;align-items:center;gap:8px;padding:2px 4px 2px 2px;border:1.5px solid #CDE9D7;border-radius:12px;background:#F3FBF6}
+.vc-line input{flex:1;min-width:0;border:none!important;background:transparent!important;box-shadow:none!important;font-size:17px;font-weight:600;min-height:46px}
+.vc-res{flex:none;font-size:17px;white-space:nowrap}
+.vc-res b{color:#17803F}
+.vc-bad{color:var(--muted);font-size:13.5px;font-weight:600}
+.vc-total{display:flex;justify-content:space-between;align-items:center;padding:6px 6px 0;font-size:16px}
+.vc-total b{color:#17803F;font-size:18px}
+html[data-theme="dark"] .vc-line{background:#13261B;border-color:#24533A}
+html[data-theme="dark"] .vc-res b,html[data-theme="dark"] .vc-total b{color:#4FE08F}
+.vnn-links:empty{display:none}
+.vnn-link{display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:12px;background:#E4F5EA;color:#1B7F45;font-size:15px}
+html[data-theme="dark"] .vnn-link{background:#173A28;color:#4FE08F}
+.vnn-done{width:100%;min-height:58px!important;border-radius:16px;border:none!important;background:#17803F!important;color:#fff!important;font-size:19px;font-weight:800;box-shadow:none!important}
+.vnn-done.is-done{background:#E4F5EA!important;color:#17803F!important}
+html[data-theme="dark"] .vnn-done.is-done{background:#173A28!important;color:#4FE08F!important}
+.vnn-renew{align-self:center;font-size:14px}
+.vnn-acts{display:flex;gap:8px;flex-wrap:wrap}
+.vnn-acts button{flex:1 1 auto;min-height:48px;border-radius:14px;font-weight:700;font-size:15px;padding:0 12px}
+.vnn-acts .danger{color:#D93A2F!important;flex:0 0 auto}
+/* the microphone explanation */
+.vn-mic{text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px;padding:4px}
+.vn-mic-ic{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;background:#FFF2D9;color:#B86E00}
+.vn-mic-ic.off{background:#FDE7E5;color:#D93A2F}
+.vn-mic h3{margin:4px 0 0}.vn-mic p{margin:0;line-height:1.5;color:var(--muted)}
+.vn-mic .row{display:flex;gap:10px;margin-top:8px;justify-content:center;flex-wrap:wrap}
+/* backup: where the voice notes are */
+.vn-bk{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:var(--navy-tint);font-size:14.5px;line-height:1.4}
+.vn-bk svg{flex:none;margin-top:2px}
+.toast.vn-toast{display:flex;align-items:center;gap:12px}
+/* (the first recording's tip sits over the pill; toasts keep clear of the button while it is low on screen) */
+.vnf-rtip{bottom:70px!important;right:0!important;left:auto!important;max-width:calc(100vw - 32px)}
+.vnfab[data-side="l"] .vnf-rtip{left:0!important;right:auto!important}
+html.phone.vnfab-low #toasts{bottom:calc(var(--nav-h,78px) + 84px)}
+/* (b083 fixes: the note's circle stays round; its title is a heading) */
+html body .vpbar-note button.vp.big{border-radius:50%!important;width:56px!important;height:56px!important}
+html body .vnn input.vnn-title{font-size:22px!important;font-weight:800!important;min-height:40px}
+/* (the one-time tips never block a tap; "↑ আজ" goes to the other side while the 🎙 sits low on the right) */
+.vnf-tip{pointer-events:none}
+html.vnfab-low-r .fd-top{right:auto;left:14px}

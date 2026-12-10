@@ -37,6 +37,10 @@ responsible for the final answers; check them against the Play help page before 
   read does not need to be disclosed. The backup’s header (date, size, app version, chunk count) holds
   no personal data.
 - **Photos / voice notes / face data**: never leave the phone (not in usage data, not in the online backup).
+- **ভয়েস নোট (b083: the shopkeeper's own voice memos, microphone)**: recorded only when the shopkeeper taps 🎙;
+  the audio is a file in the app's private storage. Never sent anywhere — not online, not in usage data, not in
+  the online backup (neither the notes nor their audio). Kept only on the phone and in the phone backup file.
+  Play Console: "Audio → Voice or sound recordings": collected? No (stays on the device).
 - **Financial info**: never in usage data; in the online backup only encrypted as above.
 - **Location**: not collected.
 

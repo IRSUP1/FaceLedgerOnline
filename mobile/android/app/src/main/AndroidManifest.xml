@@ -38,6 +38,12 @@
                 android:value="Shop counter: recognises returning customers from Wi-Fi cameras and alerts the owner while the app is in the background" />
         </service>
 
+        <!-- b083: ভয়েস নোট — keeps recording with the screen off / the app in the background -->
+        <service
+            android:name=".VoiceNoteService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
         <!-- start watching again after the phone restarts or the app is updated -->
         <receiver
             android:name=".BootReceiver"
@@ -106,6 +112,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- b083: ভয়েস নোট recording in the background (foreground service of type microphone) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

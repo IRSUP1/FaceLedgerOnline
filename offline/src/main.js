@@ -20,6 +20,7 @@ import Phone from '../../shared/phone.js';
 import { createBackground, nativeDevice as nativeApp } from './background.js';
 import { createCameraManager } from './cameras.js';
 import { createBiometric } from './biometric.js';
+import { createVoiceNotes } from './voicenotes.js';
 
 const CHECK_IN_MS = 10 * 60e3; // licence check-in: when the app opens, then every 10 minutes while it is open
 const VERSION = window.FL_VERSION || 'offline';
@@ -39,6 +40,7 @@ function idb() {
 }
 const idbGet = (db, k) => new Promise((ok, no) => { const r = db.transaction('files').objectStore('files').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const idbPut = (db, k, v) => new Promise((ok, no) => { const t = db.transaction('files', 'readwrite', { durability: 'strict' }); t.objectStore('files').put(v, k); t.oncomplete = ok; t.onerror = () => no(t.error); t.onabort = () => no(t.error); });
+const idbDel = (db, k) => new Promise((ok, no) => { const t = db.transaction('files', 'readwrite'); t.objectStore('files').delete(k); t.oncomplete = ok; t.onerror = () => no(t.error); });
 
 const isSqlite = (u8) => u8 && u8.length > 100 && String.fromCharCode(...u8.subarray(0, 15)) === 'SQLite format 3';
 
@@ -119,6 +121,7 @@ window.addEventListener('beforeunload', (e) => { if (dirty || saving) { save(); 
 
 // ---------- start ----------
 let backend = null, SQL = null, lastCheckIn = 0;
+let voiceNotes = null; // b083: ভয়েস নোট (voicenotes.js)
 listeners.set('sync-status', new Set([(s) => { if (s && s.state !== 'syncing') lastCheckIn = Date.now(); }]));
 const ready = (async () => {
   if (navigator.locks) {
@@ -167,6 +170,8 @@ const ready = (async () => {
     newId: () => crypto.randomUUID(), offline: false, licenceOnly: true,
   });
   try { localStorage.setItem('fl.installId', localDb.kvGet('install.id')); } catch (e) { /* storage off */ }
+  // b083: ভয়েস নোট (audio in the phone's private storage; the recorder is a foreground service in the app)
+  voiceNotes = createVoiceNotes({ nativeApp, idbGet, idbPut, idbDel, store, svc: () => backend.svc, onChange: () => {} });
   Object.assign(backend.handlers, platformHandlers());
   createBiometric({ backend }).install(); // fingerprint unlock (phone app)
   // Wi-Fi/IP cameras: start/stop readers whenever the camera list changes
@@ -188,6 +193,10 @@ const ready = (async () => {
   setInterval(() => autoBackup.run({ reason: 'timer' }), 60 * 60e3); // hourly
   setInterval(() => cloudBackup.stage().catch(() => {}), 60 * 60e3); // what the 11 PM online backup sends
   setTimeout(() => cloudBackup.stage().catch(() => {}), 20000);
+  // b083: a recording finished while the page was asleep (the notification's থামান, the 10-minute limit)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') voiceNotes.wake().catch(() => {}); });
+  { const cap = nativeApp(); if (cap) { try { cap.addListener('FLDevice', 'voiceNote', (d) => { voiceNotes.wake().catch(() => {}).then(() => emit('voice-note', d || {})); }); } catch (e) { /* older app */ } } }
+  setTimeout(() => { voiceNotes.wake().catch(() => {}); voiceNotes.purgeDeleted().catch(() => {}); }, 3000);
   usage('app_open');
 })();
 
@@ -249,7 +258,7 @@ const autoBackup = {
       const name = this.FILE;
       if (!force && m.file === name && changesSinceAuto === 0) return this.status();
       await flushAll();
-      const bytes = driver.export();
+      const bytes = await voiceNotes.withAudio(driver.export(), SqlJsDriver, SQL); // (b083: with the voice notes' audio)
       changesSinceAuto = 0;
       if (dir.native) {
         // Android: written natively beside the old file, checked, then swapped in; old dated files removed
@@ -344,6 +353,8 @@ const cloudBackup = {
     // b078/b079: photos, voice notes and face data NEVER go online (no switch) — they stay on this phone and in the
     // file backup ("ফোনে ফাইল রাখুন"); videos are separate files and never in any backup.
     for (const [tbl, cols] of LOCAL_ONLY) c.exec(`UPDATE ${tbl} SET ${cols.map((k) => `${k} = ${isText(k) ? "''" : 'NULL'}`).join(', ')} WHERE ${cols[0]} IS NOT NULL${isText(cols[0]) ? ` AND ${cols[0]} != ''` : ''}`);
+    // b083: no voice notes at all online (their audio is never in the database; the rows go too)
+    c.exec('DELETE FROM voice_notes'); c.exec('DROP TABLE IF EXISTS voice_audio');
     c.exec('VACUUM'); // (the old bytes would otherwise stay in SQLite's free pages)
     const bytes = c.export(); c.close();
     return bytes;
@@ -361,6 +372,13 @@ const cloudBackup = {
         if (!rows.length) continue;
         const up = c.prepare(`UPDATE ${tbl} SET ${cols.map((k) => `${k} = ?`).join(', ')} WHERE id = ? AND (${k0} IS NULL${isText(k0) ? ` OR ${k0} = ''` : ''})`);
         for (const r of rows) up.run(...cols.map((k) => r[k]), r.id);
+      }
+      // b083: this phone's voice notes stay (an online backup has none)
+      let vns = []; try { vns = localDb.all('SELECT * FROM voice_notes'); } catch (e) { vns = []; }
+      if (vns.length) {
+        const ks = Object.keys(vns[0]);
+        const ins = c.prepare(`INSERT OR IGNORE INTO voice_notes (${ks.join(', ')}) VALUES (${ks.map(() => '?').join(', ')})`);
+        for (const r of vns) ins.run(...ks.map((k) => r[k]));
       }
       return c.export();
     } finally { c.close(); }
@@ -678,7 +696,7 @@ function platformHandlers() {
       await flushAll();
       const shop = (backend.svc.getSettings().shop.name || 'shop').replace(/[^\wঀ-৿-]+/g, '-').slice(0, 40);
       const name = `FaceLedgerOnline-backup-${shop}-${new Date().toISOString().slice(0, 10)}.db`;
-      download(new Blob([driver.export()], { type: 'application/octet-stream' }), name);
+      download(new Blob([await voiceNotes.withAudio(driver.export(), SqlJsDriver, SQL)], { type: 'application/octet-stream' }), name); // (b083: with the voice notes' audio)
       backend.pushState();
       return name;
     },
@@ -688,6 +706,16 @@ function platformHandlers() {
       if (!file) return null;
       return restoreBytes(new Uint8Array(await file.arrayBuffer()), file.name);
     },
+    // ---- b083: ভয়েস নোট ----
+    'vn.mic': (o) => voiceNotes.mic(!!(o && o.request)),
+    'vn.start': (o) => voiceNotes.start(o || {}),
+    'vn.pause': () => voiceNotes.pause(),
+    'vn.resume': () => voiceNotes.resume(),
+    'vn.stop': (o) => voiceNotes.stop(o || {}),
+    'vn.status': () => voiceNotes.status(),
+    'vn.url': ({ id }) => { backend.svc.requireVoice(); const n = backend.svc.getVoiceNote({ id }); return voiceNotes.url(n.file || n.id); },
+    'vn.purge': () => voiceNotes.purgeDeleted(),
+    'vn.size': () => voiceNotes.size(),
     // ---- FaceLedger ক্লাউড: the online backup (owner only) ----
     'cloud.status': () => cloudBackup.status(),
     'cloud.signIn': () => { if (!backend.svc.needsOwnerSetup()) backend.sess.require('backup.manage'); return cloudBackup.signIn(); },
@@ -752,6 +780,7 @@ async function restoreBytes(bytes, fromName) {
       { const u = localDb.kvGet('usage.consent'); if (u === true || u === false) test.kvSet('usage.consent', u); else test.kvDel('usage.consent'); }
       if (test.kvGet('local.settings') == null && localDb.kvGet('local.settings') != null) test.kvSet('local.settings', localDb.kvGet('local.settings'));
       test.kvDel('backup.lastExport');
+      await voiceNotes.takeAudio(test); // (b083: the voice notes' audio goes to this phone's private storage)
       const merged = test.db.export();
       // b079: freeze ordinary saves first, and let one already under way finish, so the restored copy is the newest
       restoring = true; clearTimeout(saveTimer); saveTimer = null;

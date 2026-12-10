@@ -21,6 +21,8 @@ const DEFAULT_LOCAL = {
   langChosen: false,
   textSize: 'm', // 's' | 'm' | 'l' (More › দেখতে সুবিধা): all text and tap targets
   saveSound: true, // a short "টুং" + 50 ms buzz after every successful save
+  vnFab: true, // b083: the floating ভয়েস নোট button (More › দেখতে সুবিধা › ভাসমান নোট বোতাম)
+  vnFabPos: null, // b083: where it was left: {side: 'l' | 'r', bottom: px from the bottom}
   confirmAfterSave: true, // b069: after a baki or payment, the full-screen card to show the customer (off → the toast)
   speakAloud: true, // b069: and read it aloud (recorded clips, or the phone's Bangla voice)
   phoneDigits: 'auto', // phone numbers on screen: 'auto' (Bangla digits in Bangla) | 'en' (always 0-9). Dialled and sent in 0-9 always. // the first-launch "Choose language" screen was answered (Bangla is preselected)
@@ -435,7 +437,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     'listProducts', 'sellPicks', 'barcodeInfo', 'productLooks', 'learnProductLook', 'findByBarcode', 'saveProduct', 'archiveProduct', 'deleteProduct',
     'stockLevels', 'adjustStock', 'stockReport', 'listSuppliers', 'getSupplier', 'saveSupplier', 'deleteSupplier', 'createPurchase', 'paySupplier', 'voidPurchase', 'editPurchase', 'reorderList', 'markOrdered',
     'dayCash', 'closeDay', 'reopenDay', 'dayClosings', 'todayNumbers', 'checkLimit', 'homeToday', 'logEvent', 'findDuplicate', 'addProducts', 'needsList', 'needsAdd', 'needsRemove',
-    'customerStatement', 'exportData', 'analytics', 'nextPageNo', 'pageCheck', 'quickVoice', 'deleteVoice', 'unmergeQuick', 'undoPayment', 'quickStatus', 'homeFeed',
+    'customerStatement', 'exportData', 'analytics', 'nextPageNo', 'pageCheck', 'quickVoice', 'deleteVoice', 'voiceNotesInfo', 'listVoiceNotes', 'getVoiceNote', 'createVoiceNote', 'updateVoiceNote', 'markVoiceNoteHeard', 'deleteVoiceNote', 'undeleteVoiceNote', 'deletedVoiceFiles', 'linkVoiceNote', 'unmergeQuick', 'undoPayment', 'quickStatus', 'homeFeed',
     'addExpense', 'deleteExpense', 'listExpenses', 'smsPreview', 'smsHonor', 'quickInfo', 'sendSms', 'smsBulkTargets', 'report', 'auditLog', 'usageStats'];
   for (const m of svcCalls) handlers['svc.' + m] = (a) => svc[m](a || {});
 

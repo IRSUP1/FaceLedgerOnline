@@ -214,6 +214,22 @@
         value: { type: 'json', max: 20000 },
       },
     },
+    // b083: ভয়েস নোট — the shopkeeper's own voice memos. The audio is a file in the app's private storage
+    // (never in this table, never online); the row holds what was written from it.
+    voice_notes: {
+      appendOnly: false,
+      columns: {
+        duration_ms: { type: 'int' },
+        file: { type: 'text', max: 200 }, // the audio's name in the phone's private voice-note store
+        title: { type: 'text', max: 120 },
+        text: { type: 'text', max: 8000 },
+        calc: { type: 'json', max: 8000 }, // the হিসাব lines, as typed
+        status: { type: 'text', max: 8, enum: ['new', 'heard', 'done'] },
+        heard_at: { type: 'int' },
+        linked_tx_ids: { type: 'json', max: 4000 }, // sales / baki written from this note
+        by: { type: 'text', max: 64 }, // who recorded it (staff id)
+      },
+    },
   };
 
   const BASE_COLUMNS = ['id', 'created_at', 'updated_at', 'deleted'];

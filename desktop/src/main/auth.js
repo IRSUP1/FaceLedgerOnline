@@ -26,6 +26,7 @@ const PERMS = {
   'settings.manage': 'owner',
   'backup.manage': 'owner',
   'cameras.manage': 'manager',
+  'voice_notes': 'cashier', // b083: ভয়েস নোট (staff: unless the owner turned it off — see voicenotes.js)
 };
 
 const MAX_ATTEMPTS = 5;

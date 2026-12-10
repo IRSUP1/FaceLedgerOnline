@@ -50,6 +50,7 @@ const DEFAULT_SETTINGS = {
   // Baki limit: the shop's default limit (paisa, '0' = none) for customers without their own, and whether
   // Helpers may still "Give baki anyway" over a limit ('false' = they may; it only warns).
   credit: { defaultLimit: '0', helperBlock: 'false' },
+  voicenotes: { staff: 'true' }, // b083: may staff keep voice notes (the owner always may)
 };
 
 // Money paid in these ways goes into the drawer; everything else (bKash, Nagad, Rocket, Bank) does not.
@@ -1992,5 +1993,6 @@ class Service {
 }
 
 Object.assign(Service.prototype, require('./history'));
+Object.assign(Service.prototype, require('./voicenotes')); // b083: ভয়েস নোট
 
 module.exports = { Service, DEFAULT_SETTINGS, productId, allocateBaki };

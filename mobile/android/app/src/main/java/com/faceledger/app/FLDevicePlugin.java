@@ -63,7 +63,7 @@ import androidx.documentfile.provider.DocumentFile;
  *   notify({title, body, customerId, urgent})   a customer alert; tapping it opens that customer
  *   event "open" {customerId}    the owner tapped an alert
  */
-@CapacitorPlugin(name = "FLDevice", permissions = { @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS }) })
+@CapacitorPlugin(name = "FLDevice", permissions = { @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS }), @Permission(alias = "microphone", strings = { Manifest.permission.RECORD_AUDIO }) })
 public class FLDevicePlugin extends Plugin {
     private WebView printView; // kept alive until the print job has its pages
     private static FLDevicePlugin instance;
@@ -371,6 +371,116 @@ public class FLDevicePlugin extends Plugin {
         try { ok = speechIntent("bn-BD", null).resolveActivity(getContext().getPackageManager()) != null; } catch (Throwable ignored) { }
         o.put("available", ok);
         call.resolve(o);
+    }
+
+    // ---------- b083: ভয়েস নোট (see VoiceNoteService) ----------
+
+    /** The microphone permission: {state: granted | denied | prompt}; request:true asks Android (once). */
+    @PluginMethod
+    public void vnMic(PluginCall call) {
+        PermissionState st = getPermissionState("microphone");
+        if (st == PermissionState.GRANTED) { JSObject o = new JSObject(); o.put("state", "granted"); call.resolve(o); return; }
+        if (call.getBoolean("request", false)) { requestPermissionForAlias("microphone", call, "vnMicResult"); return; }
+        JSObject o = new JSObject(); o.put("state", st == PermissionState.DENIED ? "denied" : "prompt"); call.resolve(o);
+    }
+    @PermissionCallback
+    private void vnMicResult(PluginCall call) {
+        JSObject o = new JSObject(); o.put("state", getPermissionState("microphone") == PermissionState.GRANTED ? "granted" : "denied"); call.resolve(o);
+    }
+
+    /** Start recording note {id} in the foreground service; {text, stop, paused}: the notification's words. */
+    @PluginMethod
+    public void vnStart(PluginCall call) {
+        if (getPermissionState("microphone") != PermissionState.GRANTED) { call.reject("mic_denied", "mic_denied"); return; }
+        if (VoiceNoteService.live != null) { call.reject("busy", "busy"); return; }
+        Context c = getContext();
+        VoiceNoteService.prefs(c).edit().remove("error").apply();
+        Intent i = new Intent(c, VoiceNoteService.class).setAction(VoiceNoteService.ACTION_START)
+                .putExtra("id", call.getString("id", "")).putExtra("text", call.getString("text", "FaceLedger রেকর্ড করছে"))
+                .putExtra("stop", call.getString("stop", "থামান")).putExtra("paused", call.getString("paused", "রেকর্ড থামানো আছে"));
+        try { ContextCompat.startForegroundService(c, i); } catch (Exception e) { call.reject("start_failed: " + e.getMessage(), "start_failed"); return; }
+        // the service starts on the main thread: answer once it records (or failed)
+        final long t0 = System.currentTimeMillis();
+        final android.os.Handler hh = new android.os.Handler(android.os.Looper.getMainLooper());
+        hh.post(new Runnable() {
+            @Override public void run() {
+                if (VoiceNoteService.live != null) { call.resolve(vnState()); return; }
+                String e = VoiceNoteService.prefs(c).getString("error", null);
+                if (e != null || System.currentTimeMillis() - t0 > 4000) { call.reject(e != null ? e : "start_timeout", "start_failed"); return; }
+                hh.postDelayed(this, 50);
+            }
+        });
+    }
+    @PluginMethod public void vnPause(PluginCall call) { VoiceNoteService s = VoiceNoteService.live; if (s != null) s.pause(); call.resolve(vnState()); }
+    @PluginMethod public void vnResume(PluginCall call) { VoiceNoteService s = VoiceNoteService.live; if (s != null) s.resume(); call.resolve(vnState()); }
+    /** Stop: {discard} throws it away. Answers {id, ms} (ms 0 = nothing kept). */
+    @PluginMethod
+    public void vnStop(PluginCall call) {
+        VoiceNoteService s = VoiceNoteService.live;
+        JSObject o = new JSObject();
+        if (s == null) { o.put("id", ""); o.put("ms", 0); call.resolve(o); return; }
+        String vid = s.id();
+        long ms = s.finish(call.getBoolean("discard", false), "stop");
+        o.put("id", vid); o.put("ms", ms); call.resolve(o);
+    }
+    /** {state: idle | rec | paused, id, ms, amp (0..1), canPause, call, done: {id, ms, reason} | null} */
+    @PluginMethod public void vnStatus(PluginCall call) { call.resolve(vnState()); }
+    private JSObject vnState() {
+        JSObject o = new JSObject();
+        VoiceNoteService s = VoiceNoteService.live;
+        o.put("state", s == null ? "idle" : s.paused() ? "paused" : "rec");
+        o.put("id", s == null ? "" : s.id());
+        o.put("ms", s == null ? 0 : s.ms());
+        o.put("amp", s == null ? 0 : Math.min(1.0, s.amp() / 20000.0));
+        o.put("canPause", Build.VERSION.SDK_INT >= 24);
+        o.put("call", s != null && s.pausedByCall());
+        SharedPreferences p = VoiceNoteService.prefs(getContext());
+        String did = p.getString("done_id", null);
+        if (did != null) { JSObject d = new JSObject(); d.put("id", did); d.put("ms", p.getLong("done_ms", 0)); d.put("reason", p.getString("done_reason", "")); o.put("done", d); }
+        String e = p.getString("error", null); if (e != null) o.put("error", e);
+        return o;
+    }
+    /** The page made its note for the finished recording {id}. */
+    @PluginMethod
+    public void vnAck(PluginCall call) {
+        SharedPreferences p = VoiceNoteService.prefs(getContext());
+        if (call.getString("id", "").equals(p.getString("done_id", ""))) p.edit().remove("done_id").remove("done_ms").remove("done_reason").apply();
+        call.resolve();
+    }
+    void voiceNoteDone(String vid, long ms, String reason) {
+        JSObject o = new JSObject(); o.put("id", vid); o.put("ms", ms); o.put("reason", reason);
+        notifyListeners("voiceNote", o, true);
+    }
+    /** One note's audio, for playing and for the phone file backup: {base64} ('' when there is none). */
+    @PluginMethod
+    public void vnRead(PluginCall call) {
+        File f = VoiceNoteService.fileOf(getContext(), call.getString("id", ""));
+        JSObject o = new JSObject();
+        if (!f.exists()) { o.put("base64", ""); call.resolve(o); return; }
+        try (InputStream in = new java.io.FileInputStream(f)) {
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream((int) f.length());
+            byte[] buf = new byte[65536]; int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            o.put("base64", Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP));
+            call.resolve(o);
+        } catch (Exception e) { call.reject("read_failed"); }
+    }
+    /** Put a note's audio back (restoring the phone file backup). */
+    @PluginMethod
+    public void vnWrite(PluginCall call) {
+        File f = VoiceNoteService.fileOf(getContext(), call.getString("id", ""));
+        try (OutputStream out = new FileOutputStream(f)) { out.write(Base64.decode(call.getString("base64", ""), Base64.DEFAULT)); call.resolve(); }
+        catch (Exception e) { call.reject("write_failed"); }
+    }
+    @PluginMethod
+    public void vnDelete(PluginCall call) { File f = VoiceNoteService.fileOf(getContext(), call.getString("id", "")); if (f.exists()) f.delete(); call.resolve(); }
+    /** All the voice-note audio on this phone: {bytes, count}. */
+    @PluginMethod
+    public void vnSize(PluginCall call) {
+        long b = 0; int n = 0;
+        File[] fs = VoiceNoteService.dir(getContext()).listFiles();
+        if (fs != null) for (File f : fs) { b += f.length(); n++; }
+        JSObject o = new JSObject(); o.put("bytes", b); o.put("count", n); call.resolve(o);
     }
 
     /** b081: the media volume (voice notes play through it, even on silent): {cur, max}. */

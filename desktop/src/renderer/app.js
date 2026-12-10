@@ -841,6 +841,7 @@
         <div class="view hidden" id="v-reports"></div>
         <div class="view hidden" id="v-settings"></div>
         <div class="view hidden" id="v-history"></div>
+        <div class="view hidden" id="v-notes"></div>
       </div>
     </div><div id="lockLayer"></div>`;
     if ($('#syncPill')) $('#syncPill').onclick = () => { S.settingsTab = 'about'; S.settingsOpen = true; setTab('settings'); };
@@ -856,6 +857,7 @@
     setTab('counter');
     // the camera and face engine start once Home is on screen (so they never hold up the first picture)
     loadAll().then(() => afterHome(startVision));
+    vnInfo(); fl.call('vn.status').then((st) => { VN.st = st; if (st.state !== 'idle') vnPoll(); vnFab(); }).catch(() => {}); // b083
   }
   /** Run fn when Home has drawn its numbers and the page is idle (at most 1.5 s later). */
   function afterHome(fn) {
@@ -866,6 +868,7 @@
     setTimeout(go, 2500); // whatever happens, not later than this
   }
   function teardownMain() {
+    { const f = $('#vnFab'); if (f) f.classList.add('hidden'); } // b083
     if (vision) { vision.stop(); const host = $('#camGrid'); if (host) vision.setCameras([], host); }
     S.current = null; S.detail = null; S.unknown = null;
     closeDialog();
@@ -963,23 +966,24 @@
     if (tab === 'reports' && !can('reports.view')) tab = 'counter';
     S.tab = tab;
     document.documentElement.dataset.tab = tab; // CSS keys Home-only pieces (the setup banner) on this
-    for (const v of ['counter', 'khata', 'customers', 'reports', 'settings', 'history']) $('#v-' + v).classList.toggle('hidden', v !== tab);
+    for (const v of ['counter', 'khata', 'customers', 'reports', 'settings', 'history', 'notes']) $('#v-' + v).classList.toggle('hidden', v !== tab);
     $$('#nav [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     // phones, Home: the shop's name on the left and today's date on the right
     const shopName = (S.settings && S.settings.shop && S.settings.shop.name) || (S.app && S.app.shop && S.app.shop.name) || '';
-    setCrumb(PHONE && tab === 'counter' && shopName ? shopName : t({ counter: 'nav_home', khata: 'nav_khata', customers: 'nav_customers', reports: 'nav_reports', settings: 'nav_more', history: 'hs_title' }[tab]));
+    setCrumb(PHONE && tab === 'counter' && shopName ? shopName : t({ counter: 'nav_home', khata: 'nav_khata', customers: 'nav_customers', reports: 'nav_reports', settings: 'nav_more', history: 'hs_title', notes: 'vn_title' }[tab]));
     renderCrumbDate();
     setHeaderMenu(null); // (each screen sets its own)
     if (tab !== 'customers') S.custBackHist = false;
     try {
       if (tab === 'history') renderHistory();
+      if (tab === 'notes') renderNotes(); else VN.id = '';
       if (tab === 'reports') renderReports();
       if (tab === 'settings') renderSettings();
       if (tab === 'khata') renderKhata();
       if (tab === 'counter') { updateTodayStrip(); maybeTour(); }
       if (tab === 'customers') { renderCustomerList(); renderDetail(); }
       if (PHONE) { const v = $('#v-' + tab); if (v) v.scrollTop = 0; backGuard(); }
-    } finally { if (S.app) renderBanners(); } // always re-draw: the setup banner belongs to Home only
+    } finally { if (S.app) renderBanners(); if (S.app) vnFab(); } // always re-draw: the setup banner belongs to Home only
   }
 
   // ---------- Android back button / browser back: close what is open instead of leaving the app ----------
@@ -1004,6 +1008,7 @@
     else if (menuOpen) menuOpen.classList.remove('open');
     else if (S.tab === 'customers' && S.custOpen) custBack();
     else if (S.tab === 'history') histBack();
+    else if (S.tab === 'notes') notesBack();
     else if (S.tab === 'settings' && S.settingsOpen && matchMedia('(orientation: portrait)').matches) { S.settingsOpen = false; renderSettings(); }
     else if (S.tab !== 'counter') setTab('counter');
     backGuard();
@@ -2107,6 +2112,7 @@
       if (tb.has('products') || tb.has('stock_moves')) { jobs.push(reloadProducts()); refreshReorderBadge(); } // the More badge follows the stock
       if (['suppliers', 'purchases'].some((x) => tb.has(x)) && S.tab === 'settings' && S.settingsTab === 'suppliers') jobs.push(Promise.resolve().then(renderSettings));
       if (tb.has('settings')) jobs.push(reloadSettings());
+      if (tb.has('voice_notes') || tb.has('settings') || tb.has('staff')) jobs.push(vnInfo()); // b083
       if (S.tab === 'history' && ['entries', 'customers'].some((x) => tb.has(x))) jobs.push(loadHistory(true));
       await Promise.all(jobs);
       if (S.current && ['customers', 'entries', 'visits', 'sms'].some((x) => tb.has(x))) await reloadDetail();
@@ -2115,7 +2121,7 @@
       if (['entries', 'expenses', 'purchases', 'day_closings'].some((x) => tb.has(x))) updateTodayStrip(); // Home's Today card, even when not on view
     }, 250);
   });
-  fl.on('state', (st) => { const prevLang = S.app && S.app.local.lang; S.app = st; I18N.setLang(st.local.lang); if (prevLang !== st.local.lang) localizeProducts(S.catalog); applyTheme(); if (prevLang && prevLang !== st.local.lang && S.screen === 'main') { S.screen = ''; } route(); });
+  fl.on('state', (st) => { const prevLang = S.app && S.app.local.lang; S.app = st; I18N.setLang(st.local.lang); if (prevLang !== st.local.lang) localizeProducts(S.catalog); applyTheme(); if (prevLang && prevLang !== st.local.lang && S.screen === 'main') { S.screen = ''; } route(); if (S.screen === 'main') vnInfo(); else { const f = $('#vnFab'); if (f) f.classList.add('hidden'); } });
   fl.on('sync-status', (s) => { if (S.app) { S.app.sync = s; renderSyncPill(); renderBanners(); } });
   fl.on('update', (u) => { S.update = u; renderBanners(); });
   fl.on('bridges', () => { if (S.tab === 'settings' && S.settingsTab === 'cameras' && !$('#dlg').open && !document.activeElement.closest('.cam-cfg')) renderSettings(); });
@@ -2620,24 +2626,24 @@
   // ---------- b081: voice notes, playable wherever their baki shows (one light round ▶ button) ----------
   // Lists carry only {vid, vms}; the audio is fetched on the tap (svc.quickVoice). One note plays at a time;
   // every button for the same note (a row and its sheet) shows the same ring. A note that can't play hides.
-  const VP = { a: null, vid: null, ms: 0, url: '', raf: 0, bad: new Set(), cache: new Map(), gen: 0 };
+  const VP = { a: null, vid: null, ms: 0, url: '', raf: 0, bad: new Set(), cache: new Map(), gen: 0, kind: '', rate: 1, heard: false, seekTo: 0 };
   const VP_PLAY = '<path d="M8.500 5.800v12.400L18.500 12z" fill="currentColor" stroke="none"/>';
   const VP_PAUSE = '<path d="M7.500 5.500h3.200v13H7.500zM13.300 5.500h3.200v13h-3.200z" fill="currentColor" stroke="none"/>';
   const vpOn = (vid) => !!(VP.a && VP.vid === vid);
-  function vpBtn(vid, ms, big) {
+  function vpBtn(vid, ms, big, kind) {
     const on = vpOn(vid);
-    return `<button type="button" class="vp${big ? ' big' : ''}${on ? ' on' : ''}" data-vplay="${esc(vid)}" data-vms="${Math.round(ms) || 0}" aria-label="${t(on ? 'voice_stop' : 'voice_play')}" aria-pressed="${on}">`
+    return `<button type="button" class="vp${big ? ' big' : ''}${on ? ' on' : ''}" data-vplay="${esc(vid)}" data-vms="${Math.round(ms) || 0}"${kind ? ` data-vkind="${kind}"` : ''} aria-label="${t(on ? 'voice_stop' : 'voice_play')}" aria-pressed="${on}">`
       + `<svg class="vp-ring" viewBox="0 0 48 48" aria-hidden="true"><circle class="vp-trk" cx="24" cy="24" r="22"/><circle class="vp-arc" cx="24" cy="24" r="22" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg>`
       + `<svg class="vp-ic" viewBox="0 0 24 24" aria-hidden="true">${on ? VP_PAUSE : VP_PLAY}</svg></button>`;
   }
   /** A list row's player: the circle, and its length under it ("০:০৭"). '' when there is no voice. */
-  const voiceCell = (vid, ms) => (vid && ms > 0 && !VP.bad.has(vid) ? `<span class="vpc" data-vpc="${esc(vid)}">${vpBtn(vid, ms)}<small class="vp-t">${mmss(ms)}</small></span>` : '');
+  const voiceCell = (vid, ms, kind) => (vid && ms > 0 && !VP.bad.has(vid) ? `<span class="vpc" data-vpc="${esc(vid)}">${vpBtn(vid, ms, false, kind)}<small class="vp-t">${mmss(ms)}</small></span>` : '');
   /** The আদায় sheet's / the details' player: a bigger circle, a waveform and "০:০৩ / ০:০৭". */
-  function voiceBar(vid, ms) {
+  function voiceBar(vid, ms, kind) {
     if (!vid || !(ms > 0) || VP.bad.has(vid)) return '';
     let h = 0; for (const ch of String(vid)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    const bars = Array.from({ length: 26 }, (_, i) => { h = (h * 1103515245 + 12345) >>> 0; const v = 28 + (h % 64) * (0.55 + 0.45 * Math.sin((i / 25) * Math.PI)); return `<i style="height:${Math.round(Math.min(100, v))}%"></i>`; }).join('');
-    return `<div class="vpbar" data-vpc="${esc(vid)}">${vpBtn(vid, ms, true)}<span class="vp-wave" aria-hidden="true">${bars}</span><span class="vp-time"><b data-vpcur>${mmss(0)}</b> / ${mmss(ms)}</span></div>`;
+    const bars = Array.from({ length: 26 }, (_, i) => { h = (Math.imul(h, 1103515245) + 12345) >>> 0; const v = 28 + ((h >>> 16) % 64) * (0.55 + 0.45 * Math.sin((i / 25) * Math.PI)); return `<i style="height:${Math.round(Math.min(100, v))}%"></i>`; }).join('');
+    return `<div class="vpbar${kind ? ' vpbar-' + kind : ''}" data-vpc="${esc(vid)}">${vpBtn(vid, ms, true, kind)}<span class="vp-wave"${kind === 'note' ? ` data-vseek="${esc(vid)}" data-vms="${Math.round(ms) || 0}" role="slider" aria-label="${t('vn_seek')}"` : ' aria-hidden="true"'}>${bars}</span><span class="vp-time"><b data-vpcur>${mmss(0)}</b> / ${mmss(ms)}</span></div>`;
   }
   /** How far the note in play is (0…1); recorded webm often has no duration, so its saved length counts. */
   function vpProg() {
@@ -2661,7 +2667,12 @@
     }
     window.__flVoiceProg = on ? p : 0; // (tests)
   }
-  function vpLoop() { cancelAnimationFrame(VP.raf); if (!VP.a) return; vpPaint(VP.vid, true); VP.raf = requestAnimationFrame(vpLoop); }
+  function vpLoop() {
+    cancelAnimationFrame(VP.raf); if (!VP.a) return; vpPaint(VP.vid, true);
+    // b083: a voice note played to 80 % counts as heard (the badge drops)
+    if (VP.kind === 'note' && !VP.heard && vpProg() >= 0.8) { VP.heard = true; vnHeard(VP.vid); }
+    VP.raf = requestAnimationFrame(vpLoop);
+  }
   function vpStop() {
     const vid = VP.vid, a = VP.a;
     VP.gen++; VP.a = null; VP.vid = null; cancelAnimationFrame(VP.raf);
@@ -2675,12 +2686,29 @@
     for (const w of document.querySelectorAll(`[data-vpc="${CSS.escape(vid)}"]`)) w.remove();
     toast(t('voice_fail'), 'bad');
   }
-  async function vpToggle(vid, ms) {
+  async function vpToggle(vid, ms, kind) {
     if (vpOn(vid)) { vpStop(); return; }
     vpStop();
     const gen = VP.gen;
-    VP.vid = vid; VP.ms = ms;
+    VP.vid = vid; VP.ms = ms; VP.kind = kind || ''; VP.heard = false;
     let v = VP.cache.get(vid);
+    if (!v && kind === 'note') { // b083: a voice note's audio (the phone's private storage) → a blob URL
+      let u = ''; try { u = await fl.call('vn.url', { id: vid }); } catch (e) { u = ''; }
+      if (gen !== VP.gen) { if (u) URL.revokeObjectURL(u); return; }
+      if (!u) { vpFail(vid); return; }
+      fl.call('device.mediaVolume').then((r) => { if (r && r.cur === 0 && r.max > 0) toast(t('voice_vol_up')); }).catch(() => {});
+      const a = new Audio(u);
+      VP.a = a; VP.url = u;
+      a.playbackRate = VP.rate || 1;
+      a.onended = () => { if (VP.a === a) { if (!VP.heard) { VP.heard = true; vnHeard(vid); } vpStop(); } };
+      a.onerror = () => { if (VP.a === a) vpFail(vid); };
+      vpPaint(vid, true);
+      try { await a.play(); } catch (e) { if (VP.a === a && gen === VP.gen) vpFail(vid); return; }
+      if (VP.seekTo > 0) { const d = isFinite(a.duration) && a.duration > 0 ? a.duration : ms / 1000; try { a.currentTime = VP.seekTo * d; } catch (e) { /* */ } VP.seekTo = 0; }
+      window.__flVoicePlayed = (window.__flVoicePlayed || 0) + 1;
+      vpLoop();
+      return;
+    }
     if (!v) {
       try { const r = await fl.call('svc.quickVoice', { id: vid }); v = r && r.voice; if (r && r.ms) VP.ms = r.ms; } catch (e) { v = null; }
       if (gen !== VP.gen) return;
@@ -2703,8 +2731,20 @@
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('[data-vplay]'); if (!b) return;
     e.stopPropagation(); e.preventDefault();
-    vpToggle(b.dataset.vplay, Number(b.dataset.vms) || 0);
+    vpToggle(b.dataset.vplay, Number(b.dataset.vms) || 0, b.dataset.vkind || '');
   }, true);
+  // b083: a voice note's waveform: a tap seeks there (and plays)
+  document.addEventListener('click', (e) => {
+    const w = e.target.closest && e.target.closest('[data-vseek]'); if (!w) return;
+    const r = w.getBoundingClientRect(), p = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+    vpSeek(w.dataset.vseek, Number(w.dataset.vms) || 0, p);
+  });
+  function vpSeek(vid, ms, p) {
+    if (vpOn(vid) && VP.a) { const d = isFinite(VP.a.duration) && VP.a.duration > 0 ? VP.a.duration : VP.ms / 1000; try { VP.a.currentTime = Math.max(0, Math.min(d - 0.05, p * d)); } catch (e) { /* */ } vpPaint(vid, true); return; }
+    VP.seekTo = p; vpToggle(vid, ms, 'note');
+  }
+  function vpBack(sec) { if (VP.a) { try { VP.a.currentTime = Math.max(0, VP.a.currentTime - sec); } catch (e) { /* */ } vpPaint(VP.vid, true); } }
+  function vpRate(r) { VP.rate = r; if (VP.a && VP.kind === 'note') VP.a.playbackRate = r; }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') vpStop(); });
   // (rows that hold a ▶ are <div role="button">: Enter / Space open them, as a button would)
   document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('div[role="button"][tabindex]')) { e.preventDefault(); e.target.click(); } });
@@ -2719,6 +2759,451 @@
     updateTodayStrip(); if (S.tab === 'khata') renderKhata(); if (S.tab === 'history') loadHistory(true).catch(() => {});
     if (after) after();
   }
+  // ================= b083: ভয়েস নোট — the floating 🎙, recording, the list and one note =================
+  // The floating button sits on every screen (not on the lock screen, onboarding, or over a sheet / the keyboard).
+  // Tap: records at once (the button becomes a red pill: ● ০:১২ ■). Hold: a small menu (record on the big
+  // screen · সব নোট · এখন লুকান). Drag: snaps to the nearer side; where it was left is remembered.
+  const VN = { st: { state: 'idle', ms: 0 }, poll: null, info: { unheard: 0, allowed: false }, hidden: false, warned30: false, amps: [], drag: null, sheet: false, list: { filter: null, q: '', searchOpen: false }, back: 'counter', id: '', saveT: null };
+  const VN_MIC = '<path d="M12 3.500a3 3 0 0 0-3 3V12a3 3 0 0 0 6 0V6.500a3 3 0 0 0-3-3z"/><path d="M6 11a6 6 0 0 0 12 0"/><path d="M12 17v3.500"/><path d="M9 20.500h6"/>';
+  const vnRec = () => VN.st.state === 'rec' || VN.st.state === 'paused';
+  const vnOk = () => !!(S.app && VN.info.allowed && !S.app.locked);
+  const bytesText = (b) => (b >= 1048576 ? locDigits((b / 1048576).toFixed(b >= 10485760 ? 0 : 1)) + ' MB' : locDigits(Math.max(1, Math.round(b / 1024))) + ' KB');
+
+  async function vnInfo() {
+    try { VN.info = await fl.call('svc.voiceNotesInfo'); } catch (e) { VN.info = { unheard: 0, allowed: false }; }
+    vnFab(); vnHomeCard();
+    if (S.tab === 'notes' && !VN.id) vnPaintFilters();
+    return VN.info;
+  }
+  function vnHeard(id) { fl.call('svc.markVoiceNoteHeard', { id }).then(() => { vnInfo(); if (S.tab === 'notes' && !VN.id) vnLoadList(); }).catch(() => {}); }
+
+  // ---------- the floating button ----------
+  function vnFabEl() {
+    let el = $('#vnFab');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'vnFab'; el.className = 'vnfab hidden';
+      el.innerHTML = `<button type="button" class="vnf-b" id="vnfBtn" aria-label="${t('vn_title')}"><span class="vnf-mic">${li(VN_MIC, 26)}</span><span class="vnf-badge hidden" id="vnfBadge"></span></button>
+        <div class="vnf-pill hidden" id="vnfPill"><button type="button" class="vnf-time" id="vnfTime" aria-label="${t('vn_recording')}"><i class="vnf-dot"></i><b id="vnfT">${mmss(0)}</b></button><button type="button" class="vnf-stop" id="vnfStop" aria-label="${t('vn_notif_stop')}"><i></i></button></div>`;
+      document.body.appendChild(el);
+      vnWireFab(el);
+    }
+    return el;
+  }
+  /** Is a task in the way (a sheet, the full-screen card, the keyboard, the lock screen, a tour)? */
+  function vnBlocked() {
+    if (!S.app || S.screen !== 'main' || S.app.locked || S.tour) return true;
+    if ($('#lockLayer') && $('#lockLayer').innerHTML.trim()) return true;
+    if (($('#dlg') && $('#dlg').open) || $('.who-wrap') || $('#savedDlg') || $('#hmWrap') || $('.dc-wrap') || document.fullscreenElement) return true;
+    const vv = window.visualViewport; if (PHONE && vv && vv.height < window.innerHeight * 0.72) return true; // the on-screen keyboard
+    return false;
+  }
+  function vnFab() {
+    const el = vnFabEl();
+    const want = vnOk() && (S.app.local.vnFab !== false || vnRec()) && (!VN.hidden || vnRec()) && !vnBlocked();
+    el.classList.toggle('hidden', !want);
+    if (!want) { document.documentElement.classList.remove('vnfab-low', 'vnfab-low-r'); return; }
+    const rec = vnRec();
+    el.classList.toggle('rec', rec);
+    $('#vnfBtn').classList.toggle('hidden', rec); $('#vnfPill').classList.toggle('hidden', !rec);
+    el.classList.toggle('paused', VN.st.state === 'paused');
+    const n = VN.info.unheard || 0, bd = $('#vnfBadge');
+    bd.textContent = locDigits(String(n > 99 ? '99+' : n)); bd.classList.toggle('hidden', !(n > 0) || rec);
+    $('#vnfT').textContent = mmss(VN.st.ms || 0);
+    const pl = vnPlace(el);
+    document.documentElement.classList.toggle('vnfab-low', pl.top > window.innerHeight - 220);
+    document.documentElement.classList.toggle('vnfab-low-r', pl.top > window.innerHeight - 220 && pl.side === 'r'); // ("↑ আজ" moves to the other side)
+    vnTip(el);
+  }
+  /** Where it may sit: under the header, above the bottom nav (and the + button), 16dp from the side. */
+  function vnBounds(el) {
+    const W = el.offsetWidth || 58, H = el.offsetHeight || 58;
+    const top = ($('.topbar') ? $('.topbar').getBoundingClientRect().bottom : 56) + 8;
+    const nav = $('#nav'), nr = nav && nav.offsetParent !== null ? nav.getBoundingClientRect() : null;
+    const fab = $('#nav .sellfab .ni'), fr = fab ? fab.getBoundingClientRect() : null;
+    let bottomEdge = nr && nr.height ? nr.top : window.innerHeight;
+    if (fr && fr.height && fr.top < bottomEdge) bottomEdge = Math.min(bottomEdge, fr.top + 4);
+    return { W, H, minY: top, maxY: Math.max(top, bottomEdge - 16 - H), vw: window.innerWidth };
+  }
+  function vnPlace(el, side, y) {
+    const b = vnBounds(el), pos = S.app.local.vnFabPos || {};
+    const sd = side || pos.side || 'r';
+    let top = y != null ? y : pos.bottom != null ? window.innerHeight - pos.bottom - b.H : b.maxY;
+    top = Math.max(b.minY, Math.min(b.maxY, top));
+    el.style.top = Math.round(top) + 'px';
+    el.style.left = sd === 'l' ? '16px' : 'auto'; el.style.right = sd === 'r' ? '16px' : 'auto';
+    el.dataset.side = sd;
+    return { side: sd, top };
+  }
+  /** The first recording: one line over the pill (where a toast would cover it). */
+  function vnRecTip() {
+    const el = $('#vnFab'); if (!el) return;
+    const tip = document.createElement('div'); tip.className = 'vnf-tip vnf-rtip'; tip.textContent = t('vn_rec_toast');
+    el.appendChild(tip); setTimeout(() => tip.remove(), 6000); document.addEventListener('pointerdown', () => tip.remove(), { once: true, capture: true });
+  }
+  function vnTip(el) {
+    let seen = false; try { seen = localStorage.getItem('fl.vnTip') === '1'; } catch (e) { seen = true; }
+    if (seen || el.querySelector('.vnf-tip') || vnRec()) return;
+    const tip = document.createElement('div'); tip.className = 'vnf-tip'; tip.textContent = t('vn_tip');
+    el.appendChild(tip);
+    const done = () => { tip.remove(); try { localStorage.setItem('fl.vnTip', '1'); } catch (e) { /* */ } };
+    setTimeout(done, 7000); document.addEventListener('pointerdown', done, { once: true, capture: true }); // (any tap dismisses it; it never blocks one)
+  }
+  function vnWireFab(el) {
+    const btn = $('#vnfBtn', el);
+    let holdT = null, moved = false, sx = 0, sy = 0, st = null, held = false;
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      moved = false; held = false; sx = e.clientX; sy = e.clientY; st = { top: el.getBoundingClientRect().top, left: el.getBoundingClientRect().left };
+      try { btn.setPointerCapture(e.pointerId); } catch (x) { /* */ }
+      clearTimeout(holdT); holdT = setTimeout(() => { if (!moved) { held = true; vnMenu(el); } }, 520);
+    });
+    btn.addEventListener('pointermove', (e) => {
+      if (!st) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (!moved && Math.hypot(dx, dy) < 8) return;
+      moved = true; clearTimeout(holdT);
+      el.classList.add('dragging');
+      const b = vnBounds(el);
+      el.style.left = Math.max(4, Math.min(b.vw - b.W - 4, st.left + dx)) + 'px'; el.style.right = 'auto';
+      el.style.top = Math.max(b.minY, Math.min(b.maxY, st.top + dy)) + 'px';
+    });
+    const end = async () => {
+      clearTimeout(holdT);
+      if (!st) return;
+      const was = st; st = null;
+      if (moved) {
+        el.classList.remove('dragging');
+        const r = el.getBoundingClientRect();
+        const side = r.left + r.width / 2 < window.innerWidth / 2 ? 'l' : 'r';
+        const p = vnPlace(el, side, r.top);
+        const pos = { side: p.side, bottom: Math.round(window.innerHeight - p.top - r.height) };
+        try { S.app.local = await fl.call('local.set', { vnFabPos: pos }); } catch (x) { S.app.local.vnFabPos = pos; }
+        return;
+      }
+      void was;
+      if (!held) vnTapRecord();
+    };
+    btn.addEventListener('pointerup', end);
+    btn.addEventListener('pointercancel', () => { clearTimeout(holdT); st = null; el.classList.remove('dragging'); if (moved) vnPlace(el); });
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
+    btn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); vnTapRecord(); } });
+    $('#vnfStop', el).onclick = () => vnStop();
+    $('#vnfTime', el).onclick = () => vnSheet();
+    window.addEventListener('resize', () => { if (!el.classList.contains('hidden')) vnPlace(el); });
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', () => vnFab());
+    // sheets, the lock screen and the full-screen card come and go: follow them
+    new MutationObserver(() => vnFab()).observe(document.body, { childList: true, subtree: false });
+    new MutationObserver(() => { vnFab(); if (VN.refresh && !$('#dlg').open) { VN.refresh = false; if (S.tab === 'notes' && VN.id) renderNote(); } }).observe($('#dlg'), { attributes: true, attributeFilter: ['open'] });
+  }
+  function vnMenu(el) {
+    $$('.vnf-menu').forEach((m) => m.remove());
+    const m = document.createElement('div'); m.className = 'vnf-menu'; m.setAttribute('role', 'menu');
+    m.innerHTML = `<button type="button" role="menuitem" data-vm="big">${li(VN_MIC, 18)}<span>${t('vn_big')}</span></button>
+      <button type="button" role="menuitem" data-vm="all">${li('<path d="M4 6h16M4 12h16M4 18h10"/>', 18)}<span>${t('vn_all_notes')}</span></button>
+      <button type="button" role="menuitem" data-vm="hide">${li('<path d="M5 12h14"/>', 18)}<span>${t('vn_hide_now')}</span></button>`;
+    el.appendChild(m);
+    const close = () => { m.remove(); document.removeEventListener('pointerdown', outside, true); };
+    const outside = (e) => { if (!m.contains(e.target)) close(); };
+    setTimeout(() => document.addEventListener('pointerdown', outside, true), 0);
+    m.querySelector('[data-vm="big"]').onclick = () => { close(); vnTapRecord(true); };
+    m.querySelector('[data-vm="all"]').onclick = () => { close(); openNotes(); };
+    m.querySelector('[data-vm="hide"]').onclick = () => { close(); VN.hidden = true; vnFab(); };
+    if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) { /* */ } }
+  }
+
+  // ---------- recording ----------
+  /** The microphone: asked with a Bangla explanation first; when it is off, how to turn it on. */
+  async function vnMicOk() {
+    let st = 'prompt'; try { st = (await fl.call('vn.mic', {})).state; } catch (e) { st = 'prompt'; }
+    if (st === 'granted') return true;
+    if (st === 'prompt') {
+      const yes = await new Promise((res) => {
+        openDialog({ sheet: 'up', html: `<div class="vn-mic"><span class="vn-mic-ic">${li(VN_MIC, 30)}</span><h3>${t('vn_mic_on')}</h3><p>${t('vn_mic_why')}</p>
+          <div class="row"><button type="button" class="primary" id="vnMicGo">${t('vn_mic_on')}</button><button type="button" class="ghost" data-close>${t('cancel')}</button></div></div>`,
+          onOpen: () => { $('#vnMicGo').onclick = () => { res(true); closeDialog(); }; }, onClose: () => res(false) });
+      });
+      if (!yes) return false;
+      try { st = (await fl.call('vn.mic', { request: true })).state; } catch (e) { st = 'denied'; }
+      if (st === 'granted') return true;
+    }
+    openDialog({ sheet: 'up', html: `<div class="vn-mic"><span class="vn-mic-ic off">${li(VN_MIC, 30)}</span><h3>${t('vn_mic_on')}</h3><p>${t('vn_mic_denied')}</p>
+      <div class="row">${fl.nativeDevice ? `<button type="button" class="primary" id="vnMicSet">${t('vn_settings')}</button>` : ''}<button type="button" class="ghost" data-close>${t('close')}</button></div></div>`,
+      onOpen: () => { const b = $('#vnMicSet'); if (b) b.onclick = () => { fl.call('device.openSettings', { what: 'app' }).catch(() => {}); closeDialog(); }; } });
+    return false;
+  }
+  function vnBeep(up) {
+    if (navigator.vibrate) { try { navigator.vibrate(35); } catch (e) { /* */ } }
+    try {
+      const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
+      const ctx = new C(), o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = up ? 880 : 620; g.gain.value = 0.0001;
+      o.connect(g); g.connect(ctx.destination); o.start();
+      g.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.16);
+      o.stop(ctx.currentTime + 0.18); setTimeout(() => ctx.close().catch(() => {}), 400);
+    } catch (e) { /* */ }
+  }
+  async function vnTapRecord(big) {
+    if (vnRec()) { if (big) vnSheet(); return; }
+    if (!vnOk()) return;
+    vpStop();
+    if (!(await vnMicOk())) return;
+    try {
+      VN.st = await fl.call('vn.start', { text: t('vn_notif'), stop: t('vn_notif_stop'), paused: t('vn_paused_notif') });
+    } catch (e) { toast(/mic|denied|NotAllowed/i.test(String(e.message || e.code)) ? t('vn_mic_denied') : e.message, 'bad'); return; }
+    VN.warned30 = false; VN.amps = [];
+    vnBeep(true);
+    vnFab();
+    if (big) vnSheet();
+    else { let seen = false; try { seen = localStorage.getItem('fl.vnRecTip') === '1'; localStorage.setItem('fl.vnRecTip', '1'); } catch (e) { seen = true; } if (!seen) vnRecTip(); }
+    vnPoll();
+  }
+  function vnPoll() {
+    clearInterval(VN.poll);
+    VN.poll = setInterval(async () => {
+      let st; try { st = await fl.call('vn.status'); } catch (e) { return; }
+      const was = VN.st.state;
+      VN.st = st;
+      if (st.state === 'idle') { clearInterval(VN.poll); VN.poll = null; if (was !== 'idle') vnFinished(st.last); return; }
+      VN.amps.push(st.state === 'rec' ? st.amp || 0 : 0); if (VN.amps.length > 64) VN.amps.shift();
+      if (!VN.warned30 && st.ms >= 9.5 * 60e3) { VN.warned30 = true; toast(t('vn_30s')); }
+      const tt = $('#vnfT'); if (tt) tt.textContent = mmss(st.ms);
+      const fe = $('#vnFab'); if (fe) fe.classList.toggle('paused', st.state === 'paused');
+      vnPaintSheet();
+    }, 200);
+  }
+  /** ■: the note is kept at once; "নোট রাখা হয়েছে · খুলুন". */
+  async function vnStop(discard) {
+    clearInterval(VN.poll); VN.poll = null;
+    let r = null; try { r = await fl.call('vn.stop', { discard: !!discard }); } catch (e) { toast(e.message, 'bad'); }
+    VN.st = { state: 'idle', ms: 0 };
+    if (VN.sheet && $('#dlg').open) closeDialog();
+    vnFab();
+    if (!discard && r && r.kept) { vnBeep(false); vnSaved(r.id); }
+    vnInfo();
+  }
+  function vnFinished(last) { // stopped by itself (the 10-minute limit, the notification, a call on an old phone)
+    if (VN.sheet && $('#dlg').open) closeDialog();
+    vnFab();
+    if (last && last.id) vnSaved(last.id);
+    vnInfo();
+  }
+  function vnSaved(id) {
+    const el = document.createElement('div');
+    el.className = 'toast vn-toast';
+    el.innerHTML = `<span>${esc(t('vn_saved'))}</span><button type="button" class="t-undo">${t('vn_open')}</button>`;
+    $('#toasts').appendChild(el);
+    el.querySelector('button').onclick = () => { el.remove(); openNote(id); };
+    setTimeout(() => el.remove(), 6000);
+    if (S.tab === 'notes' && !VN.id) vnLoadList();
+  }
+  /** The big recording sheet: timer, live waveform, ✕ বাদ দিন · ■ · ⏸ থামান / ▶ চালান. Closing keeps recording. */
+  function vnSheet() {
+    if (!vnRec()) return;
+    VN.sheet = true;
+    openDialog({ sheet: 'up', html: `<div class="vn-rec">
+        <div class="vnr-h"><i class="vnr-dot"></i><b id="vnrLab">${t('vn_recording')}</b></div>
+        <div class="vnr-time" id="vnrTime">${mmss(VN.st.ms)}</div>
+        <div class="vnr-wave" id="vnrWave" aria-hidden="true">${'<i></i>'.repeat(32)}</div>
+        <p class="vnr-hint">${t('vn_hint')}</p>
+        <div class="vnr-ctl">
+          <button type="button" class="vnr-x" id="vnrX"><span>✕</span><small>${t('vn_discard')}</small></button>
+          <button type="button" class="vnr-stop" id="vnrStop" aria-label="${t('vn_notif_stop')}"><i></i></button>
+          <button type="button" class="vnr-p${VN.st.canPause === false ? ' hidden' : ''}" id="vnrP"><span id="vnrPi"></span><small id="vnrPl"></small></button>
+        </div>
+        <p class="vnr-foot muted">${t('vn_save_hint')}</p></div>`,
+      onOpen: () => {
+        $('#vnrStop').onclick = () => vnStop();
+        $('#vnrX').onclick = () => { if (VN.st.ms > 5000 && !confirm(t('vn_discard_q'))) return; vnStop(true); };
+        $('#vnrP').onclick = async () => { try { VN.st = await fl.call(VN.st.state === 'paused' ? 'vn.resume' : 'vn.pause'); } catch (e) { toast(e.message, 'bad'); } vnPaintSheet(); vnFab(); };
+        vnPaintSheet();
+      },
+      onClose: () => { VN.sheet = false; setTimeout(vnFab, 50); } });
+  }
+  function vnPaintSheet() {
+    const tm = $('#vnrTime'); if (!tm) return;
+    tm.textContent = mmss(VN.st.ms);
+    const p = VN.st.state === 'paused';
+    $('#vnrLab').textContent = p ? t('vn_paused_notif') : t('vn_recording');
+    $('.vn-rec').classList.toggle('paused', p);
+    $('#vnrPi').textContent = p ? '▶' : '⏸'; $('#vnrPl').textContent = t(p ? 'vn_resume' : 'vn_pause');
+    const bars = $$('#vnrWave i'), a = VN.amps.slice(-bars.length);
+    bars.forEach((b, i) => { const v = a[i - (bars.length - a.length)] || 0; b.style.height = Math.round(12 + Math.min(1, v) * 88) + '%'; });
+  }
+
+  // ---------- Home: "Nটি নোট শোনা বাকি" (after the বাকি আদায় card, only when there are some) ----------
+  function vnHomeCard() {
+    const box = $('#vnHome'); if (!box) return;
+    const n = VN.info.allowed ? VN.info.unheard || 0 : 0;
+    if (!n) { box.innerHTML = ''; box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    box.innerHTML = `<button type="button" class="vn-home" id="vnHomeGo"><span class="vnh-ic">${li(VN_MIC, 22)}</span><span class="vnh-t"><b>${t('vn_card', { n: locDigits(String(n)) })}</b><small>${t('vn_card_sub', { when: fmtTime(VN.info.lastAt), len: mmss(VN.info.lastMs) })}</small></span><span class="vnh-go">${t('vn_open')} ›</span></button>`;
+    $('#vnHomeGo').onclick = () => openNotes();
+  }
+
+  // ---------- the list: শোনা বাকি (N) · সব · 🔍, by day ----------
+  function openNotes(id) {
+    if (!vnOk()) return;
+    if (S.tab !== 'notes') VN.back = ['counter', 'khata', 'reports', 'settings', 'history', 'customers'].includes(S.tab) ? S.tab : 'counter';
+    VN.id = id || ''; VN.list.filter = null;
+    if ($('#dlg') && $('#dlg').open) closeDialog();
+    setTab('notes');
+  }
+  function openNote(id) { if (S.tab === 'notes' && !VN.id) VN.fromList = true; else VN.fromList = false; openNotes(id); }
+  function notesBack() {
+    if (VN.id && VN.fromList) { VN.id = ''; VN.fromList = false; renderNotes(); return; }
+    VN.id = ''; setTab(VN.back || 'counter');
+  }
+  function renderNotes() {
+    const el = $('#v-notes'); if (!el) return;
+    vpStop();
+    if (VN.id) { renderNote(); return; }
+    setCrumb(t('vn_title'), notesBack);
+    if (VN.list.filter == null) VN.list.filter = (VN.info.unheard || 0) > 0 ? 'new' : 'all';
+    el.innerHTML = `<div class="vnl">
+      <div class="vnl-top"><div class="vnl-chips" id="vnlChips"></div><button type="button" class="vnl-s${VN.list.searchOpen ? ' on' : ''}" id="vnlS" aria-label="${t('vn_search_ph')}">${li(ICON_SRCH, 18)}</button></div>
+      <div class="vnl-q${VN.list.searchOpen ? '' : ' hidden'}" id="vnlQw"><input id="vnlQ" type="search" autocomplete="off" placeholder="${t('vn_search_ph')}" value="${esc(VN.list.q)}"></div>
+      <div class="vnl-list" id="vnlList"><div class="hv-skel"><i></i><b></b></div></div></div>`;
+    vnPaintFilters();
+    $('#vnlS').onclick = () => { VN.list.searchOpen = !VN.list.searchOpen; $('#vnlQw').classList.toggle('hidden', !VN.list.searchOpen); $('#vnlS').classList.toggle('on', VN.list.searchOpen); if (VN.list.searchOpen) $('#vnlQ').focus(); else { VN.list.q = ''; $('#vnlQ').value = ''; vnLoadList(); } };
+    let qT = null;
+    $('#vnlQ').addEventListener('input', (e) => { clearTimeout(qT); qT = setTimeout(() => { VN.list.q = e.target.value.trim(); vnLoadList(); }, 220); });
+    vnLoadList();
+  }
+  function vnPaintFilters() {
+    const box = $('#vnlChips'); if (!box) return;
+    const n = VN.info.unheard || 0;
+    box.innerHTML = `<button type="button" class="hchip${VN.list.filter === 'new' ? ' on' : ''}" data-vf="new">${t('vn_unheard')} (${locDigits(String(n))})</button><button type="button" class="hchip${VN.list.filter === 'all' ? ' on' : ''}" data-vf="all">${t('vn_all')}</button>`;
+    $$('[data-vf]', box).forEach((b) => (b.onclick = () => { VN.list.filter = b.dataset.vf; vnPaintFilters(); vnLoadList(); }));
+  }
+  async function vnLoadList() {
+    const box = $('#vnlList'); if (!box) return;
+    let r; try { r = await fl.call('svc.listVoiceNotes', { filter: VN.list.filter, q: VN.list.q }); } catch (e) { box.innerHTML = `<p class="muted pad">${esc(e.message)}</p>`; return; }
+    VN.info = { ...VN.info, ...r.info }; vnPaintFilters(); vnFab();
+    if (!r.notes.length) { box.innerHTML = `<div class="vnl-empty">${li(VN_MIC, 34)}<p>${t(VN.list.filter === 'new' && !VN.list.q ? 'vn_empty_new' : 'vn_empty')}</p></div>`; return; }
+    const days = new Map();
+    for (const n of r.notes) { const d = dhakaDay(n.createdAt); if (!days.has(d)) days.set(d, []); days.get(d).push(n); }
+    box.innerHTML = [...days].map(([d, ns]) => `<section class="vnl-day"><div class="fd-dh vnl-dh"><div class="fd-dh1"><span class="fd-dlab">${feedDayHead(d)}</span></div></div>${ns.map(vnRowHtml).join('')}</section>`).join('');
+    $$('[data-vn]', box).forEach((row) => vnWireRow(row));
+  }
+  function vnRowHtml(n) {
+    const chip = n.status === 'new' ? `<span class="vn-chip new">${t('vn_new')}</span>` : n.status === 'done' ? `<span class="vn-chip done">✓ ${t('vn_done')}</span>` : '';
+    return `<div class="vnr-wrap" data-vnw="${esc(n.id)}"><button type="button" class="vn-del" data-vndel="${esc(n.id)}">${t('vn_del')}</button>
+      <div class="vn-row" role="button" tabindex="0" data-vn="${esc(n.id)}">${voiceCell(n.id, n.ms, 'note')}
+        <span class="vn-m"><b class="${n.title ? '' : 'none'}">${esc(n.title || t('vn_noname'))}</b><small>${esc(fmtTime(n.createdAt))}</small>${n.line ? `<span class="vn-line">${esc(n.line)}</span>` : ''}</span>${chip}</div></div>`;
+  }
+  /** Tap: the note. Swipe left: মুছুন (with an undo). */
+  function vnWireRow(row) {
+    const id = row.dataset.vn, wrap = row.parentElement;
+    let sx = 0, sy = 0, dx = 0, on = false, swiping = false;
+    row.addEventListener('pointerdown', (e) => { if (e.target.closest('[data-vplay]')) return; sx = e.clientX; sy = e.clientY; dx = 0; on = true; swiping = false; });
+    row.addEventListener('pointermove', (e) => {
+      if (!on) return;
+      const mx = e.clientX - sx, my = e.clientY - sy;
+      if (!swiping && Math.abs(mx) > 10 && Math.abs(mx) > Math.abs(my) * 1.4) { swiping = true; try { row.setPointerCapture(e.pointerId); } catch (x) { /* */ } }
+      if (!swiping) return;
+      dx = Math.max(-110, Math.min(0, mx + (wrap.classList.contains('open') ? -96 : 0)));
+      row.style.transition = 'none'; row.style.transform = `translateX(${dx}px)`;
+    });
+    const up = () => {
+      if (!on) return; on = false;
+      row.style.transition = ''; row.style.transform = '';
+      if (swiping) { wrap.classList.toggle('open', dx < -48); row.dataset.swiped = '1'; setTimeout(() => { delete row.dataset.swiped; }, 50); }
+    };
+    row.addEventListener('pointerup', up); row.addEventListener('pointercancel', up);
+    row.addEventListener('click', () => { if (row.dataset.swiped) return; if (wrap.classList.contains('open')) { wrap.classList.remove('open'); return; } openNote(id); });
+    wrap.querySelector('[data-vndel]').onclick = () => vnDelete(id, true);
+  }
+  async function vnDelete(id, fromList) {
+    if (!fromList && !confirm(t('vn_del_q'))) return;
+    if (VP.vid === id) vpStop();
+    try { await call('svc.deleteVoiceNote', { id }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; }
+    let undone = false;
+    toastUndo(t('vn_deleted'), async () => { undone = true; try { await call('svc.undeleteVoiceNote', { id }, { quiet: true }); } catch (e) { /* */ } vnInfo(); if (S.tab === 'notes') { if (VN.id) renderNote(); else vnLoadList(); } }, 6000);
+    setTimeout(() => { if (!undone) fl.call('vn.purge').catch(() => {}); }, 6500);
+    vnInfo();
+    if (!fromList) { VN.id = ''; if (VN.fromList) renderNotes(); else setTab(VN.back || 'counter'); } else vnLoadList();
+  }
+
+  // ---------- one note: title, player (speed · ↺ ৫ সে. · seek), শুনে লিখে রাখুন, হিসাব, লেখা হয়েছে ----------
+  async function renderNote() {
+    const el = $('#v-notes'), id = VN.id;
+    setCrumb(t('vn_note'), notesBack);
+    let n; try { n = await fl.call('svc.getVoiceNote', { id }); } catch (e) { toast(e.message, 'bad'); VN.id = ''; renderNotes(); return; }
+    if (n.status === 'new') { fl.call('svc.markVoiceNoteHeard', { id }).then(vnInfo).catch(() => {}); n.status = 'heard'; } // (opened: heard)
+    const lines = n.calc.length ? n.calc.slice() : [''];
+    const rate = VP.rate || 1;
+    el.innerHTML = `<div class="vnn">
+      <section class="vnn-card">
+        <input class="vnn-title" id="vnnTitle" maxlength="120" autocomplete="off" placeholder="${t('vn_name_ph')}" value="${esc(n.title)}">
+        <p class="vnn-sub muted">${esc(relDay(n.createdAt) || fmtDay(n.createdAt))} ${esc(fmtTime(n.createdAt))} · ${mmss(n.ms)}</p>
+        ${voiceBar(n.id, n.ms, 'note')}
+        <div class="vnn-speed">${[['1', '১x'], ['0.75', '০.৭৫x'], ['1.25', '১.২৫x']].map(([v, l]) => `<button type="button" class="hchip${Number(v) === rate ? ' on' : ''}" data-rate="${v}">${(S.app.local.lang || 'bn') === 'bn' ? l : v + 'x'}</button>`).join('')}<button type="button" class="hchip" id="vnnBack">${t('vn_back5')}</button></div>
+      </section>
+      <section class="vnn-card">
+        <label class="vnn-h" for="vnnText">${t('vn_write_h')}</label>
+        <textarea id="vnnText" rows="3" placeholder="">${esc(n.text)}</textarea>
+        <div class="vnn-h">${t('vn_calc_h')}</div>
+        <div class="vnn-calc" id="vnnCalc"></div>
+      </section>
+      <div class="vnn-links" id="vnnLinks"></div>
+      <button type="button" class="vnn-done${n.status === 'done' ? ' is-done' : ''}" id="vnnDone">✓ ${t('vn_done')}</button>
+      ${n.status === 'done' ? `<button type="button" class="linkish vnn-renew" id="vnnRenew">${t('vn_renew')}</button>` : ''}
+      <div class="vnn-acts"><button type="button" id="vnnBaki">${t('vn_as_baki')}</button><button type="button" id="vnnSale">${t('vn_as_sale')}</button><button type="button" class="danger" id="vnnDel">${t('vn_del')}</button></div>
+    </div>`;
+    const save = (patch) => { clearTimeout(VN.saveT); VN.saveT = setTimeout(() => fl.call('svc.updateVoiceNote', { id, ...patch() }).catch((e) => toast(e.message, 'bad')), 500); };
+    const title = $('#vnnTitle'), text = $('#vnnText');
+    title.addEventListener('input', () => save(() => ({ title: title.value })));
+    title.addEventListener('blur', () => { clearTimeout(VN.saveT); fl.call('svc.updateVoiceNote', { id, title: title.value }).catch(() => {}); });
+    const grow = () => { text.style.height = 'auto'; text.style.height = Math.max(76, text.scrollHeight + 2) + 'px'; };
+    text.addEventListener('input', () => { grow(); save(() => ({ text: text.value })); }); grow();
+    text.addEventListener('blur', () => { clearTimeout(VN.saveT); fl.call('svc.updateVoiceNote', { id, text: text.value }).catch(() => {}); });
+    // হিসাব: one box per line (Enter adds a line); "= ৳৫,৯০০" live, "হিসাব হয়নি" when it does not add up; মোট of them all
+    const calcBox = $('#vnnCalc');
+    const totalOf = () => lines.map((x) => FLCalc.evaluate(x)).filter((v) => v != null).reduce((a, b) => a + b, 0);
+    const resText = (v) => (v == null ? `<span class="vc-bad">${t('vn_calc_bad')}</span>` : `<b>= ${fmt(Math.round(v * 100))}</b>`);
+    const drawCalc = (focusI) => {
+      const many = lines.filter((x) => x.trim()).length > 1;
+      calcBox.innerHTML = lines.map((x, i) => `<div class="vc-line"><input data-ci="${i}" inputmode="text" autocomplete="off" value="${esc(x)}" placeholder="${i === 0 ? '১৫০০×২ + ২২০০' : ''}" aria-label="${t('vn_calc_h')}"><span class="vc-res" data-cr="${i}">${x.trim() ? resText(FLCalc.evaluate(x)) : ''}</span></div>`).join('')
+        + (many ? `<div class="vc-total"><span>${t('vn_total')}</span><b id="vcTotal">= ${fmt(Math.round(totalOf() * 100))}</b></div>` : '');
+      $$('[data-ci]', calcBox).forEach((inp) => {
+        const i = Number(inp.dataset.ci);
+        inp.addEventListener('input', () => {
+          lines[i] = inp.value;
+          const r = $(`[data-cr="${i}"]`, calcBox); if (r) r.innerHTML = inp.value.trim() ? resText(FLCalc.evaluate(inp.value)) : '';
+          const tt = $('#vcTotal'); if (tt) tt.textContent = '= ' + fmt(Math.round(totalOf() * 100));
+          else if (lines.filter((x) => x.trim()).length > 1) { drawCalc(i); }
+          save(() => ({ calc: lines.filter((x) => x.trim()) }));
+        });
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); lines.splice(i + 1, 0, ''); drawCalc(i + 1); } else if (e.key === 'Backspace' && !inp.value && lines.length > 1) { e.preventDefault(); lines.splice(i, 1); drawCalc(Math.max(0, i - 1)); save(() => ({ calc: lines.filter((x) => x.trim()) })); } });
+      });
+      if (focusI != null) { const f = $(`[data-ci="${focusI}"]`, calcBox); if (f) { f.focus(); try { f.setSelectionRange(f.value.length, f.value.length); } catch (e) { /* */ } } }
+    };
+    drawCalc();
+    // what was written from it
+    const links = $('#vnnLinks');
+    links.innerHTML = (n.tx || []).filter((x) => !x.voided).map((x) => `<div class="vnn-link">${li('<path d="M20 6 9 17l-5-5"/>', 16)}<span>${t('vn_from')}: <b>${fmt(x.total)}</b> ${x.baki ? t('baki') : t('vn_sale_w')}</span></div>`).join('');
+    $$('[data-rate]', el).forEach((b) => (b.onclick = () => { vpRate(Number(b.dataset.rate)); $$('[data-rate]', el).forEach((x) => x.classList.toggle('on', x === b)); }));
+    $('#vnnBack').onclick = () => { if (VP.vid === id) vpBack(5); };
+    $('#vnnDone').onclick = async () => { try { await call('svc.updateVoiceNote', { id, status: n.status === 'done' ? 'heard' : 'done', title: title.value, text: text.value, calc: lines.filter((x) => x.trim()) }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; } vnInfo(); renderNote(); };
+    const rn = $('#vnnRenew'); if (rn) rn.onclick = async () => { await call('svc.updateVoiceNote', { id, status: 'new' }, { quiet: true }).catch(() => {}); vnInfo(); renderNote(); };
+    const write = async (baki) => {
+      clearTimeout(VN.saveT);
+      await fl.call('svc.updateVoiceNote', { id, title: title.value, text: text.value, calc: lines.filter((x) => x.trim()) }).catch(() => {});
+      const amount = Math.round(totalOf() * 100);
+      saleDialog(cashCustomer(), null, { fromNote: { amount: amount > 0 ? amount : 0, note: title.value.trim() || t('vn_title'), baki, onSaved: (entryId) => { if (entryId) fl.call('svc.linkVoiceNote', { id, entryId }).then(() => { VN.refresh = true; if (!$('#dlg').open) { VN.refresh = false; if (S.tab === 'notes' && VN.id === id) renderNote(); } }).catch(() => {}); } } });
+    };
+    $('#vnnBaki').onclick = () => write(true);
+    $('#vnnSale').onclick = () => write(false);
+    $('#vnnDel').onclick = () => vnDelete(id, false);
+    if (!can('sale.create')) { $('#vnnBaki').classList.add('hidden'); $('#vnnSale').classList.add('hidden'); }
+  }
+  // the sell sheet closed after a sale from a note: show "এই নোট থেকে লেখা" at once
+  fl.on('data-changed', (tables) => { if (S.tab === 'notes' && VN.id && tables.includes('voice_notes') && !$('#dlg').open && !document.activeElement.closest('.vnn')) renderNote(); });
+  fl.on('voice-note', () => { vnInfo(); if (VN.poll == null && VN.st.state !== 'idle') { fl.call('vn.status').then((st) => { VN.st = st; if (st.state === 'idle') vnFinished(st.last); }).catch(() => {}); } });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !S.app) return;
+    fl.call('vn.status').then((st) => { const was = VN.st.state; VN.st = st; if (st.state !== 'idle' && !VN.poll) vnPoll(); else if (st.state === 'idle' && was !== 'idle') vnFinished(st.last); vnFab(); }).catch(() => {});
+  });
   S.feed = { type: 'all', q: '', pages: [], atStart: false, loading: false, html: {}, rows: new Map(), gen: 0 };
   const FEED_TYPES = [['all', 'fd_all'], ['sales', 'fd_sales'], ['baki', 'fd_baki'], ['pay', 'fd_pay']];
   const DAYMS = 86400000;
@@ -3005,6 +3490,7 @@
           ${can('payment.create') ? (PHONE ? `<button type="button" class="home-big joma" id="homeReceive"><span class="hb-ic">${li('<path d="M12 4v12"/><path d="m6.500 10.500 5.500 5.500 5.500-5.500"/><path d="M5 20h14"/>', 26)}</span><span class="hb-t"><b>${t('receive_baki')}</b><small id="hbOwe">&nbsp;</small></span><i class="hb-chev" aria-hidden="true">›</i></button>` : `<button type="button" class="big outline" id="homeReceive">${t('receive_baki')}</button>`) : ''}
           <span id="homeClose" class="home-close"></span>
         </div>
+        <div id="vnHome" class="vnh-box hidden"></div>
         <div id="homeTip"></div>
         ${PHONE ? '<div id="setupCard"></div>' : ''}
         <section class="feed" id="homeFeed">
@@ -4045,8 +4531,9 @@
   }
   /** "50+120+60" -> paisa total (every part rounded to paisa; never below 0), or 0 */
   const exprTotal = (ex) => { const parts = String(ex).match(/[+-]?[^+-]+/g) || []; let p = 0; for (const x of parts) { const v = Number(x); if (Number.isFinite(v)) p += Math.round(v * 100); } return Math.max(0, p); };
-  function wireAmountPane(f, getCur, onChange) {
-    let ex = '';
+  function wireAmountPane(f, getCur, onChange, init) {
+    let ex = init && init.amount > 0 ? M.toInputString(init.amount).replace(/,/g, '') : ''; // (b083: from a voice note's হিসাব)
+    if (init && init.note) { const n = $('#amtNote', f); if (n) n.value = init.note; }
     const show = () => {
       $('#amtExpr', f).textContent = ex ? locDigits(ex.replace(/([+-])/g, ' $1 ').replace(/-/g, '−')) : '\u00a0';
       const p = exprTotal(ex); $('#amtTotal', f).textContent = fmt(p);
@@ -4064,6 +4551,7 @@
     $$('[data-ak]', f).forEach((b) => (b.onclick = () => press(b.dataset.ak)));
     const noteOf = () => { const n = $('#amtNote', f).value.trim(); const e = /[+-]/.test(ex) ? locDigits(ex.replace(/([+-])/g, ' $1 ')) : ''; return [e, n].filter(Boolean).join(' · '); };
     const done = (msg, entryId, conf) => {
+      if (init && init.onSaved) { const cb = init.onSaved; init.onSaved = null; try { cb(entryId); } catch (e) { /* */ } } // (b083: linked back to the note)
       afterSave(msg, entryId, conf, async () => { try { await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await reloadCustomers(); updateTodayStrip(); } catch (e) { toast(e.message, 'bad'); } });
       if (f.isConnected) { ex = ''; $('#amtNote', f).value = ''; show(); }
       reloadCustomers(); if (S.tab === 'khata') renderKhata(); else updateTodayStrip();
@@ -4563,7 +5051,7 @@
           if (f._updateDock) f._updateDock(); // (the total, the hint and পরে করব follow the mode)
         };
         $$('[data-smode]', f).forEach((b) => (b.onclick = () => setSellMode(b.dataset.smode)));
-        setSellMode(prefill && prefill.length ? 'items' : mode0 || (noProducts ? 'amt' : 'items'));
+        setSellMode(preset && preset.fromNote ? 'amt' : prefill && prefill.length ? 'items' : mode0 || (noProducts ? 'amt' : 'items'));
         // the body's bottom padding = the footer's real height (hint, buttons, পরে করব), so nothing hides under it
         // b065: measured as the real overlap (scroll area's bottom − footer's top), so a phone's safe area or WebView
         // sizing can't hide the last row; again whenever the footer, the hint or the screen changes size
@@ -4583,7 +5071,8 @@
           if (window.ResizeObserver && dk) { const ro = new ResizeObserver(setDH); ro.observe(dk); if (sb) ro.observe(sb); }
           window.addEventListener('resize', setDH); }
         let dockReady = false; // (the calculator reports its first ৳০ before the dock is wired)
-        const AP = wireAmountPane(f, () => cur, () => { if (dockReady) updateDock(); });
+        const AP = wireAmountPane(f, () => cur, () => { if (dockReady) updateDock(); }, preset && preset.fromNote ? preset.fromNote : null);
+        if (preset && preset.fromNote && preset.fromNote.baki) setTimeout(() => { if (f.isConnected) AP.baki(); }, 350); // (b083: "বাকি হিসেবে লিখুন" — whose baki?)
         const isAmt = () => f.classList.contains('amt-mode');
         const dlgEl = f.closest('dialog');
         const live = () => f.isConnected && dlgEl && dlgEl.open && !dlgEl.classList.contains('closing');
@@ -6919,13 +7408,14 @@
 
   // ---------- settings ----------
   function settingsTabs() {
-    const tabs = [['account', 'set_account', isOnline()], ['see', 'set_see', true], ['look', 'set_look', true], ['about', 'set_about', true], ['help', 'help', true], ['history', 'hs_title', can('customer.view')], ['shop', 'set_shop_info', can('settings.manage')], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('purchase.create') && hasFeature('inventory')], ['reorder', 'reorder_list', can('customer.view') && hasFeature('inventory')], ['cameras', 'set_cam_face', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
+    const tabs = [['account', 'set_account', isOnline()], ['see', 'set_see', true], ['look', 'set_look', true], ['about', 'set_about', true], ['help', 'help', true], ['history', 'hs_title', can('customer.view')], ['shop', 'set_shop_info', can('settings.manage')], ['voicenotes', 'vn_title', !!(VN.info && VN.info.allowed)], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('purchase.create') && hasFeature('inventory')], ['reorder', 'reorder_list', can('customer.view') && hasFeature('inventory')], ['cameras', 'set_cam_face', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
       ['staff', 'set_staff', can('staff.manage')], ['sms', 'set_sms', can('settings.manage')], ['printer', 'set_printer', can('cameras.manage')], ['backup', 'set_backup', can('backup.manage')], ['summary', 'set_summary', true], ['activity', 'set_activity', can('settings.manage')]];
     return tabs.filter((x) => x[2]);
   }
   // thin outline icons for the settings menu (drawn in the text colour)
   const sIcon = (d) => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const SET_ICON = {
+    voicenotes: sIcon('<path d="M12 3.500a3 3 0 0 0-3 3V12a3 3 0 0 0 6 0V6.500a3 3 0 0 0-3-3z"/><path d="M6 11a6 6 0 0 0 12 0"/><path d="M12 17v3.500"/><path d="M9 20.500h6"/>'), // b083
     history: sIcon('<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4"/><path d="M12 7.5V12l3 2"/>'),
     customers: sIcon('<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.5-3 2.7-4.6 5.5-4.6S14 16 14.5 19"/><path d="M16 5.2a3.2 3.2 0 0 1 0 6.1M15.5 14.6c2.3.3 3.8 1.8 4.2 4.4"/>'),
     account: sIcon('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.6-3.6 3.3-5.6 7-5.6s6.4 2 7 5.6"/>'),
@@ -6960,12 +7450,12 @@
     // a red dot always says why, in one line under the row's name
     // every row says in one line what it is for; a red dot says why it wants attention instead
     const camN = ((S.app.local && S.app.local.cameras) || []).filter((c) => c.enabled).length;
-    const subOf = (k) => k === 'cameras' ? (camN ? t('sub_cameras_on', { n: digits(camN) }) : t('sub_cameras_none')) : (I18N.dict.en['sub_' + k] ? t('sub_' + k) : '');
+ const subOf = (k) => k === 'voicenotes' ? (VN.info.unheard > 0 ? t('vn_card', { n: locDigits(String(VN.info.unheard)) }) : t('sub_voicenotes')) : k === 'cameras' ? (camN ? t('sub_cameras_on', { n: digits(camN) }) : t('sub_cameras_none')) : (I18N.dict.en['sub_' + k] ? t('sub_' + k) : '');
     const why = (k) => (attn.includes(k) ? `<small class="row-why">${k === 'cameras' ? subOf(k) : t({ shop: 'dot_shop', backup: 'dot_backup', background: 'dot_background' }[k] || 'dot_other')}</small>`
       : subOf(k) ? `<small class="row-sub">${esc(subOf(k))}</small>` : '');
     const btn = (k) => `<button data-st="${k}" class="${k === S.settingsTab ? 'on' : ''}"><span class="si">${SET_ICON[k] || SET_ICON.about}</span><span class="sl">${t(label[k])}${why(k)}</span>${k === 'reorder' && S.reorderN > 0 ? `<i class="row-count">${digits(S.reorderN)}</i>` : attn.includes(k) ? `<i class="row-dot" aria-label="${t('needs_attention')}"></i>` : ''}</button>`;
     // b080: every row sits in a group by what it is for (no long "আরও সেটিং" list at the end)
-    const GROUPS = [['set_grp_shop', ['shop', 'products', 'suppliers', 'reorder']], ['set_grp_records', ['history', 'summary', 'sms']],
+    const GROUPS = [['set_grp_shop', ['shop', 'voicenotes', 'products', 'suppliers', 'reorder']], ['set_grp_records', ['history', 'summary', 'sms']],
       ['set_grp_people', ['staff', 'activity', 'account']], ['set_grp_devices', ['cameras', 'recordings', 'background', 'printer']],
       ['set_grp_data', ['backup', 'privacy']], ['set_grp_app', ['look', 'see', 'help', 'about']]];
     const grouped = new Set(GROUPS.flatMap(([, ks]) => ks));
@@ -6977,7 +7467,7 @@
     const strip = PHONE && !movedHid && Date.now() - movedAt < 14 * DAY ? `<div class="moved-strip" id="movedStrip" role="note">${li('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.600v.1"/>', 16)}<span>${t('cust_moved')}</span><button type="button" class="ms-x" id="movedX" aria-label="${t('notice_dismiss')}">${li('<path d="M6 6l12 12M18 6 6 18"/>', 14)}</button></div>` : '';
     $('#v-settings').innerHTML = `<div class="settings ${S.settingsOpen ? 'open' : ''}"><nav class="panel snav">${navHtml}${strip}</nav><section class="panel sbody" id="sbody"></section></div>`;
     const mx = $('#movedX'); if (mx) mx.onclick = (e) => { e.stopPropagation(); try { localStorage.setItem('fl.custMovedHide', '1'); } catch (er) { /* */ } const ms = $('#movedStrip'); if (ms) ms.remove(); };
-    $$('[data-st]').forEach((b) => (b.onclick = () => { if (attnRows().includes(b.dataset.st)) { attnOpened(b.dataset.st); renderBanners(); } if (b.dataset.st === 'customers') { S.custOpen = false; setTab(PHONE ? 'khata' : 'customers'); return; } if (b.dataset.st === 'help') { openHelp(); return; } if (b.dataset.st === 'history') { openHistory({ range: 'today' }); return; } S.settingsTab = b.dataset.st; S.settingsOpen = true; renderSettings(); backGuard(); }));
+    $$('[data-st]').forEach((b) => (b.onclick = () => { if (attnRows().includes(b.dataset.st)) { attnOpened(b.dataset.st); renderBanners(); } if (b.dataset.st === 'customers') { S.custOpen = false; setTab(PHONE ? 'khata' : 'customers'); return; } if (b.dataset.st === 'help') { openHelp(); return; } if (b.dataset.st === 'history') { openHistory({ range: 'today' }); return; } if (b.dataset.st === 'voicenotes') { openNotes(); return; } S.settingsTab = b.dataset.st; S.settingsOpen = true; renderSettings(); backGuard(); }));
     const body = $('#sbody');
     // phones: an open sub-page names itself in the header, with a back arrow to the More list
     const subTitle = label[S.settingsTab] ? t(label[S.settingsTab]) : t('set_' + S.settingsTab);
@@ -7000,9 +7490,11 @@
       <div class="look-sec"><b>${t('see_size')}</b>${lseg('seeSize', ts, [['s', `<span class="ts-a s">অ</span>${t('size_s')}`], ['m', `<span class="ts-a m">অ</span>${t('size_m')}`], ['l', `<span class="ts-a l">অ</span>${t('size_l')}`]])}
         <div class="see-prev" aria-hidden="true"><div class="sp-row"><b>${t('todays_sales')}</b><b class="sp-big">${fmt(1234500)}</b></div><div class="sp-row"><span>রহিমা বেগম</span><span class="plus">${fmt(46500)} ${t('baki')}</span></div><button type="button" class="primary" tabindex="-1">${t('receive_baki')}</button></div></div>
       <div class="look-sec"><label class="check big-check"><input type="checkbox" id="seeSound" ${L.saveSound !== false ? 'checked' : ''}> <span><b>${t('see_sound')}</b><small class="muted">${t('see_sound_sub')}</small></span></label>
-        <button type="button" id="seeTry" class="outline">${t('see_try')}</button></div>`;
+        <button type="button" id="seeTry" class="outline">${t('see_try')}</button></div>
+      ${VN.info.allowed ? `<div class="look-sec"><label class="check big-check"><input type="checkbox" id="seeVnFab" ${L.vnFab !== false ? 'checked' : ''}> <span><b>${t('vn_fab_set')}</b><small class="muted">${t('vn_fab_set_sub')}</small></span></label></div>` : ''}`;
     $$('#seeSize [data-v]', body).forEach((b) => (b.onclick = async () => { S.app.local = await fl.call('local.set', { textSize: b.dataset.v }); applyTheme(); setSee(body); }));
     $('#seeSound', body).onchange = async (e) => { S.app.local = await fl.call('local.set', { saveSound: e.target.checked }); };
+    { const vf = $('#seeVnFab', body); if (vf) vf.onchange = async (e) => { S.app.local = await fl.call('local.set', { vnFab: e.target.checked }); VN.hidden = false; vnFab(); }; } // b083
     $('#seeTry', body).onclick = () => { const was = S.app.local.saveSound; S.app.local.saveSound = true; saveFeedback(); S.app.local.saveSound = was; };
   }
 
@@ -9287,7 +9779,7 @@
       <div class="form"><label class="check"><input type="checkbox" id="usageOn"> ${t('usage_toggle')}</label>
         <small class="muted" style="margin-top:-6px">${t('usage_hint')}</small></div>
       <div class="privacy-doc"><h3>${t('pv_h_phone')}</h3><p>${t('pv_phone')}</p>
-        <h3>${t('pv_h_cloud')}</h3><p>${t('pv_cloud')}</p>
+        <h3>${t('pv_h_cloud')}</h3><p>${t('pv_cloud')}</p><p>${t('vn_backup_only')}</p>
         <h3>${t('pv_h_usage')}</h3><p>${t('pv_usage')}</p>
         <h3>${t('pv_h_delete')}</h3><p>${t('pv_delete')}</p></div>` : ''}
       <p class="muted" style="margin-top:18px"><small>${t('privacy_law_note')}</small></p>`;
@@ -9380,7 +9872,9 @@
     const list = await call('svc.listStaff');
     body.innerHTML = `<h2>${t('set_staff')}</h2><table><thead><tr><th>${t('staff_name')}</th><th>${t('role')}</th><th>${t('active')}</th><th></th></tr></thead><tbody>
       ${list.map((s) => `<tr><td><div class="who">${staffImg(s)}<span>${esc(s.name)}</span></div></td><td>${t('role_' + s.role)}</td><td>${s.active ? '✓' : '—'}</td><td><button data-sid="${esc(s.id)}">${t('edit')}</button></td></tr>`).join('')}</tbody></table><br>
-      <button class="primary" id="addStaff">${t('staff_add')}</button>`;
+      <button class="primary" id="addStaff">${t('staff_add')}</button>
+      ${S.app && S.app.me && S.app.me.role === 'owner' ? `<div class="look-sec" style="margin-top:16px"><label class="check big-check"><input type="checkbox" id="vnStaffOn" ${VN.info.staffOn !== false ? 'checked' : ''}> <span><b>${t('vn_staff')}</b><small class="muted">${t('vn_staff_sub')}</small></span></label></div>` : ''}`;
+    { const v = $('#vnStaffOn', body); if (v) v.onchange = async (e) => { try { await call('svc.saveSettings', { key: 'voicenotes', value: { staff: e.target.checked ? 'true' : 'false' } }, { quiet: true }); await vnInfo(); } catch (er) { toast(er.message, 'bad'); } }; } // b083
     const dialog = (s) => openDialog({
       html: `<h2>${t('staff_title')}</h2>
         <div class="pphoto"><div class="pphoto-box" id="spBox"><span class="pphoto-none">${t('photo_none')}</span></div>
@@ -9486,11 +9980,13 @@
     const cloudHtml = OFFLINE ? await cloudSection() : '';
     body.innerHTML = `<h2>${t('set_backup')}</h2>${cloudHtml}${OFFLINE ? `<h3 class="bk-file-h">${t('backup_file_title')}</h3>` : ''}<p>${OFFLINE ? t(NATIVE ? 'backup_offline_phone' : 'backup_offline') : WEB ? t('web_backup') : t('backup_auto')}</p>${OFFLINE && S.backup ? (() => { const last = Math.max(S.backup.lastExport || 0, (A && A.folder && A.last) || 0); /* b082: a file saved by hand or the folder's automatic copy, whichever is newest */ return `<p><b id="bkLast">${t('last_backup', { when: last ? fmtDate(last) : t('never') })}</b></p>`; })() : ''}
       ${autoHtml}
+      ${OFFLINE && VN.info.allowed ? `<p class="vn-bk" id="vnBk">${li(VN_MIC, 16)}<span>${t('vn_backup_only')}<br><small class="muted" id="vnBkSize">${VN.info.total ? t('vn_size', { n: locDigits(String(VN.info.total)), size: '…' }) : ''}</small></span></p>` : ''}
       <div class="actions"><button class="${A ? '' : 'primary'}" id="bExp">${t('backup_export')}</button><button id="bImp">${t('backup_restore_file')}</button></div><br>
       <table><tbody>${list.map((b) => `<tr><td>${esc(b.name)}</td><td class="num">${fmtNum(Math.round(b.size / 1024))} KB</td><td><button data-b="${esc(b.name)}">${t('backup_restore')}</button></td></tr>`).join('')}</tbody></table>
       ${can('reports.view') ? `<div class="cam-cfg" style="margin-top:16px"><b>${t('export_data')}</b><p class="muted" style="margin:0">${t('export_hint')}</p>
         <div class="actions"><button id="xJson">${t('export_json')}</button><button id="xCustCsv">${t('export_customers_csv')}</button><button id="xTxCsv">${t('export_tx_csv')}</button></div></div>` : ''}`;
     wireCloud(() => { if (S.tab === 'settings' && S.settingsTab === 'backup') renderSettings(); });
+    if ($('#vnBkSize') && VN.info.total) fl.call('vn.size').then((z) => { const e = $('#vnBkSize'); if (e) e.textContent = t('vn_size', { n: locDigits(String(z.notes || VN.info.total)), size: bytesText(z.bytes || 0) }); }).catch(() => {}); // b083
     $('#bExp').onclick = async () => { const p = await call('backup.export'); if (p) toast(t('saved')); if (OFFLINE) { S.backup = await fl.call('backup.status'); renderSettings(); renderBanners(); } };
     $('#bImp').onclick = async () => { if (await sure()) call('backup.restore', {}); };
     const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };

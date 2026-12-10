@@ -276,7 +276,7 @@
         "cloud_not_ready",
         "cloud_restore",
         "cloud_restore_from",
-        "cloud_last",
+        "cloud_last", "vn_backup_only",
         "cloud_never",
         "cloud_need_pw",
         "cloud_set_pw",
