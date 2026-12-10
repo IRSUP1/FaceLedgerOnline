@@ -170,18 +170,18 @@ jobs:
         with:
           name: phonecheck
           path: phonecheck
-          retention-days: 3
+          retention-days: 1   # only the emulator check below uses it (Actions storage is 0.5 GB a month)
 
       - name: Remove the keystore copy
         if: always()
         run: rm -f "$FL_RELEASE_KEYSTORE"
 
-      # kept with this run only (not a release); download it from the run's page
+      # the release below keeps the APK; this run copy is only a 1-day safety net (Actions storage is 0.5 GB a month)
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.APK_NAME }}
           path: ${{ env.APK_NAME }}
-          retention-days: 14
+          retention-days: 1
           if-no-files-found: error
 
       # a hidden draft unless "publish" was ticked: the server offers only published releases to shops
