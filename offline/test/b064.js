@@ -117,7 +117,7 @@ async function main() {
       hold: hold && hold.innerText.trim(), holdW: hold && Math.round(hold.getBoundingClientRect().width), dockW: Math.round(document.querySelector('.sell-dock').getBoundingClientRect().width),
       tabs: [...document.querySelectorAll('.sell-modes button')].map((b) => b.innerText.trim()) };
   });
-  must(S0.hint === 'আগে পণ্য বাছুন বা টাকা লিখুন — তারপর ক্যাশ/বাকি চাপুন' && S0.op === '0.35', `৳০: the hint "${S0.hint}", ক্যাশ/বাকি at 35%`);
+  must(S0.hint === 'আগে পণ্য বাছুন বা টাকা লিখুন' /* b082: one short line */ && S0.op === '0.35', `৳০: the hint "${S0.hint}", ক্যাশ/বাকি at 35%`);
   must(S0.x.startsWith('44 44 rgb(238, 242, 246)') && S0.xInHead && !S0.fab, 'the × in the header (rounded square, next to "Nটি পণ্য"); no floating × over the footer');
   must(S0.hold === 'পরে করব (বিলটা রেখে দিন)' && S0.holdW >= S0.dockW - 30 && S0.tabs.join(' | ') === 'টাকা লিখুন | পণ্য বাছুন', `"${S0.hold}" full width; tabs ${S0.tabs.join(' | ')}`);
   await p.click('#sellCash', { force: true }); await p.waitForTimeout(60); // (a real tap reaches a faded button)

@@ -1113,6 +1113,10 @@
     mon_s_10: "Oct",
     mon_s_11: "Nov",
     mon_s_12: "Dec",
+    auto_status: "Saving automatically to the folder “{folder}”.",
+    auto_backup_hint_phone: "Choose a folder once — on an SD card if your phone has one, or in the phone’s memory. FaceLedger then keeps one backup file there by itself, refreshed every hour.",
+    backup_offline_phone: "Your data is stored only on this phone. If the phone is lost, broken or the app is removed, it is gone — turn on automatic backup to a folder, or use the online backup, or save a backup file regularly.",
+    sell_hint0_s: "Pick products or type the amount first",
     // b055 (en) end
   };
 
@@ -2222,6 +2226,10 @@
     mon_s_10: "অক্টো.",
     mon_s_11: "নভে.",
     mon_s_12: "ডিসে.",
+    auto_status: "“{folder}” ফোল্ডারে নিজে থেকে নিরাপদ কপি হচ্ছে।",
+    auto_backup_hint_phone: "একবার একটি ফোল্ডার বেছে নিন — ফোনে SD কার্ড থাকলে সেখানে, না থাকলে ফোনের মেমোরিতে। এরপর FaceLedger নিজে থেকে সেখানে একটিই নিরাপদ কপি ফাইল রাখবে, যা প্রতি ঘণ্টায় নতুন করে লেখা হয়।",
+    backup_offline_phone: "আপনার তথ্য শুধু এই ফোনে আছে। ফোন হারালে, নষ্ট হলে বা অ্যাপ মুছে ফেললে তা চলে যাবে — একটি ফোল্ডারে নিজে থেকে নিরাপদ কপি চালু করুন, অনলাইন ব্যাকআপ চালু করুন, অথবা নিয়মিত নিরাপদ কপি ফাইল রাখুন।",
+    sell_hint0_s: "আগে পণ্য বাছুন বা টাকা লিখুন",
     // b055 (bn) end
   };
 

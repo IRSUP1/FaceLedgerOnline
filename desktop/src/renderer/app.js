@@ -4545,7 +4545,7 @@
       </div>
       <div id="sellBar" class="sell-bar hidden" role="status" aria-live="polite"></div>
       <div class="sell-dock dock2">
-        ${editing ? '' : `<div class="d2-hint" id="sellHint" role="note">${li('<path d="M12 21V5"/><path d="m6.500 10.500 5.500-5.500 5.500 5.500"/>', 22)}<span>${t('sell_hint0')}</span></div>`}
+        ${editing ? '' : `<div class="d2-hint d2-hint-s" id="sellHint" role="note">${li('<path d="M12 21V5"/><path d="m6.500 10.500 5.500-5.500 5.500 5.500"/>', 16)}<span>${t('sell_hint0_s')}</span></div>`}
         <div class="d2-total"><span>${t('total')}</span><b id="sTotal">${fmt(0)}</b></div>
         ${editing ? `<div class="d2-go one"><button type="submit" class="d2-save" id="sellSave">${t('save')}</button></div>`
           : `<div class="d2-go"><button type="button" class="d2-cash off" id="sellCash" aria-disabled="true">${li(P_CASH, 24)}<span><b>${t('cash')}</b><small>${t('cash_got')}</small></span></button><button type="button" class="d2-baki off" id="sellBaki" aria-disabled="true">${li(P_BAKI, 24)}<span><b>${t('baki')}</b><small>${t('baki_later')}</small></span></button></div>`}
@@ -9480,11 +9480,11 @@
     const A = (OFFLINE && S.backup && S.backup.auto) || null;
     const autoHtml = !A ? '' : !A.supported ? `<p class="muted">${t('auto_unsupported')}</p>` : `<div class="cam-cfg"><b>${t('auto_backup')}</b>
       <p class="muted" style="margin:0">${t(NATIVE ? 'auto_backup_hint_phone' : 'auto_backup_hint')}</p>
-      ${A.folder ? (A.permission === 'granted' ? `<p class="minus" style="margin:0">${t('auto_status', { folder: esc(A.folder), when: A.last ? fmtDate(A.last) : t('never') })}</p>` : `<p class="hint" style="margin:0">${t(NATIVE ? 'auto_paused_phone' : 'auto_paused')}</p>`) : ''}
+      ${A.folder ? (A.permission === 'granted' ? `<p class="minus" style="margin:0">${t('auto_status', { folder: esc(A.folder) })}</p>` : `<p class="hint" style="margin:0">${t(NATIVE ? 'auto_paused_phone' : 'auto_paused')}</p>`) : ''}
       ${A.error ? `<p class="err" style="margin:0">${t('auto_failed', { err: esc(A.error) })}</p>` : ''}
       <div class="actions">${A.folder ? (A.permission === 'granted' ? `<button class="primary" id="aNow">${t('auto_now')}</button>` : `<button class="primary" id="aResume">${t('auto_resume')}</button>`) + `<button id="aChoose">${t('auto_change')}</button><button class="danger" id="aOff">${t('auto_off')}</button>` : `<button class="primary" id="aChoose">${t('auto_choose')}</button>`}</div></div>`;
     const cloudHtml = OFFLINE ? await cloudSection() : '';
-    body.innerHTML = `<h2>${t('set_backup')}</h2>${cloudHtml}${OFFLINE ? `<h3 class="bk-file-h">${t('backup_file_title')}</h3>` : ''}<p>${OFFLINE ? t(NATIVE ? 'backup_offline_phone' : 'backup_offline') : WEB ? t('web_backup') : t('backup_auto')}</p>${OFFLINE && S.backup ? `<p><b>${t('last_backup', { when: S.backup.lastExport ? fmtDate(S.backup.lastExport) : t('never') })}</b></p>` : ''}
+    body.innerHTML = `<h2>${t('set_backup')}</h2>${cloudHtml}${OFFLINE ? `<h3 class="bk-file-h">${t('backup_file_title')}</h3>` : ''}<p>${OFFLINE ? t(NATIVE ? 'backup_offline_phone' : 'backup_offline') : WEB ? t('web_backup') : t('backup_auto')}</p>${OFFLINE && S.backup ? (() => { const last = Math.max(S.backup.lastExport || 0, (A && A.folder && A.last) || 0); /* b082: a file saved by hand or the folder's automatic copy, whichever is newest */ return `<p><b id="bkLast">${t('last_backup', { when: last ? fmtDate(last) : t('never') })}</b></p>`; })() : ''}
       ${autoHtml}
       <div class="actions"><button class="${A ? '' : 'primary'}" id="bExp">${t('backup_export')}</button><button id="bImp">${t('backup_restore_file')}</button></div><br>
       <table><tbody>${list.map((b) => `<tr><td>${esc(b.name)}</td><td class="num">${fmtNum(Math.round(b.size / 1024))} KB</td><td><button data-b="${esc(b.name)}">${t('backup_restore')}</button></td></tr>`).join('')}</tbody></table>
