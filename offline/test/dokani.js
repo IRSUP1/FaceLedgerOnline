@@ -108,10 +108,10 @@ async function main() {
   });
   must(H.crumb === 'জয়তুন স্টোর'.normalize('NFC') || H.crumb === 'জয়তুন স্টোর', 'header: the shop name on the left: ' + H.crumb);
   must(/^[০-৯]+ [^\s]+$/.test(H.date), 'and today in Bangla on the right: ' + H.date);
-  must(parseFloat(H.total) >= 34 && H.pills.length >= 2 && /^ক্যাশ ৳/.test(H.pills[0]) && /^বাকি ৳/.test(H.pills[1]) && H.menu, `আজকের বিক্রি ${H.total}, pills: ${H.pills.join(' | ')}; the eye (টাকা লুকান) on the card`);
-  must(/ক্যামেরা যোগ করুন/.test(H.cam) && /যোগ করুন$/.test(H.cam) && !/টানুন/.test(H.cam) && H.camH <= 110, `no camera yet (b064): "ক্যামেরা যোগ করুন" + one line + যোগ করুন "${H.cam}" (${H.camH}px), no "pull down" text, no tiny toggle`);
+  must(parseFloat(H.total) === 28 /* b081: 28sp */ && H.pills.length >= 2 && /^ক্যাশ ৳/.test(H.pills[0]) && /^বাকি ৳/.test(H.pills[1]) && H.menu, `আজকের বিক্রি ${H.total}, pills: ${H.pills.join(' | ')}; the eye (টাকা লুকান) on the card`);
+  must(/ক্যামেরা যোগ করুন/.test(H.cam) && /যোগ করুন$/.test(H.cam) && !/টানুন/.test(H.cam) && H.camH <= 60, `no camera yet (b064): "ক্যামেরা যোগ করুন" + one line + যোগ করুন "${H.cam}" (${H.camH}px), no "pull down" text, no tiny toggle`);
   must(/বিক্রি/.test(H.sell) && H.sellH === 54, `b066: the sale button is b063's + in the bar: "${H.sell}" ${H.sellH}px`);
-  must(/বাকি আদায়/.test(H.joma) && /মোট পাওনা ৳[০-৯,]+ · [০-৯]+ জন/.test(H.joma) && H.jomaH >= 76, `big navy button: "${H.joma}"`);
+  must(/বাকি আদায়/.test(H.joma) && /মোট পাওনা ৳[০-৯,]+ · [০-৯]+ জন/.test(H.joma) && H.jomaH >= 58 && H.jomaH <= 64, `b081: the 60dp navy button: "${H.joma}"`);
   must(H.order.every((y, i) => i === 0 || y > H.order[i - 1]), 'order: sales card, camera card, বাকি আদায়, today\'s list');
   must(H.rows.some((x) => /৳[০-৯,]+ বাকি\s*চাপ দিন ›$/.test(x)) && H.rows.some((x) => /^✓\s*বাকি আদায় · .*\+৳[০-৯,]+$/.test(x)), 'entries (b073): name, time, "৳… বাকি · চাপ দিন ›" / "বাকি আদায় · … +৳…": ' + H.rows.join(' | '));
   // the camera: one tap
@@ -120,7 +120,7 @@ async function main() {
   await p.evaluate(async () => { const L = await window.fl.call('local.set', { cameras: [{ id: 'c1', name: 'ফোন', kind: 'webcam', deviceId: '', facing: 'environment', enabled: true }] }); window.__fl.S.app.local = L; });
   await p.click('#nav [data-tab=counter]'); await p.waitForTimeout(500);
   await p.click('#cdSwitch'); await p.waitForTimeout(500);
-  must(await p.evaluate(() => document.querySelector('#camDrawer').classList.contains('on') && /বন্ধ করুন/.test(document.querySelector('#cdSwitch').textContent)), 'with a camera: one tap on "চালু করুন" turns it on (then "বন্ধ করুন")');
+  must(await p.evaluate(() => document.querySelector('#camDrawer').classList.contains('on') && document.querySelector('#cdSwitch').getAttribute('aria-checked') === 'true'), 'with a camera: one tap on the switch turns it on (b081)');
   await p.click('#cdSwitch'); await p.waitForTimeout(300);
 
   step('🧮 টাকা: a cash sale and a baki sale, a few taps each');

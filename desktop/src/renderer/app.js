@@ -271,8 +271,6 @@
     store: OI('<path d="M4 9v11h16V9"/><path d="M3 9l1.500-5h15L21 9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M9.500 20v-5.500h5V20"/>'),
     user: OI('<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'),
     lock: OI('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
-    eye: OI('<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/>'),
-    eyeOff: OI('<path d="M17.940 17.940A10.940 10.940 0 0 1 12 19c-7 0-11-7-11-7a20.300 20.300 0 0 1 5.060-5.940"/><path d="M9.900 4.240A10.900 10.900 0 0 1 12 4c7 0 11 7 11 7a20.400 20.400 0 0 1-2.160 3.190"/><path d="M14.120 14.120a3 3 0 1 1-4.240-4.240"/><path d="M2 2l20 20"/>'),
     chev: OI('<path d="M9 18l6-6-6-6"/>'),
     back: OI('<path d="M15 18l-6-6 6-6"/>'),
     login: OI('<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/>'),
@@ -287,7 +285,7 @@
   const obLang = () => `<div class="ob-lang" role="group"><button type="button" data-lang="bn" class="${I18N.getLang() === 'bn' ? 'on' : ''}">বাংলা</button><button type="button" data-lang="en" class="${I18N.getLang() === 'en' ? 'on' : ''}">English</button></div>`;
   const obHelp = (key) => `<div class="ob-help">${telA('ob-helprow', `<span class="ob-hi">${OB_ICON.headset}</span><span>${t(key, { n: `<b>${supportShown()}</b>` })}</span>`)}</div>`;
   const obField = ({ name, label, icon, type = 'text', value = '', ph = '', attrs = '', eye = false }) => `<label class="ob-f${eye ? ' has-eye' : ''}" data-f="${name}"><span class="ob-l">${label}</span>
-    <span class="ob-inp"><i>${OB_ICON[icon]}</i><input name="${name}" type="${type}" value="${esc(value)}" placeholder="${esc(ph)}" ${attrs}>${eye ? `<button type="button" class="ob-eye" data-eye="${name}" aria-label="${t('ob_show_pw')}" aria-pressed="false">${OB_ICON.eye}</button>` : ''}</span>
+    <span class="ob-inp"><i>${OB_ICON[icon]}</i><input name="${name}" type="${type}" value="${esc(value)}" placeholder="${esc(ph)}" ${attrs}>${eye ? `<button type="button" class="ob-eye" data-eye="${name}" aria-label="${t('ob_show_pw')}" aria-pressed="false">${t('pw_show')}</button>` : ''}</span>
     <span class="ob-e" data-e="${name}" role="alert"></span></label>`;
   const authState = () => (S.auth || (S.auth = { view: 'welcome', phone: '', shop: '', owner: '', loginPhone: '', device: '' }));
   const deviceName = () => { let d = authState().device; if (!d) { try { d = localStorage.getItem('fl.deviceName') || ''; } catch (e) { d = ''; } } return d || t('ol_device_phone'); };
@@ -329,7 +327,7 @@
     $$('[data-eye]', root).forEach((b) => (b.onclick = () => {
       const inp = root.querySelector(`input[name="${b.dataset.eye}"]`), show = inp.type === 'password';
       inp.type = show ? 'text' : 'password';
-      b.innerHTML = show ? OB_ICON.eyeOff : OB_ICON.eye;
+      b.textContent = t(show ? 'pw_hide' : 'pw_show'); // (b081: words, no eye icon)
       b.setAttribute('aria-pressed', String(show)); b.setAttribute('aria-label', t(show ? 'ob_hide_pw' : 'ob_show_pw'));
       inp.focus();
     }));
@@ -959,6 +957,7 @@
     const tb = cr && cr.closest('.topbar'); if (tb) tb.classList.toggle('sub', !!back); // the trial chip steps aside on sub-pages
   }
   function setTab(tab) {
+    vpStop(); // (b081: leaving a screen stops a voice note)
     if (S.tour && tab !== 'counter') endTour();
     if (PHONE && tab === 'customers' && (!S.custOpen || !S.current)) { S.custOpen = false; tab = 'khata'; } // (one list of customers: খাতা — b065: the old list is gone)
     if (tab === 'reports' && !can('reports.view')) tab = 'counter';
@@ -2467,46 +2466,13 @@
     const dr = $('#camDrawer');
     if (dr) {
       dr.classList.remove('cd-dragging'); dr.classList.toggle('on', on);
-      const sw = $('#cdSwitch'); if (sw) { sw.setAttribute('aria-pressed', on ? 'true' : 'false'); sw.textContent = t(on ? 'cam_turn_off' : 'cam_turn_on'); sw.classList.toggle('on', on); }
-      const ti = $('#cdTitle'); if (ti) ti.textContent = t(on ? 'cam_on_reco' : 'cam_is_off');
+      const sw = $('#cdSwitch'); if (sw && !sw.classList.contains('add')) { sw.setAttribute('aria-pressed', on ? 'true' : 'false'); sw.setAttribute('aria-checked', on ? 'true' : 'false'); sw.classList.toggle('on', on); }
+      const ti = $('#cdTitle'); if (ti) ti.textContent = t(on ? 'cam_on_short' : 'cam_is_off');
       const b = $('#cdBody'); if (b) { b.style.maxHeight = ''; b.style.opacity = ''; }
     }
     applyCameras();
     if (on) { if (vision && vision.ready && (!S.app.locked || keepWatching())) { reloadFaces(); vision.start(); } }
     else { hideReco(); if (vision) vision.stop(); }
-  }
-  // drag the camera drawer open/close, following the finger, with a spring settle on release
-  function attachCamDrag(handle) {
-    if (!handle) return;
-    const drawer = () => $('#camDrawer'), body = () => $('#cdBody');
-    let y0 = null, full = 0, startOn = false, moved = false;
-    const begin = (y) => {
-      const b = body(); if (!b || !hasHomeCam()) return; // (no camera yet: nothing to pull open)
-      y0 = y; moved = false; startOn = !homeCamOff();
-      b.style.maxHeight = 'none'; full = b.scrollHeight || 1; b.style.maxHeight = startOn ? full + 'px' : '0px';
-      drawer().classList.add('cd-dragging');
-    };
-    const move = (y) => {
-      if (y0 == null) return; const dy = y - y0; if (Math.abs(dy) > 4) moved = true;
-      const h = Math.max(0, Math.min(full, (startOn ? full : 0) + dy));
-      const b = body(); b.style.maxHeight = h + 'px'; b.style.opacity = (h / full).toFixed(2);
-    };
-    const end = (y) => {
-      if (y0 == null) return; const dy = (y == null ? 0 : y - y0); const d = drawer();
-      y0 = null; d.classList.remove('cd-dragging');
-      const b = body(); b.style.maxHeight = ''; b.style.opacity = '';
-      if (!moved) return; // a tap, not a drag: the switch handles taps
-      setHomeCam(startOn ? !(dy < -40) : dy > 40);
-    };
-    handle.addEventListener('touchstart', (e) => begin(e.touches[0].clientY), { passive: true });
-    handle.addEventListener('touchmove', (e) => move(e.touches[0].clientY), { passive: true });
-    handle.addEventListener('touchend', (e) => end(e.changedTouches[0].clientY), { passive: true });
-    handle.addEventListener('mousedown', (e) => {
-      if (e.target.closest('#cdSwitch')) return; // let the switch handle its own click
-      begin(e.clientY);
-      const mm = (ev) => move(ev.clientY), mu = (ev) => { end(ev.clientY); window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };
-      window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
-    });
   }
   // the recognised-customer card over the live feed: avatar, name, baki now, and a one-tap Sell
   function showReco(c) {
@@ -2551,9 +2517,8 @@
     const failed = T === 'failed'; if (failed) T = null;
     const sk = failed ? () => '—' : sk0;
     const m = (p) => (!T ? sk('4.5ch') : amountsHidden() ? '•••' : fmt(p));
-    const eyeOpen = '<path d="M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
-    const eyeShut = '<path d="M3 3l18 18M10.600 6.100A10 10 0 0 1 12 6c6.500 0 10 6 10 6a17 17 0 0 1-3.200 3.900M6.500 7.500C3.700 9.300 2 12 2 12s3.500 6 10 6a9.600 9.600 0 0 0 4.300-1"/><path d="M9.900 9.900a3 3 0 0 0 4.200 4.200"/>';
-    return `<button type="button" class="ts-eye" data-tseye aria-pressed="${amountsHidden()}">${li(amountsHidden() ? eyeShut : eyeOpen, 18)}<span>${t(amountsHidden() ? 'amt_show' : 'amt_hide')}</span></button><div class="ts-hero"><span>${t('todays_sales')}</span><b>${!T ? sk('6ch') : m(T.billed)}</b><small>${!T ? sk('7ch') : t('sales_n', { n: fmtNum(T.sales) })}</small>
+    // b081: a text pill (no eye icon anywhere): "৳ লুকান" / "৳ দেখান"
+    return `<button type="button" class="ts-eye ts-pill81" data-tseye aria-pressed="${amountsHidden()}">${t(amountsHidden() ? 'amt_show_t' : 'amt_hide_t')}</button><div class="ts-hero"><span>${PHONE ? (!T ? t('todays_sales') : t('todays_sales_n', { n: fmtNum(T.sales) })) : t('todays_sales')}</span><b>${!T ? sk('6ch') : m(T.billed)}</b>${PHONE ? '' : `<small>${!T ? sk('7ch') : t('sales_n', { n: fmtNum(T.sales) })}</small>`}
         <div class="ts-pills"><span class="ts-pill cash">${t('cash')} ${T ? m(T.cashFromSales) : m()}</span><span class="ts-pill baki">${t('baki')} ${T ? m(T.credit) : m()}</span><span class="ts-pill joma">${t('hs_tag_received')} ${T ? m(T.payments) : m()}</span></div></div>
         ${failed ? `<button type="button" class="ts-retry" data-tsretry>${t('try_again')}</button>` : ''}
         ${PHONE ? '' : `<div class="ts-tiles">
@@ -2652,6 +2617,108 @@
       <div class="txr-r"><span class="txr-amt">${amountsHidden() ? '•••' : fmt(amt)}</span>${tag}</div></div>`;
   }
   // ---------- b075: Home's "সব লেনদেন" — every sale, baki and আদায়, by Dhaka day, newest first ----------
+  // ---------- b081: voice notes, playable wherever their baki shows (one light round ▶ button) ----------
+  // Lists carry only {vid, vms}; the audio is fetched on the tap (svc.quickVoice). One note plays at a time;
+  // every button for the same note (a row and its sheet) shows the same ring. A note that can't play hides.
+  const VP = { a: null, vid: null, ms: 0, url: '', raf: 0, bad: new Set(), cache: new Map(), gen: 0 };
+  const VP_PLAY = '<path d="M8.500 5.800v12.400L18.500 12z" fill="currentColor" stroke="none"/>';
+  const VP_PAUSE = '<path d="M7.500 5.500h3.200v13H7.500zM13.300 5.500h3.200v13h-3.200z" fill="currentColor" stroke="none"/>';
+  const vpOn = (vid) => !!(VP.a && VP.vid === vid);
+  function vpBtn(vid, ms, big) {
+    const on = vpOn(vid);
+    return `<button type="button" class="vp${big ? ' big' : ''}${on ? ' on' : ''}" data-vplay="${esc(vid)}" data-vms="${Math.round(ms) || 0}" aria-label="${t(on ? 'voice_stop' : 'voice_play')}" aria-pressed="${on}">`
+      + `<svg class="vp-ring" viewBox="0 0 48 48" aria-hidden="true"><circle class="vp-trk" cx="24" cy="24" r="22"/><circle class="vp-arc" cx="24" cy="24" r="22" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg>`
+      + `<svg class="vp-ic" viewBox="0 0 24 24" aria-hidden="true">${on ? VP_PAUSE : VP_PLAY}</svg></button>`;
+  }
+  /** A list row's player: the circle, and its length under it ("০:০৭"). '' when there is no voice. */
+  const voiceCell = (vid, ms) => (vid && ms > 0 && !VP.bad.has(vid) ? `<span class="vpc" data-vpc="${esc(vid)}">${vpBtn(vid, ms)}<small class="vp-t">${mmss(ms)}</small></span>` : '');
+  /** The আদায় sheet's / the details' player: a bigger circle, a waveform and "০:০৩ / ০:০৭". */
+  function voiceBar(vid, ms) {
+    if (!vid || !(ms > 0) || VP.bad.has(vid)) return '';
+    let h = 0; for (const ch of String(vid)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const bars = Array.from({ length: 26 }, (_, i) => { h = (h * 1103515245 + 12345) >>> 0; const v = 28 + (h % 64) * (0.55 + 0.45 * Math.sin((i / 25) * Math.PI)); return `<i style="height:${Math.round(Math.min(100, v))}%"></i>`; }).join('');
+    return `<div class="vpbar" data-vpc="${esc(vid)}">${vpBtn(vid, ms, true)}<span class="vp-wave" aria-hidden="true">${bars}</span><span class="vp-time"><b data-vpcur>${mmss(0)}</b> / ${mmss(ms)}</span></div>`;
+  }
+  /** How far the note in play is (0…1); recorded webm often has no duration, so its saved length counts. */
+  function vpProg() {
+    const a = VP.a; if (!a) return 0;
+    const d = isFinite(a.duration) && a.duration > 0 ? a.duration : VP.ms / 1000;
+    return d > 0 ? Math.max(0, Math.min(1, a.currentTime / d)) : 0;
+  }
+  function vpPaint(vid, on) {
+    const p = on ? vpProg() : 0;
+    for (const b of document.querySelectorAll(`[data-vplay="${CSS.escape(vid)}"]`)) {
+      if (b.classList.contains('on') !== on) {
+        b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', t(on ? 'voice_stop' : 'voice_play'));
+        const ic = b.querySelector('.vp-ic'); if (ic) ic.innerHTML = on ? VP_PAUSE : VP_PLAY;
+      }
+      const arc = b.querySelector('.vp-arc'); if (arc) arc.setAttribute('stroke-dashoffset', String(Math.round((1 - p) * 1000) / 10));
+    }
+    for (const w of document.querySelectorAll(`[data-vpc="${CSS.escape(vid)}"]`)) {
+      const bars = w.querySelectorAll('.vp-wave i'); const n = Math.round(p * bars.length);
+      bars.forEach((x, i) => x.classList.toggle('on', i < n));
+      const cur = w.querySelector('[data-vpcur]'); if (cur) cur.textContent = mmss(on && VP.a ? VP.a.currentTime * 1000 : 0);
+    }
+    window.__flVoiceProg = on ? p : 0; // (tests)
+  }
+  function vpLoop() { cancelAnimationFrame(VP.raf); if (!VP.a) return; vpPaint(VP.vid, true); VP.raf = requestAnimationFrame(vpLoop); }
+  function vpStop() {
+    const vid = VP.vid, a = VP.a;
+    VP.gen++; VP.a = null; VP.vid = null; cancelAnimationFrame(VP.raf);
+    if (a) { try { a.onended = a.onerror = null; a.pause(); } catch (e) { /* */ } }
+    if (VP.url) { try { URL.revokeObjectURL(VP.url); } catch (e) { /* */ } VP.url = ''; }
+    if (vid) vpPaint(vid, false);
+  }
+  function vpFail(vid) {
+    if (VP.vid === vid) vpStop();
+    VP.bad.add(vid);
+    for (const w of document.querySelectorAll(`[data-vpc="${CSS.escape(vid)}"]`)) w.remove();
+    toast(t('voice_fail'), 'bad');
+  }
+  async function vpToggle(vid, ms) {
+    if (vpOn(vid)) { vpStop(); return; }
+    vpStop();
+    const gen = VP.gen;
+    VP.vid = vid; VP.ms = ms;
+    let v = VP.cache.get(vid);
+    if (!v) {
+      try { const r = await fl.call('svc.quickVoice', { id: vid }); v = r && r.voice; if (r && r.ms) VP.ms = r.ms; } catch (e) { v = null; }
+      if (gen !== VP.gen) return;
+      if (!v) { vpFail(vid); return; }
+      VP.cache.set(vid, v); if (VP.cache.size > 6) VP.cache.delete(VP.cache.keys().next().value);
+    }
+    // through the media volume (it plays on silent too); at volume 0: "আওয়াজ বাড়ান"
+    fl.call('device.mediaVolume').then((r) => { if (r && r.cur === 0 && r.max > 0) toast(t('voice_vol_up')); }).catch(() => {});
+    const u = voiceUrl(v); if (!u) { vpFail(vid); return; }
+    const a = new Audio(u);
+    VP.a = a; VP.url = u;
+    a.onended = () => { if (VP.a === a) vpStop(); };
+    a.onerror = () => { if (VP.a === a) vpFail(vid); };
+    vpPaint(vid, true);
+    try { await a.play(); } catch (e) { if (VP.a === a && gen === VP.gen) vpFail(vid); return; }
+    window.__flVoicePlayed = (window.__flVoicePlayed || 0) + 1;
+    vpLoop();
+  }
+  // a tap on the circle only plays (the row under it keeps its own action)
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-vplay]'); if (!b) return;
+    e.stopPropagation(); e.preventDefault();
+    vpToggle(b.dataset.vplay, Number(b.dataset.vms) || 0);
+  }, true);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') vpStop(); });
+  // (rows that hold a ▶ are <div role="button">: Enter / Space open them, as a button would)
+  document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('div[role="button"][tabindex]')) { e.preventDefault(); e.target.click(); } });
+  /** ভয়েস মুছুন (asks first): the baki stays, its voice goes. */
+  async function deleteVoice(vid, after) {
+    if (!confirm(t('voice_del_q'))) return;
+    if (VP.vid === vid) vpStop();
+    try { await call('svc.deleteVoice', { id: vid }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; }
+    VP.cache.delete(vid);
+    toast(t('voice_deleted'));
+    try { await reloadCustomers(); } catch (e) { /* */ }
+    updateTodayStrip(); if (S.tab === 'khata') renderKhata(); if (S.tab === 'history') loadHistory(true).catch(() => {});
+    if (after) after();
+  }
   S.feed = { type: 'all', q: '', pages: [], atStart: false, loading: false, html: {}, rows: new Map(), gen: 0 };
   const FEED_TYPES = [['all', 'fd_all'], ['sales', 'fd_sales'], ['baki', 'fd_baki'], ['pay', 'fd_pay']];
   const DAYMS = 86400000;
@@ -2662,8 +2729,9 @@
     const noon = Date.UTC(y, m - 1, d, 6);
     const diff = Math.round((Date.parse(dhakaDay(Date.now()) + 'T00:00:00Z') - Date.parse(day + 'T00:00:00Z')) / DAYMS);
     const thisYear = Number(dhakaDay(Date.now()).slice(0, 4)) === y;
-    const date = fmtDate(noon, thisYear ? { day: 'numeric', month: 'long' } : { day: 'numeric', month: 'long', year: 'numeric' });
-    const wdn = t('wd_' + new Date(noon).getUTCDay());
+    // b081: the short form, so it never truncates or runs under the + button: "বৃহঃ, ১০ ডিসে."
+    const date = `${locDigits(String(d))} ${t('mon_s_' + m)}` + (thisYear ? '' : ` ${locDigits(String(y))}`);
+    const wdn = t('wds_' + new Date(noon).getUTCDay());
     const label = diff === 0 ? t('fd_today') : diff === 1 ? t('fd_yesterday') : diff > 1 && diff < 7 ? wdn : '';
     const sub = diff === 0 || diff === 1 ? `${wdn}, ${date}` : date;
     return label ? `<b class="fd-dl">${esc(label)}</b><span class="fd-dd"> · ${esc(sub)}</span>` : `<b class="fd-dl">${esc(date)}</b>`;
@@ -2696,17 +2764,17 @@
       right = `<div class="txr-r"><span class="txr-amt k-cash">${hid ? '•••' : fmt(x.total)}</span></div>`;
     } else {
       const what = x.type === 'return' ? t('hs_return') : x.note === '#change-back' ? t('tx_change_back') : t('tx_adjust');
-      return `<div data-fid="${esc(x.id)}" class="txr simple fdr other${x.voided ? ' voided' : ''}"><span class="av sm fd-other">${x.type === 'return' ? '↩' : '±'}</span><div class="txr-m"><b>${esc(who)}</b><small class="muted">${esc(what)} · ${time}</small></div>
+      return `<div data-fid="${esc(x.id)}" class="txr simple fdr other${x.voided ? ' voided' : ''}"><span class="av sm fd-other">${x.type === 'return' ? '↩' : '±'}</span><div class="txr-m"><b>${esc(who)}</b><small class="muted">${esc(what)} · ${time}</small></div>${x.voided ? '' : voiceCell(x.vid, x.vms)}
         <div class="txr-r"><span class="txr-amt">${hid ? '•••' : fmt(Math.abs(x.amount || 0))}</span></div></div>`;
     }
-    return `<div data-fid="${esc(x.id)}" class="txr simple fdr${cls}${x.voided ? ' voided' : ''}">${pic}<div class="txr-m">${mid}</div>${right.startsWith('<div') ? right : `<div class="txr-r">${right}</div>`}</div>`;
+    return `<div data-fid="${esc(x.id)}" class="txr simple fdr${cls}${x.voided ? ' voided' : ''}">${pic}<div class="txr-m">${mid}</div>${x.voided ? '' : voiceCell(x.vid, x.vms)}${right.startsWith('<div') ? right : `<div class="txr-r">${right}</div>`}</div>`;
   }
   function feedDayHtml(day, rows, tot) {
     const m = (v) => (amountsHidden() ? '•••' : fmt(v || 0));
     tot = tot || { billed: 0, n: 0, cash: 0, baki: 0, recv: 0 };
     const isToday = day === dhakaDay(Date.now());
     return `<div class="fd-dh"><div class="fd-dh1"><span class="fd-dlab">${feedDayHead(day)}</span><span class="fd-dsum">${t('fd_day_sum', { a: m(tot.billed), n: digits(tot.n) })}</span></div>
-      <div class="fd-dchips"><span class="fd-pill cash">${t('cash')} ${m(tot.cash)}</span><span class="fd-pill baki">${t('baki')} ${m(tot.baki)}</span><span class="fd-pill joma">${t('hs_tag_received')} ${m(tot.recv)}</span></div></div>
+</div>
       <div class="fd-rows"${isToday ? ' id="todayTx"' : ''}>${rows.map(feedRow).join('')}</div>`;
   }
   const feedArgs = () => ({ type: S.feed.type, q: S.feed.q.trim() });
@@ -2914,13 +2982,7 @@
     $('#v-counter').innerHTML = `<div class="counter-grid">
       <div class="counter-left home">
         ${PHONE ? `<section class="today-sum" id="todaySum">${todaySumHtml(null)}</section>` : ''}
-        <section class="cam-drawer${expanded ? ' on' : ''}" id="camDrawer">
-          <div class="cd-handle" id="cdHandle">
-            <span class="cd-grab"></span>
-            <span class="cd-ic" aria-hidden="true">${li('<path d="M3.500 8h3.200l1.600-2.500h7.400L17.300 8h3.200v11h-17z"/><circle cx="12" cy="13.200" r="3.400"/>', 22)}</span>
-            <span class="cd-status"><b class="cd-title" id="cdTitle">${t(expanded ? 'cam_on_reco' : 'cam_is_off')}</b><small class="cd-sub hidden" id="cdSub">${t('cam_add_sub')}</small></span>
-            <button type="button" class="cd-btn${expanded ? ' on' : ''}" id="cdSwitch" aria-pressed="${expanded ? 'true' : 'false'}">${t(expanded ? 'cam_turn_off' : 'cam_turn_on')}</button>
-          </div>
+        <section class="cam-drawer cd81${expanded ? ' on' : ''}" id="camDrawer">
           <div class="cd-body" id="cdBody">
             <div class="cams-wrap">
               <div class="cam-grid" id="camGrid" data-n="1"></div>
@@ -2930,13 +2992,17 @@
               <div class="unknown-bar hidden" id="unkBar"><img id="unkImg" alt=""><div class="t">${t('new_face')}</div>
                 <button class="primary" id="unkReg">${t('register')}</button><button class="ghost" id="unkDis">${t('dismiss')}</button></div>
             </div>
-            <button type="button" class="cd-foot" id="cdFoot"><i>⌃</i> ${t('pull_up_off')}</button>
+            </div>
+          <div class="cd-handle" id="cdHandle" role="button" tabindex="0">
+            <span class="cd-ic" aria-hidden="true">${li('<path d="M3.500 8h3.200l1.600-2.500h7.400L17.300 8h3.200v11h-17z"/><circle cx="12" cy="13.200" r="3.400"/>', 22)}</span>
+            <span class="cd-status"><b class="cd-title" id="cdTitle">${t(expanded ? 'cam_on_short' : 'cam_is_off')}</b><small class="cd-sub hidden" id="cdSub"></small></span>
+            <button type="button" class="cd-sw${expanded ? ' on' : ''}" id="cdSwitch" role="switch" aria-checked="${expanded}" aria-pressed="${expanded}" aria-label="${t('cam_switch_label')}"><i class="cd-kn" aria-hidden="true"></i></button>
           </div>
         </section>
         <div class="reco-card hidden" id="recoCard"></div>
         ${PHONE ? '' : `<section class="today-sum" id="todaySum">${todaySumHtml(null)}</section>`}
         <div class="home-actions">
-          ${can('payment.create') ? (PHONE ? `<button type="button" class="home-big joma" id="homeReceive"><span class="hb-ic">${li('<path d="M12 4v12"/><path d="m6.500 10.500 5.500 5.500 5.500-5.500"/><path d="M5 20h14"/>', 26)}</span><span class="hb-t"><b>${t('receive_baki')}</b><small id="hbOwe">&nbsp;</small></span></button>` : `<button type="button" class="big outline" id="homeReceive">${t('receive_baki')}</button>`) : ''}
+          ${can('payment.create') ? (PHONE ? `<button type="button" class="home-big joma" id="homeReceive"><span class="hb-ic">${li('<path d="M12 4v12"/><path d="m6.500 10.500 5.500 5.500 5.500-5.500"/><path d="M5 20h14"/>', 26)}</span><span class="hb-t"><b>${t('receive_baki')}</b><small id="hbOwe">&nbsp;</small></span><i class="hb-chev" aria-hidden="true">›</i></button>` : `<button type="button" class="big outline" id="homeReceive">${t('receive_baki')}</button>`) : ''}
           <span id="homeClose" class="home-close"></span>
         </div>
         <div id="homeTip"></div>
@@ -2953,12 +3019,12 @@
       </div>
       <aside class="panel detail" id="detail-counter"></aside>
     </div>`;
-    // the camera drawer (notification-shade style): drag the handle to open/close, or tap the switch
-    attachCamDrag($('#cdHandle'));
-    $('#cdSwitch').onclick = (e) => { e.stopPropagation(); if (!hasHomeCam()) { openCamSetup(); return; } setHomeCam(homeCamOff()); };
+    // b081: one slim row "ক্যামেরা বন্ধ" + a switch; a tap on the row or the switch turns it on / off (the live
+    // feed opens above the row, like a notification toggle). No camera yet: "ক্যামেরা যোগ করুন" + যোগ করুন.
+    const camTap = (e) => { e.stopPropagation(); if (!hasHomeCam()) { if (can('cameras.manage')) openCamSetup(); return; } setHomeCam(homeCamOff()); };
+    $('#cdSwitch').onclick = camTap; $('#cdHandle').onclick = camTap;
     renderCamCard();
     renderSetupCard(); renderHomeOwe(); usageAsk();
-    $('#cdFoot').onclick = () => setHomeCam(false);
     const hr = $('#homeReceive'); if (hr) hr.onclick = receiveBakiDialog;
     // (b075: সব লেনদেন; its rows come with updateTodayStrip). Back from History (b076): the same pages, then the same scroll.
     if (!S.feed.keep) S.feed.pages = [];
@@ -2998,16 +3064,17 @@
     const none = !hasHomeCam();
     d.classList.toggle('nocam', none);
     $('#cdSub').classList.toggle('hidden', !none);
+    $('#cdSub').classList.add('hidden'); // (b081: one slim row, no second line)
     if (none) {
       d.classList.remove('on');
       $('#cdTitle').textContent = t('cam_add_title');
-      sw.textContent = t('cam_add_btn'); sw.classList.remove('on'); sw.classList.add('add'); sw.setAttribute('aria-pressed', 'false');
+      sw.innerHTML = esc(t('cam_add_btn')); sw.className = 'cd-btn add'; sw.removeAttribute('role'); sw.removeAttribute('aria-checked'); sw.setAttribute('aria-pressed', 'false'); sw.removeAttribute('aria-label');
       if (!can('cameras.manage')) sw.classList.add('hidden');
     } else {
-      sw.classList.remove('add', 'hidden');
       const on = !homeCamOff();
-      $('#cdTitle').textContent = t(on ? 'cam_on_reco' : 'cam_is_off');
-      sw.textContent = t(on ? 'cam_turn_off' : 'cam_turn_on'); sw.classList.toggle('on', on); sw.setAttribute('aria-pressed', String(on));
+      sw.className = 'cd-sw' + (on ? ' on' : ''); sw.innerHTML = '<i class="cd-kn" aria-hidden="true"></i>'; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', t('cam_switch_label'));
+      $('#cdTitle').textContent = t(on ? 'cam_on_short' : 'cam_is_off');
+      sw.setAttribute('aria-checked', String(on)); sw.setAttribute('aria-pressed', String(on));
     }
   }
   function wireHideAmtBtn() {
@@ -3657,6 +3724,7 @@
     if (!dlg.open) return;
     // a sheet may ask first (the Sell sheet with items on the bill: "বিলটা বাদ দেবেন?")
     if (!force && dlg._beforeClose && !dlg.classList.contains('closing')) { try { if (dlg._beforeClose() === false) return; } catch (e) { /* close anyway */ } }
+    vpStop(); // (b081: closing a sheet stops a voice note)
     if (dlg.classList.contains('sheet') && sheetAnims) {
       if (dlg.classList.contains('closing')) return;
       const now = sheetNow();                  // starts on this same tap, from where the sheet is now
@@ -4046,7 +4114,7 @@
   }
   /** A kept voice note (data: URL) as something the page may play: media-src allows blob: only. */
   const voiceUrl = (dataUrl) => { try { const [h, b64] = String(dataUrl).split(','); const type = (h.match(/^data:([^;,]+)/) || [])[1] || 'audio/webm'; const bin = atob(b64); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return URL.createObjectURL(new Blob([u8], { type })); } catch (e) { return ''; } };
-  const playVoice = (dataUrl, prev) => { if (prev) { try { prev.pause(); if (prev.__url) URL.revokeObjectURL(prev.__url); } catch (e) { /* */ } } const u = voiceUrl(dataUrl); if (!u) return null; const a = new Audio(u); a.__url = u; a.onended = () => URL.revokeObjectURL(u); a.play().catch(() => {}); window.__flVoicePlayed = (window.__flVoicePlayed || 0) + 1; return a; };
+  const playVoice = (dataUrl, prev) => { vpStop(); if (prev) { try { prev.pause(); if (prev.__url) URL.revokeObjectURL(prev.__url); } catch (e) { /* */ } } const u = voiceUrl(dataUrl); if (!u) return null; const a = new Audio(u); a.__url = u; a.onended = () => URL.revokeObjectURL(u); a.play().catch(() => {}); window.__flVoicePlayed = (window.__flVoicePlayed || 0) + 1; return a; };
   const VOICE_MAX = 190000; // b070: the voice column holds 200,000 characters; anything longer is left out
   const quickExtra = (x) => {
     if (!x) return {};
@@ -5235,10 +5303,14 @@
     const allowed = can('payment.create');
     const q = o.quick;
     const av = q ? '<span class="av cs-av anon q dashed">?</span>' : avatar(o.customer || { name: o.title }, 'av cs-av');
-    const links = [q && can('customer.edit') ? `<button type="button" class="linkish" id="csName">+ ${t('cs_add_name')}</button>` : '', q && can('customer.edit') && CAN_CAM_SCAN ? `<button type="button" class="linkish" id="csPhoto">+ ${t('cs_add_photo')}</button>` : '', o.detail ? `<button type="button" class="linkish cs-det" id="csDet">${t('cs_details')} ›</button>` : ''].filter(Boolean).join('');
+    // b081: "নাম যোগ · ছবি" at the right of the title row; the voice note's player under it
+    const nameLinks = q && can('customer.edit') ? `<span class="cs-nl"><button type="button" class="linkish" id="csName">${t('cs_add_name')}</button>${CAN_CAM_SCAN ? `<i aria-hidden="true">·</i><button type="button" class="linkish" id="csPhoto">${t('cs_photo_short')}</button>` : ''}</span>` : '';
+    const links = o.detail ? `<button type="button" class="linkish cs-det" id="csDet">${t('cs_details')} ›</button>` : '';
+    const vo = o.voice && o.voice.id && o.voice.ms > 0 ? voiceBar(o.voice.id, o.voice.ms) : '';
     openDialog({ sheet: 'up', html: `<div class="cs"><span class="cs-grip" aria-hidden="true"></span>
       ${links ? `<div class="cs-links">${links}</div>` : ''}
-      <div class="cs-who">${av}<div class="cs-wt"><b>${esc(o.title)}</b><small class="muted">${esc(o.sub || '')}</small></div></div>
+      <div class="cs-who">${av}<div class="cs-wt"><b>${esc(o.title)}</b><small class="muted">${esc(o.sub || '')}</small></div>${nameLinks}</div>
+      ${vo}
       <div class="cs-due"><span>${t('cs_has_due')}</span><b>${amountsHidden() ? '•••' : fmt(o.left)}</b></div>
       ${allowed ? `<button type="button" class="cs-full" id="csFull">✓ ${t('cs_full', { a: fmt(o.left) })}</button>
       <button type="button" class="cs-part" id="csPart">${t('cs_part')}</button>` : `<p class="cs-noperm">${t('cs_no_perm')}</p>`}
@@ -5317,7 +5389,7 @@
     const at = x.at || x.created_at;
     const title = quick ? ((quick.notes || '').trim() || t('quick_baki')) : (c && c.name) || x.name || x.customer || t('quick_baki');
     const sub = quick ? [t('cs_nameless_sub'), I18N.okTs(at) ? relWhen(at) : ''].filter(Boolean).join(' · ') : [c && c.name !== title ? c.name : '', c && c.phone ? showPhone(c.phone) : ''].filter(Boolean).join(' · ');
-    collectSheet({ entryId: x.id, left: bk.left, title, sub, quick, customer: c, detail });
+    collectSheet({ entryId: x.id, left: bk.left, title, sub, quick, customer: c, detail, voice: x.vid ? { id: x.vid, ms: x.vms } : null });
     return true;
   }
 
@@ -6217,12 +6289,12 @@
     }
     if (x.bk && !x.voided) {
       const part = bkSub(x.bk);
-      return `<button type="button" class="hrow bkrow${x.bk.left > 0 ? ' open' : ' done'}" data-he="${esc(x.id)}" data-bkh="1">${tile}<span class="hr-m"><b>${esc(who)}</b><small>${esc(part ? part : sub)}</small></span>
-      ${bkRight(x.bk)}</button>`;
+      return `<div role="button" tabindex="0" class="hrow bkrow${x.bk.left > 0 ? ' open' : ' done'}" data-he="${esc(x.id)}" data-bkh="1">${tile}<span class="hr-m"><b>${esc(who)}</b><small>${esc(part ? part : sub)}</small></span>
+      ${voiceCell(x.vid, x.vms)}${bkRight(x.bk)}</div>`;
     }
     const money = amountsHidden() ? '•••' : (x.kind === 'received' ? '+' : '') + fmt(x.amount);
-    return `<button type="button" class="hrow${x.voided ? ' voided' : ''}" data-he="${esc(x.id)}">${tile}<span class="hr-m"><b>${esc(who)}</b><small>${esc(sub)}</small></span>
-      <span class="hr-r"><span class="hr-a k-${x.voided ? 'void' : x.kind}">${money}</span>${hTag(x.kind, x.voided)}</span></button>`;
+    return `<div role="button" tabindex="0" class="hrow${x.voided ? ' voided' : ''}" data-he="${esc(x.id)}">${tile}<span class="hr-m"><b>${esc(who)}</b><small>${esc(sub)}</small></span>
+      ${x.voided ? '' : voiceCell(x.vid, x.vms)}<span class="hr-r"><span class="hr-a k-${x.voided ? 'void' : x.kind}">${money}</span>${hTag(x.kind, x.voided)}</span></div>`;
   }
   function drawHistory() {
     const H = S.hist, list = $('#hvList'); if (!list) return;
@@ -6328,7 +6400,7 @@
       html: `<div class="sheet-body ed">
         <div class="ed-top"><h2>${title}</h2>${hTag(d.kind, voided)}</div>
         <div class="muted ed-when">${esc(when)}</div>
-        ${banner}${custBox}${body}
+        ${banner}${custBox}${d.voice && !voided ? `<div class="ed-voice">${voiceBar(d.voice.id, d.voice.ms)}${can('customer.edit') ? `<button type="button" class="linkish ed-vdel" id="edVDel">${t('voice_del')}</button>` : ''}</div>` : ''}${body}
         <div class="ed-acts">${(e.type === 'sale' || e.type === 'payment') && can('receipt.print') ? `<button type="button" id="edPrint">${li('<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/>', 18)}<span>${t('print')}</span></button>` : ''}
           ${e.type === 'sale' || e.type === 'payment' ? `<button type="button" id="edShare">${li('<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/>', 18)}<span>${t('share')}</span></button>` : ''}
           ${canEdit ? `<button type="button" id="edEdit">${li('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>', 18)}<span>${t('edit')}</span></button>` : ''}
@@ -6341,6 +6413,7 @@
         $$('[data-he]', f).forEach((b) => (b.onclick = () => entrySheet(b.dataset.he)));
         const k = $('#edKhata'); if (k) k.onclick = () => { closeDialog(); if (c.quick && cq) quickDetails(cq); else { if (S.tab === 'history') S.custBackHist = true; showCustomer(c.id, false, false); } };
         const nm = $('#edName'); if (nm) nm.onclick = () => { if (cq) quickDetails(cq); };
+        const vd = $('#edVDel'); if (vd) vd.onclick = () => deleteVoice(d.voice.id, () => entrySheet(id));
         const pr = $('#edPrint'); if (pr) pr.onclick = () => printEntry(e.id);
         const sh = $('#edShare'); if (sh) sh.onclick = async () => { const blob = await receiptImage(d); await shareImage(blob, `receipt-${d.no || e.id.slice(0, 6)}.png`, (c && c.phone) || '', false); };
         const ed = $('#edEdit'); if (ed) ed.onclick = () => editSaleFlow(d);
@@ -6476,6 +6549,7 @@
     else if (r.type === 'return') w = t('hs_return') + (r.items.length ? ' · ' + itemsPics(r.items, 2) : '');
     else w = r.note === '#change-back' ? t('tx_change_back') : r.note === 'Opening due' ? t('opening_due_note') : r.note === '#quick baki' ? t('hs_baki_added') : t('tx_adjust') + (r.note && !r.note.startsWith('#') ? ' · ' + esc(noteText(r.note)) : '');
     if (r.fromQuick) w += `<small class="muted kq">${esc(t('hs_quick_tag', { tag: r.quickTag || '' }))}</small>`;
+    if (r.vid && !r.voided) w = `<span class="kw-v">${voiceCell(r.vid, r.vms)}</span>` + w; // (b081: its voice note, at the right)
     if (r.voided) w += ` <small class="htag void">${t('hs_tag_voided')}</small>`;
     // b073: each baki line says where it stands: "৳২০ বাকি · ৳৩০ আদায়" (tap → আদায়), or ✓ আদায় হয়েছে
     else if (r.bk && !amountsHidden()) w += r.bk.left > 0 ? `<small class="kh-bk"><span class="bk-due">${t('bk_left', { a: fmt(r.bk.left) })}</span>${r.bk.collected > 0 ? ' · ' + esc(t('bk_collected', { a: fmt(r.bk.collected) })) : ''} <span class="bk-tap">${t('bk_tap')} ›</span></small>` : `<small class="kh-bk"><span class="bk-done">✓ ${t('bk_done')}</span></small>`;
@@ -6592,9 +6666,9 @@
       ${quickList.length || paidList.length ? `<section class="kh-quick${S.khata.quickOpen ? ' open' : ''}" id="khQuick">
         <button type="button" class="kq-head" id="kqToggle" aria-expanded="${S.khata.quickOpen}"><span class="kq-ttl"><span>${t('quick_baki')} · ${t('n_nameless_short', { n: digits(quickList.length) })} · <b class="kq-sum">${amountsHidden() ? '•••' : fmt(quickSum)}</b>${staleN ? `<span class="kq-badge">${digits(staleN)}</span>` : ''}</span><small class="kq-sub">${t('kq_tap_sub2')}</small></span><span class="kq-chev" aria-hidden="true">▾</span></button>
         ${staleN && !nudgeOff ? `<div class="kq-nudge" id="kqNudge"><span>${t('quick_stale_nudge', { n: digits(staleN) })}</span><button type="button" class="kq-x" id="kqDismiss" aria-label="${t('dismiss')}">×</button></div>` : ''}
-        <div class="kq-rows">${quickList.map((c) => { const st = qst[c.id]; const part = st && st.collected > 0 && st.left > 0; return `<button type="button" class="kq-row" data-qsheet="${esc(c.id)}"><span class="av sm anon q">?</span><span class="kq-m"><b>${esc(quickTitle(c))}</b><small>${esc(part ? t('bk_part_left', { a: fmt(st.collected), b: fmt(st.left) }) : quickSub(c, qinfo[c.id]))}</small></span><span class="bk-r"><span class="bk-due kq-amt">${amountsHidden() ? '•••' : fmt(c.due)}</span></span></button>`; }).join('')}</div>
+        <div class="kq-rows">${quickList.map((c) => { const st = qst[c.id]; const part = st && st.collected > 0 && st.left > 0; return `<div role="button" tabindex="0" class="kq-row" data-qsheet="${esc(c.id)}"><span class="av sm anon q">?</span><span class="kq-m"><b>${esc(quickTitle(c))}</b><small>${esc(part ? t('bk_part_left', { a: fmt(st.collected), b: fmt(st.left) }) : quickSub(c, qinfo[c.id]))}</small></span>${voiceCell(c.voice_ms ? c.id : '', c.voice_ms)}<span class="bk-r"><span class="bk-due kq-amt">${amountsHidden() ? '•••' : fmt(c.due)}</span></span></div>`; }).join('')}</div>
         ${paidList.length ? `<details class="kq-paid" id="kqPaid"><summary>${t('bk_settled_n', { n: digits(paidList.length) })} ›</summary>
-          <div class="kq-rows">${paidList.map((c) => `<button type="button" class="kq-row done" data-qdone="${esc(c.id)}"><span class="av sm anon q">?</span><span class="kq-m"><b>${esc(quickTitle(c))}</b><small>${esc(relWhen(qst[c.id].lastAt))}</small></span><span class="bk-r"><s class="bk-struck">${fmt(qst[c.id].orig)}</s><span class="bk-done">✓ ${t('bk_done')}</span></span></button>`).join('')}</div></details>` : ''}
+          <div class="kq-rows">${paidList.map((c) => `<div role="button" tabindex="0" class="kq-row done" data-qdone="${esc(c.id)}"><span class="av sm anon q">?</span><span class="kq-m"><b>${esc(quickTitle(c))}</b><small>${esc(relWhen(qst[c.id].lastAt))}</small></span>${voiceCell(c.voice_ms ? c.id : '', c.voice_ms)}<span class="bk-r"><s class="bk-struck">${fmt(qst[c.id].orig)}</s><span class="bk-done">✓ ${t('bk_done')}</span></span></div>`).join('')}</div></details>` : ''}
       </section>` : ''}
       ${can('customer.create') ? `<button type="button" class="kh-new2 big outline" id="khNew">+ ${t('new_customer')}</button>` : ''}
       <p class="kh-legend">${li('<path d="M4 8h3l2-2.500h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.200"/>', 14)}<span>${t('kh_legend')}</span></p>
@@ -6673,7 +6747,7 @@
     const qs = (S.qstat || {})[c.id];
     if (qs && qs.entryId && qs.entryLeft > 0) {
       const at = I18N.okTs(c.created_at) ? c.created_at : ((S.qinfo || {})[c.id] || {}).at;
-      collectSheet({ entryId: qs.entryId, left: qs.entryLeft, title: quickTitle(c), sub: [t('cs_nameless_sub'), I18N.okTs(at) ? relWhen(at) : ''].filter(Boolean).join(' · '), quick: c });
+      collectSheet({ entryId: qs.entryId, left: qs.entryLeft, title: quickTitle(c), sub: [t('cs_nameless_sub'), I18N.okTs(at) ? relWhen(at) : ''].filter(Boolean).join(' · '), quick: c, voice: c.voice_ms ? { id: c.id, ms: c.voice_ms } : null });
       return;
     }
     const q = (S.qinfo || {})[c.id] || {};
@@ -6857,7 +6931,7 @@
     account: sIcon('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.6-3.6 3.3-5.6 7-5.6s6.4 2 7 5.6"/>'),
     about: sIcon('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6v.1"/>'),
     help: sIcon('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 1c0 1.8-2.5 2.2-2.5 3.6"/><path d="M12 17.2v.1"/>'), // (b065: a question mark, not the ⓘ of অ্যাপের তথ্য)
-    see: sIcon('<path d="M2 12s3.600-6.500 10-6.500S22 12 22 12s-3.600 6.500-10 6.500S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+    see: sIcon('<path d="M3 19 8.500 5h1L15 19"/><path d="M5.200 14h7.600"/><path d="M15.500 19l3-7.500h.5L22 19"/><path d="M16.500 16.500h4"/>'), // (b081: text size, not an eye)
     look: sIcon('<path d="M4 5h9"/><path d="M8.5 3v2c0 4-2 7-4.5 8.5"/><path d="M6 9c1 2 3 3.6 5.5 4.5"/><path d="M12.5 21l4-9.5 4 9.5"/><path d="M14 17.5h5"/>'),
     shop: sIcon('<path d="M4 9.5 5.2 4h13.6L20 9.5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 12v8h13v-8"/><path d="M10 20v-4.5h4V20"/>'),
     products: sIcon('<path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="m4 7 8 4 8-4"/><path d="M12 11v10"/><path d="m8 5 8 4"/>'),

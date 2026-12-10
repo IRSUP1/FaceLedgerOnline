@@ -622,6 +622,7 @@ function platformHandlers() {
     'device.readText': (opts) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'readText', opts || {}) : null; },
     // voice input (🎤 on Sell search and amount fields): Android's speech recogniser in Bangla
     // (the tests play the recogniser with window.__flSpeechStub)
+    'device.mediaVolume': () => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'mediaVolume', {}).catch(() => ({ cur: -1, max: -1 })) : window.__flVolumeStub ? window.__flVolumeStub() : { cur: -1, max: -1 }; },
     'device.speechAvailable': () => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'speechAvailable', {}) : window.__flSpeechStub ? window.__flSpeechStub.available() : { available: false }; },
     'device.listen': (opts) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'listen', opts || {}) : window.__flSpeechStub ? window.__flSpeechStub.listen(opts) : { cancelled: true }; },
     'device.setBackground': ({ color }) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'setBackground', { color: String(color || '#F5F5F5') }).then(() => true) : false; },

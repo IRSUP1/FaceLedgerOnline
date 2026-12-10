@@ -373,6 +373,18 @@ public class FLDevicePlugin extends Plugin {
         call.resolve(o);
     }
 
+    /** b081: the media volume (voice notes play through it, even on silent): {cur, max}. */
+    @PluginMethod
+    public void mediaVolume(PluginCall call) {
+        JSObject o = new JSObject();
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+            o.put("cur", am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC));
+            o.put("max", am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC));
+        } catch (Throwable e) { o.put("cur", -1); o.put("max", -1); }
+        call.resolve(o);
+    }
+
     /** Listens once; resolves {texts: [best first]} or {cancelled: true}. */
     @PluginMethod
     public void listen(PluginCall call) {

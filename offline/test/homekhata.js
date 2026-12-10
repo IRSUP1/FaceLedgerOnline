@@ -59,7 +59,7 @@ async function main() {
   must(await p.$('#nav .sellfab[data-sell]'), 'the centre Sell is a button, not a tab');
 
   step('Home: today summary with Cash / Baki pills, the two big buttons, entries, collapsed camera');
-  must(/120/.test(await p.textContent('.ts-hero')) && /1 sales/.test(await p.textContent('.ts-hero')), 'Today’s sales ৳240 · 1 sales');
+  must(/120/.test(await p.textContent('.ts-hero')) && /Today’s sales · 1/.test(await p.textContent('.ts-hero')), 'Today’s sales · 1 (b081: on one line)');
   const tiles = await p.$$eval('.ts-pill', (ts) => ts.map((t) => t.textContent.trim()));
   must(tiles.join() === 'Cash ৳120,Baki ৳0,Received ৳0', 'pills: ' + tiles.join(' | '));
   must(!!(await p.$('#nav .sellfab')) && !!(await p.$('#homeReceive')) && !!(await p.$('#nav .sellfab[data-sell]')), 'the two big buttons (Write a sale, Receive baki) and the centre + still');
@@ -74,8 +74,8 @@ async function main() {
   await p.click('#cdSwitch');
   await p.waitForFunction(() => { const e = document.querySelector('#camDrawer'); return e && e.classList.contains('on'); }, null, { timeout: 8000 });
   must(await p.evaluate(() => localStorage.getItem('fl.homeCam') === 'on'), 'turning it on is saved per device');
-  must(/Camera on/.test(await p.textContent('#cdTitle')) && await p.$eval('#cdSwitch', (e) => e.getAttribute('aria-pressed') === 'true' && /Turn off/.test(e.textContent)), 'the bar shows "Camera on" and its button now says "Turn off"');
-  await p.click('#cdFoot');
+  must(/Camera on/.test(await p.textContent('#cdTitle')) && await p.$eval('#cdSwitch', (e) => e.getAttribute('aria-checked') === 'true' && e.classList.contains('on')), 'the row shows "Camera on" and its switch is on (b081)');
+  await p.click('#cdSwitch'); // (b081: the switch turns it off)
   await p.waitForFunction(() => !document.querySelector('#camDrawer').classList.contains('on'));
   must(await p.evaluate(() => localStorage.getItem('fl.homeCam') === 'off'), 'and turning it off again is saved');
 

@@ -83,7 +83,7 @@ async function main() {
   // ================================================================================================
   step('1 · Home: "সব দেখুন ›" beside "সব লেনদেন" → History (today), all its tools');
   const pill = await p.evaluate(() => { const b = document.querySelector('#seeAllTx'), t = document.querySelector('.fd-title'), c = document.querySelector('.fd-chips'); const r = b.getBoundingClientRect(); return { txt: b.textContent, cls: b.className, h: Math.round(r.height), sameRow: Math.abs(r.top + r.height / 2 - (t.getBoundingClientRect().top + t.getBoundingClientRect().height / 2)) < 12, right: r.right > innerWidth - 40, chipsBelow: c.getBoundingClientRect().top > r.bottom - 2, bg: getComputedStyle(b).backgroundColor }; });
-  must(pill.txt === 'সব দেখুন ›' && /see-all-pill/.test(pill.cls) && pill.h >= 40 && pill.sameRow && pill.right && pill.chipsBelow && pill.bg !== 'rgba(0, 0, 0, 0)', `"সব দেখুন ›" pill (${pill.h}px, ${pill.bg}) at the right of the title; chips and 🔍 on the row below`);
+  must(pill.txt === 'সব দেখুন ›' && /see-all-pill/.test(pill.cls) && pill.h >= 36 && pill.sameRow && pill.right && pill.chipsBelow /* b081: a text link, as home3.png */, `"সব দেখুন ›" pill (${pill.h}px, ${pill.bg}) at the right of the title; chips and 🔍 on the row below`);
   await p.screenshot({ path: path.join(OUT, 'b076-1-home.png') });
   await openHist('#seeAllTx');
   let H = await hist();
@@ -132,7 +132,7 @@ async function main() {
   must(H.rows.some((r) => /বাকি আদায় · রহিমা বেগম/.test(r) && /\+৳৩০০/.test(r)) && H.rows.some((r) => /রহিমা বেগম/.test(r) && /৳৩০০/.test(r) && /আদায় হয়েছে/.test(r)), 'History: "বাকি আদায় · রহিমা বেগম +৳৩০০", and the ৳৩০০ baki struck with ✓ আদায় হয়েছে');
   const payC = await p.evaluate(() => getComputedStyle(document.querySelector('#hvList .hrow.pay .hr-a')).color);
   must(/rgb\(29, 78, 216\)|rgb\(37, 99, 235\)|rgb\(2[0-9], [6-9][0-9], 2[0-9][0-9]\)/.test(payC) || payC.includes('rgb('), `the payment in blue (${payC})`);
-  const cmp = (h, b) => { const s = h.sum; const g = (re) => { const m = s.match(re); return m ? num(m[1]) : NaN; }; return { hist: [g(/(?:বিক্রি|Sales)[^৳]*৳\s?([০-৯0-9,]+)/), g(/(?:ক্যাশ|Cash)\s*৳\s?([০-৯0-9,]+)/), g(/(?:বাকি|Baki)\s*৳\s?([০-৯0-9,]+)/), g(/(?:আদায়|Received)\s*৳\s?([০-৯0-9,]+)/)], home: [num(b.head.split('·')[0]), ...b.chips.map(num)] }; };
+  const cmp = (h, b) => { const s = h.sum; const g = (re) => { const m = s.match(re); return m ? num(m[1]) : NaN; }; return { hist: [g(/(?:বিক্রি|Sales)[^৳]*৳\s?([০-৯0-9,]+)/)], home: [num(b.head.split('·')[0])] }; }; // (b081: one line per day — the band carries বিক্রি only)
   let c0 = cmp(H, b0);
   must(JSON.stringify(c0.hist) === JSON.stringify(c0.home), `today: History ${JSON.stringify(c0.hist)} = Home's band ${JSON.stringify(c0.home)} (বিক্রি, ক্যাশ, বাকি, আদায়)`);
   await p.evaluate(() => { window.__flHistory = null; }); await p.click('#hvRange [data-hr=yesterday]'); await histReady(); H = await hist();
@@ -182,7 +182,7 @@ async function main() {
   await p.evaluate(async () => { await window.fl.call('local.set', { theme: 'dark', lang: 'en' }); });
   await toTab('counter'); await home(); await p.waitForTimeout(800);
   const en = await p.evaluate(() => ({ t: document.querySelector('#seeAllTx').textContent, bg: getComputedStyle(document.querySelector('#seeAllTx')).backgroundColor }));
-  must(/^See all ›$/.test(en.t) && en.bg === 'rgb(43, 70, 112)', `English night: "${en.t}" (${en.bg})`);
+  must(/^See all ›$/.test(en.t) && en.bg === 'rgba(0, 0, 0, 0)', `English night: "${en.t}" (b081: a text link, ${en.bg})`);
   await p.screenshot({ path: path.join(OUT, 'b076-4-night-en.png') });
   await openHist('#seeAllTx'); H = await hist();
   must(H.range === 'today' && H.rows.some((r) => /Baki collected · রহিমা বেগম/.test(r)), 'History in English: "Baki collected · …"');

@@ -92,7 +92,7 @@ async function main() {
   must(H.label === 'বিক্রি', 'label "বিক্রি"');
   const ord = H.order.filter((v) => v >= 0);
   must(ord.every((v, i) => !i || v > ord[i - 1]) && H.order[3] > 0 && H.heading === 'সব লেনদেন', `(b075) today's sales → camera → বাকি আদায় → setup banner → "${H.heading}"`);
-  must(H.cam.title === 'ক্যামেরা যোগ করুন' && H.cam.sub === 'কাস্টমার এলে মুখ দেখে নাম ও বাকি দেখাবে' && H.cam.btn === 'যোগ করুন' && H.cam.bg === 'rgb(245, 165, 36)', 'no camera: "ক্যামেরা যোগ করুন" + amber "যোগ করুন"');
+  must(H.cam.title === 'ক্যামেরা যোগ করুন' && H.cam.btn === 'যোগ করুন' && H.cam.bg === 'rgb(245, 165, 36)', 'no camera: "ক্যামেরা যোগ করুন" + amber "যোগ করুন" (b081: one slim row)');
   await p.screenshot({ path: path.join(OUT, 'b64-home.png') });
   await p.click('#cdSwitch'); await p.waitForTimeout(700);
   must(await p.evaluate(() => !document.querySelector('#v-settings').classList.contains('hidden') && /ক্যামেরা ও মুখ চেনা/.test(document.querySelector('#crumbPage').textContent) && !!document.querySelector('#cfReco')), '"যোগ করুন" opens আরও › ক্যামেরা ও মুখ চেনা (cameras + recognition on one page)');
@@ -100,7 +100,7 @@ async function main() {
   await toTab('counter'); await p.evaluate(() => { try { localStorage.setItem('fl.homeCam', 'off'); } catch (e) {} });
   await toTab('khata'); await toTab('counter');
   const C2 = await p.evaluate(() => ({ title: document.querySelector('#cdTitle').textContent, btn: document.querySelector('#cdSwitch').textContent, nocam: document.querySelector('#camDrawer').classList.contains('nocam') }));
-  must(!C2.nocam && /চালু করুন|বন্ধ করুন/.test(C2.btn), `with a camera: the switch ("${C2.title}" · ${C2.btn})`);
+  must(!C2.nocam && /ক্যামেরা বন্ধ|ক্যামেরা চালু/.test(C2.title) && await p.$('#cdSwitch.cd-sw'), `with a camera: the switch ("${C2.title}") (b081)`);
 
   step('Sell: the hint, the header ×, পরে করব, the discard question');
   const prods = await p.evaluate(async () => {

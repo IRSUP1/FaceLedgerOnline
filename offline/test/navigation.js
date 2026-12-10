@@ -104,11 +104,11 @@ async function main() {
       recv: document.querySelector('#homeReceive b').textContent.trim() };
   });
   must(H.pills.length === 3 && /^ক্যাশ/.test(H.pills[0]) && /^বাকি/.test(H.pills[1]) && /^আদায়/.test(H.pills[2]) && H.rows === 1, 'three pills on ONE row: ' + H.pills.join(' · '));
-  must(H.eye === 'টাকা লুকান' && H.eyeTR, 'the eye + "টাকা লুকান" at the top right of the card');
+  must(H.eye === '৳ লুকান' && H.eyeTR, 'b081: the "৳ লুকান" pill at the top right of the card');
   must(H.see === 'সব লেনদেন' && H.seeH >= 44 && H.seeBg !== 'rgba(0, 0, 0, 0)', `(b075) "সব লেনদেন" with a 🔍 button (${H.seeH}px) in place of "সব দেখুন ›"`);
   must(H.recv === 'বাকি আদায়', 'the big button says "বাকি আদায়"');
   await p.click('#todaySum .ts-eye'); await p.waitForTimeout(500);
-  must(await p.evaluate(() => /•••/.test(document.querySelector('#todaySum').textContent) && document.querySelector('#todaySum .ts-eye').textContent.trim() === 'টাকা দেখান'), 'tap: the money hides, the button says "টাকা দেখান"');
+  must(await p.evaluate(() => /•••/.test(document.querySelector('#todaySum').textContent) && document.querySelector('#todaySum .ts-eye').textContent.trim() === '৳ দেখান'), 'tap: the money hides, the pill says "৳ দেখান"');
   await p.click('#todaySum .ts-eye'); await p.waitForTimeout(400);
 
   step('A cash sale, a baki sale, a নাম ছাড়া বাকি, then বাকি আদায় — as a new dokani would');

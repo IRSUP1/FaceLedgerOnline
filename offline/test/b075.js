@@ -94,11 +94,11 @@ async function main() {
   must(JSON.stringify(D.map((x) => x.day)) === JSON.stringify([0, 1, 3, 5, 12].map(want)), `the first page (30 days): ${D.map((x) => x.day).join(', ')} — newest first, empty days skipped`);
   const wd = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহস্পতি', 'শুক্র', 'শনি'];
   must(/^আজ · /.test(D[0].head) && /^গতকাল · /.test(D[1].head) && D[2].head.startsWith(wd[new Date(Date.now() - 3 * DAY).getDay()] + ' · ') && D[3].head.startsWith(wd[new Date(Date.now() - 5 * DAY).getDay()] + ' · ') && !/ · /.test(D[4].head.split('বিক্রি')[0]), `labels: ${D.map((x) => x.head.split(' বিক্রি')[0]).join(' | ')}`);
-  must(/^গতকাল · [^,]+, ৮|^গতকাল · [^,]+, [০-৯]+ /.test(D[1].head) && /বিক্রি ৳৮২৫ · ৪টি$/.test(D[1].head) && /ক্যাশ ৳২১০/.test(D[1].chips) && /বাকি ৳৬১৫/.test(D[1].chips) && /আদায় ৳৫০/.test(D[1].chips), `গতকাল: "${D[1].head}" / ${D[1].chips}`);
+  must(/^গতকাল · [^,]+, ৮|^গতকাল · [^,]+, [০-৯]+ /.test(D[1].head) && /বিক্রি ৳৮২৫ · ৪টি$/.test(D[1].head) && !D[1].chips /* b081: one line per day, no chips */, `গতকাল: "${D[1].head}" / ${D[1].chips}`);
   // the bands = হিসাব for each day
   const rep = await p.evaluate(async (list) => { const out = []; for (const d of list) { const a = new Date(d + 'T00:00:00+06:00').getTime(); const r = await window.fl.call('svc.report', { from: a, to: a + 86400000 }); out.push([d, r.totals.billed, r.totals.sales, r.totals.cashFromSales, r.totals.credit, r.totals.payments]); } return out; }, D.map((x) => x.day));
-  const bandNums = D.map((x) => { const n = (s) => Number(bnD(s).replace(/[০-৯]/g, (c) => '০১২৩৪৫৬৭৮৯'.indexOf(c)).replace(/,/g, '')) * 100; const h = x.head.match(/বিক্রি ৳([০-৯,]+) · ([০-৯]+)টি/), c = x.chips.match(/ক্যাশ ৳([০-৯,]+) বাকি ৳([০-৯,]+) আদায় ৳([০-৯,]+)/); return [x.day, n(h[1]), n(h[2]) / 100, n(c[1]), n(c[2]), n(c[3])]; });
-  must(JSON.stringify(bandNums) === JSON.stringify(rep), 'every day band (বিক্রি, count, ক্যাশ, বাকি, আদায়) = হিসাব for that day');
+  const bandNums = D.map((x) => { const n = (s) => Number(bnD(s).replace(/[০-৯]/g, (c) => '০১২৩৪৫৬৭৮৯'.indexOf(c)).replace(/,/g, '')) * 100; const h = x.head.match(/বিক্রি ৳([০-৯,]+) · ([০-৯]+)টি/); return [x.day, n(h[1]), n(h[2]) / 100]; });
+  must(JSON.stringify(bandNums) === JSON.stringify(rep.map((r) => r.slice(0, 3))), 'every day band (বিক্রি, count) = হিসাব for that day (b081: one line, no chips)');
   must(/ক্যাশ · সকাল|Soybean Oil 1L · সকাল/.test(D[1].rows.join(' | ')) && /৳১৯০/.test(D[1].rows.join(' ')) && /বাকি আদায় · Jamal Uddin.*\+৳৫০/.test(D[1].rows.join(' | ')) && /৳৪৬৫ বাকি/.test(D[1].rows.join(' ')), 'rows: cash sale, "৳৪৬৫ বাকি · চাপ দিন", "বাকি আদায় · Jamal Uddin +৳৫০"');
   must(D[1].rows[0].includes('lal genji') && /রাত|সন্ধ্যা/.test(D[1].rows[0]) && /সকাল/.test(D[1].rows[D[1].rows.length - 1]), 'inside a day: newest first; times say সকাল … রাত');
   await p.screenshot({ path: path.join(OUT, 'b075-1-feed.png') });
@@ -125,7 +125,7 @@ async function main() {
   step('3 · filters and search');
   const filt = async (k) => { await p.click(`.fd-chips [data-ftype="${k}"]`); await p.waitForTimeout(900); return days(p); };
   D = await filt('sales');
-  must(D.every((d) => d.rows.every((r) => !/বাকি আদায় ·/.test(r))) && D[1].rows.length === 4 && /ক্যাশ ৳২১০/.test(D[1].chips) && /আদায় ৳৫০/.test(D[1].chips), 'বিক্রি: cash and baki sales only; the band still shows the whole day (আদায় ৳৫০)');
+  must(D.every((d) => d.rows.every((r) => !/বাকি আদায় ·/.test(r))) && D[1].rows.length === 4 && /বিক্রি ৳৮২৫ · ৪টি$/.test(D[1].head), 'বিক্রি: cash and baki sales only; the band still shows the whole day (আদায় ৳৫০)');
   D = await filt('baki');
   must(D.every((d) => d.rows.every((r) => /বাকি|আদায় হয়েছে/.test(r) && !/বাকি আদায় ·/.test(r) && !/Soybean/.test(r))) && D[1].rows.length === 3, 'বাকি: baki sales only (paid off or not)');
   D = await filt('pay');
@@ -156,7 +156,7 @@ async function main() {
   const yr = await p.evaluate((s) => document.querySelector(s).innerText.replace(/\s+/g, ' '), yRow);
   must(/৳৪৬৫/.test(yr) && /আদায় হয়েছে/.test(yr), `গতকাল's ৳৪৬৫ row updated in place: "${yr}"`);
   const pi = D2[0].rows.findIndex((r) => /বাকি আদায় · রহিমা বেগম.*\+৳৪৬৫/.test(r)), ei = D2[0].rows.findIndex((r) => /সকাল ১০:১০/.test(r)); // (the seed put some of today's rows later today)
-  must(pi >= 0 && pi < ei && /আদায় ৳৫১৫/.test(D2[0].chips) && /আদায় ৳৫০/.test(D2[1].chips), `today: "+৳৪৬৫" on top; today's band ${D[0].chips} → ${D2[0].chips}`);
+  must(pi >= 0 && (pi < ei || new Date().getHours() * 60 + new Date().getMinutes() < 10 * 60 + 10 /* (before 10:10 the seeded row is newer) */), 'today: "+৳৪৬৫" on top (b081: the day\'s আদায় shows in the summary card)');
   const s1 = await sumTxt();
   must(s0 !== s1 && /আদায় ৳৫১৫/.test(s1), `Home summary: ${s1}`);
   must(D2[1].head === D[1].head && D2.length === D.length, 'the other days were left alone');

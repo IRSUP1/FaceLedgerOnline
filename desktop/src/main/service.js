@@ -399,8 +399,21 @@ class Service {
   /** A nameless baki's voice note, for playing it back (the day close, its page). */
   quickVoice({ id }) {
     this.session.require('customer.view');
-    const c = this.customerOrThrow(id);
+    // (b081: also a nameless baki linked to a customer — its row is kept, marked deleted, with the voice)
+    const c = this.db.getRow('customers', String(id || ''));
+    if (!c) throw err('Customer not found', 'not_found');
     return { voice: c.voice || null, ms: c.voice_ms || 0 };
+  }
+  /** b081: ভয়েস মুছুন — remove a baki's voice note (the baki itself stays). */
+  deleteVoice({ id }) {
+    this.session.require('customer.edit');
+    const c = this.db.getRow('customers', String(id || ''));
+    if (!c) throw err('Customer not found', 'not_found');
+    if (!c.voice && !c.voice_ms) return { ok: true };
+    this.save('customers', { ...c, voice: null, voice_ms: null });
+    this.audit('customer.voice_delete', c.id, {});
+    this.changed('customers');
+    return { ok: true };
   }
   createQuickBaki({ items, paid, discount, note, method, tag, phone, amount, amountSale, amountName, area, voice, voiceMs }) {
     const staff = this.session.require('sale.create');
@@ -600,7 +613,7 @@ class Service {
     this.session.require('customer.delete');
     const c = this.customerOrThrow(id);
     // keep the ledger for accounting, but erase biometric data immediately
-    this.save('customers', { ...c, deleted: 1, descriptors: null, sface: null, photo: '', consent_at: null });
+    this.save('customers', { ...c, deleted: 1, descriptors: null, sface: null, photo: '', consent_at: null, voice: null, voice_ms: null }); // (b081: its voice note goes too)
     this.audit('customer.delete', id, { name: c.name, due: summarize(this.entriesOf(id)).due });
     this.changed('customers');
     return { ok: true };
@@ -1185,6 +1198,8 @@ class Service {
     if (!str(reason, 300)) throw err('Please give a reason', 'invalid');
     if (this.mergeMap().has(target.customer_id)) throw err("This quick baki is now on a customer's khata", 'invalid');
     const entry = { id: uid(), customer_id: target.customer_id, type: 'void', ref_id: entryId, note: str(reason, 300), staff_id: staff.id, device_id: this.ctx.deviceId() };
+    // b081: undoing / cancelling a baki that carries a voice note deletes the voice with it
+    const vo = (this.voiceMap ? this.voiceMap() : new Map()).get(entryId);
     const items = (e) => (typeof e.items === 'string' ? JSON.parse(e.items || '[]') : e.items) || [];
     this.db.tx(() => {
       // a sale's returns go with it (their goods are counted back out first)
@@ -1203,8 +1218,9 @@ class Service {
         if (it.product_id) this.stockMove(it.product_id, -toQtyMilli(it.qty), 'reverse', entry.id);
       }
       this.audit('entry.void', entryId, { reason, type: target.type });
+      if (vo) { const vc = this.db.getRow('customers', vo.vid); if (vc) this.save('customers', { ...vc, voice: null, voice_ms: null }); }
     });
-    this.changed('entries', 'stock_moves');
+    this.changed('entries', 'stock_moves', ...(vo ? ['customers'] : []));
     return { id: entry.id };
   }
   getEntry({ id }) {

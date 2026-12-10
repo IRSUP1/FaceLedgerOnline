@@ -75,6 +75,27 @@ module.exports = {
     }
     return m;
   },
+  /**
+   * b081: the entry each voice note belongs to — a nameless baki's first sale / baki line (not voided), on the
+   * customer row that holds the voice (it stays there when the baki is named, linked, part-paid or paid off).
+   * Map entryId -> { vid: that customer row's id, vms: its length in ms }. Lists carry only these, never the audio.
+   */
+  voiceMap() {
+    const vs = this.db.all('SELECT id, voice_ms FROM customers WHERE voice_ms > 0');
+    const m = new Map(); if (!vs.length) return m;
+    const ms = new Map(vs.map((r) => [r.id, r.voice_ms]));
+    const voided = new Set(this.db.all("SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL").map((r) => r.ref_id));
+    const seen = new Set(), ids = [...ms.keys()];
+    for (let i = 0; i < ids.length; i += 400) {
+      const part = ids.slice(i, i + 400);
+      for (const e of this.db.all(`SELECT id, customer_id, type, amount, note FROM entries WHERE deleted = 0 AND type IN ('sale', 'adjust') AND customer_id IN (${part.map(() => '?').join(',')}) ORDER BY created_at, rowid`, ...part)) {
+        if (seen.has(e.customer_id) || voided.has(e.id)) continue;
+        if (e.type === 'adjust' && (!(e.amount > 0) || isMergeNote(e.note))) continue;
+        seen.add(e.customer_id); m.set(e.id, { vid: e.customer_id, vms: ms.get(e.customer_id) });
+      }
+    }
+    return m;
+  },
   staffNames() { return Object.fromEntries(this.db.all('SELECT id, name FROM staff').map((s) => [s.id, s.name])); },
   /**
    * A customer's entries as their khata shows them: their own, plus the entries of any quick baki that
@@ -160,6 +181,7 @@ module.exports = {
     const full = new Map(page.length ? this.db.all(`SELECT id, items FROM entries WHERE id IN (${page.map(() => '?').join(',')})`, ...page.map((e) => e.id)).map((r) => [r.id, r.items]) : []);
     const names = this.staffNames();
     const bks = this.bakiStatusFor(page.map((e) => ({ ...e, customer_id: e.customer_id })));
+    const vm = this.voiceMap();
     const out = page.map((e) => {
       let items = []; try { items = JSON.parse(full.get(e.id) || '[]') || []; } catch (x) { items = []; }
       const c = cust.get(e.customer_id), to = moved.get(e.customer_id), toC = to ? cust.get(to) : null, v = voids.get(e.id);
@@ -169,7 +191,7 @@ module.exports = {
         customerId: e.customer_id === CASH_SALE_ID ? null : to || e.customer_id, cash: e.customer_id === CASH_SALE_ID,
         name: toC ? toC.name || '' : c ? c.name || '' : '', quick: !!(c && (c.quick || (to && !c.name))), tag: c && (c.quick || to) ? c.notes || '' : '', movedTo: to || null,
         items: items.map((it) => ({ n: it.name, p: it.product_id || '', q: it.qty, ...(it.amount ? { a: 1 } : {}) })), no: e.type === 'sale' ? nos.get(e.id) || null : null,
-        voided: !!v, edited: e.type === 'sale' && !!e.ref_id, staff: names[e.staff_id] || '', ...bkOf(bks, e),
+        voided: !!v, edited: e.type === 'sale' && !!e.ref_id, staff: names[e.staff_id] || '', ...bkOf(bks, e), ...(vm.get(e.id) || {}),
       };
     });
     const staffList = this.db.all('SELECT id, name FROM staff WHERE deleted = 0 ORDER BY name');
@@ -223,7 +245,8 @@ module.exports = {
     const names = this.staffNames(), voids = this.voidMap(), nos = this.saleNos();
     const v = voids.get(e.id);
     const out = { entry: e, kind: kindOf(e), no: e.type === 'sale' ? nos.get(e.id) || null : null, staff: names[e.staff_id] || '', cash: e.customer_id === CASH_SALE_ID,
-      voided: v && !v.edited ? { at: v.at, by: names[v.staffId] || '', reason: v.reason } : null, replaced: null, edited: null, returns: [], sale: null, customer: null, balance: null };
+      voided: v && !v.edited ? { at: v.at, by: names[v.staffId] || '', reason: v.reason } : null, replaced: null, edited: null, returns: [], sale: null, customer: null, balance: null,
+      voice: (() => { const x = this.voiceMap().get(e.id); return x ? { id: x.vid, ms: x.vms } : null; })() };
     if (v && v.edited) { const nx = this.db.get("SELECT id FROM entries WHERE ref_id = ? AND type = 'sale' AND deleted = 0", e.id); out.replaced = { by: nx ? nx.id : null, at: v.at, staff: names[v.staffId] || '' }; }
     if (e.type === 'sale' && e.ref_id) { const pv = voids.get(e.ref_id); out.edited = { prevId: e.ref_id, at: pv ? pv.at : e.updated_at, by: pv ? names[pv.staffId] || '' : '' }; }
     if (e.type === 'sale') {
@@ -308,6 +331,7 @@ module.exports = {
     let bal = 0, opening = 0, took = 0, paid = 0, returned = 0, opened = false;
     const rows = [];
     const bks = this.bakiStatusFor(list.filter((e) => e.type !== 'void'));
+    const vm = this.voiceMap();
     for (const e of list) {
       if (e.type === 'void') continue;
       const v = voids.get(e.id);
@@ -326,7 +350,7 @@ module.exports = {
       }
       rows.push({ id: e.id, at: e.created_at, type: e.type, kind: kindOf(e), items: (e.items || []).map((it) => ({ n: it.name, p: it.product_id || '', q: it.qty })),
         total: e.total, paid: e.paid, amount: e.amount, refunded: e.refunded, method: e.method || '', note: e.note || '', no: e.type === 'sale' ? nos.get(e.id) || null : null,
-        delta, balance: bal, voided: !!v, edited: e.type === 'sale' && !!e.ref_id, fromQuick: e.fromQuick || null, quickTag: e.quickTag || '', ...bkOf(bks, e) });
+        delta, balance: bal, voided: !!v, edited: e.type === 'sale' && !!e.ref_id, fromQuick: e.fromQuick || null, quickTag: e.quickTag || '', ...bkOf(bks, e), ...(vm.get(e.id) || {}) });
     }
     if (!opened) opening = bal;
     const owes = summarize(list).due;

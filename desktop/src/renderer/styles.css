@@ -3991,3 +3991,115 @@ html[data-theme="dark"] .fd-rows .cash-av{background:#2E8B57!important}
 .fd-th .see-all-pill{min-height:40px}
 .fd-end{flex-direction:column;gap:8px}
 .fd-seeall{min-height:40px}
+/* b081: the password show/hide is words ("দেখান" / "লুকান"), not an eye */
+#root .ob-eye{width:auto;min-width:56px;padding:0 10px;font-size:14px;font-weight:700;color:var(--navy-text)}
+#root .ob-f.has-eye .ob-inp input{padding-right:80px}
+
+/* ================= b081: compact Home top (home3.png) ================= */
+html.phone .counter-grid{gap:8px}
+html.phone #homeTip:empty,html.phone #setupCard:empty,html.phone .reco-card.hidden{display:none}
+html.phone .home-actions{gap:8px}
+html.phone .feed{margin-top:0}
+/* summary card: 12–14dp padding, "আজকের বিক্রি · ১টি" on one line, 28sp amount, chips 8dp under it */
+html.phone .today-sum .ts-hero{padding:12px 14px;gap:0;border-radius:16px}
+html.phone .today-sum .ts-hero>span:first-child{min-height:30px;padding-right:96px;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.phone .today-sum .ts-hero>b{font-size:28px;line-height:1.2;font-weight:800}
+html.phone .today-sum .ts-pills{margin-top:8px}
+.ts-pill81{font-size:14px;font-weight:700;padding:0 14px!important;border-radius:12px!important;background:#EEF2F6!important;color:var(--navy-text)!important;min-height:36px!important;gap:0}
+.today-sum .ts-pill81{top:12px;right:12px}
+html[data-theme="dark"] .ts-pill81{background:#1A2638!important;color:#A9C8F5!important}
+/* camera card: one slim 56dp row + a switch; ON: the live feed opens above it (full card width) */
+.cam-drawer.cd81{display:flex;flex-direction:column;border-radius:16px}
+.cam-drawer.cd81 .cd-handle{order:2;min-height:56px;padding:9px 12px;gap:12px;cursor:pointer;touch-action:manipulation}
+.cam-drawer.cd81 .cd-body{order:1}
+.cam-drawer.cd81 .cd-body .cams-wrap{margin:0;border-radius:0}
+html.phone .cam-drawer.cd81 .cam-grid{aspect-ratio:auto;height:clamp(150px,50vw,200px)}
+.cam-drawer.cd81 .cd-ic{width:38px;height:38px;border-radius:11px;background:#EEF2F6;display:inline-flex;align-items:center;justify-content:center;color:var(--navy-text)}
+.cam-drawer.cd81 .cd-title{font-size:16px;font-weight:700}
+.cd-sw{position:relative;flex:none;width:54px;height:32px;min-height:32px;border-radius:999px;border:none;padding:0;background:#CBD3DE;transition:background .25s ease-out;cursor:pointer}
+.cd-sw::after{content:'';position:absolute;inset:-8px -4px}
+.cd-sw .cd-kn{position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .25s ease-out}
+.cd-sw.on{background:#1F9D57}
+.cd-sw.on .cd-kn{left:25px}
+.cam-drawer.cd81 .cd-btn.add{min-height:40px;padding:4px 16px;border-radius:12px}
+html[data-theme="dark"] .cam-drawer.cd81 .cd-ic{background:#1A2638;color:#A9C8F5}
+html[data-theme="dark"] .cd-sw{background:#3A4C66}
+html[data-theme="dark"] .cd-sw.on{background:#2FB56A}
+/* বাকি আদায়: 60dp, navy, icon tile + two lines + chevron */
+html.phone .home-actions .home-big.joma{min-height:60px;padding:8px 14px;gap:12px;border-radius:16px!important}
+html.phone .home-big.joma .hb-ic{width:40px;height:40px;border-radius:12px}
+html.phone .home-big.joma .hb-ic svg{width:22px;height:22px}
+html.phone .home-big.joma .hb-t{gap:0;line-height:1.3}
+html.phone .home-big.joma .hb-t b{font-size:17px}
+html.phone .home-big.joma .hb-t small{font-size:13px}
+.home-big .hb-chev{flex:none;margin-left:auto;font-style:normal;font-size:26px;line-height:1;opacity:.9}
+/* setup banner: one line, 44dp */
+html.phone .setup-card{margin-top:0;border-radius:12px;min-height:44px}
+html.phone .setup-card .sc-go{min-height:44px;padding:4px 12px;font-size:14.5px;gap:4px;white-space:nowrap;overflow:hidden}
+html.phone .setup-card .sc-go svg{display:none}
+html.phone .setup-card .sc-go span{overflow:hidden;text-overflow:ellipsis}
+html.phone .setup-card .sc-go i{margin-left:2px;font-size:16px;color:inherit}
+html.phone .setup-card .sc-x{width:44px;min-height:44px;color:var(--ink)}
+/* "সব লেনদেন" + "সব দেখুন ›" right after the cards */
+html.phone .fd-th{margin:4px 4px 0}
+html.phone .fd-th .see-all-pill{background:transparent;padding:0 4px;color:var(--accent)}
+html[data-theme="dark"] .fd-th .see-all-pill{background:transparent;color:#8CB8FF}
+
+/* ================= b081: voice notes (voice.png) ================= */
+.vpc{flex:none;display:flex;flex-direction:column;align-items:center;gap:3px;margin:0 4px}
+.vp{position:relative;flex:none;width:40px;height:40px;min-height:40px!important;min-width:40px;border-radius:50%;padding:0;background:#EEF2F6!important;border:1.5px solid #DCE3EC!important;color:#1E3A5F!important;display:grid;place-items:center;box-shadow:none;cursor:pointer}
+.vp::after{content:'';position:absolute;inset:-5px}
+.vp .vp-ic{width:15px;height:15px;margin-left:1px}
+.vp.on .vp-ic{margin-left:0}
+.vp.on{background:#F5A524!important;border-color:#F5A524!important;color:#1E3A5F!important}
+.vp-ring{position:absolute;left:-5px;top:-5px;width:calc(100% + 10px);height:calc(100% + 10px);transform:rotate(-90deg);pointer-events:none;overflow:visible}
+.vp:not(.on) .vp-ring{display:none}
+.vp-trk{fill:none;stroke:#FFE3A8;stroke-width:3.5}
+.vp-arc{fill:none;stroke:#F5A524;stroke-width:3.5;stroke-linecap:round}
+.vp-t{font-size:11.5px;line-height:1;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.vp.big{width:56px;height:56px;min-height:56px!important;min-width:56px}
+.vp.big .vp-ic{width:22px;height:22px}
+.vpbar{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:12px 0 4px;border-radius:16px;background:#F1F4F8}
+.vp-wave{flex:1;min-width:0;display:flex;align-items:center;gap:3px;height:34px}
+.vp-wave i{flex:1 1 0;max-width:5px;min-height:4px;border-radius:3px;background:#B9C6D6}
+.vp-wave i.on{background:#1E3A5F}
+.vp-time{flex:none;font-size:13px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.vp-time b{color:var(--ink);font-weight:700}
+html[data-theme="dark"] .vp{background:#1A2638!important;border-color:#3A4C66!important;color:#A9C8F5!important}
+html[data-theme="dark"] .vp.on{background:#FFB938!important;border-color:#FFB938!important;color:#12263F!important}
+html[data-theme="dark"] .vp-trk{stroke:#4A3A1A}
+html[data-theme="dark"] .vp-arc{stroke:#FFB938}
+html[data-theme="dark"] .vpbar{background:#16202E}
+html[data-theme="dark"] .vp-wave i{background:#3A4C66}
+html[data-theme="dark"] .vp-wave i.on{background:#A9C8F5}
+.kw-v{float:right;margin:0 0 2px 6px}
+.kw-v .vpc{margin:0}
+.ed-voice{margin:6px 0 10px}
+.ed-voice .vpbar{margin:0 0 6px}
+.ed-vdel{color:var(--due)!important;font-size:14px;min-height:40px}
+.cs-nl{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:10px;background:var(--navy-tint);font-size:14px}
+.cs-nl .linkish{min-height:36px;font-weight:700}
+.cs-nl i{font-style:normal;color:var(--muted)}
+html[data-theme="dark"] .cs-nl{background:#2B4670}
+.kq-row[role="button"],.hrow[role="button"]{cursor:pointer;-webkit-tap-highlight-color:transparent}
+html.phone .cam-drawer.cd81 .cd-handle{min-height:56px;padding:0 12px}
+html.phone .fd-th{min-height:36px}
+html.phone .fd-th .see-all-pill{min-height:36px!important}
+html.phone .fd-bar{padding:4px 2px}
+html.phone .fd-dh{padding:9px 14px}
+/* (the feed opens and closes like a notification toggle: a measured height, eased) */
+.cam-drawer.cd81 .cd-body{transition:max-height .32s cubic-bezier(.2,.7,.3,1),opacity .25s ease-out}
+.cam-drawer.cd81.on .cd-body{max-height:300px}
+html body button.vp{border-width:1.5px!important;border-style:solid!important}
+html body .vpc small.vp-t{font-size:11.5px!important;line-height:1!important}
+/* (Chrome rounds a 1.5px border down to 1px: the 1.5dp edge is an inset ring) */
+html body button.vp{border:none!important;box-shadow:inset 0 0 0 1.5px #DCE3EC!important}
+html body button.vp.on{box-shadow:none!important}
+html[data-theme="dark"] body button.vp{box-shadow:inset 0 0 0 1.5px #3A4C66!important}
+html[data-theme="dark"] body button.vp.on{box-shadow:none!important}
+/* (touch targets stay ≥ 44px: the "৳ লুকান" pill is drawn 36px inside a 44px button; "সব দেখুন ›" is a 44px link) */
+html body .today-sum .ts-pill81{min-height:44px!important;background:transparent!important;top:8px;right:8px;padding:0 14px!important}
+html body .today-sum .ts-pill81::before{content:'';position:absolute;inset:4px 0;border-radius:12px;background:#EEF2F6;z-index:-1}
+html[data-theme="dark"] body .today-sum .ts-pill81::before{background:#1A2638}
+html.phone .fd-th .see-all-pill{min-height:44px!important}
+html.phone .fd-th{min-height:44px;margin:0 4px}

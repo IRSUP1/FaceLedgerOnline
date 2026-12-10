@@ -435,7 +435,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     'listProducts', 'sellPicks', 'barcodeInfo', 'productLooks', 'learnProductLook', 'findByBarcode', 'saveProduct', 'archiveProduct', 'deleteProduct',
     'stockLevels', 'adjustStock', 'stockReport', 'listSuppliers', 'getSupplier', 'saveSupplier', 'deleteSupplier', 'createPurchase', 'paySupplier', 'voidPurchase', 'editPurchase', 'reorderList', 'markOrdered',
     'dayCash', 'closeDay', 'reopenDay', 'dayClosings', 'todayNumbers', 'checkLimit', 'homeToday', 'logEvent', 'findDuplicate', 'addProducts', 'needsList', 'needsAdd', 'needsRemove',
-    'customerStatement', 'exportData', 'analytics', 'nextPageNo', 'pageCheck', 'quickVoice', 'unmergeQuick', 'undoPayment', 'quickStatus', 'homeFeed',
+    'customerStatement', 'exportData', 'analytics', 'nextPageNo', 'pageCheck', 'quickVoice', 'deleteVoice', 'unmergeQuick', 'undoPayment', 'quickStatus', 'homeFeed',
     'addExpense', 'deleteExpense', 'listExpenses', 'smsPreview', 'smsHonor', 'quickInfo', 'sendSms', 'smsBulkTargets', 'report', 'auditLog', 'usageStats'];
   for (const m of svcCalls) handlers['svc.' + m] = (a) => svc[m](a || {});
 
