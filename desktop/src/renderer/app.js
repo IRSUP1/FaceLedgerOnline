@@ -2783,6 +2783,7 @@
     if (!el) {
       el = document.createElement('div'); el.id = 'vnFab'; el.className = 'vnfab hidden';
       el.innerHTML = `<button type="button" class="vnf-b" id="vnfBtn" aria-label="${t('vn_title')}"><span class="vnf-mic">${li(VN_MIC, 26)}</span><span class="vnf-badge hidden" id="vnfBadge"></span></button>
+        <button type="button" class="vnf-tab hidden" id="vnfTab" aria-label="${t('vn_tab_back')}">${li(VN_MIC, 13)}</button>
         <div class="vnf-pill hidden" id="vnfPill"><button type="button" class="vnf-time" id="vnfTime" aria-label="${t('vn_recording')}"><i class="vnf-dot"></i><b id="vnfT">${mmss(0)}</b></button><button type="button" class="vnf-stop" id="vnfStop" aria-label="${t('vn_notif_stop')}"><i></i></button></div>`;
       document.body.appendChild(el);
       vnWireFab(el);
@@ -2799,10 +2800,14 @@
   }
   function vnFab() {
     const el = vnFabEl();
-    const want = vnOk() && (S.app.local.vnFab !== false || vnRec()) && (!VN.hidden || vnRec()) && !vnBlocked();
+    // b086: "এখন লুকান" leaves a slim amber tab on the edge (a recording always shows its red pill)
+    const want = vnOk() && (S.app.local.vnFab !== false || vnRec()) && !vnBlocked();
     el.classList.toggle('hidden', !want);
     if (!want) { document.documentElement.classList.remove('vnfab-low', 'vnfab-low-r'); return; }
     const rec = vnRec();
+    const tab = !!VN.hidden && !rec;
+    if (tab !== el.classList.contains('tab') && !el.classList.contains('going')) { el.classList.toggle('tab', tab); $('#vnfTab').classList.toggle('hidden', !tab); }
+    if (tab) { $('#vnfBtn').classList.add('hidden'); $('#vnfPill').classList.add('hidden'); $$('.vnf-menu', el).forEach((m) => m.remove()); document.documentElement.classList.remove('vnfab-low', 'vnfab-low-r'); vnPlaceTab(el); return; }
     el.classList.toggle('rec', rec);
     $('#vnfBtn').classList.toggle('hidden', rec); $('#vnfPill').classList.toggle('hidden', !rec);
     el.classList.toggle('paused', VN.st.state === 'paused');
@@ -2888,12 +2893,13 @@
     btn.addEventListener('pointercancel', () => { clearTimeout(holdT); st = null; el.classList.remove('dragging'); if (moved) vnPlace(el); });
     btn.addEventListener('contextmenu', (e) => e.preventDefault());
     btn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); vnTapRecord(); } });
+    vnWireTab(el); // (b086)
     $('#vnfStop', el).onclick = () => vnStop();
     $('#vnfTime', el).onclick = () => vnSheet();
-    window.addEventListener('resize', () => { if (!el.classList.contains('hidden')) vnPlace(el); });
+    window.addEventListener('resize', () => { if (!el.classList.contains('hidden')) { if (el.classList.contains('tab')) vnPlaceTab(el); else vnPlace(el); } });
     // (b084: Home scrolls under it — keep it off the voice-note card's ▶ buttons)
     let sRaf = 0;
-    document.addEventListener('scroll', () => { if (sRaf || el.classList.contains('hidden') || el.classList.contains('dragging') || S.tab !== 'counter') return; sRaf = requestAnimationFrame(() => { sRaf = 0; vnPlace(el); }); }, true);
+    document.addEventListener('scroll', () => { if (sRaf || el.classList.contains('hidden') || el.classList.contains('dragging') || (S.tab !== 'counter' && !el.classList.contains('tab'))) return; sRaf = requestAnimationFrame(() => { sRaf = 0; if (el.classList.contains('tab')) vnPlaceTab(el); else vnPlace(el); }); }, true);
     if (window.visualViewport) window.visualViewport.addEventListener('resize', () => vnFab());
     // sheets, the lock screen and the full-screen card come and go: follow them
     new MutationObserver(() => vnFab()).observe(document.body, { childList: true, subtree: false });
@@ -2904,15 +2910,110 @@
     const m = document.createElement('div'); m.className = 'vnf-menu'; m.setAttribute('role', 'menu');
     m.innerHTML = `<button type="button" role="menuitem" data-vm="big">${li(VN_MIC, 18)}<span>${t('vn_big')}</span></button>
       <button type="button" role="menuitem" data-vm="all">${li('<path d="M4 6h16M4 12h16M4 18h10"/>', 18)}<span>${t('vn_all_notes')}</span></button>
-      <button type="button" role="menuitem" data-vm="hide">${li('<path d="M5 12h14"/>', 18)}<span>${t('vn_hide_now')}</span></button>`;
+      <button type="button" role="menuitem" data-vm="hide" class="vnf-m-hide">${li('<path d="M5 12h14"/>', 18)}<span>${t('vn_hide_now')}</span></button>`;
     el.appendChild(m);
     const close = () => { m.remove(); document.removeEventListener('pointerdown', outside, true); };
     const outside = (e) => { if (!m.contains(e.target)) close(); };
     setTimeout(() => document.addEventListener('pointerdown', outside, true), 0);
     m.querySelector('[data-vm="big"]').onclick = () => { close(); vnTapRecord(true); };
     m.querySelector('[data-vm="all"]').onclick = () => { close(); openNotes(); };
-    m.querySelector('[data-vm="hide"]').onclick = () => { close(); VN.hidden = true; vnFab(); };
+    m.querySelector('[data-vm="hide"]').onclick = () => { close(); vnHide(); };
     if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) { /* */ } }
+  }
+
+  // ---------- b086: hidden = a slim amber tab on the same edge, at the same height; a tap or a drag out brings it back ----------
+  const VNTAB_H = 48;
+  function vnHide() {
+    const el = $('#vnFab'); if (!el || vnRec()) return;
+    const top = el.getBoundingClientRect().top;
+    VN.tabTop = top + (58 - VNTAB_H) / 2; // (the tab's middle = the button's middle)
+    el.classList.add('going');
+    setTimeout(() => {
+      el.classList.remove('going'); VN.hidden = true; vnFab();
+      vnHideBar(); vnTabTip(el);
+    }, 200);
+  }
+  function vnUnhide(top) {
+    const el = $('#vnFab'); VN.hidden = false;
+    $$('.vn-hidebar').forEach((b) => b.remove()); vnTabTipGone();
+    if (!el) return;
+    el.classList.remove('tab'); $('#vnfTab').classList.add('hidden');
+    el.classList.add('coming'); el.style.top = Math.round(top != null ? top : (VN.tabTop != null ? VN.tabTop - (58 - VNTAB_H) / 2 : el.getBoundingClientRect().top)) + 'px';
+    vnFab();
+    if (top != null || VN.tabTop != null) vnPlace(el, null, top != null ? top : VN.tabTop - (58 - VNTAB_H) / 2);
+    requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('coming')));
+  }
+  /** The tab: the button's edge and height; off a row's ▶, an amount or a main button (up or down to the nearest free place). */
+  function vnPlaceTab(el) {
+    const pos = S.app.local.vnFabPos || {}, side = pos.side || 'r';
+    const b = vnBounds(el), minY = b.minY, maxY = Math.max(minY, b.maxY); // (the element is tab-sized here)
+    let want = VN.tabTop != null ? VN.tabTop : (pos.bottom != null ? window.innerHeight - pos.bottom - 58 : b.maxY) + (58 - VNTAB_H) / 2;
+    want = Math.max(minY, Math.min(maxY, want));
+    const vw = window.innerWidth, x0 = side === 'r' ? vw - 18 : 0, x1 = side === 'r' ? vw : 18;
+    const SEL = '[data-vplay], button.primary, .sellfab .ni, .txr-amt, .txr-r, .hr-r, .bk-r, .bk-due, .kq-amt, .kw-amt, .k-amt, .cr-amt, .amt, .money';
+    const busy = $$(SEL).filter((e) => !e.closest('#vnFab')).map((e) => e.getBoundingClientRect()).filter((r) => r.height && r.width && r.right > x0 - 2 && r.left < x1 + 2 && r.bottom > 0 && r.top < window.innerHeight)
+      .map((r) => [r.top - 6, r.bottom + 6]);
+    const free = (y) => !busy.some(([a, z]) => y < z && y + VNTAB_H > a);
+    let top = want;
+    if (!free(want)) {
+      const c = [];
+      for (const [a, z] of busy) { c.push(a - VNTAB_H, z); }
+      top = c.filter((y) => y >= minY && y <= maxY && free(y)).sort((p, q) => Math.abs(p - want) - Math.abs(q - want))[0];
+      if (top == null) top = want;
+    }
+    el.style.top = Math.round(top) + 'px';
+    el.style.left = side === 'l' ? '0px' : 'auto'; el.style.right = side === 'r' ? '0px' : 'auto';
+    el.dataset.side = side;
+    return top;
+  }
+  /** "নোট বোতাম লুকানো হয়েছে · ফেরত আনুন" for 6 s above the bottom nav. */
+  function vnHideBar() {
+    $$('.vn-hidebar').forEach((b) => b.remove());
+    const bar = document.createElement('div'); bar.className = 'toast undo bkpay vn-hidebar';
+    bar.innerHTML = `<span>${esc(t('vn_hidden_bar'))}</span><button type="button" class="t-undo" id="vnHideBack">${t('vn_bring_back')}</button>`;
+    document.body.appendChild(bar);
+    // above the bottom nav — and above the tab, so its tip stays in view
+    const nav = $('#nav'), nr = nav && nav.offsetParent !== null ? nav.getBoundingClientRect() : null, tb = $('#vnfTab:not(.hidden)');
+    let bottom = (nr && nr.height ? nr.top : window.innerHeight) - 12;
+    const tr = tb && tb.getBoundingClientRect(); if (tr && tr.height && tr.top - 10 < bottom && tr.bottom > bottom - 64) bottom = tr.top - 10;
+    bar.style.bottom = Math.round(window.innerHeight - bottom) + 'px';
+    bar.querySelector('button').onclick = () => { bar.remove(); vnUnhide(); };
+    setTimeout(() => bar.remove(), 6000);
+  }
+  /** One time: "লুকানো বোতাম এখানে — চাপলে ফেরত আসে" beside the tab (4 s, or the first tap). */
+  function vnTabTip(el) {
+    let seen = false; try { seen = localStorage.getItem('fl.vnTabTip') === '1'; } catch (e) { seen = true; }
+    if (seen || !el || !el.classList.contains('tab')) return;
+    try { localStorage.setItem('fl.vnTabTip', '1'); } catch (e) { /* */ }
+    const tip = document.createElement('div'); tip.className = 'vnf-tip vnf-ttip'; tip.id = 'vnTabTip'; tip.textContent = t('vn_tab_tip');
+    el.appendChild(tip);
+    VN.tabTipT = setTimeout(vnTabTipGone, 4000);
+    setTimeout(() => document.addEventListener('pointerdown', vnTabTipGone, { once: true, capture: true }), 0);
+  }
+  function vnTabTipGone() { clearTimeout(VN.tabTipT); const x = $('#vnTabTip'); if (x) x.remove(); }
+  function vnWireTab(el) {
+    const tab = $('#vnfTab', el);
+    let d = null;
+    tab.addEventListener('pointerdown', (e) => { if (e.button) return; d = { x: e.clientX, y: e.clientY, top: el.getBoundingClientRect().top, out: false }; try { tab.setPointerCapture(e.pointerId); } catch (x) { /* */ } });
+    tab.addEventListener('pointermove', (e) => {
+      if (!d) return;
+      const side = el.dataset.side || 'r', inward = side === 'r' ? d.x - e.clientX : e.clientX - d.x;
+      if (!d.out && inward > 10) { // dragged out: the whole button follows the finger
+        d.out = true; VN.hidden = false; vnTabTipGone(); $$('.vn-hidebar').forEach((b) => b.remove());
+        el.classList.remove('tab'); tab.classList.add('hidden'); el.classList.add('dragging');
+        $('#vnfBtn').classList.remove('hidden');
+        d.btop = Math.max(vnBounds(el).minY, Math.min(vnBounds(el).maxY, d.top - (58 - VNTAB_H) / 2));
+      }
+      if (d.out) { const vw = window.innerWidth; el.style.right = 'auto'; el.style.left = Math.max(4, Math.min(vw - 62, e.clientX - 29)) + 'px'; el.style.top = Math.round(d.btop) + 'px'; }
+    });
+    const up = () => {
+      if (!d) return; const was = d; d = null;
+      if (was.out) { el.classList.remove('dragging'); vnFab(); vnPlace(el, el.dataset.side || null, was.btop); return; } // (snaps back to that edge)
+      vnUnhide(was.top - (58 - VNTAB_H) / 2);
+    };
+    tab.addEventListener('pointerup', up);
+    tab.addEventListener('pointercancel', () => { if (d && d.out) { el.classList.remove('dragging'); vnFab(); } d = null; });
+    tab.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); vnUnhide(); } });
   }
 
   // ---------- recording ----------
@@ -3060,12 +3161,13 @@
         <div class="vnc-foot"><button type="button" class="linkish vnc-all" id="vnCardAll">${t('vn_see_all', { n: locDigits(String(total)) })} ›</button><button type="button" class="vnc-new" id="vnCardNew">🎙 ${t('vn_new_note')}</button></div></div></div>
     </section>`;
     const card = $('#vnCard'), more = $('#vnCardMore');
-    if (open) more.style.maxHeight = more.scrollHeight + 'px';
+    if (open) more.style.maxHeight = 'none'; // (b086: not a measured height — Home may be hidden while this draws)
     $('#vnCardH').onclick = () => {
       VN.cardOpen = !VN.cardOpen;
       card.classList.toggle('open', VN.cardOpen); $('#vnCardH').setAttribute('aria-expanded', String(VN.cardOpen));
       $('.vnc-chev', card).textContent = VN.cardOpen ? '˄' : '›';
-      more.style.maxHeight = VN.cardOpen ? more.scrollHeight + 'px' : '0px';
+      if (VN.cardOpen) { more.style.maxHeight = more.scrollHeight + 'px'; clearTimeout(more.__t); more.__t = setTimeout(() => { if (VN.cardOpen) more.style.maxHeight = 'none'; }, 320); }
+      else { clearTimeout(more.__t); more.style.maxHeight = more.scrollHeight + 'px'; void more.offsetHeight; more.style.maxHeight = '0px'; }
       setTimeout(vnFab, 320);
     };
     $$('[data-vnc]', card).forEach((r) => { r.onclick = () => openNote(r.dataset.vnc); });
@@ -7649,10 +7751,10 @@
         <div class="see-prev" aria-hidden="true"><div class="sp-row"><b>${t('todays_sales')}</b><b class="sp-big">${fmt(1234500)}</b></div><div class="sp-row"><span>রহিমা বেগম</span><span class="plus">${fmt(46500)} ${t('baki')}</span></div><button type="button" class="primary" tabindex="-1">${t('receive_baki')}</button></div></div>
       <div class="look-sec"><label class="check big-check"><input type="checkbox" id="seeSound" ${L.saveSound !== false ? 'checked' : ''}> <span><b>${t('see_sound')}</b><small class="muted">${t('see_sound_sub')}</small></span></label>
         <button type="button" id="seeTry" class="outline">${t('see_try')}</button></div>
-      ${VN.info.allowed ? `<div class="look-sec"><label class="check big-check"><input type="checkbox" id="seeVnFab" ${L.vnFab !== false ? 'checked' : ''}> <span><b>${t('vn_fab_set')}</b><small class="muted">${t('vn_fab_set_sub')}</small></span></label></div>` : ''}`;
+      ${VN.info.allowed ? `<div class="look-sec vnfab-set"><label class="vnfs-row"><span class="vnfs-t"><b>${t('vn_fab_set')}</b><small class="muted">${t('vn_fab_set_sub')}</small></span><input type="checkbox" role="switch" class="sw" id="seeVnFab" ${L.vnFab !== false ? 'checked' : ''}></label></div><p class="vnfs-note">${t('vn_fab_off_note')}</p>` : ''}`;
     $$('#seeSize [data-v]', body).forEach((b) => (b.onclick = async () => { S.app.local = await fl.call('local.set', { textSize: b.dataset.v }); applyTheme(); setSee(body); }));
     $('#seeSound', body).onchange = async (e) => { S.app.local = await fl.call('local.set', { saveSound: e.target.checked }); };
-    { const vf = $('#seeVnFab', body); if (vf) vf.onchange = async (e) => { S.app.local = await fl.call('local.set', { vnFab: e.target.checked }); VN.hidden = false; vnFab(); }; } // b083
+    { const vf = $('#seeVnFab', body); if (vf) vf.onchange = async (e) => { S.app.local = await fl.call('local.set', { vnFab: e.target.checked }); VN.hidden = false; VN.tabTop = null; vnTabTipGone(); $$('.vn-hidebar').forEach((b) => b.remove()); vnFab(); }; } // b083
     $('#seeTry', body).onclick = () => { const was = S.app.local.saveSound; S.app.local.saveSound = true; saveFeedback(); S.app.local.saveSound = was; };
   }
 

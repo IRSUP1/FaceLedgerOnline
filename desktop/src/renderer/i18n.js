@@ -1148,7 +1148,7 @@
     vn_all_notes: "All notes",
     vn_big: "Record on the big screen",
     vn_fab_set: "Floating note button",
-    vn_fab_set_sub: "A 🎙 button on every screen — tap to record a voice note",
+    vn_fab_set_sub: "Even when off, you can record from the voice-note card on Home",
     vn_mic_on: "Turn on the microphone",
     vn_mic_why: "To keep voice notes, FaceLedger needs the microphone. Recordings stay on this phone only and are never sent anywhere.",
     vn_mic_denied: "The microphone is off for FaceLedger. Open the phone’s Settings → Apps → FaceLedger → Permissions → Microphone → Allow.",
@@ -1184,6 +1184,11 @@
     vn_see_all_notes: "See all notes",
     vn_unheard_end: "That is every note not heard yet",
     vn_swipe_hint: "← Swipe left: all notes",
+    vn_hidden_bar: "Note button hidden",
+    vn_bring_back: "Bring back",
+    vn_tab_tip: "The hidden button is here — tap to bring it back",
+    vn_tab_back: "Bring back the note button",
+    vn_fab_off_note: "Off: no button or tab on the screen · turn it on and it comes back at once",
     // b055 (en) end
   };
 
@@ -2328,7 +2333,7 @@
     vn_all_notes: "সব নোট",
     vn_big: "বড় পাতায় রেকর্ড",
     vn_fab_set: "ভাসমান নোট বোতাম",
-    vn_fab_set_sub: "সব পাতায় একটি 🎙 বোতাম — চাপলেই ভয়েস নোট রেকর্ড",
+    vn_fab_set_sub: "বন্ধ করলেও হোমের ভয়েস নোট কার্ড থেকে রেকর্ড করা যাবে",
     vn_mic_on: "মাইক্রোফোন চালু করুন",
     vn_mic_why: "ভয়েস নোট রাখতে FaceLedger মাইক্রোফোন ব্যবহার করবে। রেকর্ড শুধু এই ফোনে থাকে, কোথাও পাঠানো হয় না।",
     vn_mic_denied: "FaceLedger-এর মাইক্রোফোন বন্ধ আছে। ফোনের সেটিং → অ্যাপ → FaceLedger → অনুমতি → মাইক্রোফোন → “অনুমতি দিন” চাপুন।",
@@ -2364,6 +2369,11 @@
     vn_see_all_notes: "সব নোট দেখুন",
     vn_unheard_end: "শোনা বাকি নোট এখানেই শেষ",
     vn_swipe_hint: "← বাঁয়ে সরান: সব নোট",
+    vn_hidden_bar: "নোট বোতাম লুকানো হয়েছে",
+    vn_bring_back: "ফেরত আনুন",
+    vn_tab_tip: "লুকানো বোতাম এখানে — চাপলে ফেরত আসে",
+    vn_tab_back: "নোট বোতাম ফেরত আনুন",
+    vn_fab_off_note: "বন্ধ: স্ক্রিনে বোতাম বা ট্যাব কিছুই থাকবে না · চালু করলেই সাথে সাথে ফিরে আসবে",
     // b055 (bn) end
   };
 

@@ -297,9 +297,10 @@ async function main() {
   void staffOk;
   await p.evaluate(() => window.fl.call('svc.saveSettings', { key: 'voicenotes', value: { staff: 'true' } }));
   await hold(); await p.click('.vnf-menu [data-vm="hide"]'); await p.waitForTimeout(300);
-  must(!(await fab()), 'এখন লুকান: hidden …');
+  await p.waitForTimeout(200);
+  must(await p.$('#vnFab.tab #vnfTab:not(.hidden)'), 'এখন লুকান: (b086) only the edge tab …');
   await p.goto('file://' + APP); await unlock(); await p.waitForSelector('#vnFab:not(.hidden)');
-  must(!!(await fab()), '… until the next start');
+  must(!!(await fab()) && !(await p.$('#vnFab.tab')), '… until the next start');
   await toTab('settings'); await p.click('.snav [data-st=see]'); await p.waitForSelector('#seeVnFab');
   await p.click('#seeVnFab'); await p.waitForTimeout(500);
   must(!(await fab()), 'আরও → দেখতে সুবিধা → ভাসমান নোট বোতাম off: gone');
