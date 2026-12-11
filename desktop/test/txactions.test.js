@@ -174,3 +174,63 @@ test('b090 opening balance: in the due and outstanding, not in any day\'s sales,
   const acts = svc.auditLog({ limit: 5 }).map((x) => x.action);
   assert.ok(acts.includes('opening.set') && acts.includes('opening.edit'));
 });
+
+test('b091 khata page lines: write (gave / got / note), correct in place with history, cut stays struck and counts nowhere', () => {
+  const { svc, db, session } = shop();
+  const k = svc.createCustomer({ name: 'Karim', phone: '01711000001', pageNo: 1 }).id;
+  const g = svc.lineWrite({ customerId: k, kind: 'gave', amount: 50000, what: 'চাল' });
+  const p = svc.lineWrite({ customerId: k, kind: 'got', amount: 20000, what: '' });
+  const n = svc.lineWrite({ customerId: k, kind: 'note', what: 'শুক্রবার দেবে' });
+  assert.equal(svc.balanceOf(k), 30000);
+  let st = svc.khataStatement({ id: k, from: 0, notes: true, showCut: true });
+  assert.deepEqual(st.rows.map((r) => [r.type, r.balance]), [['sale', 50000], ['payment', 30000], ['note', 30000]]);
+  assert.equal(svc.khataStatement({ id: k, from: 0 }).rows.length, 2, 'notes only on the page');
+  // today's line, by the owner: no PIN
+  assert.equal(svc.lineNeedsPin(g.id), false);
+  const info = svc.lineInfo({ id: g.id });
+  assert.deepEqual(info.can, { what: true, amount: true, kind: true, at: true });
+  svc.lineEdit({ id: g.id, amount: 45000, what: 'চাল ৫ কেজি' });
+  assert.equal(svc.balanceOf(k), 25000);
+  st = svc.khataStatement({ id: k, from: 0, notes: true, showCut: true });
+  assert.equal(st.rows[0].ed.old, 50000); assert.equal(st.rows[0].ed.n, 1); assert.equal(st.rows[0].items[0].n, 'চাল ৫ কেজি');
+  assert.equal(svc.lineEdit({ id: g.id, amount: 45000 }).same, true);
+  // gave ↔ got
+  svc.lineEdit({ id: p.id, kind: 'gave' });
+  assert.equal(svc.balanceOf(k), 65000);
+  svc.lineEdit({ id: p.id, kind: 'got', amount: 15000 });
+  assert.equal(svc.balanceOf(k), 30000);
+  assert.equal(db.getRow('entries', p.id).type, 'payment');
+  // an earlier day needs the PIN; the date keeps its time of day
+  const e0 = db.getRow('entries', g.id);
+  svc.lineEdit({ id: g.id, at: e0.created_at - 3 * 86400000 });
+  assert.equal(db.getRow('entries', g.id).created_at, e0.created_at - 3 * 86400000);
+  assert.equal(svc.lineNeedsPin(g.id), true);
+  assert.equal(svc.khataStatement({ id: k, from: 0, notes: true }).rows[0].id, g.id);
+  // a sale with goods: only the note and the date
+  const s = svc.createSale({ customerId: k, items: [{ name: 'Soap', qty: 2, price: 4000 }], paid: 0 });
+  assert.deepEqual(svc.lineInfo({ id: s.id }).can, { what: true, amount: false, kind: false, at: true });
+  svc.lineEdit({ id: s.id, amount: 1, what: 'x' });
+  assert.equal(db.getRow('entries', s.id).total, 8000);
+  // note: text
+  svc.lineEdit({ id: n.id, what: 'শনিবার দেবে' });
+  assert.equal(db.getRow('page_notes', n.id).text, 'শনিবার দেবে');
+  // cut: counts nowhere, stays on the page struck, stock back
+  const due0 = svc.balanceOf(k), stock0 = stockOf(db, db.getRow('entries', s.id).items[0].product_id);
+  svc.lineCut({ id: s.id }, { via: 'pin', approverId: session.staff.id });
+  assert.equal(svc.balanceOf(k), due0 - 8000);
+  assert.equal(stockOf(db, db.getRow('entries', s.id).items[0].product_id), stock0 + 2000);
+  st = svc.khataStatement({ id: k, from: 0, notes: true, showCut: true });
+  const cut = st.rows.find((r) => r.id === s.id);
+  assert.ok(cut.voided && cut.cut && cut.cut.via === 'pin' && cut.cut.by === 'Owner');
+  assert.equal(st.closing, st.owes);
+  assert.equal(svc.khataStatement({ id: k, from: 0, notes: true, showCut: false }).rows.some((r) => r.id === s.id), false);
+  assert.throws(() => svc.lineEdit({ id: s.id, what: 'y' }), /cut/);
+  svc.lineCut({ id: n.id }, { via: 'bio', approverId: session.staff.id });
+  assert.ok(svc.khataStatement({ id: k, from: 0, notes: true, showCut: true }).rows.find((r) => r.id === n.id).cut.via === 'bio');
+  const hist = svc.lineHistory({ customerId: k });
+  assert.equal(hist.filter((h) => h.act === 'cut').length, 2);
+  assert.ok(hist.filter((h) => h.act === 'edit').length >= 5);
+  const acts = svc.auditLog({ limit: 30 }).map((x) => x.action);
+  assert.ok(acts.includes('line.edit') && acts.includes('line.cut') && acts.includes('line.note'));
+  assert.deepEqual(svc.checkBalances().bad, []);
+});

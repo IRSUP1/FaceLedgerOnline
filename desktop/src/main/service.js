@@ -1190,8 +1190,8 @@ class Service {
     this.changed('entries');
     return { id: entry.id };
   }
-  voidEntry({ entryId, reason }) {
-    const staff = this.session.require('entry.void');
+  voidEntry({ entryId, reason }, opt = {}) { // (opt: b091's "লাইন কাটুন", after the owner's PIN / fingerprint)
+    const staff = this.session.require(opt.approved ? 'customer.view' : 'entry.void');
     const target = this.db.getRow('entries', entryId);
     if (!target || target.deleted) throw err('Entry not found', 'not_found');
     if (target.type === 'void') throw err('This entry cannot be cancelled', 'invalid');
@@ -1199,6 +1199,7 @@ class Service {
     if (!str(reason, 300)) throw err('Please give a reason', 'invalid');
     if (this.mergeMap().has(target.customer_id)) throw err("This quick baki is now on a customer's khata", 'invalid');
     const entry = { id: uid(), customer_id: target.customer_id, type: 'void', ref_id: entryId, note: str(reason, 300), staff_id: staff.id, device_id: this.ctx.deviceId() };
+    if (opt.method) entry.method = str(opt.method, 30);
     // b081: undoing / cancelling a baki that carries a voice note deletes the voice with it
     const vo = (this.voiceMap ? this.voiceMap() : new Map()).get(entryId);
     const items = (e) => (typeof e.items === 'string' ? JSON.parse(e.items || '[]') : e.items) || [];
@@ -1218,7 +1219,7 @@ class Service {
       if (target.type === 'return') for (const it of target.items || []) { // cancelling a return takes them out again
         if (it.product_id) this.stockMove(it.product_id, -toQtyMilli(it.qty), 'reverse', entry.id);
       }
-      this.audit('entry.void', entryId, { reason, type: target.type });
+      if (opt.audit) this.audit(opt.audit[0], entryId, opt.audit[1]); else this.audit('entry.void', entryId, { reason, type: target.type });
       if (vo) { const vc = this.db.getRow('customers', vo.vid); if (vc) this.save('customers', { ...vc, voice: null, voice_ms: null }); }
     });
     this.changed('entries', 'stock_moves', ...(vo ? ['customers'] : []));
@@ -1996,5 +1997,6 @@ Object.assign(Service.prototype, require('./history'));
 Object.assign(Service.prototype, require('./voicenotes')); // b083: ভয়েস নোট
 Object.assign(Service.prototype, require('./txactions')); // b087: হোম থেকে লুকান · পুরোপুরি মুছুন
 Object.assign(Service.prototype, require('./khatapage')); // b090: আগের হিসাব (opening balance), খালি পাতা
+Object.assign(Service.prototype, require('./khataline')); // b091: লাইন লিখুন · ঠিক করুন · কাটুন
 
 module.exports = { Service, DEFAULT_SETTINGS, productId, allocateBaki };

@@ -433,7 +433,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     } catch (e) { log.warn('[privacy] purge failed: ' + e.message); }
   }
   const svcCalls = ['listStaff', 'saveStaff', 'listCustomers', 'photos', 'productPhotos', 'getCustomer', 'faces', 'createCustomer', 'updateCustomer', 'addFace', 'removeFace',
-    'deleteCustomer', 'recordVisit', 'learnFace', 'moveFace', 'faceMoveStatus', 'setPromise', 'clearPromise', 'giveChange', 'logReminder', 'logCall', 'daySummary', 'correctRecognition', 'logRecording', 'deleteVisits', 'visitCount', 'createSale', 'createQuickBaki', 'mergeQuick', 'cashSales', 'createReturn', 'createPayment', 'adjustDue', 'voidEntry', 'getEntry', 'history', 'entryDetail', 'entryTimeline', 'openingBalance', 'setOpeningBalance', 'freePage', 'editSale', 'returnItems', 'khataStatement', 'supplierStatement', 'checkBalances', 'products', 'getSettings', 'saveSettings',
+    'deleteCustomer', 'recordVisit', 'learnFace', 'moveFace', 'faceMoveStatus', 'setPromise', 'clearPromise', 'giveChange', 'logReminder', 'logCall', 'daySummary', 'correctRecognition', 'logRecording', 'deleteVisits', 'visitCount', 'createSale', 'createQuickBaki', 'mergeQuick', 'cashSales', 'createReturn', 'createPayment', 'adjustDue', 'voidEntry', 'getEntry', 'history', 'entryDetail', 'entryTimeline', 'openingBalance', 'setOpeningBalance', 'freePage', 'lineWrite', 'lineHistory', 'editSale', 'returnItems', 'khataStatement', 'supplierStatement', 'checkBalances', 'products', 'getSettings', 'saveSettings',
     'listProducts', 'sellPicks', 'barcodeInfo', 'productLooks', 'learnProductLook', 'findByBarcode', 'saveProduct', 'archiveProduct', 'deleteProduct',
     'stockLevels', 'adjustStock', 'stockReport', 'listSuppliers', 'getSupplier', 'saveSupplier', 'deleteSupplier', 'createPurchase', 'paySupplier', 'voidPurchase', 'editPurchase', 'reorderList', 'markOrdered',
     'dayCash', 'closeDay', 'reopenDay', 'dayClosings', 'todayNumbers', 'checkLimit', 'homeToday', 'logEvent', 'findDuplicate', 'addProducts', 'needsList', 'needsAdd', 'needsRemove',
@@ -449,8 +449,8 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
   handlers['tx.hide'] = (a) => svc.txHide({ entryId: a && a.entryId, hidden: !(a && a.hidden === false) });
   handlers['tx.deletePreview'] = (a) => svc.txDeletePreview({ entryId: a && a.entryId });
   handlers['tx.deleteWho'] = () => { const u = sess.require('customer.view'); return { owner: u.role === 'owner', wait: Math.max(0, delGuard.until - Date.now()) }; };
-  handlers['tx.delete'] = (a) => {
-    const u = sess.require('customer.view');
+  /** The owner's PIN (anyone may type it) or the owner's own fingerprint ticket. → { via, approverId } or it throws. */
+  const ownerCheck = (a, u) => {
     let via = 'pin', approver = null;
     const tk = a && a.ticket ? delTickets.get(String(a.ticket)) : null;
     if (a && a.ticket) {
@@ -469,8 +469,22 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
       }
       delGuard.n = 0; approver = hit.id;
     }
-    return svc.txDelete({ entryId: a && a.entryId, via, approverId: approver });
+    return { via, approverId: approver };
   };
+  handlers['tx.delete'] = (a) => {
+    const u = sess.require('customer.view');
+    const ok = ownerCheck(a, u);
+    return svc.txDelete({ entryId: a && a.entryId, via: ok.via, approverId: ok.approverId });
+  };
+  // ---- b091: correct / cut a line on the khata page. Today's line: its writer or the owner, no PIN.
+  // An earlier day's line, and every cut: the owner's PIN or fingerprint (staff type the OWNER's PIN). ----
+  handlers['line.info'] = (a) => svc.lineInfo({ id: a && a.id });
+  handlers['line.edit'] = (a) => {
+    const u = sess.require('customer.view');
+    const ok = svc.lineNeedsPin(a && a.id) ? ownerCheck(a, u) : {};
+    return svc.lineEdit({ id: a && a.id, what: a.what, amount: a.amount, at: a.at, kind: a.kind }, ok);
+  };
+  handlers['line.cut'] = (a) => { const u = sess.require('customer.view'); return svc.lineCut({ id: a && a.id }, ownerCheck(a, u)); };
   handlers['tx.undoDelete'] = (a) => svc.txUndoDelete({ token: a && a.token });
 
   /** Run a handler and wrap the result the way the UI expects. */

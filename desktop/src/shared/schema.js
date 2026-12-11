@@ -69,6 +69,8 @@
         hidden_home: { type: 'int' },
         hidden_at: { type: 'int' },
         hidden_by: { type: 'text', max: 64 },
+        // b091: a line corrected on the khata page keeps every change: [{ at, by, via, o: {old}, n: {new} }]
+        edits: { type: 'json', max: 9000 },
       },
     },
     visits: {
@@ -232,6 +234,21 @@
         heard_at: { type: 'int' },
         linked_tx_ids: { type: 'json', max: 4000 }, // sales / baki written from this note
         by: { type: 'text', max: 64 }, // who recorded it (staff id)
+      },
+    },
+    // b091: "শুধু নোট" — a line written on a customer's khata page that is not money (it counts nowhere).
+    // Cut notes stay (cut_at / cut_by / cut_via) and show struck through, like on paper.
+    page_notes: {
+      appendOnly: false,
+      columns: {
+        customer_id: { type: 'text', max: 64, required: true },
+        text: { type: 'text', max: 300, required: true },
+        kind: { type: 'text', max: 10 }, // 'note' (b092 adds the reminder lines)
+        staff_id: { type: 'text', max: 64 },
+        edits: { type: 'json', max: 9000 },
+        cut_at: { type: 'int' },
+        cut_by: { type: 'text', max: 64 },
+        cut_via: { type: 'text', max: 8 },
       },
     },
   };

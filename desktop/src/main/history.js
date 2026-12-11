@@ -16,6 +16,8 @@ const crypto = require('node:crypto');
 const MERGE_FROM = '#merged from quick baki';
 const isMergeNote = (n) => typeof n === 'string' && n.startsWith('#merged');
 const EDITED = '#edited';
+const CUT = '#cut'; // b091: cut on the khata page (a void that stays visible there)
+const { editsOf, amountOnly } = require('./khataline');
 const UNDO = '#undo'; // b073: a payment taken back with ফেরত নিন right after it was made: as if it never happened
 /** b073: the status fields a row carries (baki: what is left of it; a payment: what it paid). */
 function bkOf(m, e) {
@@ -70,8 +72,9 @@ module.exports = {
   /** Every void (target id -> { at, staff, reason, edited }). */
   voidMap() {
     const m = new Map();
-    for (const v of this.db.all("SELECT ref_id, note, created_at, staff_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL")) {
-      m.set(v.ref_id, { at: v.created_at, staffId: v.staff_id, reason: v.note === EDITED || v.note === UNDO ? '' : v.note || '', edited: v.note === EDITED, undone: v.note === UNDO });
+    for (const v of this.db.all("SELECT ref_id, note, method, created_at, staff_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL")) {
+      m.set(v.ref_id, { at: v.created_at, staffId: v.staff_id, reason: v.note === EDITED || v.note === UNDO || v.note === CUT ? '' : v.note || '', edited: v.note === EDITED, undone: v.note === UNDO,
+        cut: v.note === CUT, via: v.note === CUT ? v.method || 'pin' : '' }); // (b091: "#cut" = cut on the khata page)
     }
     return m;
   },
@@ -327,25 +330,35 @@ module.exports = {
    * A customer's khata as a statement: opening baki, then each entry with what it added (+) or took off
    * (−) and the balance after it. from/to in ms; showVoided adds voided lines (they change nothing).
    */
-  khataStatement({ id, from, to, showVoided } = {}) {
+  khataStatement({ id, from, to, showVoided, showCut, notes } = {}) {
     this.session.require('customer.view');
     const c = this.customerOrThrow(id);
-    const list = this.khataEntries(id).sort(byTime);
-    const voids = this.voidMap(), nos = this.saleNos();
+    // b091 (notes: the khata page): page notes are lines too (no money); cut lines stay, struck (showCut)
+    const list = this.khataEntries(id).concat(notes ? this.pageNotes(id) : []).sort(byTime);
+    const voids = this.voidMap(), nos = this.saleNos(), names = notes ? this.staffNames() : {};
     const a = Number(from) || 0, b = Number(to) || Date.now() + 60000;
     let bal = 0, opening = 0, took = 0, paid = 0, returned = 0, opened = false;
     const rows = [];
-    const bks = this.bakiStatusFor(list.filter((e) => e.type !== 'void'));
+    const bks = this.bakiStatusFor(list.filter((e) => e.type !== 'void' && e.type !== 'note'));
     const vm = this.voiceMap();
+    const ed = (e) => { const l = editsOf(e); if (!notes || !l.length) return null; const am = l.find((x) => x.o && x.o.amount != null), last = l[l.length - 1]; return { n: l.length, at: last.at, by: names[last.by] || '', old: am ? am.o.amount : null }; };
     for (const e of list) {
       if (e.type === 'void') continue;
+      if (e.type === 'note') {
+        if (e.created_at < a) continue;
+        if (e.created_at >= b) break;
+        if (!opened) { opening = bal; opened = true; }
+        if (e._cut && !showCut && !showVoided) continue;
+        rows.push({ id: e.id, at: e.created_at, type: 'note', kind: 'note', items: [], note: e.text || '', delta: 0, balance: bal, voided: !!e._cut, cut: e._cut, ed: ed(e), by: names[e.staff_id] || '' });
+        continue;
+      }
       const v = voids.get(e.id);
       if (v && (v.edited || v.undone)) continue; // replaced by its edit: the edit is the line (a payment taken back: gone)
       const delta = v ? 0 : dueDelta(e);
       if (e.created_at < a) { bal += delta; continue; }
       if (e.created_at >= b) break;
       if (!opened) { opening = bal; opened = true; }
-      if (v && !showVoided) continue;
+      if (v && !(showVoided || (v.cut && showCut))) continue;
       bal += delta;
       if (!v) {
         if (e.type === 'sale') { took += e.total; paid += e.paid || 0; }
@@ -355,10 +368,11 @@ module.exports = {
       }
       rows.push({ id: e.id, at: e.created_at, type: e.type, kind: kindOf(e), items: (e.items || []).map((it) => ({ n: it.name, p: it.product_id || '', q: it.qty })),
         total: e.total, paid: e.paid, amount: e.amount, refunded: e.refunded, method: e.method || '', note: e.note || '', no: e.type === 'sale' ? nos.get(e.id) || null : null,
-        delta, balance: bal, voided: !!v, edited: e.type === 'sale' && !!e.ref_id, fromQuick: e.fromQuick || null, quickTag: e.quickTag || '', ...bkOf(bks, e), ...(vm.get(e.id) || {}) });
+        delta, balance: bal, voided: !!v, edited: e.type === 'sale' && !!e.ref_id, fromQuick: e.fromQuick || null, quickTag: e.quickTag || '', ...bkOf(bks, e), ...(vm.get(e.id) || {}),
+        ...(notes ? { cut: v && v.cut ? { at: v.at, by: names[v.staffId] || '', via: v.via } : null, ed: ed(e), ao: amountOnly(e), by: names[e.staff_id] || '' } : {}) });
     }
     if (!opened) opening = bal;
-    const owes = summarize(list).due;
+    const owes = summarize(list.filter((e) => e.type !== 'note')).due;
     return { customer: { id: c.id, name: c.name, phone: c.phone || '' }, from: a, to: b, opening, closing: bal, owes, took, paid, returned, net: bal - opening, rows };
   },
 

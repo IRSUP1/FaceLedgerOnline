@@ -7507,14 +7507,15 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     });
   }
   /** The owner's fingerprint (owner only, when it is on), else the owner's PIN. Staff: "মালিকের অনুমতি লাগবে". */
-  async function txVerify(id, x) {
+  async function txVerify(id, x, opt) { // (opt, b091: { title, sub, need, run(args), after(r) } — the same check for a khata line)
     let who = { owner: false, wait: 0 }; try { who = await fl.call('tx.deleteWho'); } catch (e) { /* */ }
     let bio = { usable: false }; if (who.owner) { try { bio = await fl.call('bio.status'); } catch (e) { bio = { usable: false }; } }
     const useBio = who.owner && bio && bio.usable;
     const dg = (n) => (I18N.getLang() === 'bn' ? M.asciiToBnDigits(String(n)) : String(n));
     openDialog({ sheet: 'up', html: `<div class="txv">
-        <h2>${t('tx_verify_t')}</h2>
-        <p class="muted txv-sub">${esc(txWho(x))} · ${fmt(x.amount)} ${esc(txKind(x))}</p>
+        <h2>${opt && opt.title ? esc(opt.title) : t('tx_verify_t')}</h2>
+        <p class="muted txv-sub">${opt ? esc(opt.sub || '') : `${esc(txWho(x))} · ${fmt(x.amount)} ${esc(txKind(x))}`}</p>
+        ${opt && opt.need ? `<p class="txv-why">${esc(opt.need)}</p>` : ''}
         ${who.owner ? '' : `<p class="txv-need">${t('tx_need_owner')}</p>`}
         ${useBio ? `<button type="button" class="txv-fp" id="txvFp">${li(TX_FP, 40)}<b>${t('tx_fp')}</b></button>` : ''}
         <p class="txv-or">${t(useBio ? 'tx_or_pin' : 'tx_owner_pin')}</p>
@@ -7535,7 +7536,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         const done = async (args) => {
           busy = true;
           let r;
-          try { r = await fl.call('tx.delete', { entryId: id, ...args }); }
+          try { r = opt && opt.run ? await opt.run(args) : await fl.call('tx.delete', { entryId: id, ...args }); }
           catch (e) {
             busy = false; pin = ''; dots();
             if (e.code === 'locked') { let w = 30000; try { w = (await fl.call('tx.deleteWho')).wait || w; } catch (x2) { /* */ } lock(w); }
@@ -7544,13 +7545,14 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
             return;
           }
           clearInterval(waitT); closeDialog();
+          if (opt && opt.after) { opt.after(r); return; }
           { const fw = $('.txf-wrap'); if (fw && fw.__close) fw.__close(); } // (b088: the details screen of a deleted entry closes)
           actBar(t('tx_deleted_bar'), async () => { try { await call('tx.undoDelete', { token: r.token }, { quiet: true }); } catch (e) { toast(t('tx_undo_late'), 'bad'); } txAfter(); });
           txAfter();
         };
         const tryBio = async () => {
           if (busy) return;
-          let r; try { r = await fl.call('bio.deleteTicket', { title: t('tx_verify_t'), subtitle: `${txWho(x)} · ${fmt(x.amount)}`, negative: t('tx_pin_give') }); } catch (e) { r = { result: 'pin' }; }
+          let r; try { r = await fl.call('bio.deleteTicket', { title: opt && opt.title ? opt.title : t('tx_verify_t'), subtitle: opt ? opt.sub || '' : `${txWho(x)} · ${fmt(x.amount)}`, negative: t('tx_pin_give') }); } catch (e) { r = { result: 'pin' }; }
           if (r && r.result === 'ok' && r.ticket) done({ ticket: r.ticket });
         };
         $$('.txv-pad [data-k]', f).forEach((b) => (b.onclick = () => {
@@ -8092,7 +8094,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   const kpItems = (items, n = 3) => (items || []).slice(0, n).map((i) => { const p = prodOf({ product_id: i.p, name: i.n }); return p && p.pv ? `<span class="hitem">${prodPic(p, itemName(i), 'sm')}${esc(itemName(i))}</span>` : esc(itemName(i)); }).join(', ') + ((items || []).length > n ? '…' : '');
   function kpWhat(r) {
     if (r.type === 'sale') return kpItems(r.items, 3) || t('hs_sale_no', { n: digits(r.no || '') });
-    if (r.type === 'payment') return t('kp_paid_m', { m: methodName(r.method) });
+    if (r.type === 'note') return `<span class="kpg-nt">✎ ${esc(r.note)}</span>`;
+    if (r.type === 'sale' && r.ao) { const nm = klPlain(r.items[0] ? r.items[0].n : ''); return nm ? esc(nm) : t('kp_gave'); }
+    if (r.type === 'payment') return t('kp_paid_m', { m: methodName(r.method) }) + (r.note && !r.note.startsWith('#') && klPlain(r.note) ? ` <small class="muted kp-on">${esc(r.note)}</small>` : '');
     if (r.type === 'return') return t('hs_return') + (r.items.length ? ' · ' + esc(itemsShort(r.items, 2)) : '');
     if (r.note === 'Opening due' || String(r.note || '').startsWith('#opening')) { const x = String(r.note).split('|'); return `${t('kp_opening')}<small class="kp-old">${t('kp_old_khata')}</small>${x[2] ? `<small class="muted kp-on">${esc(x.slice(2).join('|'))}</small>` : ''}`; }
     if (r.note === '#change-back') return t('tx_change_back');
@@ -8101,8 +8105,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   }
   const kpIsOpening = (r) => r.type === 'adjust' && (r.note === 'Opening due' || String(r.note || '').startsWith('#opening'));
   /** One row's two money columns: [বাকি দিলাম, পেলাম] in paisa (0 = empty). */
-  function kpCols(r) {
-    if (r.voided) return [0, 0];
+  function kpCols(r, struck) { // (struck: a cut line still shows what it was, struck through)
+    if (r.type === 'note') return [0, 0];
+    if (r.voided && !(struck && r.cut)) return [0, 0];
     if (r.type === 'sale') return [r.total || 0, r.paid || 0];
     if (r.type === 'payment') return [0, r.amount || 0];
     if (r.type === 'return') return [0, Math.max(0, (r.amount || 0) - (r.refunded || 0))];
@@ -8112,7 +8117,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   async function loadKhPage(host, id) {
     if (S.khFor !== id) { S.khFor = id; S.khVoid = false; S.khHtml = ''; }
     let st;
-    try { st = await fl.call('svc.khataStatement', { id, from: 0, showVoided: S.khVoid }); } catch (e) { host.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+    try { st = await fl.call('svc.khataStatement', { id, from: 0, showVoided: S.khVoid, notes: true, showCut: kpShowCut() }); } catch (e) { host.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
     if (S.current !== id || !host.isConnected) return;
     const hide = amountsHidden() && !S.revealDetail, m = (v) => (hide ? '•••' : fmt(Math.abs(v)));
     let month = '', body = '';
@@ -8120,16 +8125,30 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const mk = fmtDate(r.at, { month: 'long', year: 'numeric' });
       if (mk !== month) { month = mk; body += `<tr class="kpg-mon"><td colspan="5">${esc(mk)}</td></tr>`; }
       const [gave, got] = kpCols(r), last = i === st.rows.length - 1;
-      body += `<tr class="${r.voided ? 'voided' : ''}${last ? ' last' : ''}" data-ke="${esc(r.id)}"><td class="kd">${digits(new Date(r.at).getDate())}</td><td class="kw">${r.vid && !r.voided ? `<span class="kw-v">${voiceCell(r.vid, r.vms)}</span>` : ''}${kpWhat(r)}${r.voided ? ` <small class="htag void">${t('hs_tag_voided')}</small>` : r.bk && !hide ? (r.bk.left > 0 ? `<small class="kh-bk"><span class="bk-due">${t('bk_left', { a: fmt(r.bk.left) })}</span>${r.bk.collected > 0 ? ' · ' + esc(t('bk_collected', { a: fmt(r.bk.collected) })) : ''}</small>` : `<small class="kh-bk"><span class="bk-done">✓ ${t('bk_done')}</span></small>`) : ''}</td>
-        <td class="num kg">${gave ? m(gave) : ''}</td><td class="num kp">${got ? m(got) : ''}</td><td class="num kb">${r.balance < 0 ? '−' : ''}${m(r.balance)}</td></tr>`;
+      const [cg, cp] = r.cut ? kpCols(r, true) : [0, 0];
+      // b091: like ink — a corrected amount keeps the old one, struck, above the new; a cut line stays, struck
+      const cur = gave || got, old = r.ed && r.ed.old != null && r.ed.old !== cur && !r.voided ? r.ed.old : null;
+      const cell = (v, c) => (v ? (old != null ? `<s class="kpg-old">${m(old)}</s>` : '') + m(v) : c ? `<s class="kpg-old">${m(c)}</s>` : '');
+      const edTag = r.ed && !r.cut ? `<small class="kpg-ed">✎ ${t('kl_changed')} · ${esc(sameDay(r.ed.at, Date.now()) ? fmtTime(r.ed.at) : fmtDate(r.ed.at, { day: 'numeric', month: 'short' }))}${r.ed.by ? ' · ' + esc(r.ed.by) : ''}</small>` : '';
+      const cutTag = r.cut ? `<small class="kpg-cutby">✂ ${t('kl_cut_done')} · ${t('kl_role_owner')} · ${t(r.cut.via === 'bio' ? 'kl_via_bio' : 'kl_via_pin')}</small>` : '';
+      body += `<tr class="${r.voided ? 'voided' : ''}${r.cut ? ' cut' : ''}${r.type === 'note' ? ' kpg-note' : ''}${last ? ' last' : ''}" data-ke="${esc(r.id)}"><td class="kd">${digits(new Date(r.at).getDate())}</td><td class="kw"${r.type === 'note' ? ' colspan="3"' : ''}>${r.vid && !r.voided ? `<span class="kw-v">${voiceCell(r.vid, r.vms)}</span>` : ''}<span class="kw-t">${kpWhat(r)}</span>${r.cut ? cutTag : r.voided ? ` <small class="htag void">${t('hs_tag_voided')}</small>` : r.bk && !hide ? (r.bk.left > 0 ? `<small class="kh-bk"><span class="bk-due">${t('bk_left', { a: fmt(r.bk.left) })}</span>${r.bk.collected > 0 ? ' · ' + esc(t('bk_collected', { a: fmt(r.bk.collected) })) : ''}</small>` : `<small class="kh-bk"><span class="bk-done">✓ ${t('bk_done')}</span></small>`) : ''}${edTag}</td>
+        ${r.type === 'note' ? '' : `<td class="num kg">${cell(gave, cg)}</td><td class="num kp">${cell(got, cp)}</td>`}<td class="num kb">${r.type === 'note' || r.cut ? '' : (r.balance < 0 ? '−' : '') + m(r.balance)}</td></tr>`;
     });
     const html = `<div class="kh-wrap"><table class="kh-tbl kpg-tbl"><thead><tr><th>${t('col_date')}</th><th>${t('kp_col_what')}</th><th class="num">${t('kp_gave')}</th><th class="num">${t('kp_col_got')}</th><th class="num">${t('kp_col_left')}</th></tr></thead>
-      <tbody>${body || `<tr class="kh-none"><td></td><td colspan="4" class="muted">${t('kp_empty')}</td></tr>`}</tbody></table></div>
+      <tbody>${body || `<tr class="kh-none"><td></td><td colspan="4" class="muted">${t('kp_empty')}</td></tr>`}</tbody></table>${kpNewHtml()}</div>
       ${st.closing !== st.owes ? `<div class="err kh-check" data-kcheck="bad">${t('hs_check_bad')}</div>` : ''}`;
     S.khHtml = html;
     const first = !host.querySelector('.kpg-tbl');
     host.innerHTML = html;
-    $$('[data-ke]', host).forEach((r) => (r.onclick = (e) => { if (e.target.closest('[data-vplay]')) return; const x = st.rows.find((y) => y.id === r.dataset.ke); if (x && !x.voided && collectFromRow({ ...x, customerId: id }, x.id)) return; entrySheet(r.dataset.ke); }));
+    // b091: a tap on a line opens its edit box (the "৳X বাকি" tag itself still takes money for that one line)
+    $$('[data-ke]', host).forEach((r) => (r.onclick = (e) => {
+      if (e.target.closest('[data-vplay]')) return;
+      const x = st.rows.find((y) => y.id === r.dataset.ke); if (!x) return;
+      if (e.target.closest('.kh-bk') && !x.voided && collectFromRow({ ...x, customerId: id }, x.id)) return;
+      if (kpIsOpening(x) && !x.voided && (can('due.adjust') || can('customer.create'))) { const c = S.byId.get(id); if (c) { openingSheet(c); return; } }
+      lineSheet(x.id, { ...x, customerId: id });
+    }));
+    kpNewWire(host, id, st);
     loadProdPhotos(host);
     if (first || S.kpBottom) { S.kpBottom = false; const v = $('#v-customers'); if (v) { v.scrollTop = v.scrollHeight; requestAnimationFrame(() => { v.scrollTop = v.scrollHeight; }); } } // (open at the newest line)
     window.__flKhata = { id, opening: 0, closing: st.closing, owes: st.owes, rows: st.rows.length, took: st.took, paid: st.paid, last: st.rows.length ? st.rows[st.rows.length - 1].balance : 0, lines: st.rows.map((r) => ({ id: r.id, cols: kpCols(r), balance: r.balance })) }; // (tests)
@@ -8147,6 +8166,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       ...(can('customer.edit') ? [{ label: t('baki_limit'), icon: '<path d="M4 6h16M7 12h10M10 18h4"/>', run: act('limit') }] : []),
       ...(can('entry.void') && !ro ? [{ label: t('return_refund'), icon: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>', run: act('return') }] : []),
       ...(can('due.adjust') ? [{ label: t('adjust_due'), icon: '<path d="M4 20h4L19 9l-4-4L4 16z"/>', run: act('adjust') }] : []),
+      { label: t('kl_history'), icon: '<path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="8.500"/>', run: () => lineHistorySheet(c) },
+      { label: t(kpShowCut() ? 'kl_hide_cut' : 'kl_show_cut'), icon: '<circle cx="7" cy="7" r="2.500"/><circle cx="7" cy="17" r="2.500"/><path d="M9 8.500 20 17M9 15.500 20 7"/>', run: () => { try { localStorage.setItem('fl.kpCut', kpShowCut() ? '0' : '1'); } catch (e) { /* */ } S.kpBottom = false; khPageWire(d); loadKhataTable(); } },
       { label: t('cv_report'), icon: '<path d="M5 20V10M12 20V4M19 20v-7"/>', run: act('kreport') },
       ...(can('face.remove') && c.faces ? [{ label: t('remove_face'), icon: '<path d="M6 6l12 12M18 6 6 18"/>', run: act('rmface') }] : []),
       ...(can('customer.delete') ? [{ label: t('delete_customer'), icon: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', run: act('delete') }] : []),
@@ -8187,6 +8208,126 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     }
   }
   function kpHintGone() { const h = $('#kpHint'); if (h) { h.classList.add('gone'); setTimeout(() => h.remove(), 250); } }
+
+  // ---------- E) b091: write, correct and cut on the page itself ----------
+  /** ⋮ "কাটা লাইন দেখান": on unless it was switched off. */
+  const kpShowCut = () => { try { return localStorage.getItem('fl.kpCut') !== '0'; } catch (e) { return true; } };
+  /** The page's last row: always an empty amber line to write on. */
+  function kpNewHtml() {
+    const ro = S.app.licence.state === 'readonly', k = S.kpn || {};
+    const chip = (kind, label, ok) => (ok ? `<button type="button" class="kpn-chip ${kind}${k.kind === kind ? ' on' : ''}" data-kn="${kind}">${label}</button>` : '');
+    return `<div class="kpg-new${k.kind ? ' open' : ''}" id="kpgNew"><div class="kpn-chips">${chip('gave', '+ ' + t('kp_gave'), can('sale.create') && !ro)}${chip('got', '✓ ' + t('kp_col_got'), can('payment.create'))}${chip('note', '✎ ' + t('kl_note_chip'), true)}</div>
+      <div class="kpn-form"><div class="kpn-in"><input id="kpnWhat" maxlength="120" autocomplete="off" enterkeyhint="next" value="${esc(k.what || '')}"><input id="kpnAmt" inputmode="decimal" autocomplete="off" placeholder="৳" value="${esc(k.amt || '')}"></div>
+        <div class="kpn-prev" id="kpnPrev"></div><div class="err" id="kpnErr" role="alert"></div>
+        <button type="button" class="kpn-go" id="kpnGo">${t('kl_write')} ✓</button></div></div>`;
+  }
+  function kpNewWire(host, id, st) {
+    const box = $('#kpgNew', host); if (!box) return;
+    if (S.kpnFor !== id) { S.kpnFor = id; S.kpn = {}; box.classList.remove('open'); $$('.kpn-chip', box).forEach((b) => b.classList.remove('on')); }
+    const what = $('#kpnWhat', box), amtIn = $('#kpnAmt', box), prev = $('#kpnPrev', box), er = $('#kpnErr', box), go = $('#kpnGo', box);
+    const hide = amountsHidden() && !S.revealDetail;
+    const draw = () => {
+      const k = S.kpn || {}; box.classList.toggle('open', !!k.kind); box.dataset.kind = k.kind || '';
+      $$('.kpn-chip', box).forEach((b) => b.classList.toggle('on', b.dataset.kn === k.kind));
+      what.placeholder = t(k.kind === 'note' ? 'kl_note_ph' : 'kl_what_ph'); what.maxLength = k.kind === 'note' ? 300 : 120;
+      amtIn.classList.toggle('hidden', k.kind === 'note');
+      const a = M.toPaisa(amtIn.value) || 0, after = st.closing + (k.kind === 'gave' ? a : k.kind === 'got' ? -a : 0);
+      prev.innerHTML = k.kind && k.kind !== 'note' && a > 0 ? t('kl_left_will', { a: `<b>${hide ? '•••' : (after < 0 ? '−' : '') + fmt(Math.abs(after))}</b>` }) : '';
+      prev.dataset.after = String(after);
+    };
+    $$('.kpn-chip', box).forEach((b) => (b.onclick = () => {
+      S.kpn = { ...(S.kpn || {}), kind: S.kpn && S.kpn.kind === b.dataset.kn ? '' : b.dataset.kn }; er.textContent = ''; draw();
+      if (S.kpn.kind) { const v = $('#v-customers'); requestAnimationFrame(() => { if (v) v.scrollTop = v.scrollHeight; (S.kpn.kind === 'note' ? what : amtIn).focus({ preventScroll: true }); }); }
+    }));
+    what.oninput = () => { S.kpn = { ...(S.kpn || {}), what: what.value }; };
+    amtIn.oninput = () => { S.kpn = { ...(S.kpn || {}), amt: amtIn.value }; er.textContent = ''; draw(); };
+    what.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); if ((S.kpn || {}).kind === 'note') go.click(); else amtIn.focus(); } };
+    amtIn.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); go.click(); } };
+    let busy = false;
+    const write = async (overLimit) => {
+      const k = S.kpn || {}; if (busy || !k.kind) return; er.textContent = '';
+      const a = M.toPaisa(amtIn.value) || 0, text = what.value.trim();
+      if (k.kind === 'note' && !text) { er.textContent = t('kl_note_ph'); what.focus(); return; }
+      if (k.kind !== 'note' && !(a > 0)) { er.textContent = t('kl_need_amount'); amtIn.focus(); return; }
+      busy = true; go.disabled = true;
+      if (k.kind === 'gave' && !overLimit) { // (the baki limit warns first, as it does when selling)
+        let lim = null; try { lim = await fl.call('svc.checkLimit', { customerId: id, add: a }); } catch (e) { lim = null; }
+        if (lim && lim.over > 0) { busy = false; go.disabled = false; limitSheet(document.body, lim, { cash: () => {}, anyway: () => write(true) }); const lc = $('.lim-wrap #limCash'); if (lc) lc.remove(); return; }
+      }
+      try { await call('svc.lineWrite', { customerId: id, kind: k.kind, amount: a, what: k.kind === 'gave' ? text || t('amount_sale') : text, overLimit: !!overLimit }, { quiet: true }); }
+      catch (e) { busy = false; go.disabled = false; er.textContent = e.message; return; }
+      busy = false; S.kpn = {}; S.kpBottom = true;
+      toast(t('kl_written')); await reloadCustomers(); if (S.current === id) reloadDetail();
+    };
+    go.onclick = () => write(false);
+    draw();
+  }
+  /** A sale by amount with no words of its own carries a stock name: that is "no description". */
+  const klPlain = (nm) => (nm && nm !== 'Sale by amount' && nm !== t('amount_sale') && nm !== 'টাকায় বিক্রি' ? nm : '');
+  const klWhatText = (x) => { const d = document.createElement('div'); d.innerHTML = kpWhat(x); const sm = d.querySelector('small'); if (sm) sm.remove(); return d.textContent.replace(/^✎\s*/, '').trim(); };
+  const klVia = (v) => (v === 'bio' ? t('kl_via_bio') : v === 'pin' ? t('kl_via_pin') : '');
+  /** One change, as words: "টাকা: ৳৫০০ → ৳৪৫০ · বিবরণ: চাল → চাল ৫ কেজি". */
+  function klChange(o, n) {
+    const out = [], show = (f, v) => (f === 'amount' ? fmt(v || 0) : f === 'at' ? fmtDate(v, { day: 'numeric', month: 'short' }) : f === 'kind' ? t(v === 'gave' ? 'kp_gave' : 'kp_col_got') : klPlain(String(v || '')) || '—');
+    for (const f of ['amount', 'what', 'at', 'kind']) if (n && n[f] !== undefined) out.push(`${t('kl_f_' + f)}: <s>${esc(show(f, o[f]))}</s> → <b>${esc(show(f, n[f]))}</b>`);
+    return out.join(' · ');
+  }
+  /** Tap a line → its edit box: বিবরণ, টাকা, তারিখ, বাকি দিলাম / পেলাম, "✂ লাইন কাটুন", "ঠিক আছে ✓". */
+  async function lineSheet(id, row) {
+    let info; try { info = await fl.call('line.info', { id }); } catch (e) { toast(e.message, 'bad'); return; }
+    const c = S.byId.get(info.customerId) || S.byId.get(row && row.customerId) || {};
+    const today = toDateInput(Date.now()), shownWhat = info.note ? info.what : klPlain(info.what);
+    const label = row ? klWhatText(row) : shownWhat;
+    const any = info.can.what || info.can.amount || info.can.at || info.can.kind;
+    const bk = row && row.bk && row.bk.left > 0 && !row.voided && can('payment.create');
+    const hist = info.edits.length ? `<div class="kle-hist"><b>${t('kl_this_line')}</b>${info.edits.slice().reverse().map((x) => `<p>${klChange(x.o, x.n)}<small>${esc(fmtDate(x.at, { day: 'numeric', month: 'short' }))} ${esc(fmtTime(x.at))}${x.by ? ' · ' + esc(x.by) : ''}${x.via ? ' · ' + esc(klVia(x.via)) : ''}</small></p>`).join('')}</div>` : '';
+    openDialog({ sheet: 'up', html: `<div class="kn kle" data-kid="${esc(id)}"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('kl_edit_t')}</h2><p class="muted">${c.page_no ? `${t('page_word')} ${locDigits(c.page_no)} · ` : ''}${esc(c.name || '')}${info.by ? ' · ' + esc(info.by) : ''}</p></div>${txX()}</div>
+      ${info.cut ? `<div class="kle-cutnote">✂ ${t('kl_is_cut')}</div>` : ''}
+      <label><span>${t('kl_what')}</span><input name="what" maxlength="${info.note ? 300 : 120}" autocomplete="off" value="${esc(shownWhat)}" placeholder="${esc(info.note ? '' : label)}" ${info.can.what ? '' : 'disabled'}></label>
+      <div class="grid2">${info.note ? '' : `<label><span>${t('kl_amount')}</span><input name="amount" inputmode="decimal" autocomplete="off" class="ko-amt" value="${esc(M.toInputString(info.amount))}" ${info.can.amount ? '' : 'disabled'}></label>`}
+        <label><span>${t('kl_date')}</span><input type="date" name="at" max="${today}" value="${toDateInput(info.at)}" ${info.can.at ? '' : 'disabled'}></label></div>
+      ${info.note ? '' : `<div class="kle-kind" role="group"><button type="button" class="gave${info.kind === 'gave' ? ' on' : ''}" data-klk="gave" ${info.can.kind ? '' : 'disabled'}>${t('kp_gave')}</button><button type="button" class="got${info.kind === 'got' ? ' on' : ''}" data-klk="got" ${info.can.kind ? '' : 'disabled'}>${t('kp_col_got')}</button></div>`}
+      ${info.items && !info.cut ? `<p class="muted kle-hint">${t('kl_items_hint')}</p>` : ''}
+      ${any && info.needPin ? `<p class="kle-pin">${li('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', 15)} ${t('kl_pin_edit')}</p>` : ''}
+      ${hist}
+      <div class="err" id="kleErr" role="alert"></div>
+      ${info.cut ? '' : `<div class="kle-btns"><button type="button" class="kle-cut" id="kleCut">✂ ${t('kl_cut')}</button>${any ? `<button type="button" class="primary big kle-go" id="kleGo">${t('kl_ok')} ✓</button>` : ''}</div>`}
+      <div class="kle-links">${bk ? `<button type="button" class="linkish" id="klePay">✓ ${t('kp_got')}</button>` : ''}${info.note ? '' : `<button type="button" class="linkish" id="kleMore">${t('kl_details')}</button>`}</div></div>`,
+      onOpen(f) {
+        let kind = info.kind;
+        $$('[data-klk]', f).forEach((b) => (b.onclick = () => { kind = b.dataset.klk; $$('[data-klk]', f).forEach((x) => x.classList.toggle('on', x === b)); }));
+        const sub = `${label || t('kl_note_tag')}${info.note ? '' : ' · ' + fmt(info.amount)}`;
+        const after = async (msg) => { toast(msg); S.kpBottom = false; await reloadCustomers(); if (S.current === info.customerId) reloadDetail(); if (S.tab === 'counter' && typeof loadToday === 'function') { try { loadToday(); } catch (e) { /* */ } } };
+        const more = $('#kleMore', f); if (more) more.onclick = () => { closeDialog(); entrySheet(id); };
+        const pay = $('#klePay', f); if (pay) pay.onclick = () => { closeDialog(); collectFromRow({ ...row }, id); };
+        const goBtn = $('#kleGo', f);
+        if (goBtn) goBtn.onclick = async () => {
+          const er = $('#kleErr', f); er.textContent = '';
+          const p = { id };
+          if (info.can.what && f.what.value.trim() !== shownWhat) p.what = f.what.value.trim();
+          if (info.can.amount) { const a = M.toPaisa(f.amount.value) || 0; if (!(a > 0)) { er.textContent = t('kl_need_amount'); f.amount.focus(); return; } if (a !== info.amount) p.amount = a; }
+          if (info.can.at && f.at.value && f.at.value !== toDateInput(info.at)) p.at = new Date(f.at.value + 'T12:00:00').getTime();
+          if (info.can.kind && kind !== info.kind) p.kind = kind;
+          if (info.note && p.what === '') { er.textContent = t('kl_note_ph'); f.what.focus(); return; }
+          if (Object.keys(p).length === 1) { closeDialog(); return; }
+          if (info.needPin) { txVerify(id, null, { title: t('kl_edit_t'), sub, need: t('kl_pin_edit'), run: (args) => fl.call('line.edit', { ...p, ...args }), after: () => after(t('kl_saved')) }); return; }
+          try { await call('line.edit', p, { quiet: true }); } catch (e) { er.textContent = e.message; return; }
+          closeDialog(); after(t('kl_saved'));
+        };
+        const cut = $('#kleCut', f);
+        if (cut) cut.onclick = () => txVerify(id, null, { title: '✂ ' + t('kl_cut'), sub, need: t('kl_pin_cut'), run: (args) => fl.call('line.cut', { id, ...args }), after: () => after(t('kl_cut_toast')) });
+        sheetSwipe(f);
+        window.__flLine = info; // (tests)
+      } });
+  }
+  /** ⋮ "বদলের ইতিহাস": every correction and cut on this page. */
+  async function lineHistorySheet(c) {
+    let list = []; try { list = await fl.call('svc.lineHistory', { customerId: c.id }); } catch (e) { toast(e.message, 'bad'); return; }
+    const head = (h) => `${h.kind === 'note' ? '✎ ' + esc(h.what) : esc(klPlain(h.what) || t(h.kind === 'gave' ? 'kp_gave' : 'kp_col_got')) + ' · ' + fmt(h.amount)} <small class="muted">(${esc(fmtDate(h.lineAt, { day: 'numeric', month: 'short' }))})</small>`;
+    openDialog({ sheet: 'up', html: `<div class="kn klh"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('kl_history')}</h2><p class="muted">${c.page_no ? `${t('page_word')} ${locDigits(c.page_no)} · ` : ''}${esc(c.name)}</p></div>${txX()}</div>
+      <div class="klh-list">${list.length ? list.map((h) => `<div class="klh-r ${h.act}"><b>${h.act === 'cut' ? '✂ ' + t('kl_cut_done') : '✎ ' + t('kl_changed')}</b><span>${head(h)}</span>${h.act === 'edit' ? `<span class="klh-c">${klChange(h.o, h.n)}</span>` : ''}<small>${esc(fmtDate(h.at, { day: 'numeric', month: 'short' }))} ${esc(fmtTime(h.at))}${h.by ? ' · ' + esc(h.by) : ''}${h.via ? ' · ' + esc(klVia(h.via)) : ''}</small></div>`).join('') : `<p class="muted klh-none">${t('kl_hist_none')}</p>`}</div></div>`,
+      onOpen(f) { sheetSwipe(f); } });
+  }
   // ---------- D) "পাতা পাঠান": the page as a picture, in the same ruled look (nothing is uploaded) ----------
   async function pageImage(st, c, mode) {
     try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) { /* */ }
@@ -11066,8 +11207,21 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       }
       return `<div class="act act-tx${r.action === 'entry.delete' ? ' del' : ''}"><span class="act-line"><b>${t(TXA[r.action])}:</b> ${bits.join(' · ')}</span><small class="muted">${fmtDate(r.created_at)}${r.staff ? ' · ' + esc(r.staff) : ''}</small></div>`;
     };
+    // b091: a line changed / cut / a note written on a khata page — with the old and the new values
+    const LNA = { 'line.edit': 'act_line_edit', 'line.cut': 'act_line_cut', 'line.note': 'act_line_note' };
+    const lnLine = (r) => {
+      let o = {}; try { o = JSON.parse(r.detail || '{}'); } catch (e) { o = {}; }
+      const bits = [esc(o.name || '')];
+      if (r.action === 'line.note') bits.push('✎ ' + esc(o.text || ''));
+      else {
+        bits.push(o.type === 'note' ? '✎ ' + esc(o.what || t('kl_note_tag')) : `${fmt(o.amount || 0)} ${t(o.kind === 'gave' ? 'kp_gave' : 'kp_col_got')} (${esc(fmtDate(o.at, { day: 'numeric', month: 'short' }))})`);
+        if (r.action === 'line.edit') bits.push(klChange(o.o || {}, o.n || {}));
+        if (o.via) bits.push(t(o.via === 'bio' ? 'act_tx_via_bio' : 'act_tx_via_pin') + (o.approver && o.approver !== r.staff ? ' (' + esc(o.approver) + ')' : ''));
+      }
+      return `<div class="act act-tx${r.action === 'line.cut' ? ' del' : ''}"><span class="act-line"><b>${t(LNA[r.action])}:</b> ${bits.filter(Boolean).join(' · ')}</span><small class="muted">${fmtDate(r.created_at)}${r.staff ? ' · ' + esc(r.staff) : ''}</small></div>`;
+    };
     body.innerHTML = `<h2>${t('set_activity')}</h2><div class="actlog">${rows.length ? '' : `<div class="rep-none">${t('rep_nothing')}</div>`}
-      ${rows.map((r) => (TXA[r.action] ? txLine(r) : `<div class="act"><div class="act-h"><b>${esc(String(r.action || '').replace(/[._]/g, ' '))}</b><small class="muted">${fmtDate(r.created_at)}</small></div><small class="muted">${esc(r.staff || '')}${r.detail ? ' · ' : ''}${detail(r.detail)}</small></div>`)).join('')}</div>`;
+      ${rows.map((r) => (TXA[r.action] ? txLine(r) : LNA[r.action] ? lnLine(r) : `<div class="act"><div class="act-h"><b>${esc(String(r.action || '').replace(/[._]/g, ' '))}</b><small class="muted">${fmtDate(r.created_at)}</small></div><small class="muted">${esc(r.staff || '')}${r.detail ? ' · ' : ''}${detail(r.detail)}</small></div>`)).join('')}</div>`;
   }
 
   // ---------- start ----------

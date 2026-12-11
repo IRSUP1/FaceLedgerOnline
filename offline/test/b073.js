@@ -204,7 +204,7 @@ async function main() {
   const khRows = await p.evaluate(() => [...document.querySelectorAll('.kh-sec .kh-bk')].map((x) => x.innerText.replace(/\s+/g, ' ')));
   must(khRows.length === 2 && /৳২০০ বাকি/.test(khRows[0]) && /৳৮০০ আদায়/.test(khRows[0]) && /৳৫০০ বাকি/.test(khRows[1]), `the khata lines: ${khRows.join(' | ')}`);
   // pay the ৳৫০০ entry directly (not the oldest)
-  await p.evaluate(() => { const r = [...document.querySelectorAll('.kh-sec tr[data-ke]')].find((x) => /৳৫০০ বাকি/.test(x.innerText)); r.click(); });
+  await p.evaluate(() => { const r = [...document.querySelectorAll('.kh-sec tr[data-ke]')].find((x) => /৳৫০০ বাকি/.test(x.innerText)); r.querySelector('.kh-bk .bk-due').click(); }); // (b091: the tag takes the money; the line itself opens its edit box)
   await p.waitForSelector('#dlg[open] .cs');
   must(/বাকি আছে\s*৳৫০০/.test(await p.textContent('#dlg[open] .cs-due')) && await p.$('#txFullGo') && /01711000101|০১৭১১-?০০০১০১|01711-000101/.test(await p.textContent('#dlg[open] .cs-wt')), 'the same sheet for that entry (name + phone, বিস্তারিত ›)');
   await p.click('#csFull'); await p.waitForTimeout(900);
