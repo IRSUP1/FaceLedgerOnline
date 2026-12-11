@@ -105,7 +105,7 @@ async function main() {
   const hdrOpen = () => p.evaluate(() => !!document.querySelector('#hmWrap'));
 
   step('the header অপশন menu on খাতা: a bottom sheet, labels, all 4 items work');
-  await toTab('khata'); await p.waitForSelector('.kh-row');
+  await toTab('khata'); await p.waitForSelector('.kp-row');
   must((await p.textContent('#hdrMenuBtn small')) === 'অপশন', 'the header button says "অপশন" (not আরও, the tab)');
   const KHM = ['আজ এসেছেন', 'কমপক্ষে বাকি', 'যাদের বাকি সবাইকে মেসেজ', 'বাকির তালিকা ডাউনলোড'];
   const M0 = await hdrMenuCheck('bn', KHM);
@@ -115,7 +115,7 @@ async function main() {
   await p.click('#hdrMenuBtn'); await p.waitForSelector('#hmWrap'); await p.evaluate(() => history.back()); await p.waitForTimeout(400);
   must(!(await hdrOpen()) && await p.evaluate(() => !document.querySelector('#v-khata').classList.contains('hidden')), 'Android back closes it (and stays on খাতা)');
   await p.click('#hdrMenuBtn'); await p.click('#hmClose'); await p.waitForTimeout(200); must(!(await hdrOpen()), 'the × closes it');
-  const nRows = () => p.evaluate(() => document.querySelectorAll('.kh-row').length);
+  const nRows = () => p.evaluate(() => document.querySelectorAll('.kp-row').length);
   const allN = await nRows();
   await p.click('#hdrMenuBtn'); await p.click('#hmWrap [data-hm="0"]'); await p.waitForTimeout(700);
   must(await p.evaluate(() => window.__fl.S.khata.today === true) && (await nRows()) > 0, `আজ এসেছেন: today's customers (${await nRows()}; all were added today)`);
@@ -124,7 +124,7 @@ async function main() {
   await p.click('#hdrMenuBtn'); await p.click('#hmWrap [data-hm="1"]'); await p.waitForSelector('#dlg[open] input[name=min]');
   await p.fill('#dlg input[name=min]', '130000'); await p.click('#dlg .dlg-foot button[type=submit], #dlg .dlg-foot .primary'); await p.waitForTimeout(800);
   must(await p.evaluate(() => window.__fl.S.khata.min === 13000000) && (await nRows()) < allN, `কমপক্ষে বাকি: ৳১,৩০,০০০ or more → ${await nRows()} rows`);
-  await p.evaluate(() => { window.__fl.S.khata.min = 0; }); await toTab('counter'); await toTab('khata'); await p.waitForSelector('.kh-row');
+  await p.evaluate(() => { window.__fl.S.khata.min = 0; }); await toTab('counter'); await toTab('khata'); await p.waitForSelector('.kp-row');
   await p.click('#hdrMenuBtn'); await p.click('#hmWrap [data-hm="2"]'); await p.waitForSelector('#dlg[open] .sms-all-sum', { timeout: 8000 });
   ok('যাদের বাকি সবাইকে মেসেজ: "' + (await p.textContent('#dlg .sms-all-sum')) + '"');
   await p.evaluate(() => { const d = document.querySelector('#dlg'); d.close(); });
@@ -140,14 +140,14 @@ async function main() {
   }
 
   step('customers: no old list anywhere; back returns to খাতা with its filter and scroll; a failed load shows the error card');
-  await toTab('khata'); await p.waitForSelector('.kh-row');
-  await p.click('.kh-sort [data-ksort="all"]'); await p.waitForTimeout(600);
+  await toTab('khata'); await p.waitForSelector('.kp-row');
+  await p.click('.kh-sort [data-kps="page"]'); await p.waitForTimeout(600);
   const fil0 = await p.evaluate(() => window.__fl.S.khata.sort);
   await p.evaluate(() => { const v = document.querySelector('#v-khata'); v.scrollTop = 260; });
   await p.waitForTimeout(150);
   const y0 = await p.evaluate(() => document.querySelector('#v-khata').scrollTop);
-  const pick = await p.evaluate(() => { const r = [...document.querySelectorAll('.kh-row')].find((x) => { const b = x.getBoundingClientRect(); return b.top > 120 && b.bottom < window.innerHeight - 120; }); return r && r.dataset.open; });
-  await p.click(`.kh-row[data-open="${pick}"] .kh-m`); await p.waitForSelector('#detail-customers .cust, #detail-customers [data-act], #detail-customers h2, #detail-customers .ph-head', { timeout: 8000 }).catch(() => {});
+  const pick = await p.evaluate(() => { const r = [...document.querySelectorAll('.kp-row')].find((x) => { const b = x.getBoundingClientRect(); return b.top > 120 && b.bottom < window.innerHeight - 120; }); return r && r.dataset.open; });
+  await p.click(`.kp-row[data-open="${pick}"] .kp-m`); await p.waitForSelector('#detail-customers .cust, #detail-customers [data-act], #detail-customers h2, #detail-customers .ph-head', { timeout: 8000 }).catch(() => {});
   await p.waitForTimeout(600);
   must(await p.evaluate(() => !document.querySelector('#v-customers').classList.contains('hidden') && !document.querySelector('#custList') && !document.querySelector('#custChips') && !/এখনো আসেনি/.test(document.body.innerText)), 'a row opens the customer page; the old list (#custList, its chips, "এখনো আসেনি") does not exist');
   await p.evaluate(() => history.back()); await p.waitForTimeout(900);
@@ -165,7 +165,7 @@ async function main() {
   must(routes === 0, 'nothing on screen leads to the old list (no customers tab or আরও row)');
   for (const mode of ['null', 'empty', 'throw']) {
     await p.evaluate((m) => { window.__failCust = m; }, mode);
-    await p.click(`.kh-row[data-open="${pick}"] .kh-m`); await p.waitForSelector('#custErr', { timeout: 6000 });
+    await p.click(`.kp-row[data-open="${pick}"] .kp-m`); await p.waitForSelector('#custErr', { timeout: 6000 });
     const E = await p.evaluate(() => ({ t: document.querySelector('#custErr b').textContent, r: document.querySelector('#custRetry').textContent, k: document.querySelector('#custToKhata').textContent }));
     must(E.t === 'কাস্টমারের তথ্য খোলা যায়নি' && E.r === 'আবার চেষ্টা করুন' && E.k === 'খাতায় ফিরুন', `getCustomer ${mode === 'throw' ? 'throws' : 'returns ' + mode}: the error card`);
     if (mode === 'null') { await p.screenshot({ path: path.join(OUT, 'b65-custerr.png') }); await p.evaluate(() => { window.__failCust = null; }); await p.click('#custRetry'); await p.waitForTimeout(800); must(await p.evaluate(() => !document.querySelector('#custErr') && !!window.__fl.S.detail), 'আবার চেষ্টা করুন loads it'); await p.evaluate(() => history.back()); await p.waitForTimeout(700); }
@@ -173,10 +173,10 @@ async function main() {
   }
   await p.evaluate(() => { window.__failCust = null; });
 
-  step('খাতা rows: "টাকা দিয়েছে: ২০ দিন আগে" on one line');
-  const sub = async () => p.evaluate(() => [...document.querySelectorAll('.kh-row .kh-m small')].map((s) => ({ t: s.textContent, cut: s.scrollWidth > s.clientWidth + 1, lines: Math.round(s.getBoundingClientRect().height / parseFloat(getComputedStyle(s).lineHeight)), fs: getComputedStyle(s).fontSize })));
+  step('খাতা rows: (b090) "২০ দিন আগে দিয়েছে" on one line');
+  const sub = async () => p.evaluate(() => [...document.querySelectorAll('.kp-row .kp-m small')].map((s) => ({ t: s.textContent, cut: s.scrollWidth > s.clientWidth + 1, lines: Math.round(s.getBoundingClientRect().height / parseFloat(getComputedStyle(s).lineHeight)), fs: getComputedStyle(s).fontSize })));
   const S1 = await sub();
-  must(S1.some((x) => x.t === 'টাকা দিয়েছে: ২০ দিন আগে') && S1.every((x) => !x.cut && x.lines === 1) && parseFloat(S1[0].fs) <= 13.2, `${S1.length} subtitles, one line each, none cut ("${S1[0].t}", ${S1[0].fs} = 12.5sp × the text size)` + JSON.stringify(S1.filter((x) => x.cut || x.lines !== 1)));
+  must(S1.some((x) => x.t === '২০ দিন আগে দিয়েছে') && S1.every((x) => !x.cut && x.lines === 1) && parseFloat(S1[0].fs) <= 13.2, `${S1.length} subtitles, one line each, none cut ("${S1[0].t}", ${S1[0].fs} = 12.5sp × the text size)` + JSON.stringify(S1.filter((x) => x.cut || x.lines !== 1)));
 
   step('আরও: the note, অ্যাপের তথ্য, সাহায্য\'s icon');
   await toTab('settings'); await p.waitForSelector('.snav [data-st]');
@@ -224,7 +224,7 @@ async function main() {
     await p.waitForSelector('.pinpad, #homeReceive', { timeout: 30000 });
     if (await p.$('.pinpad')) { for (const k of ['1', '2', '3', '4', 'ok']) await p.click(`.pinpad [data-k="${k}"]`); }
     await home(); await p.waitForTimeout(400); await wrap();
-    await toTab('khata'); await p.waitForSelector('.kh-row');
+    await toTab('khata'); await p.waitForSelector('.kp-row');
     const lab = await p.textContent('#hdrMenuBtn small');
     if (lab !== (lang === 'bn' ? 'অপশন' : 'Options')) throw new Error(`FAILED: ${tag}: header label "${lab}"`);
     await hdrMenuCheck(tag, lang === 'bn' ? KHM : ['Came today', 'Minimum baki filter', 'Message everyone who owes', 'Download baki list']);
@@ -234,7 +234,7 @@ async function main() {
     const s2 = await sub();
     if (s2.some((x) => x.cut || x.lines !== 1)) throw new Error(`FAILED: ${tag}: খাতা subtitle ${JSON.stringify(s2.find((x) => x.cut || x.lines !== 1))}`);
     await p.screenshot({ path: path.join(OUT, `b65-${tag}-khata.png`) });
-    await p.evaluate(() => { window.__failCust = 'null'; }); await p.click('.kh-row .kh-m'); await p.waitForSelector('#custErr', { timeout: 6000 });
+    await p.evaluate(() => { window.__failCust = 'null'; }); await p.click('.kp-row .kp-m'); await p.waitForSelector('#custErr', { timeout: 6000 });
     await p.waitForTimeout(300); await p.screenshot({ path: path.join(OUT, `b65-${tag}-err.png`) });
     await p.evaluate(() => { window.__failCust = null; }); await p.click('#custToKhata'); await p.waitForTimeout(500);
     if (await p.$('#custList')) throw new Error(`FAILED: ${tag}: the old list exists`);

@@ -149,3 +149,28 @@ test('b088 entryTimeline: made, payments that went to it (as the khata counts), 
   assert.equal(t2.events[2].name, 'Rafiq');
   assert.equal(t2.bk.left, 60000);
 });
+
+test('b090 opening balance: in the due and outstanding, not in any day\'s sales, off Home; one per customer; lowest free page', () => {
+  const { svc, db } = shop();
+  const k = svc.createCustomer({ name: 'Karim', phone: '01711000001', pageNo: 1 }).id;
+  svc.createCustomer({ name: 'B', phone: '01711000002', pageNo: 2 });
+  svc.createCustomer({ name: 'D', phone: '01711000004', pageNo: 4 });
+  assert.equal(svc.freePage({}).pageNo, 3); assert.equal(svc.freePage({ from: 4 }).pageNo, 5);
+  svc.createSale({ customerId: 'cash-sale', items: [{ name: 'Soap', qty: 1, price: 4000 }], paid: 4000 });
+  const t0 = JSON.stringify(svc.todayNumbers()), h0 = svc.homeFeed({});
+  const r = svc.setOpeningBalance({ customerId: k, amount: 173000, paperPage: '12', note: 'old red khata' });
+  assert.equal(svc.balanceOf(k), 173000);
+  assert.deepEqual(svc.openingBalance({ customerId: k }), { id: r.id, amount: 173000, at: svc.openingBalance({ customerId: k }).at, paperPage: '12', note: 'old red khata' });
+  const t1 = svc.todayNumbers(), h1 = svc.homeFeed({});
+  assert.equal(t1.sales, JSON.parse(t0).sales, 'not in today\'s sales');
+  assert.deepEqual(h1.rows.map((x) => x.id), h0.rows.map((x) => x.id), 'not on Home');
+  assert.deepEqual(h1.days, h0.days);
+  const st = svc.khataStatement({ id: k, from: 0 });
+  assert.equal(st.rows.length, 1); assert.equal(st.closing, 173000); assert.equal(st.owes, 173000);
+  svc.setOpeningBalance({ customerId: k, amount: 95000, at: Date.now() - 5 * 86400000 });
+  assert.equal(db.get("SELECT COUNT(*) n FROM entries WHERE customer_id = ?", k).n, 1, 'still one line');
+  assert.equal(svc.balanceOf(k), 95000);
+  assert.deepEqual(svc.checkBalances().bad, []);
+  const acts = svc.auditLog({ limit: 5 }).map((x) => x.action);
+  assert.ok(acts.includes('opening.set') && acts.includes('opening.edit'));
+});

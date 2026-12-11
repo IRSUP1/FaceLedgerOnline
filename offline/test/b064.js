@@ -166,24 +166,25 @@ async function main() {
   });
   await toTab('khata');
   const K = await p.evaluate(() => ({ chips: [...document.querySelectorAll('.kh-sort .kchip')].map((c) => c.textContent + (c.classList.contains('on') ? '*' : '')), wrap: new Set([...document.querySelectorAll('.kh-sort .kchip')].map((c) => Math.round(c.getBoundingClientRect().top))).size,
-    ph: document.querySelector('#khSearch').placeholder, rows: [...document.querySelectorAll('#khList .kh-row')].map((r) => r.querySelector('.kh-m b').textContent + ' | ' + r.querySelector('.kh-m small').textContent + ' | ' + r.querySelector('.kh-r').textContent.trim()) }));
-  must(K.chips.join(' · ') === 'বাকি আছে* · অনেক দিন বাকি · সবাই (৪)' && K.wrap === 1 && K.ph === 'নাম বা মোবাইল দিয়ে খুঁজুন', `chips (one row): ${K.chips.join(' · ')}; "${K.ph}"`);
-  must(K.rows.length === 3 && K.rows.every((r) => /টাকা দিয়েছে: (আজ|গতকাল|[০-৯]+ দিন আগে|কখনো না)/.test(r)) && K.rows.some((r) => /রহিমা.*টাকা দিয়েছে: আজ/.test(r)), 'বাকি আছে: ' + K.rows.join(' / '));
-  await p.click('[data-ksort="long"]'); await p.waitForTimeout(200);
-  const L = await p.evaluate(() => [...document.querySelectorAll('#khList .kh-row .kh-m b')].map((b) => b.textContent));
-  must(L.join(',') === 'Sumon Mia,জামাল উদ্দিন', 'অনেক দিন বাকি (≥ 30 days, oldest first): ' + L.join(', '));
-  await p.click('[data-ksort="all"]'); await p.waitForTimeout(200);
-  const A = await p.evaluate(() => [...document.querySelectorAll('#khList .kh-row')].map((r) => r.textContent));
+    ph: document.querySelector('#khSearch').placeholder, rows: [...document.querySelectorAll('#khList .kp-row')].map((r) => r.querySelector('.kp-m b').textContent + ' | ' + r.querySelector('.kp-m small').textContent + ' | ' + r.querySelector('.kp-due').textContent.trim()) }));
+  must(K.chips.join(' · ') === 'পাতা ১, ২, ৩…* · বাকি বেশি · অনেক দিন · নাম' && K.wrap === 1 && K.ph === 'নাম / ফোন / পাতা নম্বর', `(b090) chips (one row): ${K.chips.join(' · ')}; "${K.ph}"`);
+  must(K.rows.length === 4 && K.rows.every((r) => /(আজ|গতকাল|[০-৯]+ দিন আগে) দিয়েছে|এখনো কিছু দেয়নি/.test(r)) && K.rows.some((r) => /রহিমা.*আজ দিয়েছে/.test(r)), '(b090) the page list: ' + K.rows.join(' / '));
+  await p.click('[data-kps="long"]'); await p.waitForTimeout(200);
+  const L = await p.evaluate(() => [...document.querySelectorAll('#khList .kp-row .kp-m b')].map((b) => b.textContent));
+  must(L.slice(0, 2).join(',') === 'Sumon Mia,জামাল উদ্দিন', 'অনেক দিন (those who owe, longest unpaid first): ' + L.join(', '));
+  await p.click('[data-kps="page"]'); await p.waitForTimeout(200);
+  const A = await p.evaluate(() => [...document.querySelectorAll('#khList .kp-row')].map((r) => r.textContent));
   must(A.length === 4 && A.some((x) => /করিম শেখ[\s\S]*বাকি নেই/.test(x)), 'সবাই (৪): everyone, "বাকি নেই" in green');
   for (const [q, want] of [['রহিমা', 'রহিমা'], ['Sumon', 'Sumon'], ['jamal', 'জামাল'], ['০১৮১১', 'করিম'], ['01711000004', 'জামাল']]) {
+    if (await p.$eval('.kh-search', (e) => e.classList.contains('hidden'))) await p.click('#khFind'); // (b090: 🔍 opens the search)
     await p.fill('#khSearch', q); await p.waitForTimeout(150);
-    const got = await p.evaluate(() => [...document.querySelectorAll('#khList .kh-row .kh-m b')].map((b) => b.textContent));
+    const got = await p.evaluate(() => [...document.querySelectorAll('#khList .kp-row .kp-m b')].map((b) => b.textContent));
     if (!got.some((x) => x.includes(want))) throw new Error(`FAILED: search "${q}" → ${got.join(', ')}`);
   }
   ok('search: Bangla, English, Banglish ("jamal"), Bangla digits ("০১৮১১"), phone digits');
-  await p.fill('#khSearch', ''); await p.click('[data-ksort="due"]');
+  await p.fill('#khSearch', ''); await p.click('#khFind'); await p.click('[data-kps="due"]');
   must(!/NaN/.test(await p.evaluate(() => document.body.innerText)), 'no "NaN"');
-  must(await p.evaluate(() => { const b = document.querySelector('#khNew'); return b && b.getBoundingClientRect().width > 300 && /নতুন কাস্টমার/.test(b.textContent); }), '"+ নতুন কাস্টমার" full width at the end');
+  must(await p.evaluate(() => { const b = document.querySelector('#kpNew'); return b && /নতুন কাস্টমার/.test(b.textContent); }), '(b090) "+ নতুন কাস্টমার" beside পাতা … যান');
   await p.screenshot({ path: path.join(OUT, 'b64-khata.png') });
 
   step('আরও: no কাস্টমার; every row explained; real red dots; সাহায্য');

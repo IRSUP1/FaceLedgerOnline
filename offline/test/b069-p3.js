@@ -139,19 +139,19 @@ async function main() {
     return { t: g.textContent, dx: Math.round(gr.left - br.left), dy: Math.round(gr.top - br.top), bg: cs.backgroundColor, c: cs.color, fs: cs.fontSize, fw: cs.fontWeight, pad: cs.padding, r: cs.borderRadius, first: b.firstElementChild === g }; });
   must(badge.t === '২৭' && badge.first && badge.dx <= 8 && badge.dy <= 8 && badge.bg === 'rgb(30, 58, 95)' && badge.c === 'rgb(255, 255, 255)' && badge.fs === '12px' && +badge.fw >= 700 && badge.pad === '1px 6px' && badge.r === '7px', `who-card badge "${badge.t}" at the top-left (${badge.dx},${badge.dy}): navy, white 12px bold, 1px 6px, 7px radius`);
   await p.evaluate(() => { const d = document.querySelector('#dlg'); if (d.open) d.close(); });
-  await toTab('khata'); await p.click('.kh-sort [data-ksort="all"]'); await p.waitForTimeout(300);
+  await toTab('khata'); await p.click('.kh-sort [data-kps="page"]'); await p.waitForTimeout(300); await p.click('#khFind'); // (b090: 🔍 opens the search)
   for (const q of ['২৭', '27', '০২৭']) {
     await p.fill('#khSearch', q); await p.waitForTimeout(300);
-    const K = await p.evaluate(() => [...document.querySelectorAll('.kh-row .kh-m b')].map((b) => b.textContent));
-    must(K[0] === '২৭সালমা খাতুন' && (q !== '০২৭' || /জামাল/.test(K[1] || '')), `খাতা "${q}": ${K.join(', ')}`);
+    const K = await p.evaluate(() => [...document.querySelectorAll('.kp-row .kp-m b')].map((b) => b.textContent));
+    must(K[0] === 'সালমা খাতুন' && (q !== '০২৭' || /জামাল/.test(K[1] || '')), `খাতা "${q}": ${K.join(', ')}`);
   }
-  const kb = await p.evaluate(() => { const b = document.querySelector('.kh-row .kh-m b'); return { first: b.firstElementChild && b.firstElementChild.classList.contains('pg-badge'), t: b.firstElementChild.textContent }; });
-  must(kb.first && kb.t === '২৭', 'খাতা row: the badge before the name');
-  await p.fill('#khSearch', ''); await p.waitForTimeout(200);
-  await p.evaluate(() => [...document.querySelectorAll('.kh-row')].find((r) => /সালমা/.test(r.textContent)).querySelector('.kh-m').click());
-  await p.waitForSelector('.cust-head h2'); await p.waitForTimeout(500);
-  const H = await p.evaluate(() => { const h = document.querySelector('.cust-head h2'); return { first: h.firstElementChild && h.firstElementChild.textContent, all: h.textContent }; });
-  must(H.first === 'পাতা ২৭' && H.all === 'পাতা ২৭সালমা খাতুন', `customer page header: "${H.first}" before the name`);
+  const kb = await p.evaluate(() => { const r = document.querySelector('.kp-row'), b = r.querySelector('.kp-pg b'); return { first: r.firstElementChild.classList.contains('kp-pg'), t: b.textContent }; });
+  must(kb.first && kb.t === '২৭', 'খাতা row: (b090) the page number in the margin, before the name');
+  await p.fill('#khSearch', ''); await p.click('#khFind'); await p.waitForTimeout(200);
+  await p.evaluate(() => [...document.querySelectorAll('.kp-row')].find((r) => /সালমা/.test(r.textContent)).querySelector('.kp-m').click());
+  await p.waitForSelector('#kpg .kpg-badge'); await p.waitForTimeout(500);
+  const H = await p.evaluate(() => ({ first: document.querySelector('#kpg .kpg-badge').innerText.replace(/\s+/g, ' ').trim(), all: document.querySelector('#crumbPage').textContent.replace(/\s+/g, ' ').trim() }));
+  must(H.first === 'পাতা ২৭' && H.all === 'পাতা ২৭ সালমা খাতুন', `(b090) the khata page: badge "${H.first}", header "${H.all}"`);
 
   step('the edit form: পাতা নং, duplicate named inline');
   await p.evaluate(() => { const b = document.querySelector('#detail-customers [data-act="edit"]'); if (b) b.click(); });

@@ -1,0 +1,71 @@
+'use strict';
+/*
+ * b090: খাতা as the paper khata — the opening balance brought over from the old paper khata.
+ *
+ * One per customer: an 'adjust' entry whose note is "#opening|<paper page>|<note>" (customers made before b090 with
+ * an opening due carry the note "Opening due": the same thing). It counts in the customer's due, মোট পাওনা and the
+ * reports' outstanding; it is not a sale, so no day's sales include it, and Home's list leaves it out.
+ */
+const { err } = require('./auth');
+const money = require('../shared/money');
+const crypto = require('node:crypto');
+
+const isOpening = (note) => note === 'Opening due' || String(note || '').startsWith('#opening');
+function parseOpening(note) {
+  if (!String(note || '').startsWith('#opening')) return { paperPage: '', note: '' };
+  const [, page = '', ...rest] = String(note).split('|');
+  return { paperPage: page, note: rest.join('|') };
+}
+
+module.exports = {
+  isOpeningNote: isOpening,
+  openingRow(customerId) {
+    const rows = this.db.all("SELECT * FROM entries WHERE customer_id = ? AND type = 'adjust' AND deleted = 0 AND (note = 'Opening due' OR note LIKE '#opening%') ORDER BY created_at", customerId)
+      .filter((e) => !this.db.get("SELECT 1 FROM entries WHERE type = 'void' AND ref_id = ? AND deleted = 0", e.id));
+    return rows[0] || null;
+  },
+  /** → { id, amount, at, paperPage, note } | null */
+  openingBalance({ customerId }) {
+    this.session.require('customer.view');
+    this.customerOrThrow(customerId);
+    const e = this.openingRow(customerId);
+    return e ? { id: e.id, amount: e.amount, at: e.created_at, ...parseOpening(e.note) } : null;
+  },
+  /** "পুরোনো খাতা থেকে আনুন": set (or correct) the one opening line of a customer's page. */
+  setOpeningBalance({ customerId, amount, at, paperPage, note }) {
+    const had = this.openingRow(customerId);
+    const staff = this.session.require(had ? 'due.adjust' : 'customer.create');
+    const c = this.customerOrThrow(customerId);
+    if (c.quick) throw err('Give this customer a name first', 'invalid');
+    const amt = Number(amount);
+    if (!money.isValidPaisa(amt) || amt <= 0) throw err('Enter how much was owed', 'invalid');
+    let when = Number(at) || Date.now();
+    if (when > Date.now()) when = Date.now();
+    const page = String(paperPage == null ? '' : paperPage).replace(/[|\n]/g, ' ').trim().slice(0, 12);
+    const text = String(note || '').replace(/[|\n]/g, ' ').trim().slice(0, 120);
+    const nt = `#opening|${page}|${text}`;
+    let id;
+    this.db.tx(() => {
+      if (had) {
+        id = had.id;
+        const row = this.db.getRow('entries', had.id);
+        this.save('entries', { ...row, amount: amt, created_at: when, note: nt, updated_at: Date.now() });
+        this.audit('opening.edit', id, { customerId, name: c.name, from: had.amount, to: amt, at: when, page });
+      } else {
+        id = crypto.randomUUID();
+        this.save('entries', { id, customer_id: customerId, type: 'adjust', amount: amt, note: nt, created_at: when, staff_id: staff.id, device_id: this.ctx.deviceId() });
+        this.audit('opening.set', id, { customerId, name: c.name, amount: amt, at: when, page });
+      }
+    });
+    this.changed('entries');
+    return { id };
+  },
+  /** The lowest page number nobody has (the new-customer sheet fills it in). from: start looking at this page. */
+  freePage({ from } = {}) {
+    this.session.require('customer.view');
+    const used = new Set(this.db.all('SELECT page_no FROM customers WHERE deleted = 0 AND page_no IS NOT NULL').map((r) => r.page_no));
+    let n = Math.max(1, parseInt(from, 10) || 1);
+    while (used.has(n) && n < 99999) n++;
+    return { pageNo: n };
+  },
+};

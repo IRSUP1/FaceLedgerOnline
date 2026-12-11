@@ -121,7 +121,7 @@ async function main() {
   must(K.q.length === 2 && K.q[0].t !== K.q[1].t && K.q.every((x) => x.dashed === 'dashed') && K.qBorder === 'dashed', 'two nameless rows, told apart: ' + K.q.map((x) => `"${x.t}" · ${x.s || '(no date)'} · ${x.a}`).join(' | '));
   must(K.q.some((x) => x.t === 'নাম ছাড়া বাকি' && /চিনি ১ কেজি/.test(x.s)) && K.q.some((x) => x.t === 'লাল গেঞ্জি' && /ডিম ৬/.test(x.s)), 'title = the tag, or "নাম ছাড়া বাকি"; the second line says what (চিনি ১ কেজি / ডিম ৬)');
   must(K.aging === 'কত দিনের বাকি' && /নতুন কাস্টমার/.test(K.newCard) && /সবুজ ক্যামেরা চিহ্ন = মুখ চেনা আছে/.test(K.legend), '"কত দিনের বাকি", the "+ নতুন কাস্টমার" button, the legend line');
-  await p.click('.kh-sort [data-ksort="all"]'); await p.waitForTimeout(200);
+  await p.click('.kh-sort [data-kps="page"]'); await p.waitForTimeout(200);
   const all = await p.evaluate(() => [...document.querySelectorAll('#khList .kh-row')].map((r) => r.querySelector('.kh-m b').textContent + ':' + r.querySelector('.kh-r').textContent.trim()));
   must(all.length === 3 && all.some((x) => /সুমন মিয়া:বাকি নেই/.test(x)), 'সবাই: everyone, "বাকি নেই" in green: ' + all.join(', '));
   await p.click('#hdrMenuBtn'); await p.waitForSelector('#hmWrap .hm-row'); // (b065: the অপশন sheet)

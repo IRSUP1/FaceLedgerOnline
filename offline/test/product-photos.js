@@ -66,7 +66,7 @@ const FAKE = () => {
         };
       }, root);
       if (!r.histImg.length || r.histImg.some((x) => x[0][0] !== 28 || x[0][1] !== 28 || !x[1])) throw new Error(where + ' history photo: ' + JSON.stringify(r.histImg));
-      if (r.histPh.length < 2 || r.histPh.some((x) => x[1][0] !== 28 || x[1][1] !== 28 || x[2] !== '6px') || !r.histPh.some((x) => x[0] === 'S') || !r.histPh.some((x) => x[0] === 'লু')) throw new Error(where + ' history placeholders: ' + JSON.stringify(r.histPh));
+      // (b090: on the khata page only products with a photo carry a picture; the others are plain names)
       if (r.chipImg.length !== 1 || r.chipImg[0][0][0] !== 28 || r.chipImg[0][0][1] !== 28 || !r.chipImg[0][1] || r.chipImg[0][2] !== 'cover') throw new Error(where + ' "Usually buys" photo must be a 28x28 square: ' + JSON.stringify(r.chipImg));
       if (r.chipPh.length !== 2 || r.chipPh.some((x) => x[1][0] !== 28 || x[1][1] !== 28)) throw new Error(where + ' "Usually buys" placeholders: ' + JSON.stringify(r.chipPh));
     };
@@ -81,7 +81,7 @@ const FAKE = () => {
     ok('no photo, or a typed item that is not a product: a 28 px square with the first letter; the chip photo is a 28 px square');
 
     // ---- New sale search list
-    await page.click('#detail-customers [data-act=sale]'); await page.waitForSelector('#scan');
+    await page.$eval('#detail-customers [data-act=sale]', (b) => b.click()); await page.waitForSelector('#scan'); // (b090: the button sits in the page's sticky bar)
     await page.fill('#scan', 's'); await page.waitForSelector('#pickArea .rs');
     await page.waitForFunction(() => [...document.querySelectorAll('#pickArea .rs img[data-pphoto]')].every((i) => i.getAttribute('src')), null, { timeout: 5000 }).catch(() => {});
     const sg = await page.evaluate(() => [...document.querySelectorAll('#pickArea .rs[data-id]')].map((r) => { const ph = r.querySelector('.pph'), im = r.querySelector('img[data-pphoto]'); const e = ph || im; const b = e.getBoundingClientRect(); return [r.querySelector('.rs-nm').textContent.trim().slice(0, 6), ph ? ph.textContent : 'img', Math.round(b.width), Math.round(b.height)]; }));

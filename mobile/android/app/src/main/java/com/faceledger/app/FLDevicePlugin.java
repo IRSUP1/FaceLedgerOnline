@@ -517,6 +517,38 @@ public class FLDevicePlugin extends Plugin {
 
     // ---------- automatic backup to a folder the owner picks once (Android's own folder picker) ----------
 
+    /**
+     * b090: "ফোনবুক" — Android's own contact picker for one phone number (ACTION_PICK: the picker hands back just the
+     * chosen row, so no contacts permission is needed). Resolves {name, phone}, or {} if cancelled / no picker.
+     */
+    @PluginMethod
+    public void pickContact(PluginCall call) {
+        try {
+            Intent i = new Intent(Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI);
+            startActivityForResult(call, i, "contactPicked");
+        } catch (Exception e) {
+            call.resolve(new JSObject());
+        }
+    }
+
+    @ActivityCallback
+    private void contactPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        JSObject out = new JSObject();
+        Intent data = result.getData();
+        if (result.getResultCode() == android.app.Activity.RESULT_OK && data != null && data.getData() != null) {
+            String[] cols = { android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER,
+                    android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME };
+            try (android.database.Cursor c = getContext().getContentResolver().query(data.getData(), cols, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    out.put("phone", c.getString(0) == null ? "" : c.getString(0));
+                    out.put("name", c.getString(1) == null ? "" : c.getString(1));
+                }
+            } catch (Exception e) { /* nothing picked */ }
+        }
+        call.resolve(out);
+    }
+
     /** Opens Android's folder picker; resolves {uri, name}, or {} if the owner cancelled. */
     @PluginMethod
     public void backupPickFolder(PluginCall call) {

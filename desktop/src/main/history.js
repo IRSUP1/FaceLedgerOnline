@@ -141,7 +141,7 @@ module.exports = {
     let rows = this.db.all(sql, ...args).filter((e) => !(e.type === 'adjust' && isMergeNote(e.note)) && !(voids.get(e.id) || {}).edited && !(voids.get(e.id) || {}).undone);
     // b087: "হোম থেকে লুকান" — Home's list leaves them out (they still count in its day totals); History shows them
     // with a লুকানো tag, and its লুকানো filter has only them
-    if (home) rows = rows.filter((e) => !e.hidden_home);
+    if (home) rows = rows.filter((e) => !e.hidden_home && !(e.type === 'adjust' && this.isOpeningNote(e.note))); // (b090: an opening balance is not a day's transaction)
     const hiddenCount = home ? 0 : rows.filter((e) => e.hidden_home && !voids.has(e.id)).length;
     if (type === 'hidden') rows = rows.filter((e) => e.hidden_home && !voids.has(e.id));
     const want = { cash: 'cash', baki: 'baki', received: 'received', return: 'return', returns: 'return' }[type];

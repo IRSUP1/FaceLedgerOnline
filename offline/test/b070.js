@@ -146,9 +146,9 @@ async function main() {
     must(r[0] === 'বড় পাতা', `who-sheet "${q}": ${r.join(', ')}`);
     await p.evaluate(() => { const d = document.querySelector('#dlg'); if (d.open) d.close(); });
   }
-  await toTab('khata'); await p.click('.kh-sort [data-ksort="all"]'); await p.waitForTimeout(300);
-  for (const q of ['১২৩৪৫', '12345']) { await p.fill('#khSearch', q); await p.waitForTimeout(300); const k = await p.evaluate(() => [...document.querySelectorAll('.kh-row .kh-m b')].map((b) => b.textContent)); must(k[0] === '১২৩৪৫বড় পাতা', `খাতা "${q}": ${k.join(', ')}`); }
-  await p.fill('#khSearch', ''); await toTab('counter');
+  await toTab('khata'); await p.click('.kh-sort [data-kps="page"]'); await p.waitForTimeout(300); await p.click('#khFind');
+  for (const q of ['১২৩৪৫', '12345']) { await p.fill('#khSearch', q); await p.waitForTimeout(300); const k = await p.evaluate(() => [...document.querySelectorAll('.kp-row .kp-m b')].map((b) => b.textContent)); must(k[0] === 'বড় পাতা', `খাতা "${q}": ${k.join(', ')}`); }
+  await p.fill('#khSearch', ''); await p.click('#khFind'); await toTab('counter');
 
   step('4. day close: no chip chosen in advance; ফেরত নিন undoes a merge');
   await toQuick('60'); await p.fill('#whoTag', 'নীল শার্ট'); await p.click('.wq-chip[data-area="বাজারের দিক"]').catch(() => {}); await p.click('#whoQuick'); await p.waitForTimeout(800); await closeCard();

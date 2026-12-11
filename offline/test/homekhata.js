@@ -107,13 +107,13 @@ async function main() {
   await p.click('#nav [data-tab=khata]');
   await p.waitForSelector('.khata');
   must(/130/.test(await p.textContent('.kh-hero')) && /1 people/.test(await p.textContent('.kh-hero')), 'Total owed ৳130 · 1 people');
-  must((await p.$$eval('.kh-row', (c) => c.length)) === 1 && /Shirin Akter/.test(await p.textContent('.kh-row')) && /Paid: Today/i.test(await p.textContent('.kh-row')), 'the owing customer row: name, "Paid: Today" (৳50 paid at the sale), due');
+  must((await p.$$eval('.kp-row', (c) => c.length)) === 1 && /Shirin Akter/.test(await p.textContent('.kp-row')) && /Paid Today/i.test(await p.textContent('.kp-row')), 'the owing customer row: name, (b090) "Paid Today" (৳50 paid at the sale), due');
   must(/0–30 days/.test(await p.textContent('.kh-aging')) && /130/.test(await p.textContent('.kh-aging')), 'Dues by age: ৳130 in 0–30 days');
-  await fits('Khata', '.khata .kh-hero *, .khata .kh-search *, .kh-sort *, .kh-row *');
+  await fits('Khata', '.khata .kh-hero *, .khata .kh-search *, .kh-sort *, .kp-row *');
   await shot('hk-03-khata');
   // receive a payment: tap the row → the customer's page → Receive
-  await p.click('.kh-row'); await p.waitForSelector('.cust [data-act="pay"], .cust .due-box'); await p.waitForTimeout(300);
-  await p.evaluate(() => { const b = document.querySelector('.cust [data-act="pay"]'); if (b) b.click(); });
+  await p.click('.kp-row'); await p.waitForSelector('.kpg [data-act="pay"]'); // (b090: the khata page) await p.waitForTimeout(300);
+  await p.evaluate(() => { const b = document.querySelector('.kpg [data-act="pay"]'); if (b) b.click(); });
   await p.waitForSelector('#dlg[open] input[name=amount]');
   await p.click('#dlg .p2-quick button:first-child'); // (b067: the amount starts empty — "Full ৳…" fills it)
   await p.click('#dlg button[type=submit]');
@@ -147,8 +147,8 @@ async function main() {
   must(!sset.includes('customers') && ['products', 'staff', 'sms', 'backup', 'shop'].every((x) => sset.includes(x)), 'More lists the setup sections, no Customers row: ' + sset.join(', '));
   await p.click('#nav [data-tab=khata]');
   await p.waitForFunction(() => { const v = document.querySelector('#v-khata'); return v && !v.classList.contains('hidden'); }, null, { timeout: 8000 });
-  await p.click('.kh-sort [data-ksort="all"]'); await p.waitForTimeout(200);
-  must(/Shirin Akter/.test(await p.textContent('#khList')), 'Khata is the one customer list ("Everyone" shows those with no baki too)');
+  await p.waitForTimeout(200); // (b090: the page list shows everyone)
+  must(/Shirin Akter/.test(await p.textContent('#khList')), 'Khata is the one customer list (b090: every page, those with no baki too)');
 
   must(errs.length === 0, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   await browser.close(); await srv.close();

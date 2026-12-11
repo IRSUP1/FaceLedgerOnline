@@ -158,22 +158,22 @@ async function main() {
   const homeCount = await p.textContent('#hbOwe');
   await toTab('khata');
   const K = await p.evaluate(() => ({ hero: [...document.querySelectorAll('.kh-hero span, .kh-hero b')].map((x) => x.textContent.trim()).join(' '), n: [...document.querySelector('.kh-hero-n').children].map((x) => x.textContent.trim()).join(' ') }));
-  const wh = (s) => (s.match(/[০-৯]+ জন(?: \+ [০-৯]+টি)?/) || [''])[0];
+  const wh = (s) => ((s.match(/([০-৯]+) জন/) || [])[1] || '') + '+' + ((s.match(/\+ ([০-৯]+)টি/) || [])[1] || ''); // (b090: "২ জনের কাছে বাকি + ১টি নাম ছাড়া")
   must(/^মোট পাওনা ৳[০-৯,]+ · ২ জন \+ ১টি$/.test(homeCount.trim()), `Home: "${homeCount.trim()}"`);
   must(wh(K.n) === wh(homeCount) && /মোট পাওনা/.test(K.hero), `Khata: "${K.hero}" — the same count`);
 
   step('Khata: top to bottom');
   const KO = await p.evaluate(() => {
     const top = (s) => { const e = document.querySelector(s); return e ? Math.round(e.getBoundingClientRect().top) : -1; };
-    return { order: ['.kh-hero', '.kh-search', '.kh-sort', '#khList', '#khQuick'].map(top), ph: document.querySelector('#khSearch').placeholder,
+    return { order: ['.kh-hero', '#khQuick', '.kp-jump', '.kh-sort', '#khList'].map(top), ph: document.querySelector('#khSearch').placeholder,
       chips: [...document.querySelectorAll('.kh-sort .kchip')].map((c) => c.textContent + (c.classList.contains('on') ? '*' : '')),
-      rows: [...document.querySelectorAll('#khList .kh-row')].map((r) => ({ n: r.querySelector('.kh-m b').textContent, s: r.querySelector('.kh-m small').textContent, d: r.querySelector('.kh-due').textContent, av: r.querySelector('.av').textContent.trim() })),
+      rows: [...document.querySelectorAll('#khList .kp-row')].map((r) => ({ n: r.querySelector('.kp-m b').textContent, s: r.querySelector('.kp-m small').textContent, d: r.querySelector('.kp-due').textContent, av: r.querySelector('.av').textContent.trim() })),
       qhead: document.querySelector('#kqToggle').textContent.replace(/\s+/g, ' ').trim(), qopen: document.querySelector('#khQuick').classList.contains('open'),
       oldBtns: !!document.querySelector('#khSmsAll, #khCsv'), menu: !document.querySelector('#hdrMenu').classList.contains('hidden') };
   });
-  must(KO.order.every((v, i, a) => v > 0 && (!i || v > a[i - 1])), 'navy total · search · sort chips · named list · নাম ছাড়া বাকি group');
-  must(KO.ph === 'নাম বা মোবাইল দিয়ে খুঁজুন' && /^বাকি আছে\* · অনেক দিন বাকি · সবাই \([০-৯]+\)$/.test(KO.chips.join(' · ')), `"${KO.ph}", chips ${KO.chips.join(' · ')}`);
-  must(KO.rows.length === 2 && KO.rows[0].n === 'ক্ষিতিশ দাস' && /^টাকা দিয়েছে: /.test(KO.rows[0].s) && KO.rows.every((r) => [...r.av].length <= 3), 'named list, most baki first: ' + KO.rows.map((r) => `[${r.av}] ${r.n} ${r.d} (${r.s})`).join(', '));
+  must(KO.order.every((v, i, a) => v > 0 && (!i || v > a[i - 1])), '(b090) navy total · নাম ছাড়া বাকি group · পাতা … যান · sort chips · the page list');
+  must(KO.ph === 'নাম / ফোন / পাতা নম্বর' && KO.chips.join(' · ') === 'পাতা ১, ২, ৩…* · বাকি বেশি · অনেক দিন · নাম', `"${KO.ph}", chips ${KO.chips.join(' · ')}`);
+  must(KO.rows.length >= 2 && KO.rows.some((r) => r.n === 'ক্ষিতিশ দাস') && KO.rows.every((r) => /দিয়েছে$|দেয়নি$/.test(r.s)) && KO.rows.every((r) => [...r.av].length <= 3), '(b090) the page list: ' + KO.rows.map((r) => `[${r.av}] ${r.n} ${r.d} (${r.s})`).join(', '));
   must(/^নাম ছাড়া বাকি · ১টি\s*·?\s*৳৮০/.test(KO.qhead) && KO.qopen, `the group: "${KO.qhead}" (open: 3 or fewer)`);
   must(!KO.oldBtns && KO.menu, 'no big SMS / CSV buttons; the header ⋮ is there');
   await p.click('#kqToggle'); await p.waitForTimeout(200);
@@ -194,9 +194,10 @@ async function main() {
   await p.evaluate(() => document.querySelector('#dlg').close());
   await shot('khata');
   // customer page: back arrow + name; back → Khata
-  await p.click('#khList .kh-row'); await p.waitForTimeout(800);
+  await p.click('#khList .kp-row[data-open] .kp-m'); await p.waitForTimeout(800);
+  const cpName = await p.evaluate(() => window.__fl.S.detail.customer.name);
   const cp = await p.evaluate(() => ({ back: !document.querySelector('#crumbBack').classList.contains('hidden'), title: document.querySelector('#crumbPage').textContent, nav: getComputedStyle(document.querySelector('#nav')).display !== 'none' }));
-  must(cp.back && cp.title === 'ক্ষিতিশ দাস' && cp.nav, `the customer page: back arrow + "${cp.title}", bottom nav still there`);
+  must(cp.back && cp.title.replace(/\s+/g, ' ').trim().endsWith(cpName) && cp.nav, `the customer page: back arrow + "${cp.title}", bottom nav still there`);
   await shot('customer');
   await p.evaluate(() => history.back()); await p.waitForTimeout(600);
   must(await p.evaluate(() => !document.querySelector('#v-khata').classList.contains('hidden')), 'Android back: one step, to খাতা');
@@ -255,7 +256,7 @@ async function main() {
       ['who', async () => { await p.click('[data-smode="amt"]'); await tapKeys('20'); await p.click('#sellBaki'); await p.waitForSelector('.who-card'); await p.waitForTimeout(300); }],
       ['joma', async () => { await p.evaluate(() => document.querySelector('#dlg').close()); await p.click('#homeReceive'); await p.waitForSelector('.who-card'); await p.waitForTimeout(300); }],
       ['khata', async () => { await toTab('khata'); }],
-      ['customer', async () => { await p.click('#khList .kh-row'); await p.waitForTimeout(700); }],
+      ['customer', async () => { await p.click('#khList .kp-row .kp-m'); await p.waitForTimeout(700); }],
       ['reports', async () => { await toTab('reports'); await p.waitForTimeout(400); }],
       ['history', async () => { await toTab('settings'); await p.click('.snav [data-st="history"]'); await p.waitForTimeout(800); }],
       ['more', async () => { await toTab('settings'); }],

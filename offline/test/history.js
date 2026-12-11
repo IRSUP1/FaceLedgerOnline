@@ -223,28 +223,22 @@ async function main() {
   must(!(await p.$('#edEdit')), 'a sale with a return cannot be edited (void the return first)');
 
   step('Open khata from the sheet: running balance; the last line = Owes now');
-  await p.click('#edKhata'); await p.waitForSelector('.cust .kh-sec .kh-tbl', { timeout: 8000 }); await p.waitForFunction(() => !document.querySelector('#dlg').open);
+  await p.click('#edKhata'); await p.waitForSelector('.kpg .kh-sec .kh-tbl', { timeout: 8000 }); await p.waitForFunction(() => !document.querySelector('#dlg').open);
   let K = await khata();
-  must(K.closing === owes1 && K.last === owes1 && K.owes === owes1, `This month: last balance ৳${K.last / 100} = Owes now`);
-  const navy = await p.$eval('.cust .due-box', (e) => ({ bg: getComputedStyle(e).backgroundColor, t: e.textContent.replace(/\s+/g, ' '), btn: !!e.querySelector('.db-recv') }));
-  must(navy.bg === 'rgb(30, 58, 95)' && /Owes now/.test(navy.t) && navy.btn, 'navy card: Owes now + Receive');
-  const open1 = await p.$eval('.kh-tbl tr.kh-open', (e) => e.textContent.replace(/\s+/g, ' '));
-  must(/Opening baki/.test(open1), 'the first line is "Opening baki": ' + open1.trim());
+  must(K.closing === owes1 && K.last === owes1 && K.owes === owes1, `(b090) the khata page: last balance ৳${K.last / 100} = Owes now`);
+  const navy = await p.evaluate(() => ({ t: document.querySelector('.kpg-due').textContent.replace(/\s+/g, ' '), btn: !!document.querySelector('.kpg-got'), th: [...document.querySelectorAll('.kpg-tbl th')].map((x) => x.textContent).join('|') }));
+  must(/Total baki/.test(navy.t) && navy.btn && navy.th === 'Date|Details|Baki given|Got|Baki left', '(b090) paper card: Total baki; ✓ Got money; ' + navy.th);
   const ret = await p.$$eval('.kh-tbl tbody tr', (r) => r.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
-  must(ret.some((x) => /Return ·.*Soybean Oil 1L/.test(x) && /−৳\s?190/.test(x)), 'the return line: −৳190 (green)');
+  must(ret.some((x) => /Return ·.*Soybean Oil 1L/.test(x) && /৳\s?190/.test(x)), 'the return line: ৳190 in "Got"');
   await p.evaluate(() => document.querySelector('.kh-sec').scrollIntoView());
   await shot('hs-07-khata-en');
-  await p.click('.kh-sec [data-kp=all]'); await p.waitForTimeout(600);
-  K = await khata();
-  must(K.opening === 0 && K.last === owes1 && K.rows > 50, `All: opening 0, ${K.rows} lines, ends at Owes now`);
-  must((await p.$$eval('.kh-tbl tbody tr', (r) => r.map((e) => e.textContent))).some((x) => /Paid · bKash/.test(x) && /−৳\s?300/.test(x)), 'payment lines read "Paid · bKash  −৳300"');
-  await p.click('.kh-sec [data-kp="3m"]'); await p.waitForTimeout(600);
-  K = await khata();
-  must(K.last === owes1 && /Took ৳/.test(await p.textContent('.kh-sum')), '3 months: "Took ৳X · Paid ৳Y" and the net change');
+  must(K.opening === 0 && K.last === owes1 && K.rows > 50, `the whole page: ${K.rows} lines, ends at Owes now`);
+  let run = 0; must(K.lines.every((l, i) => { run = l.cols[0] || l.cols[1] || i > 0 ? run + l.cols[0] - l.cols[1] : l.balance; return run === l.balance; }), 'every line: before + Baki given − Got = Baki left');
+  must(ret.some((x) => /Got money \(bKash\)/.test(x) && /৳\s?300/.test(x)) && (await p.$$('.kpg-tbl tr.kpg-mon')).length >= 2, 'payment lines read "Got money (bKash) ৳300"; month dividers');
 
   step('Edit a sale from the khata: the running balance and Owes now follow');
   // the newest Rahima sale before today: change its quantity
-  const lastSale = await p.evaluate((skip) => { const rows = [...document.querySelectorAll('.kh-tbl tr[data-ke]')]; const r = rows.reverse().find((x) => x.querySelector('.kw .hitem') && !/^Return/.test(x.querySelector('.kw').textContent.trim()) && x.dataset.ke !== skip); return r && r.dataset.ke; }, seed.s465);
+  const lastSale = await p.evaluate((skip) => { const rows = [...document.querySelectorAll('.kh-tbl tr[data-ke]')]; const r = rows.reverse().find((x) => x.querySelector('.kg').textContent.trim() && !/^Return|Earlier|Baki added/.test(x.querySelector('.kw').textContent.trim()) && x.dataset.ke !== skip); return r && r.dataset.ke; }, seed.s465);
   await p.click(`.kh-tbl tr[data-ke="${lastSale}"]`); await dlgOpen(); await dlgSettled(); await viaDetails();
   const before2 = await p.evaluate(() => window.__flEntry);
   const d2 = await fl('svc.entryDetail', { id: lastSale });
@@ -280,7 +274,7 @@ async function main() {
   await p.evaluate(() => { const d = document.querySelector('#dlg'); if (d.open) d.close(); }); await p.waitForTimeout(600);
   K = await khata();
   must(K.last === owes3 && K.closing === K.owes, 'khata still ends at Owes now');
-  await p.click('.kh-sec [data-kvoid]'); await p.waitForTimeout(600);
+  await p.click('.kpg [data-kvoid]'); await p.waitForTimeout(600);
   must(!(await p.$(`.kh-tbl tr[data-ke="${seed.s465}"]`)), '"Show voided": a deleted sale is not there at all');
   const chk1 = await fl('svc.checkBalances', {});
   must(!chk1.bad.length, 'balance check after edit, return and delete: every khata matches');
@@ -344,7 +338,7 @@ async function main() {
   await p.click('.hrow'); await dlgOpen(); await dlgSettled(); await viaDetails(); // (b087: the first row is now an open baki)
   await p.click('#edKhata'); K = await khata(); await p.waitForFunction(() => !document.querySelector('#dlg').open);
   must(K.last === await owesNow(seed.rahima), 'Bangla: khata last balance = Owes now');
-  must(/শুরুর বাকি/.test(await p.textContent('.kh-tbl')), '"শুরুর বাকি" (Opening baki)');
+  must(/বাকি থাকল/.test(await p.textContent('.kh-tbl')), '(b090) "বাকি থাকল"');
   await p.evaluate(() => document.querySelector('.kh-sec').scrollIntoView());
   await shot('hs-13-khata-bn-dark');
   await p.evaluate(async () => { await window.fl.call('local.set', { theme: 'light' }); }); await p.waitForTimeout(300);
