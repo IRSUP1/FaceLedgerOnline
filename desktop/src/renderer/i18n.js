@@ -1179,6 +1179,11 @@
     vn_last: "Last note",
     vn_see_all: "See all notes ({n})",
     vn_new_note: "New note",
+    vn_see_all_short: "See all",
+    vn_none_unheard: "No notes left to hear",
+    vn_see_all_notes: "See all notes",
+    vn_unheard_end: "That is every note not heard yet",
+    vn_swipe_hint: "← Swipe left: all notes",
     // b055 (en) end
   };
 
@@ -2354,6 +2359,11 @@
     vn_last: "শেষ নোট",
     vn_see_all: "সব নোট দেখুন ({n})",
     vn_new_note: "নতুন নোট",
+    vn_see_all_short: "সব দেখুন",
+    vn_none_unheard: "কোনো নোট শোনা বাকি নেই",
+    vn_see_all_notes: "সব নোট দেখুন",
+    vn_unheard_end: "শোনা বাকি নোট এখানেই শেষ",
+    vn_swipe_hint: "← বাঁয়ে সরান: সব নোট",
     // b055 (bn) end
   };
 

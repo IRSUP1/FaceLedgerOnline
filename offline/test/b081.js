@@ -146,13 +146,13 @@ async function main() {
     const t = b.parentElement.querySelector('.vp-t'), tr = (b.closest('.vpc') || b).getBoundingClientRect();
     return { w: Math.round(r.width), bg: cs.backgroundColor, sh: cs.boxShadow, ic: cs.color, t: t && t.textContent, ts: t && getComputedStyle(t).fontSize, leftOfAmt: r.right <= amt.left + 1, right: r.left > row.getBoundingClientRect().width / 2, hit: Math.round(tr.width),
       sub: /ভয়েস/.test(row.querySelector('.txr-m').textContent) }; }, seed.q1.id);
-  must(look.w === 40 && look.bg === 'rgb(238, 242, 246)' && /rgb\(220, 227, 236\) 0px 0px 0px 1.5px inset/.test(look.sh) && look.ic === 'rgb(30, 58, 95)', `the light round button: 40dp, #EEF2F6, 1.5dp #DCE3EC, navy ▶ (${JSON.stringify(look)})`);
+  must(look.w === 40 && look.bg === 'rgb(245, 165, 36)' && look.ic === 'rgb(18, 38, 63)', `(b085) the round button: 40dp, amber #F5A524, navy ▶ (${JSON.stringify(look)})`);
   must(look.t === '০:০৭' && look.ts === '11.5px' && look.leftOfAmt && look.right && !look.sub, 'on the right, just left of the amount; "০:০৭" under it; no separate "ভয়েস …" line');
   await p.click(`#fdList [data-vplay="${seed.q1.id}"]`); await p.waitForTimeout(1600);
   let V = await vstate(seed.q1.id);
   must(V.played === 1 && V.on.includes(seed.q1.id) && !V.dlg, 'Home: a tap on the circle plays (the row\'s আদায় sheet does not open)');
   const pl = await p.evaluate((q1) => { const b = document.querySelector(`#fdList [data-vplay="${q1}"]`), cs = getComputedStyle(b); return { bg: cs.backgroundColor, ring: getComputedStyle(b.querySelector('.vp-ring')).display, arc: getComputedStyle(b.querySelector('.vp-arc')).stroke, trk: getComputedStyle(b.querySelector('.vp-trk')).stroke, pause: b.querySelector('.vp-ic').innerHTML.includes('13.300') }; }, seed.q1.id);
-  must(V.prog > 0.1 && V.arc < 90 && pl.bg === 'rgb(245, 165, 36)' && pl.ring !== 'none' && pl.arc === 'rgb(245, 165, 36)' && pl.trk === 'rgb(255, 227, 168)' && pl.pause, `playing: amber #F5A524 with ⏸, the ring fills (${Math.round(V.prog * 100)}%, amber on #FFE3A8)`);
+  must(V.prog > 0.1 && V.arc < 90 && pl.bg === 'rgb(245, 165, 36)' && pl.ring !== 'none' && pl.arc === 'rgb(30, 58, 95)' && pl.trk === 'rgb(255, 227, 168)' && pl.pause, `playing: amber #F5A524 with ⏸, the ring fills (${Math.round(V.prog * 100)}%, (b085) navy on #FFE3A8)`);
   await p.screenshot({ path: path.join(OUT, 'b081-3-playing.png') });
   await p.click(`#fdList [data-vplay="${seed.q2.id}"]`); await p.waitForTimeout(500);
   V = await vstate(seed.q2.id);
@@ -259,8 +259,8 @@ async function main() {
     const dayLabs = await p.evaluate(() => [...document.querySelectorAll('#fdList .fd-dlab')].map((l) => ({ t: l.textContent.trim(), cut: l.scrollWidth > l.clientWidth + 1 })));
     must(S.dh.b < S.nav && S.vis >= 2 && dayLabs.every((d) => !d.cut) && S.pill === (lang === 'bn' ? '৳ লুকান' : 'Hide ৳'), `${tag}: "${S.lab}" header + ${S.vis} rows on the first screen; day headers whole (${dayLabs.map((d) => d.t).join(' | ')})`);
     if (theme === 'dark') {
-      const nb = await p.evaluate(() => { const b = document.querySelector('#fdList [data-vplay]'); const cs = getComputedStyle(b); return [cs.backgroundColor, cs.boxShadow, cs.color].join(' '); });
-      must(nb === 'rgb(26, 38, 56) rgb(58, 76, 102) 0px 0px 0px 1.5px inset rgb(169, 200, 245)', `night: the circle #1A2638, border #3A4C66, icon #A9C8F5 (${nb})`);
+      const nb = await p.evaluate(() => { const b = document.querySelector('#fdList [data-vplay]'); const cs = getComputedStyle(b); return [cs.backgroundColor, cs.color].join(' '); });
+      must(nb === 'rgb(255, 185, 56) rgb(18, 38, 63)', `(b085) night: the circle amber #FFB938, navy icon (${nb})`);
     }
   }
   await p.evaluate(() => window.fl.call('local.set', { theme: 'light', lang: 'bn' }));

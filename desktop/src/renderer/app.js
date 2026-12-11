@@ -2763,7 +2763,7 @@
   // The floating button sits on every screen (not on the lock screen, onboarding, or over a sheet / the keyboard).
   // Tap: records at once (the button becomes a red pill: ● ০:১২ ■). Hold: a small menu (record on the big
   // screen · সব নোট · এখন লুকান). Drag: snaps to the nearer side; where it was left is remembered.
-  const VN = { st: { state: 'idle', ms: 0 }, poll: null, info: { unheard: 0, allowed: false }, hidden: false, warned30: false, amps: [], drag: null, sheet: false, list: { filter: null, q: '', searchOpen: false }, back: 'counter', id: '', saveT: null };
+  const VN = { st: { state: 'idle', ms: 0 }, poll: null, info: { unheard: 0, allowed: false }, hidden: false, warned30: false, amps: [], drag: null, sheet: false, list: { filter: null, q: { new: '', all: '' } }, back: 'counter', id: '', saveT: null };
   const VN_MIC = '<path d="M12 3.500a3 3 0 0 0-3 3V12a3 3 0 0 0 6 0V6.500a3 3 0 0 0-3-3z"/><path d="M6 11a6 6 0 0 0 12 0"/><path d="M12 17v3.500"/><path d="M9 20.500h6"/>';
   const vnRec = () => VN.st.state === 'rec' || VN.st.state === 'paused';
   const vnOk = () => !!(S.app && VN.info.allowed && !S.app.locked);
@@ -2775,7 +2775,7 @@
     if (S.tab === 'notes' && !VN.id) vnPaintFilters();
     return VN.info;
   }
-  function vnHeard(id) { fl.call('svc.markVoiceNoteHeard', { id }).then(() => { vnInfo(); if (S.tab === 'notes' && !VN.id) vnLoadList(); }).catch(() => {}); }
+  function vnHeard(id) { if (S.tab === 'notes' && !VN.id && VN.list.keep && VN.list.filter === 'new') VN.list.keep.add(id); fl.call('svc.markVoiceNoteHeard', { id }).then(() => { vnInfo(); if (S.tab === 'notes' && !VN.id) vnLoadList(); }).catch(() => {}); }
 
   // ---------- the floating button ----------
   function vnFabEl() {
@@ -3054,7 +3054,7 @@
     const playing = VP.a && VP.kind === 'note' ? VP.vid : '';
     box.classList.remove('hidden');
     box.innerHTML = `<section class="vnc${open ? ' open' : ''}" id="vnCard">
-      <button type="button" class="vnc-h" id="vnCardH" aria-expanded="${open}"><span class="vnc-ic">${li(VN_MIC, 22)}</span><span class="vnc-t"><b>${t('vn_title')}</b><small>${unheard > 0 ? t('vn_unheard_n', { n: locDigits(String(unheard)) }) : t('vn_all_heard')} · ${t('vn_total_n', { n: locDigits(String(total)) })}</small></span>${unheard > 0 ? `<span class="vnc-badge">${locDigits(String(unheard > 99 ? '99+' : unheard))}</span>` : ''}<span class="vnc-chev" aria-hidden="true">${open ? '˄' : '›'}</span></button>
+      <div class="vnc-h" id="vnCardH" role="button" tabindex="0" aria-expanded="${open}"><span class="vnc-ic">${li(VN_MIC, 22)}</span><span class="vnc-t"><b>${t('vn_title')}</b><small>${unheard > 0 ? t('vn_unheard_n', { n: locDigits(String(unheard)) }) : t('vn_all_heard')} · ${t('vn_total_n', { n: locDigits(String(total)) })}</small></span>${unheard > 0 ? `<span class="vnc-badge">${locDigits(String(unheard > 99 ? '99+' : unheard))}</span>` : ''}<button type="button" class="vnc-sa" id="vnCardSA">${t('vn_see_all_short')} ›</button><span class="vnc-chev" aria-hidden="true">${open ? '˄' : '›'}</span></div>
       <div class="vnc-one">${row(notes[0], true)}</div>
       <div class="vnc-more" id="vnCardMore"><div class="vnc-more-in">${three.map((n) => row(n, false)).join('')}
         <div class="vnc-foot"><button type="button" class="linkish vnc-all" id="vnCardAll">${t('vn_see_all', { n: locDigits(String(total)) })} ›</button><button type="button" class="vnc-new" id="vnCardNew">🎙 ${t('vn_new_note')}</button></div></div></div>
@@ -3070,6 +3070,7 @@
     };
     $$('[data-vnc]', card).forEach((r) => { r.onclick = () => openNote(r.dataset.vnc); });
     $('#vnCardAll').onclick = () => openNotes();
+    $('#vnCardSA').onclick = (e) => { e.stopPropagation(); openNotes(); }; // (b085: never folds the card)
     $('#vnCardNew').onclick = () => vnTapRecord();
     if (playing) vpPaint(playing, true);
     vnFab();
@@ -3093,7 +3094,9 @@
   function openNotes(id) {
     if (!vnOk()) return;
     if (S.tab !== 'notes') VN.back = ['counter', 'khata', 'reports', 'settings', 'history', 'customers'].includes(S.tab) ? S.tab : 'counter';
-    VN.id = id || ''; VN.list.filter = null;
+    VN.id = id || '';
+    if (S.tab === 'notes' && id) VN.list.keepTop = true; // (b085: back from a note: the same page, same place)
+    else VN.list.filter = null;
     if ($('#dlg') && $('#dlg').open) closeDialog();
     setTab('notes');
   }
@@ -3102,37 +3105,144 @@
     if (VN.id && VN.fromList) { VN.id = ''; VN.fromList = false; renderNotes(); return; }
     VN.id = ''; setTab(VN.back || 'counter');
   }
+  // b085: two pages side by side — শোনা বাকি · সব — under a navy two-part switch; a sideways swipe anywhere moves them
+  // with the finger (the white highlight follows), a label tap slides there; each page keeps its own search and scroll.
+  const VNL_PAGES = ['new', 'all'];
   function renderNotes() {
     const el = $('#v-notes'); if (!el) return;
     vpStop();
-    if (VN.id) { renderNote(); return; }
+    if (VN.id) { el.classList.remove('vnl-mode'); renderNote(); return; }
     setCrumb(t('vn_title'), notesBack);
-    if (VN.list.filter == null) VN.list.filter = (VN.info.unheard || 0) > 0 ? 'new' : 'all';
+    const L = VN.list;
+    if (L.filter == null) L.filter = (VN.info.unheard || 0) > 0 ? 'new' : 'all';
+    if (!L.q || typeof L.q !== 'object') L.q = { new: '', all: '' };
+    if (!L.top || L.keepTop !== true) L.top = { new: 0, all: 0 };
+    L.keepTop = false;
+    L.keep = new Set(); // (heard while on শোনা বাকি: stays until the page is left)
+    el.classList.add('vnl-mode');
+    const page = (pg) => `<div class="vnl-pg" data-pg="${pg}" role="tabpanel"><div class="vnl-q"><span class="vnl-qi">${li(ICON_SRCH, 18)}</span><input type="search" autocomplete="off" data-vq="${pg}" placeholder="${t('vn_search_ph')}" value="${esc(L.q[pg] || '')}"></div><div class="vnl-list" data-vl="${pg}"><div class="hv-skel"><i></i><b></b></div></div></div>`;
     el.innerHTML = `<div class="vnl">
-      <div class="vnl-top"><div class="vnl-chips" id="vnlChips"></div><button type="button" class="vnl-s${VN.list.searchOpen ? ' on' : ''}" id="vnlS" aria-label="${t('vn_search_ph')}">${li(ICON_SRCH, 18)}</button></div>
-      <div class="vnl-q${VN.list.searchOpen ? '' : ' hidden'}" id="vnlQw"><input id="vnlQ" type="search" autocomplete="off" placeholder="${t('vn_search_ph')}" value="${esc(VN.list.q)}"></div>
-      <div class="vnl-list" id="vnlList"><div class="hv-skel"><i></i><b></b></div></div></div>`;
+      <div class="vnl-band"><div class="vnl-sw" id="vnlSw" role="tablist"><i class="vnl-hl" id="vnlHl"></i>
+        <button type="button" role="tab" data-vf="new"><span>${t('vn_unheard')}</span><span class="vnl-cnt red" id="vnlCntNew"></span></button>
+        <button type="button" role="tab" data-vf="all"><span>${t('vn_all')}</span><span class="vnl-cnt" id="vnlCntAll"></span></button></div></div>
+      <div class="vnl-pager" id="vnlPager"><div class="vnl-track" id="vnlTrack">${VNL_PAGES.map(page).join('')}</div></div></div>`;
+    vnPager();
     vnPaintFilters();
-    $('#vnlS').onclick = () => { VN.list.searchOpen = !VN.list.searchOpen; $('#vnlQw').classList.toggle('hidden', !VN.list.searchOpen); $('#vnlS').classList.toggle('on', VN.list.searchOpen); if (VN.list.searchOpen) $('#vnlQ').focus(); else { VN.list.q = ''; $('#vnlQ').value = ''; vnLoadList(); } };
-    let qT = null;
-    $('#vnlQ').addEventListener('input', (e) => { clearTimeout(qT); qT = setTimeout(() => { VN.list.q = e.target.value.trim(); vnLoadList(); }, 220); });
+    for (const pg of VNL_PAGES) {
+      const pgEl = $(`.vnl-pg[data-pg="${pg}"]`, el); pgEl.scrollTop = L.top[pg] || 0;
+      pgEl.addEventListener('scroll', () => { L.top[pg] = pgEl.scrollTop; }, { passive: true });
+      let qT = null;
+      $(`[data-vq="${pg}"]`, el).addEventListener('input', (e) => { clearTimeout(qT); qT = setTimeout(() => { L.q[pg] = e.target.value.trim(); vnLoadPage(pg); }, 220); });
+    }
     vnLoadList();
+    vnSwipeHint();
+  }
+  /** The pager: finger-following, velocity-aware snap; vertical scrolls stay with the page (touch-action: pan-y). */
+  function vnPager() {
+    const pager = $('#vnlPager'), track = $('#vnlTrack'), hl = $('#vnlHl'); if (!pager) return;
+    const L = VN.list;
+    let pos = VNL_PAGES.indexOf(L.filter); if (pos < 0) pos = 0; // 0 … 1, the current place (fractional while moving)
+    const W = () => pager.clientWidth || 1;
+    const paint = (x) => {
+      pos = Math.max(0, Math.min(1, x));
+      track.style.transform = `translate3d(${-pos * 50}%,0,0)`;
+      hl.style.transform = `translate3d(${pos * 100}%,0,0)`;
+      const sel = pos < 0.5 ? 'new' : 'all';
+      $$('#vnlSw [data-vf]').forEach((b) => { const on = b.dataset.vf === sel; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+      window.__flVnPos = pos; // (tests)
+    };
+    let anim = 0;
+    const settle = (to, ms = 250) => {
+      cancelAnimationFrame(anim);
+      const from = pos, t0 = performance.now();
+      const step = (now) => {
+        const k = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - k, 3); // ease-out
+        paint(from + (to - from) * e);
+        if (k < 1) anim = requestAnimationFrame(step);
+        else vnPageSet(VNL_PAGES[to]);
+      };
+      if (Math.abs(to - from) < 0.001) { paint(to); vnPageSet(VNL_PAGES[to]); return; }
+      anim = requestAnimationFrame(step);
+    };
+    VN.list.slide = (pg) => settle(Math.max(0, VNL_PAGES.indexOf(pg)));
+    paint(pos);
+    $$('#vnlSw [data-vf]').forEach((b) => (b.onclick = () => settle(VNL_PAGES.indexOf(b.dataset.vf))));
+    // drag: only once the sideways move is clearly bigger than the up-down one
+    let d = null;
+    pager.addEventListener('pointerdown', (e) => {
+      if (e.button > 0 || e.target.closest('input, [data-vplay], .vn-del')) return;
+      d = { x: e.clientX, y: e.clientY, p0: pos, on: false, pts: [[e.timeStamp, e.clientX]], id: e.pointerId };
+    });
+    pager.addEventListener('pointermove', (e) => {
+      if (!d || e.pointerId !== d.id) return;
+      const mx = e.clientX - d.x, my = e.clientY - d.y;
+      if (!d.on) {
+        if (Math.abs(my) > 10 && Math.abs(my) >= Math.abs(mx)) { d = null; return; } // a vertical scroll: never a page change
+        if (Math.abs(mx) > 12 && Math.abs(mx) > Math.abs(my) * 1.5) { d.on = true; cancelAnimationFrame(anim); d.p0 = pos; d.x = e.clientX; try { pager.setPointerCapture(e.pointerId); } catch (x) { /* */ } vnHintGone(); clearTimeout(VN.lpT); }
+        else return;
+      }
+      let x = d.p0 - (e.clientX - d.x) / W();
+      if (x < 0) x = x / 3; if (x > 1) x = 1 + (x - 1) / 3; // (a little give at the ends)
+      paint(Math.max(-0.08, Math.min(1.08, x)) );
+      d.pts.push([e.timeStamp, e.clientX]); if (d.pts.length > 6) d.pts.shift();
+    });
+    const up = (e) => {
+      if (!d || (e && e.pointerId !== d.id)) return;
+      const was = d; d = null; if (!was.on) return;
+      const a = was.pts[0], b = was.pts[was.pts.length - 1], v = (b[1] - a[1]) / Math.max(1, b[0] - a[0]); // px/ms, + = to the right
+      let to = Math.round(pos);
+      if (Math.abs(v) > 0.35) to = v < 0 ? Math.ceil(pos - 0.001 + 0.002) : Math.floor(pos + 0.001 - 0.002);
+      to = Math.max(0, Math.min(1, to));
+      pager.__swiped = Date.now();
+      settle(to, 230);
+    };
+    pager.addEventListener('pointerup', up); pager.addEventListener('pointercancel', up);
+    // a drag never ends in a tap on the row under the finger
+    pager.addEventListener('click', (e) => { if (pager.__swiped && Date.now() - pager.__swiped < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
+    window.__flVnSlide = (pg) => settle(VNL_PAGES.indexOf(pg)); // (tests)
+  }
+  /** Settled on a page: leaving শোনা বাকি lets the notes heard there go. */
+  function vnPageSet(pg) {
+    const L = VN.list; if (L.filter === pg) return;
+    const was = L.filter; L.filter = pg;
+    if (was === 'new' && L.keep && L.keep.size) { L.keep.clear(); vnLoadPage('new'); }
   }
   function vnPaintFilters() {
-    const box = $('#vnlChips'); if (!box) return;
-    const n = VN.info.unheard || 0;
-    box.innerHTML = `<button type="button" class="hchip${VN.list.filter === 'new' ? ' on' : ''}" data-vf="new">${t('vn_unheard')} (${locDigits(String(n))})</button><button type="button" class="hchip${VN.list.filter === 'all' ? ' on' : ''}" data-vf="all">${t('vn_all')}</button>`;
-    $$('[data-vf]', box).forEach((b) => (b.onclick = () => { VN.list.filter = b.dataset.vf; vnPaintFilters(); vnLoadList(); }));
+    const a = $('#vnlCntNew'), b = $('#vnlCntAll'); if (!a) return;
+    const n = VN.info.unheard || 0, tot = VN.info.total || 0;
+    a.textContent = locDigits(String(n > 99 ? '99+' : n)); a.classList.toggle('hidden', !(n > 0));
+    b.textContent = locDigits(String(tot > 999 ? '999+' : tot));
   }
-  async function vnLoadList() {
-    const box = $('#vnlList'); if (!box) return;
-    let r; try { r = await fl.call('svc.listVoiceNotes', { filter: VN.list.filter, q: VN.list.q }); } catch (e) { box.innerHTML = `<p class="muted pad">${esc(e.message)}</p>`; return; }
+  /** One-time: "← বাঁয়ে সরান: সব নোট" (gone after the first swipe, or 4 s). */
+  function vnSwipeHint() {
+    let seen = false; try { seen = localStorage.getItem('fl.vnSwipeHint') === '1'; } catch (e) { seen = true; }
+    if (seen || VN.list.filter !== 'new') return;
+    try { localStorage.setItem('fl.vnSwipeHint', '1'); } catch (e) { /* */ }
+    const h = document.createElement('div'); h.className = 'vnl-hint'; h.id = 'vnlHint'; h.textContent = t('vn_swipe_hint');
+    $('#v-notes .vnl').appendChild(h);
+    VN.hintT = setTimeout(vnHintGone, 4000);
+  }
+  function vnHintGone() { clearTimeout(VN.hintT); const h = $('#vnlHint'); if (h) { h.classList.add('gone'); setTimeout(() => h.remove(), 250); } }
+  async function vnLoadList() { await Promise.all(VNL_PAGES.map(vnLoadPage)); }
+  async function vnLoadPage(pg) {
+    const box = $(`#v-notes [data-vl="${pg}"]`); if (!box) return;
+    const L = VN.list, q = (L.q && L.q[pg]) || '';
+    let r; try { r = await fl.call('svc.listVoiceNotes', { filter: 'all', q }); } catch (e) { box.innerHTML = `<p class="muted pad">${esc(e.message)}</p>`; return; }
+    if (!$(`#v-notes [data-vl="${pg}"]`)) return;
     VN.info = { ...VN.info, ...r.info }; vnPaintFilters(); vnFab();
-    if (!r.notes.length) { box.innerHTML = `<div class="vnl-empty">${li(VN_MIC, 34)}<p>${t(VN.list.filter === 'new' && !VN.list.q ? 'vn_empty_new' : 'vn_empty')}</p></div>`; return; }
+    const notes = pg === 'new' ? r.notes.filter((n) => n.status === 'new' || (L.keep && L.keep.has(n.id))) : r.notes;
+    if (!notes.length) {
+      if (pg === 'new' && !q) box.innerHTML = `<div class="vnl-empty">${li(VN_MIC, 34)}<p>${t('vn_none_unheard')}</p><button type="button" class="linkish vnl-go" data-vgo="all">${t('vn_see_all_notes')}</button></div>`;
+      else box.innerHTML = `<div class="vnl-empty">${li(VN_MIC, 34)}<p>${t('vn_empty')}</p></div>`;
+      const go = $('[data-vgo]', box); if (go) go.onclick = () => VN.list.slide && VN.list.slide('all');
+      return;
+    }
     const days = new Map();
-    for (const n of r.notes) { const d = dhakaDay(n.createdAt); if (!days.has(d)) days.set(d, []); days.get(d).push(n); }
-    box.innerHTML = [...days].map(([d, ns]) => `<section class="vnl-day"><div class="fd-dh vnl-dh"><div class="fd-dh1"><span class="fd-dlab">${feedDayHead(d)}</span></div></div>${ns.map(vnRowHtml).join('')}</section>`).join('');
+    for (const n of notes) { const d = dhakaDay(n.createdAt); if (!days.has(d)) days.set(d, []); days.get(d).push(n); }
+    box.innerHTML = [...days].map(([d, ns]) => `<section class="vnl-day"><div class="fd-dh vnl-dh"><div class="fd-dh1"><span class="fd-dlab">${feedDayHead(d)}</span></div></div>${ns.map(vnRowHtml).join('')}</section>`).join('')
+      + (pg === 'new' && !q ? `<p class="vnl-end">${t('vn_unheard_end')}</p>` : '');
     $$('[data-vn]', box).forEach((row) => vnWireRow(row));
+    if (VP.a && VP.kind === 'note') vpPaint(VP.vid, true);
   }
   function vnRowHtml(n) {
     const chip = n.status === 'new' ? `<span class="vn-chip new">${t('vn_new')}</span>` : n.status === 'done' ? `<span class="vn-chip done">✓ ${t('vn_done')}</span>` : '';
@@ -3140,25 +3250,24 @@
       <div class="vn-row" role="button" tabindex="0" data-vn="${esc(n.id)}">${voiceCell(n.id, n.ms, 'note')}
         <span class="vn-m"><b class="${n.title ? '' : 'none'}">${esc(n.title || t('vn_noname'))}</b><small>${esc(fmtTime(n.createdAt))}</small>${n.line ? `<span class="vn-line">${esc(n.line)}</span>` : ''}</span>${chip}</div></div>`;
   }
-  /** Tap: the note. Swipe left: মুছুন (with an undo). */
+  /** Tap: the note. b085: hold (½ s): মুছুন slides out (with an undo) — a sideways swipe now changes the page. */
   function vnWireRow(row) {
     const id = row.dataset.vn, wrap = row.parentElement;
-    let sx = 0, sy = 0, dx = 0, on = false, swiping = false;
-    row.addEventListener('pointerdown', (e) => { if (e.target.closest('[data-vplay]')) return; sx = e.clientX; sy = e.clientY; dx = 0; on = true; swiping = false; });
-    row.addEventListener('pointermove', (e) => {
-      if (!on) return;
-      const mx = e.clientX - sx, my = e.clientY - sy;
-      if (!swiping && Math.abs(mx) > 10 && Math.abs(mx) > Math.abs(my) * 1.4) { swiping = true; try { row.setPointerCapture(e.pointerId); } catch (x) { /* */ } }
-      if (!swiping) return;
-      dx = Math.max(-110, Math.min(0, mx + (wrap.classList.contains('open') ? -96 : 0)));
-      row.style.transition = 'none'; row.style.transform = `translateX(${dx}px)`;
+    let sx = 0, sy = 0;
+    const cancel = () => { clearTimeout(VN.lpT); row.classList.remove('pressing'); };
+    row.addEventListener('pointerdown', (e) => {
+      if (e.button > 0 || e.target.closest('[data-vplay]')) return;
+      sx = e.clientX; sy = e.clientY; clearTimeout(VN.lpT); row.classList.add('pressing');
+      VN.lpT = setTimeout(() => {
+        row.classList.remove('pressing');
+        $$('#v-notes .vnr-wrap.open').forEach((w) => { if (w !== wrap) w.classList.remove('open'); });
+        wrap.classList.add('open'); row.dataset.swiped = '1'; setTimeout(() => { delete row.dataset.swiped; }, 700);
+        try { if (navigator.vibrate) navigator.vibrate(15); } catch (x) { /* */ }
+      }, 500);
     });
-    const up = () => {
-      if (!on) return; on = false;
-      row.style.transition = ''; row.style.transform = '';
-      if (swiping) { wrap.classList.toggle('open', dx < -48); row.dataset.swiped = '1'; setTimeout(() => { delete row.dataset.swiped; }, 50); }
-    };
-    row.addEventListener('pointerup', up); row.addEventListener('pointercancel', up);
+    row.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - sx) > 8 || Math.abs(e.clientY - sy) > 8) cancel(); });
+    row.addEventListener('pointerup', cancel); row.addEventListener('pointercancel', cancel); row.addEventListener('pointerleave', cancel);
+    row.addEventListener('contextmenu', (e) => e.preventDefault());
     row.addEventListener('click', () => { if (row.dataset.swiped) return; if (wrap.classList.contains('open')) { wrap.classList.remove('open'); return; } openNote(id); });
     wrap.querySelector('[data-vndel]').onclick = () => vnDelete(id, true);
   }
