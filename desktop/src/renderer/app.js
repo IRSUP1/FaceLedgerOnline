@@ -2829,6 +2829,7 @@
     const sd = side || pos.side || 'r';
     let top = y != null ? y : pos.bottom != null ? window.innerHeight - pos.bottom - b.H : b.maxY;
     top = Math.max(b.minY, Math.min(b.maxY, top));
+    if (y == null) top = vnAvoidCard(el, top); // (b084: not over the Home card's ▶; a drag still goes anywhere)
     el.style.top = Math.round(top) + 'px';
     el.style.left = sd === 'l' ? '16px' : 'auto'; el.style.right = sd === 'r' ? '16px' : 'auto';
     el.dataset.side = sd;
@@ -2890,6 +2891,9 @@
     $('#vnfStop', el).onclick = () => vnStop();
     $('#vnfTime', el).onclick = () => vnSheet();
     window.addEventListener('resize', () => { if (!el.classList.contains('hidden')) vnPlace(el); });
+    // (b084: Home scrolls under it — keep it off the voice-note card's ▶ buttons)
+    let sRaf = 0;
+    document.addEventListener('scroll', () => { if (sRaf || el.classList.contains('hidden') || el.classList.contains('dragging') || S.tab !== 'counter') return; sRaf = requestAnimationFrame(() => { sRaf = 0; vnPlace(el); }); }, true);
     if (window.visualViewport) window.visualViewport.addEventListener('resize', () => vnFab());
     // sheets, the lock screen and the full-screen card come and go: follow them
     new MutationObserver(() => vnFab()).observe(document.body, { childList: true, subtree: false });
@@ -3031,13 +3035,58 @@
   }
 
   // ---------- Home: "Nটি নোট শোনা বাকি" (after the বাকি আদায় card, only when there are some) ----------
-  function vnHomeCard() {
+  // b084: a permanent "ভয়েস নোট" card on Home (after বাকি আদায়) — collapsed: the latest note; a tap on its header
+  // opens it in place (the latest 3, "সব নোট দেখুন (N) ›", "🎙 নতুন নোট"). Hidden only when there are no notes.
+  async function vnHomeCard() {
     const box = $('#vnHome'); if (!box) return;
-    const n = VN.info.allowed ? VN.info.unheard || 0 : 0;
-    if (!n) { box.innerHTML = ''; box.classList.add('hidden'); return; }
+    if (!VN.info.allowed || !(VN.info.total > 0)) { box.innerHTML = ''; box.classList.add('hidden'); return; }
+    let notes = [];
+    try { notes = (await fl.call('svc.listVoiceNotes', { filter: 'all' })).notes; } catch (e) { notes = []; }
+    if (!notes.length) { box.innerHTML = ''; box.classList.add('hidden'); return; }
+    const unheard = VN.info.unheard || 0, total = VN.info.total || notes.length;
+    // expanded: the unheard ones first (newest first), then the newest others — 3 in all
+    const three = notes.filter((n) => n.status === 'new').concat(notes.filter((n) => n.status !== 'new')).slice(0, 3);
+    const row = (n, last) => {
+      const chip = n.status === 'new' ? `<span class="vn-chip new">${t('vn_new')}</span>` : n.status === 'done' ? `<span class="vn-chip done">✓ ${t('vn_done')}</span>` : '';
+      return `<div class="vn-row vnc-row" role="button" tabindex="0" data-vnc="${esc(n.id)}">${voiceCell(n.id, n.ms, 'note')}<span class="vn-m"><b class="${n.title ? '' : 'none'}">${esc(n.title || t('vn_noname'))}</b><small>${last ? esc(t('vn_last')) + ' · ' : ''}${esc(fmtTime(n.createdAt))}</small></span>${chip}</div>`;
+    };
+    const open = !!VN.cardOpen;
+    const playing = VP.a && VP.kind === 'note' ? VP.vid : '';
     box.classList.remove('hidden');
-    box.innerHTML = `<button type="button" class="vn-home" id="vnHomeGo"><span class="vnh-ic">${li(VN_MIC, 22)}</span><span class="vnh-t"><b>${t('vn_card', { n: locDigits(String(n)) })}</b><small>${t('vn_card_sub', { when: fmtTime(VN.info.lastAt), len: mmss(VN.info.lastMs) })}</small></span><span class="vnh-go">${t('vn_open')} ›</span></button>`;
-    $('#vnHomeGo').onclick = () => openNotes();
+    box.innerHTML = `<section class="vnc${open ? ' open' : ''}" id="vnCard">
+      <button type="button" class="vnc-h" id="vnCardH" aria-expanded="${open}"><span class="vnc-ic">${li(VN_MIC, 22)}</span><span class="vnc-t"><b>${t('vn_title')}</b><small>${unheard > 0 ? t('vn_unheard_n', { n: locDigits(String(unheard)) }) : t('vn_all_heard')} · ${t('vn_total_n', { n: locDigits(String(total)) })}</small></span>${unheard > 0 ? `<span class="vnc-badge">${locDigits(String(unheard > 99 ? '99+' : unheard))}</span>` : ''}<span class="vnc-chev" aria-hidden="true">${open ? '˄' : '›'}</span></button>
+      <div class="vnc-one">${row(notes[0], true)}</div>
+      <div class="vnc-more" id="vnCardMore"><div class="vnc-more-in">${three.map((n) => row(n, false)).join('')}
+        <div class="vnc-foot"><button type="button" class="linkish vnc-all" id="vnCardAll">${t('vn_see_all', { n: locDigits(String(total)) })} ›</button><button type="button" class="vnc-new" id="vnCardNew">🎙 ${t('vn_new_note')}</button></div></div></div>
+    </section>`;
+    const card = $('#vnCard'), more = $('#vnCardMore');
+    if (open) more.style.maxHeight = more.scrollHeight + 'px';
+    $('#vnCardH').onclick = () => {
+      VN.cardOpen = !VN.cardOpen;
+      card.classList.toggle('open', VN.cardOpen); $('#vnCardH').setAttribute('aria-expanded', String(VN.cardOpen));
+      $('.vnc-chev', card).textContent = VN.cardOpen ? '˄' : '›';
+      more.style.maxHeight = VN.cardOpen ? more.scrollHeight + 'px' : '0px';
+      setTimeout(vnFab, 320);
+    };
+    $$('[data-vnc]', card).forEach((r) => { r.onclick = () => openNote(r.dataset.vnc); });
+    $('#vnCardAll').onclick = () => openNotes();
+    $('#vnCardNew').onclick = () => vnTapRecord();
+    if (playing) vpPaint(playing, true);
+    vnFab();
+  }
+  /** The floating 🎙 never sits on the card's ▶ buttons: it steps up (or down) past them, without moving its saved place. */
+  function vnAvoidCard(el, top) {
+    const box = $('#vnHome'); if (!box || box.classList.contains('hidden') || S.tab !== 'counter') return top;
+    const H = el.offsetHeight || 58, L = el.getBoundingClientRect().left, R = L + (el.offsetWidth || 58);
+    const hits = $$('#vnHome [data-vplay]').map((b) => b.getBoundingClientRect()).filter((r) => r.height && r.right > L - 4 && r.left < R + 4);
+    if (!hits.length) return top;
+    const b = vnBounds(el);
+    const over = () => hits.some((r) => top < r.bottom + 6 && top + H > r.top - 6);
+    if (!over()) return top;
+    const above = Math.min(...hits.map((r) => r.top)) - 10 - H, below = Math.max(...hits.map((r) => r.bottom)) + 10;
+    if (above >= b.minY) return above;
+    if (below <= b.maxY) return below;
+    return top;
   }
 
   // ---------- the list: শোনা বাকি (N) · সব · 🔍, by day ----------

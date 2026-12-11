@@ -169,27 +169,28 @@ async function main() {
 
   // ================================================================================================
   step('5 · Home card "Nটি নোট শোনা বাকি", the list (শোনা বাকি / সব, by day), heard at 80 %');
-  const card = await p.evaluate(() => { const c = document.querySelector('#vnHome:not(.hidden) .vn-home'); const j = document.querySelector('#homeReceive').getBoundingClientRect(), r = c && c.getBoundingClientRect(); return c ? { t: c.innerText.replace(/\s+/g, ' '), after: r.top >= j.bottom } : null; });
-  must(card && /২টি নোট শোনা বাকি/.test(card.t) && /শেষ নোট:/.test(card.t) && /খুলুন ›/.test(card.t) && card.after, `Home: "${card && card.t}" after বাকি আদায়`);
+  // (b084: the Home card is the permanent "ভয়েস নোট" card — see b084.js)
+  const card = await p.evaluate(() => { const c = document.querySelector('#vnHome:not(.hidden) .vnc'); const j = document.querySelector('#homeReceive').getBoundingClientRect(), r = c && c.getBoundingClientRect(); return c ? { t: c.innerText.replace(/\s+/g, ' '), after: r.top >= j.bottom } : null; });
+  must(card && /২টি শোনা বাকি/.test(card.t) && card.after, `Home: "${card && card.t}" after বাকি আদায়`);
   await p.screenshot({ path: path.join(OUT, 'b083-4-homecard.png') });
-  await p.click('#vnHomeGo'); await p.waitForSelector('#v-notes:not(.hidden) .vn-row');
-  let L = await p.evaluate(() => ({ crumb: document.querySelector('#crumbPage, .crumb b, #crumb') ? (document.querySelector('#crumbPage, .crumb b, #crumb').textContent) : '', chips: [...document.querySelectorAll('#vnlChips .hchip')].map((b) => (b.classList.contains('on') ? '*' : '') + b.textContent), dh: (document.querySelector('.vnl-dh') || {}).textContent, rows: [...document.querySelectorAll('.vn-row')].map((r) => ({ name: r.querySelector('.vn-m b').textContent, chip: (r.querySelector('.vn-chip') || {}).textContent || '', playLeft: r.firstElementChild.classList.contains('vpc') })) }));
+  await p.click('#vnCardH'); await p.waitForTimeout(400); await p.click('#vnCardAll'); await p.waitForSelector('#v-notes:not(.hidden) .vn-row');
+  let L = await p.evaluate(() => ({ crumb: document.querySelector('#crumbPage, .crumb b, #crumb') ? (document.querySelector('#crumbPage, .crumb b, #crumb').textContent) : '', chips: [...document.querySelectorAll('#vnlChips .hchip')].map((b) => (b.classList.contains('on') ? '*' : '') + b.textContent), dh: (document.querySelector('.vnl-dh') || {}).textContent, rows: [...document.querySelectorAll('#v-notes .vn-row')].map((r) => ({ name: r.querySelector('.vn-m b').textContent, chip: (r.querySelector('.vn-chip') || {}).textContent || '', playLeft: r.firstElementChild.classList.contains('vpc') })) }));
   must(L.chips.join(' | ') === '*শোনা বাকি (২) | সব' && /^আজ/.test(L.dh.trim()) && L.rows.length === 2 && L.rows.every((r) => r.name === 'নাম নেই' && r.chip === 'নতুন' && r.playLeft), `list: ${L.chips.join(' · ')}; "${L.dh.trim()}"; 2 rows "নাম নেই" · নতুন with ▶ on the left`);
   await p.screenshot({ path: path.join(OUT, 'b083-5-list.png') });
-  const first = await p.$eval('.vn-row', (r) => r.dataset.vn);
-  await p.click(`.vn-row[data-vn="${first}"] [data-vplay]`);
+  const first = await p.$eval('#v-notes .vn-row', (r) => r.dataset.vn);
+  await p.click(`#v-notes .vn-row[data-vn="${first}"] [data-vplay]`);
   await p.waitForFunction(() => !document.querySelector('[data-vplay].on'), null, { timeout: 15000 });
   await p.waitForFunction(() => /\(১\)/.test((document.querySelector('#vnlChips .hchip') || {}).textContent || ''), null, { timeout: 5000 }).catch(() => {});
   await p.waitForTimeout(300);
-  L = await p.evaluate(() => ({ chips: [...document.querySelectorAll('#vnlChips .hchip')].map((b) => b.textContent), n: document.querySelectorAll('.vn-row').length, badge: (document.querySelector('#vnfBadge:not(.hidden)') || {}).textContent || '' }));
+  L = await p.evaluate(() => ({ chips: [...document.querySelectorAll('#vnlChips .hchip')].map((b) => b.textContent), n: document.querySelectorAll('#v-notes .vn-row').length, badge: (document.querySelector('#vnfBadge:not(.hidden)') || {}).textContent || '' }));
   must(L.chips[0] === 'শোনা বাকি (১)' && L.n === 1 && L.badge === '১', `played through: it counts as heard — শোনা বাকি (১), the badge ১ (${JSON.stringify(L)})`);
   await p.click('#vnlChips [data-vf="all"]'); await p.waitForTimeout(500);
-  must((await p.$$('.vn-row')).length === 2, 'সব: both');
+  must((await p.$$('#v-notes .vn-row')).length === 2, 'সব: both');
   if (STOP === '5') { await browser.close(); return; }
 
   // ================================================================================================
   step('6 · one note: title, player (speed · ↺ ৫ সে. · seek), শুনে লিখে রাখুন, হিসাব (auto-saved)');
-  await p.click(`.vn-row[data-vn="${first}"] .vn-m`); await p.waitForSelector('#vnnTitle');
+  await p.click(`#v-notes .vn-row[data-vn="${first}"] .vn-m`); await p.waitForSelector('#vnnTitle');
   await p.fill('#vnnTitle', 'মাল অর্ডার');
   await p.fill('#vnnText', 'চাল ২ বস্তা, তেল ১ কার্টন\nডাল ৫ কেজি');
   await p.fill('[data-ci="0"]', '১৫০০×২ + ২২০০ + ১৪০×৫');
@@ -250,22 +251,22 @@ async function main() {
 
   // ================================================================================================
   step('8 · the list again: "✓ লেখা হয়েছে", the first written line; swipe left → মুছুন with undo; search');
-  await p.click('#crumbBack'); await p.waitForSelector('.vn-row');
+  await p.click('#crumbBack'); await p.waitForSelector('#v-notes .vn-row');
   if (!(await p.$('#vnlChips [data-vf="all"].on'))) { await p.click('#vnlChips [data-vf="all"]'); await p.waitForTimeout(400); }
-  L = await p.evaluate((id) => { const r = document.querySelector(`.vn-row[data-vn="${id}"]`); return { name: r.querySelector('.vn-m b').textContent, line: (r.querySelector('.vn-line') || {}).textContent, chip: r.querySelector('.vn-chip').textContent }; }, first);
+  L = await p.evaluate((id) => { const r = document.querySelector(`#v-notes .vn-row[data-vn="${id}"]`); return { name: r.querySelector('.vn-m b').textContent, line: (r.querySelector('.vn-line') || {}).textContent, chip: r.querySelector('.vn-chip').textContent }; }, first);
   must(L.name === 'মাল অর্ডার' && L.line === 'চাল ২ বস্তা, তেল ১ কার্টন' && L.chip === '✓ লেখা হয়েছে', `row: "${L.name}" · "${L.line}" · ${L.chip}`);
   await p.click('#vnlS'); await p.fill('#vnlQ', 'dal'); await p.waitForTimeout(600);
-  must((await p.$$('.vn-row')).length === 1, 'search "dal" (Banglish) finds "ডাল"');
+  must((await p.$$('#v-notes .vn-row')).length === 1, 'search "dal" (Banglish) finds "ডাল"');
   await p.fill('#vnlQ', ''); await p.waitForTimeout(600);
-  const other = await p.evaluate((id) => [...document.querySelectorAll('.vn-row')].map((r) => r.dataset.vn).find((x) => x !== id), first);
-  const rr = await p.$eval(`.vn-row[data-vn="${other}"]`, (r) => { const b = r.getBoundingClientRect(); return { x: b.left + b.width * 0.7, y: b.top + b.height / 2 }; });
+  const other = await p.evaluate((id) => [...document.querySelectorAll('#v-notes .vn-row')].map((r) => r.dataset.vn).find((x) => x !== id), first);
+  const rr = await p.$eval(`#v-notes .vn-row[data-vn="${other}"]`, (r) => { const b = r.getBoundingClientRect(); return { x: b.left + b.width * 0.7, y: b.top + b.height / 2 }; });
   await p.mouse.move(rr.x, rr.y); await p.mouse.down(); for (let i = 1; i <= 8; i++) { await p.mouse.move(rr.x - i * 18, rr.y); await p.waitForTimeout(16); } await p.mouse.up(); await p.waitForTimeout(400);
   must(await p.$(`.vnr-wrap.open[data-vnw="${other}"]`), 'swipe left: মুছুন shows');
   await p.screenshot({ path: path.join(OUT, 'b083-9-swipe.png') });
   await p.click(`[data-vndel="${other}"]`); await p.waitForTimeout(600);
-  must((await p.$$('.vn-row')).length === 1 && /নোট মুছে ফেলা হয়েছে/.test(await p.textContent('#toasts')), 'deleted, with an undo toast');
+  must((await p.$$('#v-notes .vn-row')).length === 1 && /নোট মুছে ফেলা হয়েছে/.test(await p.textContent('#toasts')), 'deleted, with an undo toast');
   await p.click('#toasts .t-undo'); await p.waitForTimeout(900);
-  must((await p.$$('.vn-row')).length === 2, 'undo: it is back');
+  must((await p.$$('#v-notes .vn-row')).length === 2, 'undo: it is back');
   if (STOP === '8') { await browser.close(); return; }
 
   // ================================================================================================
@@ -318,8 +319,7 @@ async function main() {
     F = await fab();
     must(F.b <= F.navTop - 16 && F.l >= 0 && F.r >= 0, `${tag}: the button on screen, above the nav`);
     if (theme === 'dark') must(F.bg === 'rgb(26, 38, 56)' && F.col === 'rgb(255, 185, 56)', `${tag}: night bubble #1A2638, mic #FFB938`);
-    await p.click('#vnHomeGo').catch(async () => { await p.evaluate(() => { document.querySelector('.snav') ; }); });
-    if (!(await p.$('#v-notes:not(.hidden)'))) { await hold(); await p.click('.vnf-menu [data-vm="all"]'); }
+    await p.waitForSelector('#vnCardH'); await p.click('#vnCardH'); await p.waitForTimeout(450); await p.click('#vnCardAll'); // (b084: from the Home card)
     await p.waitForSelector('#v-notes:not(.hidden) .vn-row');
     if (!(await p.$('#vnlChips [data-vf="all"].on'))) { await p.click('#vnlChips [data-vf="all"]'); await p.waitForTimeout(400); }
     await p.screenshot({ path: path.join(OUT, `b083-list-${tag}.png`) });
@@ -327,7 +327,7 @@ async function main() {
       const ch = await p.evaluate(() => { const c = document.querySelector('.vn-chip.done'); const cs = getComputedStyle(c); return cs.backgroundColor + ' ' + cs.color; });
       must(ch === 'rgb(23, 58, 40) rgb(79, 224, 143)', `${tag}: "লেখা হয়েছে" #173A28 / #4FE08F`);
     }
-    await p.click(`.vn-row[data-vn="${first}"] .vn-m`); await p.waitForSelector('#vnnTitle'); await p.waitForTimeout(400);
+    await p.click(`#v-notes .vn-row[data-vn="${first}"] .vn-m`); await p.waitForSelector('#vnnTitle'); await p.waitForTimeout(400);
     await p.screenshot({ path: path.join(OUT, `b083-note-${tag}.png`) });
   }
   await p.evaluate(() => window.fl.call('local.set', { theme: 'light', lang: 'bn' }));

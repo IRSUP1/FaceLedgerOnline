@@ -4250,3 +4250,29 @@ html body .vnn input.vnn-title{font-size:22px!important;font-weight:800!importan
 /* (the one-time tips never block a tap; "↑ আজ" goes to the other side while the 🎙 sits low on the right) */
 .vnf-tip{pointer-events:none}
 html.vnfab-low-r .fd-top{right:auto;left:14px}
+
+/* ================= b084: the permanent ভয়েস নোট card on Home ================= */
+.vnc{background:#fff;border:1.5px solid #F5D08A;border-radius:16px;padding:10px 12px;overflow:hidden}
+.vnc-h{display:flex;align-items:center;gap:12px;width:100%;min-height:48px!important;padding:0!important;border:none!important;background:transparent!important;box-shadow:none!important;color:var(--ink)!important;text-align:left;cursor:pointer}
+.vnc-ic{flex:none;width:40px;height:40px;border-radius:12px;background:#FFF1DA;color:#B86E00;display:grid;place-items:center}
+.vnc-t{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.vnc-t b{font-size:16.5px}
+.vnc-t small{font-size:13.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vnc-badge{flex:none;min-width:24px;height:24px;padding:0 7px;border-radius:12px;background:#E5483D;color:#fff;font-size:13px;font-weight:800;line-height:24px;text-align:center}
+.vnc-chev{flex:none;width:20px;text-align:center;font-size:22px;line-height:1;color:var(--muted)}
+.vnc-one{border-top:1px solid var(--line);margin-top:8px}
+.vnc.open .vnc-one{display:none}
+.vnc .vn-row{padding:10px 0 2px;background:transparent}
+.vnc-more{max-height:0;overflow:hidden;transition:max-height .3s cubic-bezier(.2,.7,.3,1)}
+.vnc.open .vnc-more{border-top:1px solid var(--line);margin-top:8px}
+.vnc-more .vn-row{border-bottom:1px solid var(--line);padding-bottom:10px}
+.vnc-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0 2px}
+.vnc-all{font-weight:700;color:var(--accent)!important;min-height:44px}
+.vnc-new{min-height:40px!important;padding:0 14px!important;border-radius:999px!important;border:none!important;background:#FFF1DA!important;color:#8A5A00!important;font-weight:700;font-size:14.5px;box-shadow:none!important}
+html[data-theme="dark"] .vnc{background:#1A2638;border-color:#4A3A1A}
+html[data-theme="dark"] .vnc-ic{background:#4A3A1A;color:#FFB938}
+html[data-theme="dark"] .vnc-new{background:#4A3A1A!important;color:#FFB938!important}
+html[data-theme="dark"] .vnc-all{color:#8CB8FF!important}
+/* (Chrome rounds a 1.5px border down to 1px: the card's 1.5dp edge is an inset ring) */
+.vnc{border:none;box-shadow:inset 0 0 0 1.5px #F5D08A}
+html[data-theme="dark"] .vnc{box-shadow:inset 0 0 0 1.5px #4A3A1A}

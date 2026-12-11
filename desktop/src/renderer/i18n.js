@@ -1173,6 +1173,12 @@
     vn_search_ph: "Search name or text",
     vn_staff: "Staff can keep voice notes",
     vn_staff_sub: "The owner always can",
+    vn_unheard_n: "{n} not heard",
+    vn_total_n: "{n} in all",
+    vn_all_heard: "All heard",
+    vn_last: "Last note",
+    vn_see_all: "See all notes ({n})",
+    vn_new_note: "New note",
     // b055 (en) end
   };
 
@@ -2342,6 +2348,12 @@
     vn_search_ph: "নাম বা লেখা খুঁজুন",
     vn_staff: "কর্মীরা ভয়েস নোট রাখতে পারবে",
     vn_staff_sub: "মালিক সবসময় পারবেন",
+    vn_unheard_n: "{n}টি শোনা বাকি",
+    vn_total_n: "মোট {n}টি",
+    vn_all_heard: "সব শোনা হয়েছে",
+    vn_last: "শেষ নোট",
+    vn_see_all: "সব নোট দেখুন ({n})",
+    vn_new_note: "নতুন নোট",
     // b055 (bn) end
   };
 
