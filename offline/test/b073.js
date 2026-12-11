@@ -139,7 +139,7 @@ async function main() {
   await p.click(sel);
   await p.waitForSelector('#dlg[open] .cs');
   const sh = await p.evaluate(() => document.querySelector('#dlg[open] .cs').innerText.replace(/\s+/g, ' '));
-  must(/lal genji/.test(sh) && /নাম ছাড়া বাকি · আজ/.test(sh) && /বাকি আছে ৳৫০/.test(sh) && /✓ পুরো ৳৫০ পেলাম/.test(sh) && /কিছু টাকা পেলাম…/.test(sh) && /বাতিল/.test(sh) && /নাম যোগ/.test(sh), `the sheet: "${sh}"`);
+  must(/lal genji/.test(sh) && /নাম ছাড়া বাকি · আজ/.test(sh) && /বাকি আছে ৳৫০/.test(sh) && /✓ পুরো ৳৫০ পেলাম/.test(sh) && /কিছু টাকা পেলাম…/.test(sh) && /\+ নাম/.test(sh) && /পুরো বিস্তারিত/.test(sh), `(b088) the sheet: "${sh}"`);
   await p.screenshot({ path: path.join(OUT, 'b073-2-sheet.png') });
   await p.click('#csFull');
   await p.waitForSelector('.toast.undo');
@@ -206,7 +206,7 @@ async function main() {
   // pay the ৳৫০০ entry directly (not the oldest)
   await p.evaluate(() => { const r = [...document.querySelectorAll('.kh-sec tr[data-ke]')].find((x) => /৳৫০০ বাকি/.test(x.innerText)); r.click(); });
   await p.waitForSelector('#dlg[open] .cs');
-  must(/বাকি আছে\s*৳৫০০/.test(await p.textContent('#dlg[open] .cs-due')) && await p.$('#csDet') && /01711000101|০১৭১১-?০০০১০১|01711-000101/.test(await p.textContent('#dlg[open] .cs-wt')), 'the same sheet for that entry (name + phone, বিস্তারিত ›)');
+  must(/বাকি আছে\s*৳৫০০/.test(await p.textContent('#dlg[open] .cs-due')) && await p.$('#txFullGo') && /01711000101|০১৭১১-?০০০১০১|01711-000101/.test(await p.textContent('#dlg[open] .cs-wt')), 'the same sheet for that entry (name + phone, বিস্তারিত ›)');
   await p.click('#csFull'); await p.waitForTimeout(900);
   // then a customer-level আদায় of ৳১৫০ (oldest first): the ৳২০০ entry → ৳৫০ left
   await p.evaluate((id) => window.fl.call('svc.createPayment', { customerId: id, amount: 15000, method: 'cash' }), rid);
@@ -238,7 +238,7 @@ async function main() {
   await p.evaluate((id) => document.querySelector(`[data-qsheet="${id}"]`).click(), q3.id);
   await p.waitForSelector('#dlg[open] .cs');
   const np = await p.evaluate(() => document.querySelector('#dlg[open] .cs').innerText);
-  must(/আদায় নেওয়ার অনুমতি নেই/.test(np) && !(await p.$('#csFull')) && !(await p.$('#csPart')) && /বাতিল/.test(np), 'without the permission: only বাতিল and "আদায় নেওয়ার অনুমতি নেই"');
+  must(/আদায় নেওয়ার অনুমতি নেই/.test(np) && !(await p.$('#csFull')) && !(await p.$('#csPart')) && await p.$('#dlg[open] .sx-x'), 'without the permission: (b088) only ✕ and "আদায় নেওয়ার অনুমতি নেই"');
   await p.evaluate(() => { document.querySelector('#dlg').close(); window.__fl.S.app.permissions['payment.create'] = true; });
 
   // ================================================================================================
@@ -314,7 +314,7 @@ async function main() {
   // the owner cancels a payment later, from its details
   await p.evaluate(() => { const r = [...document.querySelectorAll('#hvList .hrow.pay')].find((x) => /সাদা গেঞ্জি/.test(x.innerText)); r.click(); });
   await p.waitForSelector('#edDel');
-  must(/পুরোপুরি মুছুন/.test(await p.textContent('#edDel')), 'its details: (b087) "পুরোপুরি মুছুন"');
+  must(/মুছুন/.test(await p.textContent('#edDel')), 'its details: (b087/b088) "মুছুন"');
   await p.click('#edDel'); await p.waitForSelector('#txdYes');
   must(/পুরোপুরি মুছে দেবেন\?/.test(await p.textContent('#dlg[open] h2')), 'with a confirm: "পুরোপুরি মুছে দেবেন?"');
   await p.click('#txdYes'); await p.waitForSelector('.txv-pad');

@@ -26,6 +26,9 @@ function kindOf(e) {
 const shown = (e) => (e.type === 'sale' ? e.total || 0 : Math.abs(e.amount || 0));
 const itemsOf = (e) => { let it = e.items; if (typeof it === 'string') { try { it = JSON.parse(it); } catch (x) { it = []; } } return Array.isArray(it) ? it : []; };
 const inList = (ids) => ids.map(() => '?').join(',');
+const RANK = { made: 0, voice: 1 };
+// (the allocation the খাতা uses, for one customer)
+const allocateBakiOf = (svc, cid) => require('./service').allocateBaki(svc.db.all('SELECT id, type, total, paid, amount, refunded, ref_id, note, created_at, deleted FROM entries WHERE customer_id = ? AND deleted = 0', cid));
 
 module.exports = {
   /** The entry the person opened (never a void row). */
@@ -67,6 +70,94 @@ module.exports = {
     if (!customerId || customerId === CASH_SALE_ID) return null;
     const list = this.khataEntries(customerId);
     return { before: summarize(list).due, after: summarize(list.filter((x) => !without.has(x.id))).due };
+  },
+
+  /**
+   * b088: the Details screen — amounts as the খাতা counts them, and everything that happened to the entry, in time
+   * order: made (first version), each payment / return that went to it, each edit (what changed), the voice note,
+   * a name / photo given to the nameless customer, hidden / shown on Home.
+   */
+  entryTimeline({ id }) {
+    this.session.require('customer.view');
+    const e = this.db.getRow('entries', String(id || ''));
+    if (!e || e.deleted || e.type === 'void') throw err('Entry not found', 'not_found');
+    const names = {}; const roles = {};
+    for (const s of this.db.all('SELECT id, name, role FROM staff')) { names[s.id] = s.name; roles[s.id] = s.role; }
+    const edited = (vid) => !!this.db.get("SELECT 1 FROM entries WHERE type = 'void' AND ref_id = ? AND note = '#edited' AND deleted = 0", vid);
+    // the versions: the first … this one
+    const chain = [e];
+    for (let x = e, n = 0; x.type === 'sale' && x.ref_id && n < 50; n++) {
+      const prev = this.db.getRow('entries', x.ref_id);
+      if (!prev || prev.type !== 'sale' || !edited(prev.id)) break;
+      chain.unshift(prev); x = prev;
+    }
+    const first = chain[0];
+    const ev = [];
+    const made = { type: 'made', at: first.created_at, by: names[first.staff_id] || '', entryType: first.type, kind: kindOf(first), amount: shown(first), paid: first.type === 'sale' ? first.paid || 0 : 0, method: first.method || '' };
+    if (first.type === 'sale') made.amount = first.total || 0;
+    ev.push(made);
+    // edits: what changed between one version and the next
+    const key = (it) => String(it.product_id || it.name || '');
+    for (let i = 1; i < chain.length; i++) {
+      const a = chain[i - 1], b = chain[i], diff = [];
+      const ia = itemsOf(a), ib = itemsOf(b);
+      for (const x of ib) {
+        const y = ia.find((z) => key(z) === key(x));
+        if (!y) diff.push({ k: 'add', name: x.name, pid: x.product_id || '' });
+        else {
+          if (Number(y.price) !== Number(x.price)) diff.push({ k: 'price', name: x.name, pid: x.product_id || '', from: Number(y.price) || 0, to: Number(x.price) || 0 });
+          if (Number(y.qty) !== Number(x.qty)) diff.push({ k: 'qty', name: x.name, pid: x.product_id || '', unit: x.unit || '', from: Number(y.qty) || 0, to: Number(x.qty) || 0 });
+        }
+      }
+      for (const y of ia) if (!ib.find((z) => key(z) === key(y))) diff.push({ k: 'remove', name: y.name, pid: y.product_id || '' });
+      if ((a.discount || 0) !== (b.discount || 0)) diff.push({ k: 'discount', from: a.discount || 0, to: b.discount || 0 });
+      if ((a.paid || 0) !== (b.paid || 0)) diff.push({ k: 'paid', from: a.paid || 0, to: b.paid || 0 });
+      if (!diff.length && (a.total || 0) !== (b.total || 0)) diff.push({ k: 'total', from: a.total || 0, to: b.total || 0 });
+      ev.push({ type: 'edit', at: b.created_at, by: names[b.staff_id] || '', diff });
+    }
+    // what the খাতা counts: this entry's baki, and the payments / returns that went to it
+    let bk = null;
+    const st = this.bakiStatusFor([e]).get(e.id);
+    if (st && st.orig != null) {
+      bk = { orig: st.orig, left: st.left, collected: st.collected };
+      const a = allocateBakiOf(this, e.customer_id).debts.get(e.id);
+      for (const p of (a ? a.pays : [])) {
+        if (p.type !== 'payment') continue;
+        const r = this.db.getRow('entries', p.id);
+        ev.push({ type: 'pay', at: p.at, amount: p.amount, method: (r && r.method) || 'cash', by: r ? names[r.staff_id] || '' : '', id: p.id });
+      }
+    }
+    for (const r of this.db.all("SELECT id, amount, refunded, created_at, staff_id FROM entries WHERE type = 'return' AND deleted = 0 AND ref_id IN (" + chain.map(() => '?').join(',') + ')', ...chain.map((x) => x.id))) {
+      if (this.db.get("SELECT 1 FROM entries WHERE type = 'void' AND ref_id = ? AND deleted = 0", r.id)) continue;
+      ev.push({ type: 'return', at: r.created_at, amount: r.amount || 0, refunded: r.refunded || 0, by: names[r.staff_id] || '', id: r.id });
+    }
+    // the nameless customer: their voice, a name, a photo (only what came after this entry)
+    const c = e.customer_id && e.customer_id !== CASH_SALE_ID ? this.db.getRow('customers', e.customer_id) : null;
+    const wasQuick = !!(c && (c.quick || this.db.get("SELECT 1 FROM audit WHERE action = 'customer.quick_create' AND target_id = ?", c.id)));
+    const vo = (this.voiceMap ? this.voiceMap() : new Map()).get(e.id);
+    if (vo) ev.push({ type: 'voice', at: first.created_at, by: '' });
+    const ids = chain.map((x) => x.id);
+    const audits = this.db.all(`SELECT action, target_id, detail, staff_id, created_at FROM audit WHERE deleted = 0 AND created_at >= ? AND (target_id IN (${ids.map(() => '?').join(',')})${c ? ' OR target_id = ?' : ''}) ORDER BY created_at`,
+      first.created_at - 1000, ...ids, ...(c ? [c.id] : []));
+    for (const a of audits) {
+      let d = {}; try { d = JSON.parse(a.detail || '{}'); } catch (x) { d = {}; }
+      const by = names[a.staff_id] || '';
+      if (a.action === 'entry.hide') ev.push({ type: 'hide', at: a.created_at, by });
+      else if (a.action === 'entry.unhide') ev.push({ type: 'show', at: a.created_at, by });
+      else if (wasQuick && a.target_id === c.id && a.action === 'customer.update' && d.name) ev.push({ type: 'name', at: a.created_at, by, name: d.name });
+      else if (wasQuick && a.target_id === c.id && a.action === 'customer.face_add') ev.push({ type: 'photo', at: a.created_at, by });
+    }
+    // a "name given" is said once (later edits of the customer are not about this entry)
+    const seen = new Set();
+    const events = ev.filter((x) => { if (x.type !== 'name') return true; if (seen.has('name')) return false; seen.add('name'); return true; })
+      .sort((p, q) => p.at - q.at || (RANK[p.type] ?? 2) - (RANK[q.type] ?? 2)); // (same moment: made, then its voice, then the rest)
+    let notes = [];
+    try {
+      notes = this.db.all("SELECT id, title, created_at, linked_tx_ids FROM voice_notes WHERE deleted = 0 AND linked_tx_ids IS NOT NULL AND linked_tx_ids != '[]'")
+        .filter((n) => { let l = []; try { l = JSON.parse(n.linked_tx_ids || '[]'); } catch (x) { l = []; } return l.some((x) => ids.includes(x)); })
+        .map((n) => ({ id: n.id, title: n.title || '', at: n.created_at }));
+    } catch (x) { notes = []; }
+    return { bk, events, enteredBy: { name: names[first.staff_id] || '', role: roles[first.staff_id] || '' }, firstAt: first.created_at, versions: chain.length, hidden: !!e.hidden_home, notes };
   },
 
   /** Hide from Home / show on Home again (no PIN: anyone who can see it). */

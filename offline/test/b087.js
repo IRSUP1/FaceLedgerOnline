@@ -91,7 +91,7 @@ async function main() {
 
   const F = (name, a) => p.evaluate(([n, x]) => window.fl.call(n, x), [name, a || {}]);
   const sheet = async (id, pg = p) => { await pg.evaluate((x) => { const d = document.querySelector('#dlg'); if (d.open) d.close(); window.__fl.entry(x); }, id); await pg.waitForSelector('#dlg[open] .ed'); await pg.waitForTimeout(250);
-    const vis = await pg.evaluate(() => { const o = document.querySelector('#dlg .tx-opts'); if (!o) return true; o.scrollIntoView({ block: 'center' }); const r = o.getBoundingClientRect(), f = document.querySelector('#dlg .dlg-foot'), fr = f ? f.getBoundingClientRect() : { top: innerHeight }; return r.bottom <= fr.top + 1 && r.top >= 0; });
+    const vis = await pg.evaluate(() => { const o = document.querySelector('#dlg .tx-hd'); if (!o) return true; o.scrollIntoView({ block: 'center' }); const r = o.getBoundingClientRect(), f = null, fr = { top: innerHeight }; return r.bottom <= fr.top + 1 && r.top >= 0; });
     await pg.waitForTimeout(150);
     if (!vis) throw new Error('FAILED: the hide / delete card cannot be scrolled clear of the sheet footer'); };
   const feedIds = (pg = p) => pg.evaluate(() => [...document.querySelectorAll('#fdList [data-fid]')].map((r) => r.dataset.fid));
@@ -125,9 +125,10 @@ async function main() {
   step('2 · every kind of transaction: the card with "হোম থেকে লুকান" and "পুরোপুরি মুছুন" under the buttons; no old void');
   for (const [id, name] of [[seed.sale, 'baki sale'], [seed.cash, 'cash sale'], [seed.q, 'nameless baki'], [seed.pay, 'বাকি আদায়'], [seed.ret, 'return'], [seed.adj, 'due adjustment']]) {
     await sheet(id);
-    const o = await p.evaluate(() => { const c = document.querySelector('#dlg .tx-opts'); if (!c) return null; const rows = [...c.querySelectorAll('.tx-opt')].map((r) => ({ t: r.querySelector('b').textContent, s: r.querySelector('small').textContent, col: getComputedStyle(r.querySelector('b')).color }));
-      const acts = document.querySelector('#dlg .ed-acts'); return { rows, after: !acts || acts.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING, void: !!document.querySelector('#edVoid'), bg: getComputedStyle(c).backgroundColor }; });
-    must(o && o.rows.length === 2 && o.rows[0].t === 'হোম থেকে লুকান' && o.rows[0].s === 'হিসাবে থাকবে · ‘সব দেখুন’-এ পাওয়া যাবে' && o.rows[1].t === 'পুরোপুরি মুছুন' && o.rows[1].s === 'সব জায়গা থেকে সরে যাবে · হিসাবও ঠিক হবে' && o.rows[1].col === 'rgb(201, 52, 43)' && o.after && !o.void && o.bg === 'rgb(255, 255, 255)', `${name}: both rows (delete in red), after the buttons, no void button`);
+    // (b088: the two are side-by-side buttons now: "লুকান" and a red "মুছুন")
+    const o = await p.evaluate(() => { const c = document.querySelector('#dlg .tx-hd'); if (!c) return null; const rows = [...c.querySelectorAll('.tx-hb')].map((r) => ({ t: r.innerText.trim(), col: getComputedStyle(r).color }));
+      const acts = document.querySelector('#dlg .ed-acts'); return { rows, after: !acts || acts.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING, void: !!document.querySelector('#edVoid') }; });
+    must(o && o.rows.length === 2 && o.rows[0].t === 'লুকান' && o.rows[1].t === 'মুছুন' && o.rows[1].col === 'rgb(201, 52, 43)' && o.after && !o.void, `${name}: লুকান and a red মুছুন, after the buttons, no void button`);
   }
   await sheet(seed.sale); await p.screenshot({ path: path.join(OUT, 'b087-1-detail.png') });
 
@@ -147,7 +148,7 @@ async function main() {
   await sheet(seed.sale); await p.click('#edHide'); await p.waitForTimeout(900);
   await sheet(seed.sale);
   const sh = await p.$eval('#edShow', (b) => b.innerText.replace(/\s+/g, ' ').trim());
-  must(sh.startsWith('হোমে দেখান') && /আবার হোমের তালিকায় দেখাবে/.test(sh), 'the detail now says "হোমে দেখান"');
+  must(sh === 'হোমে দেখান', 'the detail now says "হোমে দেখান"');
   await p.evaluate(() => document.querySelector('#dlg').close());
 
   step('4 · সব দেখুন: "লুকানো (১)", the tag, "হোমে দেখান" → back on Home; the log has both');
@@ -334,9 +335,9 @@ async function main() {
     await p.goto('file://' + APP); await unlock(); await p.waitForTimeout(600);
     const tag = `${vw}x${vh}-${theme === 'light' ? 'day' : 'night'}-${lang}`;
     await sheet(fresh);
-    const O = await p.evaluate(() => { const c = document.querySelector('.tx-opts'), d = c.querySelector('.tx-opt.del b'); return { bg: getComputedStyle(c).backgroundColor, del: getComputedStyle(d).color, t: [...c.querySelectorAll('.tx-opt b')].map((b) => b.textContent), fit: [...c.querySelectorAll('.tx-opt')].every((r) => r.scrollWidth <= r.clientWidth + 1), w: [...c.querySelectorAll('.tx-opt')].map((r) => [r.scrollWidth, r.clientWidth, r.querySelector('.tx-ot').scrollWidth, r.querySelector('.tx-ot').clientWidth]) }; });
-    must(O.fit && (lang === 'bn' ? ['হোম থেকে লুকান|পুরোপুরি মুছুন', 'হোমে দেখান|পুরোপুরি মুছুন'] : ['Hide from Home|Delete completely', 'Show on Home|Delete completely']).includes(O.t.join('|')), `${tag}: ${O.t.join(' · ')}`);
-    if (theme === 'dark') must(O.bg === 'rgb(26, 38, 56)' && O.del === 'rgb(255, 129, 120)', `${tag}: night card #1A2638, delete #FF8178`);
+    const O = await p.evaluate(() => { const c = document.querySelector('.tx-hd'), d = c.querySelector('.tx-hb.del'); return { bg: getComputedStyle(c.querySelector('.tx-hb')).backgroundColor, del: getComputedStyle(d).color, t: [...c.querySelectorAll('.tx-hb')].map((b) => b.innerText.trim()), fit: [...c.querySelectorAll('.tx-hb')].every((r) => r.scrollWidth <= r.clientWidth + 1) }; });
+    must(O.fit && (lang === 'bn' ? ['লুকান|মুছুন', 'হোমে দেখান|মুছুন'] : ['Hide|Delete', 'Show on Home|Delete']).includes(O.t.join('|')), `${tag}: ${O.t.join(' · ')}`);
+    if (theme === 'dark') must(O.bg === 'rgb(26, 38, 56)' && O.del === 'rgb(255, 129, 120)', `${tag}: night buttons #1A2638, delete #FF8178`);
     await p.screenshot({ path: path.join(OUT, `b087-${tag}-1.png`) });
     await p.click('#edDel'); await p.waitForSelector('#txdYes'); await p.waitForTimeout(300);
     must(await p.$eval('.txd', (e) => e.scrollWidth <= e.clientWidth + 1), `${tag}: the delete sheet fits`);

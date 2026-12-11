@@ -180,7 +180,7 @@ async function main() {
   must(await p.evaluate(() => !document.querySelector('#khQuick').classList.contains('open')), 'the group folds');
   await p.click('#kqToggle'); await p.click('.kq-row'); await p.waitForSelector('#dlg[open] #csFull');
   const qs = await p.evaluate(() => [...document.querySelectorAll('#dlg .cs button')].map((b) => b.textContent.trim()));
-  must(qs.some((b) => /^✓ পুরো ৳[০-৯,]+ পেলাম$/.test(b)) && qs.includes('কিছু টাকা পেলাম…') && qs.some((b) => /নাম যোগ/.test(b)), 'a nameless row opens the আদায় sheet (b073): ' + qs.join(' | '));
+  must(qs.some((b) => /^✓ পুরো ৳[০-৯,]+ পেলাম$/.test(b)) && qs.includes('কিছু টাকা পেলাম…') && qs.includes('+ নাম'), 'a nameless row opens the আদায় sheet (b073; b088 "+ নাম"): ' + qs.join(' | '));
   await p.evaluate(() => history.back()); await p.waitForTimeout(400);
   must(await p.evaluate(() => !document.querySelector('#dlg').open && !document.querySelector('#v-khata').classList.contains('hidden')), 'Android back closes it (still on খাতা)');
   await p.click('#hdrMenuBtn'); await p.waitForSelector('#hmWrap .hm-row'); // (b065: the অপশন sheet)

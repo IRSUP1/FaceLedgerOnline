@@ -125,3 +125,27 @@ test('delete fully: an edited sale goes with its earlier versions; a sale with a
   svc.txHide({ entryId: q.entryId });
   assert.equal(svc.homeFeed({}).rows.length, 0);
 });
+
+test('b088 entryTimeline: made, payments that went to it (as the khata counts), an edit with what changed, hide/show, a name', () => {
+  const { svc } = shop();
+  const karim = svc.createCustomer({ name: 'Karim', phone: '01711000001' }).id;
+  const s = svc.createSale({ customerId: karim, items: [{ name: 'Rice', qty: 5, price: 7800 }, { name: 'Oil', qty: 1, price: 19000 }], paid: 11000, method: 'cash' });
+  const s2 = svc.editSale({ entryId: s.id, items: [{ name: 'Rice', qty: 5, price: 7800 }, { name: 'Oil', qty: 1, price: 18500 }], paid: 11000, method: 'cash' });
+  svc.createPayment({ customerId: karim, amount: 20000, entryId: s2.id });
+  svc.txHide({ entryId: s2.id }); svc.txHide({ entryId: s2.id, hidden: false });
+  const tl = svc.entryTimeline({ id: s2.id });
+  assert.deepEqual(tl.bk, { orig: 57500 - 11000, left: 57500 - 11000 - 20000, collected: 20000 });
+  assert.deepEqual(tl.events.map((x) => x.type), ['made', 'edit', 'pay', 'hide', 'show']);
+  assert.equal(tl.events[0].amount, 58000); assert.equal(tl.events[0].paid, 11000); assert.equal(tl.events[0].by, 'Owner');
+  assert.deepEqual(tl.events[1].diff, [{ k: 'price', name: 'Oil', pid: tl.events[1].diff[0].pid, from: 19000, to: 18500 }]);
+  assert.equal(tl.events[2].amount, 20000);
+  assert.equal(tl.enteredBy.name, 'Owner'); assert.equal(tl.versions, 2);
+  // a nameless baki: given, its voice, then a name
+  const q = svc.createQuickBaki({ amount: 60000, amountSale: false, paid: 0, tag: 'red t-shirt', voice: 'data:audio/webm;base64,AAAA', voiceMs: 5000 });
+  svc.updateCustomer({ id: q.id, name: 'Rafiq' });
+  const qe = svc.db.get("SELECT id FROM entries WHERE customer_id = ? AND type = 'adjust'", q.id).id;
+  const t2 = svc.entryTimeline({ id: qe });
+  assert.deepEqual(t2.events.map((x) => x.type), ['made', 'voice', 'name']);
+  assert.equal(t2.events[2].name, 'Rafiq');
+  assert.equal(t2.bk.left, 60000);
+});

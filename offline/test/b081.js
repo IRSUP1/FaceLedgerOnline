@@ -161,12 +161,12 @@ async function main() {
   must((await vstate(seed.q2.id)).on.length === 0, 'a second tap stops it');
   // the row itself → the আদায় sheet, with the big player
   await p.click(`#fdList [data-fid="${seed.q1.entryId}"] .txr-m`); await p.waitForSelector('#dlg[open] #csFull');
-  const sh = await p.evaluate(() => { const bar = document.querySelector('#dlg .vpbar'), b = bar && bar.querySelector('.vp'), nl = document.querySelector('#dlg .cs-nl'), who = document.querySelector('#dlg .cs-who');
-    return { bar: !!bar, w: b && Math.round(b.getBoundingClientRect().width), wave: bar && bar.querySelectorAll('.vp-wave i').length, time: bar && bar.querySelector('.vp-time').textContent.replace(/\s+/g, ' '), nl: nl && nl.textContent.replace(/\s+/g, ' ').trim(), nlRight: nl && who.contains(nl) && nl.getBoundingClientRect().right > who.getBoundingClientRect().right - 4 }; });
-  must(sh.bar && sh.w === 56 && sh.wave > 10 && sh.time === '০:০০ / ০:০৭' && /নাম যোগ · ছবি|নাম যোগ/.test(sh.nl) && sh.nlRight, `আদায় sheet: 56dp circle, waveform, "${sh.time}", "${sh.nl}" at the right of the title row`);
-  await p.click('#dlg .vpbar [data-vplay]'); await p.waitForTimeout(1800);
-  const sh2 = await p.evaluate(() => ({ cur: document.querySelector('#dlg .vp-time b').textContent, played: document.querySelectorAll('#dlg .vp-wave i.on').length, col: getComputedStyle(document.querySelector('#dlg .vp-wave i.on') || document.body).backgroundColor, rest: getComputedStyle(document.querySelector('#dlg .vp-wave i:last-child')).backgroundColor, dlg: document.querySelector('#dlg').open }));
-  must(sh2.dlg && sh2.cur !== '০:০০' && sh2.played > 0 && sh2.col === 'rgb(30, 58, 95)' && sh2.rest === 'rgb(185, 198, 214)', `playing in the sheet: "${sh2.cur} / ০:০৭", the played part navy, the rest #B9C6D6`);
+  // (b088: the voice is the amber button at the right of the name row; "+ নাম" / "+ ছবি" pills under the name)
+  const sh = await p.evaluate(() => { const who = document.querySelector('#dlg .cs-who'), b = who.querySelector('[data-vplay]'), tt = who.querySelector('.cs-wt').getBoundingClientRect(), pills = [...document.querySelectorAll('#dlg .cs-pill')].map((x) => x.textContent);
+    return { w: b && Math.round(b.getBoundingClientRect().width), right: b && b.getBoundingClientRect().left >= tt.right - 1, time: (who.querySelector('.vp-t') || {}).textContent, pills }; });
+  must(sh.w === 40 && sh.right && sh.time === '০:০৭' && sh.pills.join('|') === '+ নাম|+ ছবি', `আদায় sheet: the 40dp amber play button at the right of the name row ("${sh.time}"), pills ${sh.pills.join(' · ')}`);
+  await p.click('#dlg .cs-who [data-vplay]'); await p.waitForTimeout(900);
+  must((await vstate(seed.q1.id)).on.includes(seed.q1.id), 'it plays from the sheet');
   await p.screenshot({ path: path.join(OUT, 'b081-4-sheet.png') });
   await p.click('#dlg [data-close]'); await p.waitForTimeout(700);
   must((await vstate(seed.q1.id)).on.length === 0, 'closing the sheet stops it');
@@ -188,11 +188,11 @@ async function main() {
   await p.screenshot({ path: path.join(OUT, 'b081-6-khata.png') });
   // the details (from the আদায় sheet's "বিস্তারিত ›")
   await toTab('counter'); await home();
-  await p.click(`#fdList [data-fid="${seed.q2.entryId}"] .txr-m`); await p.waitForSelector('#dlg[open] #csDet'); await p.click('#csDet');
-  await p.waitForSelector('#dlg[open] .ed-voice .vpbar'); await p.click('#dlg .ed-voice [data-vplay]'); await p.waitForTimeout(500);
-  must((await vstate(seed.q2.id)).on.includes(seed.q2.id) && await p.$('#edVDel'), 'the details: the player and "ভয়েস মুছুন"');
+  await p.click(`#fdList [data-fid="${seed.q2.entryId}"] .txr-m`); await p.waitForSelector('#dlg[open] #txFullGo'); await p.click('#txFullGo'); // (b088: পুরো বিস্তারিত)
+  await p.waitForSelector('.txf-wrap .txf-voice .vpbar'); await p.click('.txf-wrap .txf-voice [data-vplay]'); await p.waitForTimeout(500);
+  must((await vstate(seed.q2.id)).on.includes(seed.q2.id) && await p.$('#txfVDel'), 'the details: the player and "ভয়েস মুছুন"');
   await p.screenshot({ path: path.join(OUT, 'b081-7-detail.png') });
-  await p.click('#dlg [data-close]'); await p.waitForTimeout(500);
+  await p.click('.txf-back'); await p.waitForTimeout(500);
 
   // ================================================================================================
   step('4 · named, paid, undone, deleted; a note that cannot play; volume 0');
@@ -207,7 +207,7 @@ async function main() {
   must((await vstate(seed.q3.id)).on.includes(seed.q3.id), 'the paid-off one plays');
   // Rahim's khata (customer detail): the voice stays with that entry
   await p.click(`#fdList [data-fid="${seed.q2.entryId}"] .txr-m`); await p.waitForTimeout(800);
-  if (await p.$('#dlg[open] #csDet')) { await p.click('#csDet'); await p.waitForSelector('#dlg[open] #edKhata'); await p.click('#edKhata'); }
+  if (await p.$('#dlg[open] #txFullGo')) { await p.click('#txFullGo'); await p.waitForSelector('#txfKhata'); await p.click('#txfKhata'); } // (b088)
   await p.waitForSelector(`.kh-sec [data-vplay="${seed.q2.id}"]`, { timeout: 15000 });
   await p.click(`.kh-sec [data-vplay="${seed.q2.id}"]`); await p.waitForTimeout(500);
   must((await vstate(seed.q2.id)).on.includes(seed.q2.id), 'the customer\'s khata: the named baki keeps its voice, and it plays');

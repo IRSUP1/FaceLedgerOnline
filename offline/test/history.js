@@ -40,7 +40,7 @@ async function main() {
   const dlgOpen = () => p.waitForFunction(() => { const d = document.querySelector('#dlg'); return d && d.open && !d.classList.contains('closing'); }, null, { timeout: 8000 });
   const dlgSettled = () => p.waitForTimeout(450);
   // b073: an unpaid baki line opens the আদায় sheet first; "Details ›" is the entry's own sheet
-  const viaDetails = async () => { if (await p.$('#dlg[open] .cs #csDet')) { await p.click('#csDet'); await p.waitForSelector('#dlg .ed'); await dlgSettled(); } };
+  const viaDetails = async () => { if (await p.$('#dlg[open] .cs #txFullGo')) { await p.evaluate(() => { const id = window.__flCollect.entryId; document.querySelector('#dlg').close(); window.__fl.entry(id); }); await p.waitForSelector('#dlg[open] .ed'); await dlgSettled(); } }; // (b088: an open baki's pop-up has পুরো বিস্তারিত; its compact sheet is opened directly)
   const toTab = async (tab) => { await p.evaluate((x) => { const d = document.querySelector('#dlg'); if (d.open) d.close(); [...document.querySelectorAll('#nav button')].find((b) => b.dataset.tab === x).click(); }, tab); await p.waitForTimeout(400); };
   const hist = () => p.evaluate(() => window.__flHistory);
   const histReady = async () => { await p.waitForFunction(() => { const H = window.__flHistory; const l = document.querySelector('#hvList'); return H && l && !l.querySelector('.hv-skel'); }, null, { timeout: 10000 }); await p.waitForTimeout(150); };
@@ -193,16 +193,15 @@ async function main() {
   await p.click(`[data-he="${seed.s465}"]`); await dlgOpen(); await dlgSettled();
   // b073: an unpaid baki opens the আদায় sheet; "Details ›" is the entry itself
   must(/Still due\s*৳\s?465/.test(await p.textContent('#dlg .cs-due')), 'b073: the unpaid ৳465 opens the আদায় sheet first');
-  await p.click('#csDet'); await p.waitForSelector('#dlg .ed'); await dlgSettled();
+  await viaDetails();
   let E = await p.evaluate(() => window.__flEntry);
   const edTxt = (await p.textContent('#dlg .ed')).replace(/\s+/g, ' ');
-  must(new RegExp('Sale #' + E.no).test(edTxt) && /Baki/.test(await p.textContent('#dlg .ed-top .htag')), `"Sale #${E.no}" with a Baki tag`);
+  must(new RegExp('Sale #' + E.no).test(edTxt) && /^Due$/.test(await p.textContent('#dlg .ed-top .htag')), `"Sale #${E.no}" with (b088) a Due chip`);
   must(/by Karim/.test(edTxt), 'date · time · by Karim');
   must(/Rahima Begum/.test(edTxt) && /Now owes ৳/.test(edTxt) && /Open khata/.test(edTxt), 'customer box: name, Now owes (red), Open khata ›');
   must(/Soybean Oil 1L/.test(edTxt) && /2 \w* ?× ৳\s?190/.test(edTxt) && /৳\s?380/.test(edTxt), 'item line: Soybean Oil 1L, 2 × ৳190, ৳380');
-  must(/Items total\s?৳\s?465/.test(edTxt) && /Paid now · Cash\s?৳\s?0/.test(edTxt) && /Added to baki\s?৳\s?465/.test(edTxt), 'totals: Items total, Paid now, Added to baki (red)');
+  must(/Paid now · Cash\s?৳\s?0/.test(edTxt) && /Added to baki\s?৳\s?465/.test(edTxt), 'totals: (b088 compact: no Items total line without a discount) Paid now, Added to baki (red)');
   must(await p.$('#edPrint') && await p.$('#edShare') && await p.$('#edEdit') && await p.$('#edReturn') && await p.$('#edHide') && await p.$('#edDel') && !(await p.$('#edVoid')), 'Print · Share · Edit · Return; (b087) Hide from Home · Delete completely, no Void');
-  must(/Edits and voids are kept in the Activity log/.test(edTxt), 'footer: Activity log note');
   await shot('hs-05-detail-en');
   const owes0 = await owesNow(seed.rahima);
   must(E.due === owes0, 'Now owes = the customer’s balance ' + owes0 / 100);

@@ -988,7 +988,7 @@
 
   // ---------- Android back button / browser back: close what is open instead of leaving the app ----------
   function phoneHasOpen() {
-    return !!(S.tour || ($('#dlg') && $('#dlg').open) || $('#hmWrap') || $('#savedDlg') || S.tab !== 'counter');
+    return !!(S.tour || ($('#dlg') && $('#dlg').open) || $('#hmWrap') || $('#savedDlg') || $('.txf-wrap') || S.tab !== 'counter');
   }
   function backGuard() {
     if (!PHONE || !phoneHasOpen()) return;
@@ -1003,6 +1003,7 @@
     if (who && who.__close) { who.__close(); backGuard(); return; }
     const sv = $('#savedDlg'); if (sv && sv.__close) { sv.__close(); backGuard(); return; }
     const ov = $('.dc-wrap'); if (ov && ov.__close) { ov.__close(); backGuard(); return; }
+    if (!($('#dlg') && $('#dlg').open)) { const tf = $('.txf-wrap'); if (tf && tf.__close) { tf.__close(); backGuard(); return; } } // (b088: the details screen)
     const hm = $('#hmWrap'); if (hm && hm.__close) { hm.__close(); backGuard(); return; }
     if ($('#dlg') && $('#dlg').open) closeDialog();
     else if (menuOpen) menuOpen.classList.remove('open');
@@ -6057,24 +6058,26 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const allowed = can('payment.create');
     const q = o.quick;
     const av = q ? '<span class="av cs-av anon q dashed">?</span>' : avatar(o.customer || { name: o.title }, 'av cs-av');
-    // b081: "নাম যোগ · ছবি" at the right of the title row; the voice note's player under it
-    const nameLinks = q && can('customer.edit') ? `<span class="cs-nl"><button type="button" class="linkish" id="csName">${t('cs_add_name')}</button>${CAN_CAM_SCAN ? `<i aria-hidden="true">·</i><button type="button" class="linkish" id="csPhoto">${t('cs_photo_short')}</button>` : ''}</span>` : '';
-    const links = o.detail ? `<button type="button" class="linkish cs-det" id="csDet">${t('cs_details')} ›</button>` : '';
-    const vo = o.voice && o.voice.id && o.voice.ms > 0 ? voiceBar(o.voice.id, o.voice.ms) : '';
-    openDialog({ sheet: 'up', html: `<div class="cs"><span class="cs-grip" aria-hidden="true"></span>
-      ${links ? `<div class="cs-links">${links}</div>` : ''}
-      <div class="cs-who">${av}<div class="cs-wt"><b>${esc(o.title)}</b><small class="muted">${esc(o.sub || '')}</small></div>${nameLinks}</div>
-      ${vo}
-      <div class="cs-due"><span>${t('cs_has_due')}</span><b>${amountsHidden() ? '•••' : fmt(o.left)}</b></div>
+    // b088: ✕ at the top right (no Cancel); "+ নাম" / "+ ছবি" pills under the name; the voice at the right of the name row;
+    // a "পুরো বিস্তারিত" row; লুকান / মুছুন side by side at the bottom
+    const pills = q && can('customer.edit') ? `<span class="cs-pills"><button type="button" class="cs-pill" id="csName">${t('cs_pill_name')}</button>${CAN_CAM_SCAN ? `<button type="button" class="cs-pill" id="csPhoto">${t('cs_pill_photo')}</button>` : ''}</span>` : '';
+    const vo = o.voice && o.voice.id && o.voice.ms > 0 ? voiceCell(o.voice.id, o.voice.ms) : '';
+    const eid = o.entryId;
+    openDialog({ sheet: 'up', html: `<div class="cs cs2"><span class="cs-grip" aria-hidden="true"></span>
+      <div class="cs-who">${av}<div class="cs-wt"><b>${esc(o.title)}</b><small class="muted">${esc(o.sub || '')}</small>${pills}</div>${vo}${txX()}</div>
+      <div class="cs-due"><span>${t('fd_col_due')}</span><b>${amountsHidden() ? '•••' : fmt(o.left)}</b></div>
       ${allowed ? `<button type="button" class="cs-full" id="csFull">✓ ${t('cs_full', { a: fmt(o.left) })}</button>
       <button type="button" class="cs-part" id="csPart">${t('cs_part')}</button>` : `<p class="cs-noperm">${t('cs_no_perm')}</p>`}
-      <div class="cs-foot"><button type="button" class="linkish cs-cancel" data-close>${t('cancel')}</button></div></div>`,
-      onOpen() {
+      ${eid ? txFullRow() : ''}
+      ${eid ? txHdHtml({ hidden: !!o.hidden }) : ''}</div>`,
+      onOpen(f) {
         const nm = $('#csName'); if (nm) nm.onclick = () => { closeDialog(); quickDetails(q); };
         const ph = $('#csPhoto'); if (ph) ph.onclick = () => { closeDialog(); addFaceDialog(q); };
-        const dt = $('#csDet'); if (dt) dt.onclick = () => { closeDialog(); entrySheet(o.detail); };
         const fu = $('#csFull'); if (fu) fu.onclick = () => { fu.disabled = true; collectPay(o, o.left).finally(() => { if (fu.isConnected) fu.disabled = false; }); };
         const pa = $('#csPart'); if (pa) pa.onclick = () => partialSheet(o);
+        if (eid) { const fd = $('#txFullGo', f); fd.onclick = () => { closeDialog(); txFull(eid); }; txHdWire(f, eid); }
+        window.__flCollect = { entryId: eid }; // (tests)
+        sheetSwipe(f);
       } });
   }
   /** "কত টাকা পেলেন?": a Bangla keypad, quick chips, what stays owed; never more than the baki (no advance here). */
@@ -6143,7 +6146,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const at = x.at || x.created_at;
     const title = quick ? ((quick.notes || '').trim() || t('quick_baki')) : (c && c.name) || x.name || x.customer || t('quick_baki');
     const sub = quick ? [t('cs_nameless_sub'), I18N.okTs(at) ? relWhen(at) : ''].filter(Boolean).join(' · ') : [c && c.name !== title ? c.name : '', c && c.phone ? showPhone(c.phone) : ''].filter(Boolean).join(' · ');
-    collectSheet({ entryId: x.id, left: bk.left, title, sub, quick, customer: c, detail, voice: x.vid ? { id: x.vid, ms: x.vms } : null });
+    collectSheet({ entryId: x.id, left: bk.left, title, sub, quick, customer: c, detail, hidden: !!x.hidden, voice: x.vid ? { id: x.vid, ms: x.vms } : null });
     return true;
   }
 
@@ -7105,67 +7108,72 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
 
   // ---------- one entry, in detail (tap any row in History, a khata line, …) ----------
   async function entrySheet(id) {
-    let d;
-    try { d = await fl.call('svc.entryDetail', { id }); } catch (e) { toast(e.message, 'bad'); return; }
+    let d, tl = null;
+    try { [d, tl] = await Promise.all([fl.call('svc.entryDetail', { id }), fl.call('svc.entryTimeline', { id }).catch(() => null)]); } catch (e) { toast(e.message, 'bad'); return; }
     const e = d.entry, c = d.customer, m = (v) => fmt(v || 0);
     const voided = !!d.voided || !!d.replaced;
     const title = e.type === 'sale' ? t('hs_sale_no', { n: digits(d.no || '') }) : e.type === 'payment' ? t('hs_baki_received') : e.type === 'return' ? t('hs_return') : e.amount > 0 && e.note !== '#change-back' ? t('hs_baki_added') : e.note === '#change-back' ? t('tx_change_back') : t('tx_adjust');
-    const when = `${fmtDate(e.created_at, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} · ${fmtTime(e.created_at)}${d.staff ? ' · ' + t('hs_by', { name: d.staff }) : ''}`;
+    const when = `${fmtDate(e.created_at, { weekday: 'short', day: 'numeric', month: 'short' })} · ${fmtTime(e.created_at)}${d.staff ? ' · ' + t('hs_by', { name: d.staff }) : ''}`;
     const cq = c ? S.byId.get(c.id) : null;
-    const custBox = d.cash ? `<div class="ed-cust cash"><span class="av sm ht-cash">৳</span><span class="ed-cm"><b>${t('cash_sale')}</b><small class="muted">${t('hs_no_customer')}</small></span></div>`
-      : c ? `<div class="ed-cust">${c.quick && !c.name ? '<span class="av sm ht-quick">?</span>' : avatar(cq || { name: c.name }, 'av sm')}
-          <span class="ed-cm"><b>${esc(c.name || (c.tag ? t('hs_quick_tag', { tag: c.tag }) : t('quick_baki')))}</b>${c.name && c.tag ? `<small class="muted">${esc(t('hs_quick_tag', { tag: c.tag }))}</small>` : ''}
-          <small class="${c.due > 0 ? 'plus' : 'minus'}">${c.due > 0 ? t('hs_now_owes', { a: m(c.due) }) : c.due < 0 ? t('advance') + ' ' + m(-c.due) : t('no_dues')}</small></span>
-          <span class="ed-cb">${c.quick && can('customer.edit') ? `<button type="button" class="ghost sm" id="edName">+ ${t('name')}</button>` : ''}<button type="button" class="linkish" id="edKhata">${t('hs_open_khata')} ›</button></span></div>` : '';
+    const moved = c && c.movedFrom;
+    // b088: one grey box — who + the amount on the first line, then short rows
+    const dueTxt = c ? (c.due > 0 ? t('hs_now_owes', { a: m(c.due) }) : c.due < 0 ? t('advance') + ' ' + m(-c.due) : t('no_dues_now')) : '';
+    const cname = c ? c.name || (c.tag ? t('hs_quick_tag', { tag: c.tag }) : t('quick_baki')) : '';
+    const amt = e.type === 'sale' ? `<b class="eb-amt green">${m(e.total)}</b>` : e.type === 'payment' ? `<b class="eb-amt blue">+${m(e.amount)}</b>`
+      : e.type === 'return' ? `<b class="eb-amt">− ${m(e.amount)}</b>` : `<b class="eb-amt ${e.amount > 0 ? 'red' : 'green'}">${e.amount > 0 ? '+' : '− '}${m(Math.abs(e.amount))}</b>`;
+    const who = d.cash ? `<div class="eb-who"><span class="av sm ht-cash">৳</span><span class="eb-wm"><b>${t('cash_sale')}</b><small class="muted">${t('hs_no_customer')}</small></span>${amt}</div>`
+      : c ? `<div class="eb-who">${c.quick && !c.name ? '<span class="av sm anon q dashed">?</span>' : avatar(cq || { name: c.name }, 'av sm')}<span class="eb-wm"><b>${esc(cname)}</b><small class="${c.due > 0 ? 'plus' : 'minus'}">${c.quick && !c.name && c.tag ? esc(t('quick_baki')) + ' · ' : ''}${dueTxt}</small></span>${amt}</div>`
+        : `<div class="eb-who"><span class="eb-wm"><b>${title}</b></span>${amt}</div>`;
     const back = d.returnable || [];
     const its = (e.items || []).map((it, i) => {
       const line = it.taka > 0 ? it.taka : Math.round(it.qty * it.price), ret = (Number(it.qty) || 0) - (back[i] == null ? it.qty : back[i]);
-      return `<div class="ed-it"><span><b>${esc(itemName({ n: it.name, p: it.product_id }))}</b><small class="muted">${it.taka > 0 ? t('hs_taka_line', { a: fmt(it.taka) }) + ' · ' : ''}${qtyFmt(it.qty)}${/^(pcs?|piece)$/i.test(it.unit || '') ? '' : unitShort(it.unit)} × ${fmt(it.price)}${ret > 0.0005 ? ` · <span class="ed-ret">${t('hs_n_returned', { n: qtyFmt(ret) })}</span>` : ''}</small></span><b>${m(line)}</b></div>`;
+      return `<div class="ed-it eb-r"><span><b>${esc(itemName({ n: it.name, p: it.product_id }))}</b> <small class="muted">${it.taka > 0 ? t('hs_taka_line', { a: fmt(it.taka) }) + ' · ' : ''}${qtyFmt(it.qty)}${/^(pcs?|piece)$/i.test(it.unit || '') ? '' : unitShort(it.unit)} × ${fmt(it.price)}${ret > 0.0005 ? ` · <span class="ed-ret">${t('hs_n_returned', { n: qtyFmt(ret) })}</span>` : ''}</small></span><b>${m(line)}</b></div>`;
     }).join('');
-    const gross = (e.items || []).reduce((s, it) => s + (it.taka > 0 ? it.taka : Math.round(it.qty * it.price)), 0);
-    const row = (l, v, cls = '') => `<div class="sumrow ${cls}"><span>${l}</span><b>${v}</b></div>`;
+    const gross = (e.items || []).reduce((sm, it) => sm + (it.taka > 0 ? it.taka : Math.round(it.qty * it.price)), 0);
+    const row = (l, v, cls = '') => `<div class="sumrow eb-r ${cls}"><span>${l}</span><b>${v}</b></div>`;
+    const bal = d.balance ? row(t('hs_balance'), `${m(d.balance.before)} → ${m(d.balance.after)}`, 'ed-bal') : '';
     let body = '';
     if (e.type === 'sale') {
       const due = (e.total || 0) - (e.paid || 0);
-      body = `<div class="ed-h">${t('hs_items')}</div><div class="ed-items">${its}</div>
-        ${row(t('hs_items_total'), m(gross))}${e.discount > 0 ? row(t('discount'), '− ' + m(e.discount)) : ''}${e.roundoff ? row(t('rep_roundoff'), (e.roundoff > 0 ? '+' : '− ') + m(Math.abs(e.roundoff))) : ''}
+      body = `${its ? `<div class="ed-items eb-items">${its}</div>` : ''}
+        ${e.discount > 0 || e.roundoff ? row(t('hs_items_total'), m(gross)) : ''}${e.discount > 0 ? row(t('discount'), '− ' + m(e.discount)) : ''}${e.roundoff ? row(t('rep_roundoff'), (e.roundoff > 0 ? '+' : '− ') + m(Math.abs(e.roundoff))) : ''}
         ${(e.discount > 0 || e.roundoff ? row(t('total'), m(e.total), 'ed-big') : '')}
         ${row(`${t('hs_paid_now')} · ${methodName(e.method)}`, m(d.cash ? e.total : e.paid))}
         ${d.cash || due <= 0 ? `<div class="ed-full">${t('hs_paid_full')} ✓</div>` : row(t('hs_added_baki'), m(due), 'ed-red')}
-        ${d.returns.length ? `<div class="ed-h">${t('hs_returns')}</div>${d.returns.map((r) => `<button type="button" class="ed-rr${r.voided ? ' voided' : ''}" data-he="${esc(r.id)}"><span>${fmtDate(r.at, { day: 'numeric', month: 'short' })} · ${esc(itemsShort(r.items.map((x) => ({ n: x.name, p: x.product_id }))))}</span><b>− ${m(r.amount)}</b></button>`).join('')}` : ''}`;
+        ${d.returns.length ? d.returns.map((r) => `<button type="button" class="ed-rr eb-r${r.voided ? ' voided' : ''}" data-he="${esc(r.id)}"><span>${t('hs_return')} · ${fmtDate(r.at, { day: 'numeric', month: 'short' })} · ${esc(itemsShort(r.items.map((x) => ({ n: x.name, p: x.product_id }))))}</span><b>− ${m(r.amount)}</b></button>`).join('') : ''}`;
     } else if (e.type === 'payment') {
-      body = `${row(t('amount'), '+' + m(e.amount), 'ed-big ed-blue')}${row(t('method'), methodName(e.method))}${e.note && !e.note.startsWith('#') ? row(t('note'), esc(e.note)) : e.note === '#change' ? row(t('note'), t('note_change_kept')) : ''}
-        ${d.balance ? `<div class="ed-bal"><span>${t('hs_balance')}</span><b>${m(d.balance.before)} → ${m(d.balance.after)}</b></div>` : ''}`;
+      body = `${row(t('hs_pay_method'), methodName(e.method))}${e.note && !e.note.startsWith('#') ? row(t('note'), esc(e.note)) : e.note === '#change' ? row(t('note'), t('note_change_kept')) : ''}${bal}`;
     } else if (e.type === 'return') {
-      body = `${its ? `<div class="ed-h">${t('hs_items_back')}</div><div class="ed-items">${its}</div>` : ''}${row(t('amount'), m(e.amount), 'ed-big')}
-        ${e.refunded > 0 ? row(t('hs_cash_back'), m(e.refunded)) : ''}${(e.amount || 0) - (e.refunded || 0) > 0 ? row(t('hs_off_baki'), '− ' + m(e.amount - (e.refunded || 0)), 'ed-green') : ''}
-        ${d.sale ? `<button type="button" class="linkish ed-link" data-he="${esc(d.sale.id)}">${t('hs_from_sale', { n: digits(d.sale.no || '') })} ›</button>` : ''}
-        ${d.balance ? `<div class="ed-bal"><span>${t('hs_balance')}</span><b>${m(d.balance.before)} → ${m(d.balance.after)}</b></div>` : ''}`;
+      body = `${its ? `<div class="ed-items eb-items">${its}</div>` : ''}${e.refunded > 0 ? row(t('hs_cash_back'), m(e.refunded)) : ''}${(e.amount || 0) - (e.refunded || 0) > 0 ? row(t('hs_off_baki'), '− ' + m(e.amount - (e.refunded || 0)), 'ed-green') : ''}
+        ${d.sale ? `<button type="button" class="linkish ed-link" data-he="${esc(d.sale.id)}">${t('hs_from_sale', { n: digits(d.sale.no || '') })} ›</button>` : ''}${bal}`;
     } else {
-      body = `${row(t('amount'), (e.amount > 0 ? '+' : '− ') + m(Math.abs(e.amount)), 'ed-big ' + (e.amount > 0 ? 'ed-red' : 'ed-green'))}${noteText(e.note) && !String(e.note).startsWith('#') ? row(t('note'), esc(noteText(e.note))) : ''}
-        ${d.balance ? `<div class="ed-bal"><span>${t('hs_balance')}</span><b>${m(d.balance.before)} → ${m(d.balance.after)}</b></div>` : ''}`;
+      body = `${noteText(e.note) && !String(e.note).startsWith('#') ? row(t('note'), esc(noteText(e.note))) : ''}${bal}`;
     }
-    const moved = c && c.movedFrom;
+    const links = c ? `<div class="eb-r eb-links">${c.quick && !c.name && can('customer.edit') ? `<button type="button" class="linkish" id="edName">${t('cs_pill_name')}</button>` : '<span></span>'}<button type="button" class="linkish" id="edKhata">${t('hs_open_khata')} ›</button></div>` : '';
+    const vo = d.voice && !voided ? `<div class="ed-voice eb-r">${voiceBar(d.voice.id, d.voice.ms)}${can('customer.edit') ? `<button type="button" class="linkish ed-vdel" id="edVDel">${t('voice_del')}</button>` : ''}</div>` : '';
     const live = !voided && !moved;
     const hasRet = d.returns.some((r) => !r.voided);
     const canEdit = live && e.type === 'sale' && can('entry.void') && !hasRet;
     const canRet = live && e.type === 'sale' && can('entry.void') && back.some((q) => q > 0.0005);
     const banner = d.voided ? `<div class="ed-ban void">${t('hs_voided_ban', { time: fmtDateTime(d.voided.at), name: d.voided.by || '—' })}${d.voided.reason ? ` · ${esc(d.voided.reason)}` : ''}</div>`
       : d.replaced ? `<div class="ed-ban void">${t('hs_old_version', { time: fmtDateTime(d.replaced.at) })}${d.replaced.by ? ` <button type="button" class="linkish" data-he="${esc(d.replaced.by)}">${t('hs_see_current')} ›</button>` : ''}</div>` : '';
+    const acts = [
+      (e.type === 'sale' || e.type === 'payment') && can('receipt.print') ? `<button type="button" id="edPrint">${li(TX_PRINT, 20)}<span>${t('print')}</span></button>` : '',
+      e.type === 'sale' || e.type === 'payment' ? `<button type="button" id="edShare">${li(TX_SHARE, 20)}<span>${t('share')}</span></button>` : '',
+      canEdit ? `<button type="button" id="edEdit">${li(TX_EDIT, 20)}<span>${t('edit')}</span></button>` : '',
+      canRet ? `<button type="button" id="edReturn">${li(TX_RET, 20)}<span>${t('hs_return_btn')}</span></button>` : ''].filter(Boolean);
     openDialog({
       sheet: 'up', wide: true,
-      html: `<div class="sheet-body ed">
-        <div class="ed-top"><h2>${title}</h2>${hTag(d.kind, voided)}</div>
-        <div class="muted ed-when">${esc(when)}</div>
-        ${banner}${custBox}${d.voice && !voided ? `<div class="ed-voice">${voiceBar(d.voice.id, d.voice.ms)}${can('customer.edit') ? `<button type="button" class="linkish ed-vdel" id="edVDel">${t('voice_del')}</button>` : ''}</div>` : ''}${body}
-        <div class="ed-acts">${(e.type === 'sale' || e.type === 'payment') && can('receipt.print') ? `<button type="button" id="edPrint">${li('<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/>', 18)}<span>${t('print')}</span></button>` : ''}
-          ${e.type === 'sale' || e.type === 'payment' ? `<button type="button" id="edShare">${li('<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/>', 18)}<span>${t('share')}</span></button>` : ''}
-          ${canEdit ? `<button type="button" id="edEdit">${li('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>', 18)}<span>${t('edit')}</span></button>` : ''}
-          ${canRet ? `<button type="button" id="edReturn">${li('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>', 18)}<span>${t('hs_return_btn')}</span></button>` : ''}</div>
-        ${txOptsHtml(d, voided, moved)}
+      html: `<div class="sheet-body ed ed2">
+        <span class="cs-grip" aria-hidden="true"></span>
+        <div class="ed-top2"><div class="ed-tt"><div class="ed-top"><h2>${title}</h2>${txChip(d, tl, voided)}</div><div class="muted ed-when">${esc(when)}</div></div>${txX()}</div>
+        ${banner}
+        <div class="eb">${who}${vo}${body}${links}</div>
+        ${voided ? '' : txFullRow()}
+        ${acts.length ? `<div class="ed-acts eb-acts n${acts.length}">${acts.join('')}</div>` : ''}
+        ${txHdHtml({ hidden: d.hidden, voided, moved })}
         ${moved ? `<p class="muted ed-note">${t('hs_moved_note')}</p>` : ''}
-        <div class="ed-foot muted">${d.edited ? `<div>${t('hs_edited_by', { time: fmtDateTime(d.edited.at), name: d.edited.by || '—' })} · <button type="button" class="linkish" data-he="${esc(d.edited.prevId)}">${t('hs_see_earlier')}</button></div>` : ''}<small>${t('hs_log_note')}</small></div>
-        <div class="dlg-foot"><span></span><button type="button" data-close>${t('close')}</button></div></div>`,
+        ${d.edited ? `<div class="ed-foot muted">${t('hs_edited_by', { time: fmtDateTime(d.edited.at), name: d.edited.by || '—' })} · <button type="button" class="linkish" data-he="${esc(d.edited.prevId)}">${t('hs_see_earlier')}</button></div>` : ''}</div>`,
       onOpen(f) {
         $$('[data-he]', f).forEach((b) => (b.onclick = () => entrySheet(b.dataset.he)));
         const k = $('#edKhata'); if (k) k.onclick = () => { closeDialog(); if (c.quick && cq) quickDetails(cq); else { if (S.tab === 'history') S.custBackHist = true; showCustomer(c.id, false, false); } };
@@ -7175,12 +7183,185 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         const sh = $('#edShare'); if (sh) sh.onclick = async () => { const blob = await receiptImage(d); await shareImage(blob, `receipt-${d.no || e.id.slice(0, 6)}.png`, (c && c.phone) || '', false); };
         const ed = $('#edEdit'); if (ed) ed.onclick = () => editSaleFlow(d);
         const rt = $('#edReturn'); if (rt) rt.onclick = () => returnSheet(d);
-        const th = $('#edHide'); if (th) th.onclick = () => txHideNow(e.id, true);
-        const ts = $('#edShow'); if (ts) ts.onclick = () => txHideNow(e.id, false);
-        const td = $('#edDel'); if (td) td.onclick = () => txDeleteSheet(e.id);
+        const fd = $('#txFullGo', f); if (fd) fd.onclick = () => { closeDialog(); txFull(e.id); };
+        txHdWire(f, e.id); sheetSwipe(f);
         window.__flEntry = { id: e.id, no: d.no, kind: d.kind, due: c ? c.due : 0, balance: d.balance, returnable: d.returnable, voided }; // (tests)
       },
     });
+  }
+  // ---------- b088: the pieces the pop-ups share; the full "বিস্তারিত" screen ----------
+  const TX_PRINT = '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/>';
+  const TX_SHARE = '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/>';
+  const TX_EDIT = '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>';
+  const TX_RET = '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>';
+  const TX_INFO = '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>';
+  const TX_CART = '<path d="M3 5h2l2 10h11l2-7H7"/><circle cx="9" cy="19" r="1.3"/><circle cx="17" cy="19" r="1.3"/>';
+  const TX_DOWN = '<path d="M12 4v15M6 13l6 6 6-6"/>';
+  const TX_MIC = '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>';
+  const TX_USER = '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>';
+  const TX_CAM = '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>';
+  const TX_EYE = '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>'; // (shown on Home again: a house — no eye icons in the app)
+  /** b088: a swipe down on the grip / the header closes the sheet (released early, it springs back). */
+  function sheetSwipe(f) {
+    const handles = [...f.querySelectorAll('.cs-grip, .cs2 .cs-who, .ed-top2')];
+    let d = null;
+    const move = (e) => {
+      if (!d || e.pointerId !== d.id) return;
+      const dy = Math.max(0, e.clientY - d.y);
+      if (!d.on) { if (dy < 8) return; d.on = true; dlg.style.transition = 'none'; }
+      dlg.style.translate = `0 ${dy}px`;
+      d.pts.push([e.timeStamp, e.clientY]); if (d.pts.length > 5) d.pts.shift();
+    };
+    const up = (e) => {
+      if (!d || (e && e.pointerId !== d.id)) return;
+      const was = d; d = null;
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      if (!was.on) return;
+      const dy = parseFloat(String(dlg.style.translate).split(' ')[1]) || 0;
+      const a = was.pts[0], b = was.pts[was.pts.length - 1], v = (b[1] - a[1]) / Math.max(1, b[0] - a[0]);
+      f.__swiped = Date.now();
+      if (dy > Math.min(120, dlg.offsetHeight * 0.25) || v > 0.5) { closeDialog(); setTimeout(() => { dlg.style.translate = ''; dlg.style.transition = ''; }, 320); }
+      else { dlg.style.transition = 'translate .18s ease-out'; dlg.style.translate = ''; setTimeout(() => { dlg.style.transition = ''; }, 200); }
+    };
+    for (const h of handles) h.addEventListener('pointerdown', (e) => {
+      if (e.button > 0 || e.target.closest('button, a, input, [data-vplay]')) return;
+      d = { id: e.pointerId, y: e.clientY, on: false, pts: [[e.timeStamp, e.clientY]] };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    });
+  }
+  const txX = () => `<button type="button" class="sx-x" data-close aria-label="${t('close')}">${li('<path d="M6 6l12 12M18 6 6 18"/>', 20)}</button>`;
+  const txFullRow = () => `<button type="button" class="tx-full" id="txFullGo"><span class="tx-fi">${li(TX_INFO, 22)}</span><span class="tx-ft"><b>${t('full_details')}</b><small>${t('full_details_sub')}</small></span><span class="tx-och" aria-hidden="true">›</span></button>`;
+  /** "লুকান" / "হোমে দেখান" and "মুছুন" side by side (they work as in b087). */
+  function txHdHtml({ hidden, voided, moved } = {}) {
+    const h = voided ? '' : hidden ? `<button type="button" class="tx-hb" id="edShow">${li(TX_BOX, 20)}<span>${t('tx_show_home')}</span></button>` : `<button type="button" class="tx-hb" id="edHide">${li(TX_BOX, 20)}<span>${t('tx_hide_short')}</span></button>`;
+    const dl = moved ? '' : `<button type="button" class="tx-hb del" id="edDel">${li(TX_BIN, 20)}<span>${t('tx_del_short')}</span></button>`;
+    return h || dl ? `<div class="tx-hd${h && dl ? '' : ' one'}">${h}${dl}</div>` : '';
+  }
+  function txHdWire(root, id, after) {
+    const th = $('#edHide', root); if (th) th.onclick = async () => { await txHideNow(id, true); if (after) after(); };
+    const ts = $('#edShow', root); if (ts) ts.onclick = async () => { await txHideNow(id, false); if (after) after(); };
+    const td = $('#edDel', root); if (td) td.onclick = () => txDeleteSheet(id);
+  }
+  /** The state chip: বাকি (red) / কিছু দিয়েছে (amber) / আদায় হয়েছে (green) / ক্যাশ / আদায় (blue) / ফেরত. */
+  function txChip(d, tl, voided) {
+    if (voided) return `<span class="htag void">${t('hs_tag_voided')}</span>`;
+    const bk = tl && tl.bk;
+    if (bk && bk.orig > 0 && (d.entry.type === 'sale' || d.entry.type === 'adjust')) {
+      if (bk.left <= 0) return `<span class="htag st-paid">${t('st_paid')}</span>`;
+      if (bk.left < bk.orig) return `<span class="htag st-part">${t('st_part')}</span>`;
+      return `<span class="htag st-due">${t('st_due')}</span>`;
+    }
+    return hTag(d.kind, false);
+  }
+  const tlWhen = (at) => `${shortWhenG(at)}`;
+  /** C) the full details screen: a page over the list (the list keeps its place); back / ‹ closes it. */
+  async function txFull(id) {
+    let d, tl;
+    try { [d, tl] = await Promise.all([fl.call('svc.entryDetail', { id }), fl.call('svc.entryTimeline', { id })]); } catch (e) { toast(e.message, 'bad'); return; }
+    const e = d.entry, c = d.customer, m = (v) => fmt(v || 0);
+    const old = $('.txf-wrap'); if (old) old.remove();
+    const quickC = c && c.quick && !c.name;
+    const cq = c ? S.byId.get(c.id) : null;
+    const noItems = !(e.items || []).length || e.type !== 'sale';
+    const title = e.type === 'sale' ? t('fd_t_sale', { n: digits(d.no || '') }) : e.type === 'payment' ? t('fd_t_pay') : e.type === 'return' ? t('fd_t_return') : e.amount > 0 ? t('fd_t_baki') : t('fd_t_adjust');
+    const cname = d.cash ? t('cash_sale') : c ? c.name || (c.tag ? t('hs_quick_tag', { tag: c.tag }) : t('quick_baki')) : '';
+    const typeLine = d.cash ? t('tx_k_cash') : e.type === 'sale' ? (d.kind === 'cash' ? t('tx_k_cash') : t('tx_k_baki')) : e.type === 'payment' ? t('tx_k_received') : e.type === 'return' ? t('tx_k_return') : quickC ? t('cs_nameless_sub') : t(e.amount > 0 ? 'tx_k_baki_add' : 'tx_k_adjust');
+    const sub = [typeLine, `${fmtDate(e.created_at, { weekday: 'short', day: 'numeric', month: 'short' })} · ${fmtTime(e.created_at)}`, d.no ? t('fd_no', { n: digits(d.no) }) : ''].filter(Boolean).join(' · ');
+    const av = d.cash ? '<span class="av ht-cash">৳</span>' : quickC ? '<span class="av anon q dashed">?</span>' : avatar(cq || { name: cname }, 'av');
+    const bk = tl.bk;
+    const chip = txChip(d, tl, !!d.voided) + (d.hidden ? ` <span class="htag st-hid">${t('tx_hidden')}</span>` : '');
+    // the three numbers
+    let cols;
+    if (e.type === 'sale') {
+      const total = e.total || 0, left = bk ? bk.left : 0, paid = total - left;
+      cols = [[t('fd_col_total'), m(total), ''], [t('fd_col_paid'), m(paid), 'green'], [t('fd_col_due'), m(left), left > 0 ? 'red' : '']];
+    } else if (e.type === 'adjust' && e.amount > 0) {
+      const left = bk ? bk.left : e.amount;
+      cols = [[t('fd_col_given'), m(e.amount), ''], [t('fd_col_paid'), m(e.amount - left), 'green'], [t('fd_col_due'), m(left), left > 0 ? 'red' : '']];
+    } else if (e.type === 'payment') {
+      cols = [[t('fd_col_received'), '+' + m(e.amount), 'blue']].concat(d.balance ? [[t('hs_balance'), `${m(d.balance.before)} → ${m(d.balance.after)}`, 'wide']] : []);
+    } else {
+      cols = [[t('amount'), m(Math.abs(e.amount || 0)), '']].concat(d.balance ? [[t('hs_balance'), `${m(d.balance.before)} → ${m(d.balance.after)}`, 'wide']] : []);
+    }
+    const card = (h, body, cls = '') => `<section class="txf-card ${cls}">${h ? `<h3>${h}</h3>` : ''}${body}</section>`;
+    const sum = card('', `<div class="txf-who">${av}<span class="txf-wm"><b>${esc(cname || '')}</b><small>${esc(sub)}</small></span><span class="txf-chips">${chip}</span></div>
+      <div class="txf-cols">${cols.map(([l, v, k]) => `<span class="txf-col ${k}"><small>${l}</small><b>${amountsHidden() ? '•••' : v}</b></span>`).join('')}</div>
+      ${c ? `<div class="txf-kl"><button type="button" class="linkish" id="txfKhata">${t('hs_open_khata')} ›</button></div>` : ''}`, 'txf-sum');
+    // items (+ discount / extra lines)
+    let items = '';
+    if ((e.items || []).length) {
+      const lines = e.items.map((it) => { const line = it.taka > 0 ? it.taka : Math.round(it.qty * it.price); return `<div class="txf-it"><span><b>${esc(itemName({ n: it.name, p: it.product_id }))}</b> <small>${qtyFmt(it.qty)}${/^(pcs?|piece)$/i.test(it.unit || '') ? '' : ' ' + unitShort(it.unit)} × ${fmt(it.price)}</small></span><b>${m(line)}</b></div>`; }).join('')
+        + (e.discount > 0 ? `<div class="txf-it"><span>${t('discount')}</span><b>− ${m(e.discount)}</b></div>` : '') + (e.roundoff ? `<div class="txf-it"><span>${t('rep_roundoff')}</span><b>${e.roundoff > 0 ? '+' : '− '}${m(Math.abs(e.roundoff))}</b></div>` : '');
+      items = card(t('fd_items_n', { n: digits(e.items.length) }), lines);
+    }
+    // voice + written note
+    const noteTxt = quickC ? (c.tag || '') : e.note && !String(e.note).startsWith('#') ? noteText(e.note) : '';
+    const voice = d.voice || noteTxt ? card(d.voice ? t('fd_voice') : t('note'), `${d.voice ? `<div class="txf-voice">${voiceBar(d.voice.id, d.voice.ms)}</div>${can('customer.edit') ? `<button type="button" class="linkish ed-vdel" id="txfVDel">${t('voice_del')}</button>` : ''}` : ''}${noteTxt ? `${d.voice ? `<h3 class="txf-h2">${t('note')}</h3>` : ''}<div class="txf-note">${esc(noteTxt)}</div>` : ''}`) : '';
+    // the timeline
+    const dl = (x) => (x.by ? ' · ' + t('hs_by', { name: x.by }) : '');
+    const ev = (ic, cls, head, subl, right) => `<li class="txf-ev ${cls}"><span class="txf-ic">${li(ic, 16)}</span><span class="txf-et"><b>${head}</b><small>${subl}</small></span>${right ? `<b class="txf-er">${right}</b>` : ''}</li>`;
+    const diffTxt = (df) => df.map((x) => x.k === 'price' ? t('tl_d_price', { name: itemName({ n: x.name, p: x.pid }), a: m(x.from), b: m(x.to) })
+      : x.k === 'qty' ? t('tl_d_qty', { name: itemName({ n: x.name, p: x.pid }), a: qtyFmt(x.from), b: qtyFmt(x.to) }) : x.k === 'add' ? t('tl_d_add', { name: itemName({ n: x.name, p: x.pid }) })
+        : x.k === 'remove' ? t('tl_d_remove', { name: itemName({ n: x.name, p: x.pid }) }) : x.k === 'discount' ? t('tl_d_discount', { a: m(x.from), b: m(x.to) }) : x.k === 'paid' ? t('tl_d_paid', { a: m(x.from), b: m(x.to) }) : t('tl_d_total', { a: m(x.from), b: m(x.to) })).join(', ');
+    const evs = tl.events.map((x) => {
+      if (x.type === 'made') {
+        if (x.entryType === 'sale') return ev(TX_CART, x.kind === 'cash' ? 'green' : 'red', t(x.kind === 'cash' ? 'tl_sale_cash' : 'tl_sale_baki'), tlWhen(x.at) + (x.kind !== 'cash' && x.paid > 0 ? ' · ' + t('tl_paid_now', { a: m(x.paid), m: methodName(x.method) }) : '') + dl(x), m(x.amount));
+        if (x.entryType === 'payment') return ev(TX_DOWN, 'blue', t('tl_pay'), tlWhen(x.at) + ' · ' + methodName(x.method) + dl(x), '+' + m(x.amount));
+        if (x.entryType === 'return') return ev(TX_RET, 'navy', t('tl_return'), tlWhen(x.at) + dl(x), '− ' + m(x.amount));
+        return ev(TX_CART, x.amount > 0 && e.amount > 0 ? 'red' : 'navy', t(e.amount > 0 ? 'tl_given' : 'tx_adjust'), tlWhen(x.at) + dl(x), m(x.amount));
+      }
+      if (x.type === 'pay') return ev(TX_DOWN, 'blue', t('tl_pay'), tlWhen(x.at) + ' · ' + methodName(x.method) + dl(x), '+' + m(x.amount));
+      if (x.type === 'return') return ev(TX_RET, 'navy', t('tl_return'), tlWhen(x.at) + dl(x), '− ' + m(x.amount));
+      if (x.type === 'edit') return ev(TX_EDIT, 'grey', x.diff.length ? `${t('tl_edit')}: ${esc(diffTxt(x.diff))}` : t('tl_edit'), tlWhen(x.at) + dl(x), '');
+      if (x.type === 'voice') return ev(TX_MIC, 'amber', t('tl_voice'), tlWhen(x.at), '');
+      if (x.type === 'name') return ev(TX_USER, 'grey', t('tl_name', { name: esc(x.name) }), tlWhen(x.at) + dl(x), '');
+      if (x.type === 'photo') return ev(TX_CAM, 'grey', t('tl_photo'), tlWhen(x.at) + dl(x), '');
+      if (x.type === 'hide') return ev(TX_BOX, 'grey', t('tl_hide'), tlWhen(x.at) + dl(x), '');
+      if (x.type === 'show') return ev(TX_EYE, 'grey', t('tl_show'), tlWhen(x.at) + dl(x), '');
+      return '';
+    }).join('');
+    const hist = card(e.type === 'sale' || (e.type === 'adjust' && e.amount > 0) ? t('fd_pay_hist') : t('fd_hist'), `<ol class="txf-tl">${evs}</ol>`);
+    // info
+    const infoRow = (l, v) => `<div class="txf-info"><span>${l}</span><b>${v}</b></div>`;
+    const info = card(t('fd_info'), infoRow(t('fd_entered'), esc(tl.enteredBy.name || d.staff || '—') + (tl.enteredBy.role ? ` (${esc(t('role_' + tl.enteredBy.role))})` : ''))
+      + infoRow(t('fd_shown'), d.hidden ? t('tx_hidden') : t('fd_yes'))
+      + tl.notes.map((n) => `<div class="txf-info"><span>${t('fd_vnote')}</span><button type="button" class="linkish" data-fvn="${esc(n.id)}">${esc(n.title || t('vn_noname'))} ›</button></div>`).join('')
+      + (d.no ? infoRow(t('fd_receipt'), '#' + digits(d.no)) : ''));
+    // the bottom bar
+    const live = !d.voided && !d.replaced && !(c && c.movedFrom);
+    const left = bk ? bk.left : 0;
+    const main = live && left > 0 && can('payment.create') ? `<button type="button" class="cs-full txf-main" id="txfPay">✓ ${bk.collected > 0 ? t('fd_got_rest', { a: fmt(left) }) : t('cs_full', { a: fmt(left) })}</button>` : '';
+    const hasRet = (d.returns || []).some((r) => !r.voided), back = d.returnable || [];
+    const canEdit = live && e.type === 'sale' && can('entry.void') && !hasRet && !noItems;
+    const canRet = live && e.type === 'sale' && can('entry.void') && back.some((q) => q > 0.0005);
+    const sb = (bid, ic, lab, cls = '') => `<button type="button" class="txf-b ${cls}" id="${bid}">${li(ic, 20)}<span>${lab}</span></button>`;
+    const hideB = d.voided || d.replaced ? '' : d.hidden ? sb('edShow', TX_BOX, t('tx_show_home')) : sb('edHide', TX_BOX, t('tx_hide_short'));
+    const delB = c && c.movedFrom ? '' : sb('edDel', TX_BIN, t('tx_del_short'), 'del');
+    const firstTwo = e.type === 'sale' && !noItems ? [canEdit ? sb('txfEdit', TX_EDIT, t('edit')) : '', canRet ? sb('txfRet', TX_RET, t('hs_return_btn')) : '']
+      : [(e.type === 'sale' || e.type === 'payment' || e.type === 'adjust') ? sb('txfShare', TX_SHARE, t('share')) : '', (e.type === 'sale' || e.type === 'payment') && can('receipt.print') ? sb('txfPrint', TX_PRINT, t('print')) : ''];
+    const btns = [...firstTwo, hideB, delB].filter(Boolean);
+    const w = document.createElement('div');
+    w.className = 'txf-wrap'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-label', title); w.__id = e.id;
+    w.innerHTML = `<header class="txf-h"><button type="button" class="txf-back" aria-label="${t('back')}">${li('<path d="M15 5l-7 7 7 7"/>', 24)}</button><h1>${title}</h1></header>
+      <div class="txf-body">${sum}${items}${voice}${hist}${info}</div>
+      <div class="txf-bar">${main}<div class="txf-btns n${btns.length}">${btns.join('')}</div></div>`;
+    document.body.appendChild(w);
+    document.documentElement.classList.add('txf-on');
+    const close = () => { w.remove(); if (!$('.txf-wrap')) document.documentElement.classList.remove('txf-on'); vpStop(); };
+    w.__close = close;
+    const reopen = () => { if (w.isConnected) txFull(e.id); };
+    $('.txf-back', w).onclick = () => { close(); if (PHONE) { try { history.back(); } catch (x) { /* */ } } };
+    const pay = $('#txfPay', w); if (pay) pay.onclick = () => { pay.disabled = true; collectPay({ entryId: e.id, left, title: cname }, left).then(reopen).finally(() => { if (pay.isConnected) pay.disabled = false; }); };
+    const eb = $('#txfEdit', w); if (eb) eb.onclick = () => { close(); editSaleFlow(d); };
+    const rb = $('#txfRet', w); if (rb) rb.onclick = () => returnSheet(d);
+    const shb = $('#txfShare', w); if (shb) shb.onclick = async () => { const blob = await receiptImage(d); await shareImage(blob, `receipt-${d.no || e.id.slice(0, 6)}.png`, (c && c.phone) || '', false); };
+    const prb = $('#txfPrint', w); if (prb) prb.onclick = () => printEntry(e.id);
+    $$('[data-fvn]', w).forEach((b) => (b.onclick = () => { close(); openNote(b.dataset.fvn); }));
+    const kh = $('#txfKhata', w); if (kh) kh.onclick = () => { close(); if (c.quick && cq) quickDetails(cq); else { if (S.tab === 'history') S.custBackHist = true; showCustomer(c.id, false, false); } };
+    const vdl = $('#txfVDel', w); if (vdl) vdl.onclick = () => deleteVoice(d.voice.id, reopen);
+    txHdWire(w, e.id, reopen);
+    backGuard();
+    window.__flFull = { id: e.id, tl, d }; // (tests)
   }
   // ---------- b087: হোম থেকে লুকান (a flag: off Home only) · পুরোপুরি মুছুন (owner's PIN / fingerprint; 6 s undo) ----------
   const TX_BOX = '<rect x="3" y="4" width="18" height="5" rx="1.2"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>';
@@ -7289,6 +7470,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
             return;
           }
           clearInterval(waitT); closeDialog();
+          { const fw = $('.txf-wrap'); if (fw && fw.__close) fw.__close(); } // (b088: the details screen of a deleted entry closes)
           actBar(t('tx_deleted_bar'), async () => { try { await call('tx.undoDelete', { token: r.token }, { quiet: true }); } catch (e) { toast(t('tx_undo_late'), 'bad'); } txAfter(); });
           txAfter();
         };
@@ -10438,5 +10620,5 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   // ---------- start ----------
   window.addEventListener('error', (e) => console.error('[ui]', e.error || e.message));
   refreshState().catch((e) => { document.body.innerHTML = '<pre>' + esc(e.stack || e.message) + '</pre>'; });
-  window.__fl = { S, visitWhen, entry: (id) => entrySheet(id), help: () => openHelp(), markSeen: (id) => S.lastVisit.set(id, { visitId: null, at: Date.now() }), showReco: (id) => { const c = S.byId.get(id); if (c) showReco(c); }, get vision() { return vision; }, showCustomer: (id) => showCustomer(id, false, false), recognized: (id, cam) => onRecognized(id, cam, true), maybeSendStats, statsNotice, maybeCheckUpdate }; // for diagnostics/tests
+  window.__fl = { S, visitWhen, entry: (id) => entrySheet(id), full: (id) => txFull(id), help: () => openHelp(), markSeen: (id) => S.lastVisit.set(id, { visitId: null, at: Date.now() }), showReco: (id) => { const c = S.byId.get(id); if (c) showReco(c); }, get vision() { return vision; }, showCustomer: (id) => showCustomer(id, false, false), recognized: (id, cam) => onRecognized(id, cam, true), maybeSendStats, statsNotice, maybeCheckUpdate }; // for diagnostics/tests
 })();
