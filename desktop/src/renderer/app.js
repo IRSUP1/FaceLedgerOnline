@@ -3465,7 +3465,7 @@
     if (document.visibilityState !== 'visible' || !S.app) return;
     fl.call('vn.status').then((st) => { const was = VN.st.state; VN.st = st; if (st.state !== 'idle' && !VN.poll) vnPoll(); else if (st.state === 'idle' && was !== 'idle') vnFinished(st.last); vnFab(); }).catch(() => {});
   });
-  S.feed = { type: 'all', q: '', pages: [], atStart: false, loading: false, html: {}, rows: new Map(), gen: 0 };
+  S.feed = { type: 'all', q: '', pages: [], atStart: false, loading: false, html: {}, rows: new Map(), gen: 0, sort: 'new' }; // (b089: sort lasts while the app is open)
   const FEED_TYPES = [['all', 'fd_all'], ['sales', 'fd_sales'], ['baki', 'fd_baki'], ['pay', 'fd_pay']];
   const DAYMS = 86400000;
   const dhakaDay = (ts) => new Date(ts + 6 * 3600000).toISOString().slice(0, 10);
@@ -3534,7 +3534,67 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       for (const x of pg.rows) { if (!groups.has(x.day)) groups.set(x.day, []); groups.get(x.day).push(x); }
     }
     for (const d of Object.keys(S.feed.hidden)) if (!groups.has(d) && !S.feed.q.trim() && S.feed.type === 'all') groups.set(d, []); // (b087: a day whose rows are all hidden keeps its header)
-    return [...groups.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([day, rows]) => ({ day, rows: rows.sort((a, b) => b.at - a.at), tot: totals[day] }));
+    const cmp = feedSortCmp(S.feed.sort);
+    return [...groups.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([day, rows]) => ({ day, rows: rows.sort(cmp), tot: totals[day] }));
+  }
+  // ---------- b089: ⇅ sort Home's list — inside each day (days, their headers and totals stay) ----------
+  const FEED_SORTS = ['new', 'old', 'big', 'small', 'unpaid', 'name'];
+  const FS_ICONS = {
+    new: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',
+    old: '<path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 4v4M4.9 9.9l2.1 2.1M19.1 9.9 17 12"/>',
+    big: '<path d="M4 6h16M4 11h11M4 16h6M18 13v7M15.5 17.5 18 20l2.5-2.5"/>',
+    small: '<path d="M4 6h6M4 11h11M4 16h16M18 4v7M15.5 6.5 18 4l2.5 2.5"/>',
+    unpaid: '<circle cx="12" cy="12" r="8"/><path d="M12 8v5M12 16v.5"/>',
+    name: '<path d="M4 18 8 6l4 12M5.5 14h5M14 7h6l-6 11h6"/>',
+  };
+  /** The row's main amount: a sale's total, a payment's amount, else the adjustment / return. */
+  const feedAmt = (x) => (x.type === 'sale' ? x.total || 0 : Math.abs(x.amount || 0));
+  const feedOpen = (x) => !!(x.bk && x.bk.left > 0 && !x.voided);
+  const feedName = (x) => (x.cash ? '' : x.quick && !x.name ? '' : x.name || '');
+  let feedColl = null;
+  function feedSortCmp(k) {
+    const newest = (a, b) => b.at - a.at || (a.id < b.id ? 1 : -1);
+    if (k === 'old') return (a, b) => a.at - b.at || (a.id < b.id ? -1 : 1);
+    if (k === 'big') return (a, b) => feedAmt(b) - feedAmt(a) || newest(a, b);
+    if (k === 'small') return (a, b) => feedAmt(a) - feedAmt(b) || newest(a, b);
+    if (k === 'unpaid') return (a, b) => (feedOpen(b) - feedOpen(a)) || (feedOpen(a) ? (b.bk.left - a.bk.left) : 0) || newest(a, b);
+    if (k === 'name') {
+      const bn = (S.lang || I18N.getLang()) === 'bn';
+      feedColl = new Intl.Collator(bn ? ['bn', 'en'] : ['en', 'bn'], { sensitivity: 'base', numeric: true });
+      return (a, b) => { const x = feedName(a), y = feedName(b); if (!x !== !y) return x ? -1 : 1; return (x && y ? feedColl.compare(x, y) : 0) || newest(a, b); }; // (nameless last)
+    }
+    return newest;
+  }
+  function feedSortPill() {
+    const k = S.feed.sort, on = k !== 'new';
+    return `<span class="fs-ic" aria-hidden="true">⇅</span><span class="fs-l">${t('fd_sort_' + k)}</span>${on ? `<span class="fs-x" id="fdSortX" role="button" tabindex="0" aria-label="${t('fd_sort_reset')}">✕</span>` : '<span class="fs-dd" aria-hidden="true">▾</span>'}`;
+  }
+  function paintSortPill() {
+    const b = $('#fdSort'); if (!b) return;
+    b.innerHTML = feedSortPill(); b.classList.toggle('on', S.feed.sort !== 'new');
+    b.setAttribute('aria-label', `${t('fs_title')}: ${t('fs_t_' + S.feed.sort)}`);
+    const th = b.closest('.fd-th'); // (short of space: only ⇅ + the label; still short (a 5-inch phone, big text): the title ends in "…")
+    if (th) { th.classList.remove('tight', 'tighter'); if (th.scrollWidth > th.clientWidth + 1) th.classList.add('tight'); if (th.scrollWidth > th.clientWidth + 1) th.classList.add('tighter'); }
+    const x = $('#fdSortX'); if (x) { const reset = (e) => { e.stopPropagation(); e.preventDefault(); setFeedSort('new', false); }; x.onclick = reset; x.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') reset(e); }; }
+  }
+  /** Apply an order (bar: "সাজানো হয়েছে: …" + ফেরত for 4 s). */
+  function setFeedSort(k, bar) {
+    const prev = S.feed.sort;
+    if (!FEED_SORTS.includes(k) || k === prev) return;
+    S.feed.sort = k; paintSortPill(); drawFeed();
+    $$('.act-bar').forEach((x) => x.remove());
+    if (bar) {
+      const what = t('fs_t_' + k), lw = (S.lang || I18N.getLang()) === 'bn' ? what : what.charAt(0).toLowerCase() + what.slice(1);
+      actBar(t('fd_sorted', { what: lw }), () => setFeedSort(prev, false), 4000, t('fd_undo'));
+    }
+  }
+  function feedSortSheet() {
+    const cur = S.feed.sort;
+    openDialog({ sheet: 'up', html: `<div class="fs-sheet"><span class="cs-grip" aria-hidden="true"></span>
+      <div class="fs-head"><div class="fs-ht"><h2>${t('fs_title')}</h2><p class="muted">${t('fs_sub')}</p></div>${txX()}</div>
+      <div class="fs-opts" role="radiogroup">${FEED_SORTS.map((k) => `<button type="button" role="radio" aria-checked="${k === cur}" class="fs-opt${k === cur ? ' on' : ''}" data-sort="${k}"><span class="fs-oi">${li(FS_ICONS[k], 22)}</span><span class="fs-ot"><b>${t('fs_t_' + k)}</b><small>${t('fs_s_' + k)}</small></span><span class="fs-radio" aria-hidden="true"></span></button>`).join('')}</div></div>`,
+      onOpen(f) { $$('[data-sort]', f).forEach((b) => (b.onclick = () => { const k = b.dataset.sort; closeDialog(); setFeedSort(k, true); })); sheetSwipe(f); },
+    });
   }
   /** Draw: unchanged days keep their DOM; changed days are replaced; new days are inserted in order. */
   function drawFeed() {
@@ -3760,7 +3820,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <div id="homeTip"></div>
         ${PHONE ? '<div id="setupCard"></div>' : ''}
         <section class="feed" id="homeFeed">
-          <div class="fd-th"><h3 class="fd-title">${t('fd_title')}</h3><button type="button" class="see-all-pill" id="seeAllTx">${t('see_all')} ›</button></div>
+          <div class="fd-th"><h3 class="fd-title">${t('fd_title')}</h3><button type="button" class="fd-sort${S.feed.sort !== 'new' ? ' on' : ''}" id="fdSort">${feedSortPill()}</button><button type="button" class="see-all-pill" id="seeAllTx">${t('see_all')} ›</button></div>
           <div class="fd-bar" id="fdBar"><div class="fd-chips" role="radiogroup">${FEED_TYPES.map(([k, key]) => `<button type="button" role="radio" class="kchip${S.feed.type === k ? ' on' : ''}" data-ftype="${k}" aria-checked="${S.feed.type === k}">${t(key)}</button>`).join('')}</div><button type="button" class="fd-sbtn" id="fdSearchBtn" aria-label="${t('search')}">${li(ICON_SRCH, 20)}</button></div>
           <div class="fd-search${S.feed.q.trim() ? '' : ' hidden'}" id="fdSearch"><input id="fdQ" type="search" autocomplete="off" placeholder="${t('fd_search_ph')}" value="${esc(S.feed.q)}"><button type="button" class="kq-x" id="fdQx" aria-label="${t('close')}">×</button></div>
           <div class="fd-list" id="fdList">${[0, 1, 2].map(() => `<div class="txr skel-row"><span class="av sm skel-av"></span><div class="txr-m"><b><i class="skel" style="width:9ch"></i></b><small><i class="skel" style="width:6ch"></i></small></div></div>`).join('')}</div>
@@ -3782,6 +3842,12 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     if (!S.feed.keep) S.feed.pages = [];
     S.feed.html = {}; wireFeed();
     $('#seeAllTx').onclick = entriesDialog;
+    $('#fdSort').onclick = () => feedSortSheet(); paintSortPill(); // (b089)
+    { // (re-measure the title row once fonts / the text size are in, and whenever it changes width)
+      const th = $('#homeFeed .fd-th');
+      if (th && window.ResizeObserver) { let w = 0; const ro = new ResizeObserver(() => { const nw = Math.round(th.clientWidth); if (nw !== w) { w = nw; paintSortPill(); } }); ro.observe(th); }
+      try { document.fonts && document.fonts.ready.then(() => paintSortPill()); } catch (e) { /* */ }
+    }
     renderHomeTip();
     const gc = $('#goCams'); if (gc) gc.onclick = () => { S.settingsTab = 'cameras'; S.settingsOpen = true; setTab('settings'); };
     // Wi-Fi camera straight from a photo of its sticker: read it, find the camera, save it
@@ -7374,16 +7440,17 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     return hide || del ? `<div class="tx-opts">${hide}${del}</div>` : '';
   }
   /** A dark bar above the bottom nav for 6 s: the text and an amber "ফেরত আনুন". */
-  function actBar(text, onBack) {
+  function actBar(text, onBack, ms = 6000, label) {
     $$('.act-bar').forEach((b) => b.remove());
     const bar = document.createElement('div'); bar.className = 'toast undo bkpay vn-hidebar act-bar';
-    bar.innerHTML = `<span>${esc(text)}</span><button type="button" class="t-undo">${t('vn_bring_back')}</button>`;
+    bar.innerHTML = `<span>${esc(text)}</span><button type="button" class="t-undo">${label || t('vn_bring_back')}</button>`;
     document.body.appendChild(bar);
     const nav = $('#nav'), nr = nav && nav.offsetParent !== null ? nav.getBoundingClientRect() : null;
     bar.style.bottom = Math.round(window.innerHeight - ((nr && nr.height ? nr.top : window.innerHeight) - 12)) + 'px';
     let done = false;
     bar.querySelector('button').onclick = () => { if (done) return; done = true; bar.remove(); onBack(); };
-    setTimeout(() => bar.remove(), 6000);
+    setTimeout(() => bar.remove(), ms);
+    if (ms !== 6000) bar.style.animation = `tin .2s var(--ease),tout .25s ease-in ${(ms - 250) / 1000}s forwards`;
     return bar;
   }
   function txAfter() {

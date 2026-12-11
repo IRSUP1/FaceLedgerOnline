@@ -47,9 +47,10 @@
       "except": [
         "todays_entries",
         "fd_title",
-        "tx_deleted_bar"
+        "tx_deleted_bar",
+        "fs_title"
       ],
-      "note": "Home's list heading is \"আজকের লেনদেন\" (b064). b087: the spec's bar \"লেনদেন মুছে ফেলা হয়েছে\"."
+      "note": "Home's list heading is \"আজকের লেনদেন\" (b064). b087: the spec's bar \"লেনদেন মুছে ফেলা হয়েছে\"; b089: \"লেনদেন সাজান\"."
     },
     {
       "en": "Customer",
