@@ -1,0 +1,190 @@
+'use strict';
+/*
+ * b087: two separate actions on any transaction (sale, baki, nameless baki, আদায়, return, due adjustment):
+ *
+ *  - "হোম থেকে লুকান" (txHide): a flag on the entry (hidden_home, hidden_at, hidden_by). It only leaves Home's
+ *    "সব লেনদেন" list; it still counts in every total, khata, report, backup and History (with a লুকানো tag).
+ *  - "পুরোপুরি মুছুন" (txDelete): the entry and everything that hangs on it — earlier versions of an edited sale,
+ *    voids, returns, payments made for it, their stock moves — are removed from the database. Only a readable
+ *    line in কাজের ইতিহাস stays. The backend asks for the owner's PIN or fingerprint first (backend.js 'tx.delete').
+ *    For 6 s it can be put back exactly as it was (txUndoDelete); then the snapshot is gone.
+ */
+const { summarize, CASH_SALE_ID } = require('../shared/schema');
+const { err } = require('./auth');
+const crypto = require('node:crypto');
+
+const DAYMS = 86400000, BDMS = 6 * 3600000; // (Dhaka days, as Home's day bands count them)
+const dayStart = (ts) => Math.floor((ts + BDMS) / DAYMS) * DAYMS - BDMS;
+const UNDO_MS = 6000, UNDO_GRACE = 4000; // (the bar shows 6 s; a tap just at the end still counts)
+
+function kindOf(e) {
+  if (e.type === 'sale') return e.customer_id === CASH_SALE_ID || (e.total || 0) - (e.paid || 0) <= 0 ? 'cash' : 'baki';
+  if (e.type === 'payment') return 'received';
+  if (e.type === 'return') return 'return';
+  return (e.amount || 0) > 0 ? 'baki' : 'adjust';
+}
+const shown = (e) => (e.type === 'sale' ? e.total || 0 : Math.abs(e.amount || 0));
+const itemsOf = (e) => { let it = e.items; if (typeof it === 'string') { try { it = JSON.parse(it); } catch (x) { it = []; } } return Array.isArray(it) ? it : []; };
+const inList = (ids) => ids.map(() => '?').join(',');
+
+module.exports = {
+  /** The entry the person opened (never a void row). */
+  txRow(entryId) {
+    const e = this.db.getRow('entries', String(entryId || ''));
+    if (!e || e.deleted || e.type === 'void') throw err('Entry not found', 'not_found');
+    return e;
+  },
+  /** What a log line / the sheet says about an entry: who, how much, what kind, when, what was in it. */
+  txSnap(e) {
+    const c = e.customer_id === CASH_SALE_ID ? null : this.db.getRow('customers', e.customer_id);
+    const st = e.staff_id ? this.db.getRow('staff', e.staff_id) : null;
+    let items = itemsOf(e).map((it) => [String(it.name || '').slice(0, 40), Number(it.qty) || 0, String(it.unit || '').slice(0, 8), String(it.product_id || '').slice(0, 40)]);
+    while (items.length && JSON.stringify(items).length > 420) items = items.slice(0, -1);
+    return { name: c ? c.name || '' : '', quick: !!(c && c.quick && !c.name), tag: c && c.quick ? String(c.notes || '').slice(0, 40) : '', cash: e.customer_id === CASH_SALE_ID,
+      type: e.type, kind: kindOf(e), amount: shown(e), at: e.created_at, items, more: itemsOf(e).length - items.length, by: st ? st.name : '' };
+  },
+  /**
+   * Everything that goes with an entry when it is deleted: the earlier versions of an edited sale (back), and
+   * whatever points at it (forward): its void, its returns, payments made for it, the sale that replaced it.
+   */
+  txClosure(root) {
+    const ids = new Set([root.id]);
+    const edited = (id) => !!this.db.get("SELECT 1 FROM entries WHERE type = 'void' AND ref_id = ? AND note = '#edited' AND deleted = 0", id);
+    for (let e = root, n = 0; e && e.type === 'sale' && e.ref_id && n < 50; n++) { // an edit's earlier versions
+      const prev = this.db.getRow('entries', e.ref_id);
+      if (!prev || prev.type !== 'sale' || !edited(prev.id) || ids.has(prev.id)) break;
+      ids.add(prev.id); e = prev;
+    }
+    const queue = [...ids];
+    while (queue.length) {
+      const id = queue.shift();
+      for (const r of this.db.all('SELECT id FROM entries WHERE ref_id = ?', id)) if (!ids.has(r.id)) { ids.add(r.id); queue.push(r.id); }
+    }
+    return [...ids];
+  },
+  /** The customer's due as their khata shows it (with any nameless baki linked to them). */
+  txDueOf(customerId, without) {
+    if (!customerId || customerId === CASH_SALE_ID) return null;
+    const list = this.khataEntries(customerId);
+    return { before: summarize(list).due, after: summarize(list.filter((x) => !without.has(x.id))).due };
+  },
+
+  /** Hide from Home / show on Home again (no PIN: anyone who can see it). */
+  txHide({ entryId, hidden }) {
+    const staff = this.session.require('customer.view');
+    const e = this.txRow(entryId);
+    const on = hidden !== false;
+    if (!!e.hidden_home === on) return { ok: true, hidden: on };
+    this.db.tx(() => {
+      this.save('entries', { ...e, hidden_home: on ? 1 : 0, hidden_at: on ? Date.now() : null, hidden_by: on ? staff.id : null });
+      this.audit(on ? 'entry.hide' : 'entry.unhide', e.id, this.txSnap(e));
+    });
+    this.changed('entries');
+    return { ok: true, hidden: on };
+  },
+  /** How many hidden entries a day (Dhaka day 'YYYY-MM-DD') has; not voided ones. */
+  hiddenByDay(from, to) {
+    const out = {};
+    for (const r of this.db.all(`SELECT CAST((created_at + ${BDMS}) / ${DAYMS} AS INTEGER) dn, COUNT(*) n FROM entries
+        WHERE deleted = 0 AND hidden_home = 1 AND type != 'void' AND created_at >= ? AND created_at < ?
+          AND id NOT IN (SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL) GROUP BY dn`, Number(from) || 0, Number(to) || Date.now() + DAYMS)) {
+      out[new Date(r.dn * DAYMS).toISOString().slice(0, 10)] = r.n;
+    }
+    return out;
+  },
+
+  /** "যা বদলাবে": worked out before anything is deleted. */
+  txDeletePreview({ entryId }) {
+    this.session.require('customer.view');
+    const e = this.txRow(entryId);
+    if (this.mergeMap().has(e.customer_id)) throw err("This quick baki is now on a customer's khata", 'invalid');
+    const ids = this.txClosure(e), set = new Set(ids);
+    const rows = this.db.all(`SELECT * FROM entries WHERE id IN (${inList(ids)})`, ...ids).map((r) => this.db.decode('entries', r));
+    const voided = new Set(rows.filter((r) => r.type === 'void').map((r) => r.ref_id));
+    const live = rows.filter((r) => r.type !== 'void' && !voided.has(r.id));
+    // that day's sales (as Home's day band counts them)
+    const d0 = dayStart(e.created_at), d1 = d0 + DAYMS;
+    const before = this.db.get(`SELECT COALESCE(SUM(total), 0) s FROM entries WHERE deleted = 0 AND type = 'sale' AND created_at >= ? AND created_at < ?
+      AND id NOT IN (SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL)`, d0, d1).s;
+    const gone = live.filter((r) => r.type === 'sale' && r.created_at >= d0 && r.created_at < d1).reduce((s, r) => s + (r.total || 0), 0);
+    const today = d0 === dayStart(Date.now());
+    // stock: what the deleted rows' stock moves did, undone (+ = goes back on the shelf)
+    const stock = [];
+    const mv = this.db.all(`SELECT product_id, SUM(qty) q FROM stock_moves WHERE deleted = 0 AND ref_id IN (${inList(ids)}) GROUP BY product_id`, ...ids);
+    for (const m of mv) {
+      if (!m.q) continue;
+      const p = this.db.getRow('products', m.product_id);
+      stock.push({ id: m.product_id, name: p ? p.name || '' : m.product_id, unit: p ? p.unit || '' : '', qty: -m.q / 1000 });
+    }
+    const linked = live.filter((r) => r.id !== e.id && r.type !== 'sale').map((r) => ({ id: r.id, type: r.type, kind: kindOf(r), amount: shown(r), at: r.created_at }));
+    const voice = (this.voiceMap ? this.voiceMap() : new Map()).get(e.id);
+    return {
+      entry: { id: e.id, ...this.txSnap(e) }, ids,
+      sales: before !== before - gone ? { day: new Date(d0 + BDMS).toISOString().slice(0, 10), today, before, after: before - gone } : null,
+      due: this.txDueOf(e.customer_id, set), stock, linked, voice: !!voice,
+    };
+  },
+
+  /**
+   * Delete for good (the caller has checked the owner's PIN / fingerprint). → { token } for ফেরত আনুন (6 s).
+   * via: 'pin' | 'bio'; approver: the owner whose PIN / fingerprint allowed it.
+   */
+  txDelete({ entryId, via, approverId }) {
+    const staff = this.session.require('customer.view');
+    const e = this.txRow(entryId);
+    if (this.mergeMap().has(e.customer_id)) throw err("This quick baki is now on a customer's khata", 'invalid');
+    const pv = this.txDeletePreview({ entryId: e.id });
+    const ids = pv.ids;
+    const snap = {
+      entries: this.db.all(`SELECT rowid AS _rowid, * FROM entries WHERE id IN (${inList(ids)})`, ...ids),
+      moves: this.db.all(`SELECT rowid AS _rowid, * FROM stock_moves WHERE ref_id IN (${inList(ids)})`, ...ids),
+      customers: [], notes: [],
+    };
+    // the nameless baki's voice (b081) goes with it
+    const vo = (this.voiceMap ? this.voiceMap() : new Map()).get(e.id);
+    if (vo) { const c = this.db.get('SELECT rowid AS _rowid, * FROM customers WHERE id = ?', vo.vid); if (c) snap.customers.push(c); }
+    // b083 voice notes that were linked to it: the link goes (the note stays)
+    let notes = []; try { notes = this.db.all("SELECT rowid AS _rowid, * FROM voice_notes WHERE linked_tx_ids IS NOT NULL AND linked_tx_ids != '[]'"); } catch (x) { notes = []; }
+    snap.notes = notes.filter((n) => { let l = []; try { l = JSON.parse(n.linked_tx_ids || '[]'); } catch (x) { l = []; } return l.some((id) => ids.includes(id)); });
+    const log = { ...pv.entry, via: via === 'bio' ? 'bio' : 'pin', approver: approverId ? ((this.db.getRow('staff', approverId) || {}).name || '') : '',
+      linked: pv.linked.slice(0, 6).map((l) => [l.kind, l.amount]) };
+    delete log.id;
+    try { this.db.db.exec('PRAGMA secure_delete = ON'); } catch (x) { /* (old bytes are zeroed, so a file backup does not keep them) */ }
+    this.db.tx(() => {
+      this.db.run(`DELETE FROM stock_moves WHERE ref_id IN (${inList(ids)})`, ...ids);
+      this.db.run(`DELETE FROM entries WHERE id IN (${inList(ids)})`, ...ids);
+      for (const c of snap.customers) { const row = this.db.getRow('customers', c.id); this.save('customers', { ...row, voice: null, voice_ms: null }); }
+      for (const n of snap.notes) { const row = this.db.getRow('voice_notes', n.id); this.save('voice_notes', { ...row, linked_tx_ids: (row.linked_tx_ids || []).filter((x) => !ids.includes(x)) }); }
+      this.audit('entry.delete', e.id, log);
+    });
+    const token = crypto.randomBytes(12).toString('hex');
+    this._txUndo = { token, at: Date.now(), by: staff.id, snap, id: e.id, log };
+    this._saleNos = null; this._nos = null;
+    this.changed('entries', 'stock_moves', 'customers', ...(snap.notes.length ? ['voice_notes'] : []));
+    return { ok: true, token, removed: ids.length };
+  },
+  /** ফেরত আনুন within 6 s: every row back exactly as it was (same ids, times, order). */
+  txUndoDelete({ token }) {
+    this.session.require('customer.view');
+    const u = this._txUndo;
+    if (!u || !token || u.token !== String(token) || Date.now() - u.at > UNDO_MS + UNDO_GRACE) throw err('This can no longer be brought back', 'invalid');
+    this._txUndo = null;
+    const put = (table, raw) => {
+      const cols = Object.keys(raw).filter((k) => k !== '_rowid');
+      const sql = (withRowid) => `INSERT OR REPLACE INTO ${table} (${withRowid ? 'rowid, ' : ''}${cols.join(', ')}) VALUES (${withRowid ? '?, ' : ''}${cols.map(() => '?').join(', ')})`;
+      const taken = raw._rowid != null && this.db.get(`SELECT id FROM ${table} WHERE rowid = ?`, raw._rowid);
+      if (raw._rowid != null && (!taken || taken.id === raw.id)) this.db.run(sql(true), raw._rowid, ...cols.map((k) => raw[k]));
+      else this.db.run(sql(false), ...cols.map((k) => raw[k]));
+    };
+    this.db.tx(() => {
+      for (const r of u.snap.entries) put('entries', r);
+      for (const r of u.snap.moves) put('stock_moves', r);
+      for (const r of u.snap.customers) put('customers', r);
+      for (const r of u.snap.notes) put('voice_notes', r);
+      this.audit('entry.restore', u.id, u.log);
+    });
+    this._saleNos = null; this._nos = null;
+    this.changed('entries', 'stock_moves', 'customers', ...(u.snap.notes.length ? ['voice_notes'] : []));
+    return { ok: true, id: u.id };
+  },
+};

@@ -112,6 +112,20 @@ export function createBiometric({ backend }) {
       return true;
     },
 
+    /** b087: "পুরোপুরি মুছুন" — the OWNER's fingerprint (staff: never; they type the owner's PIN). → a one-time ticket. */
+    'bio.deleteTicket': async (a) => {
+      sess.require('customer.view');
+      const u = me();
+      if (!u || u.role !== 'owner') return { result: 'staff' };
+      const st = await status();
+      if (!st.usable) return { result: st.supported ? 'pin' : 'unavailable' };
+      const r = await native('prompt', { userId: u.id, ...texts(a) });
+      if (r.result !== 'ok' || !sess.staff || sess.staff.id !== u.id) return r;
+      const ticket = Array.from(crypto.getRandomValues(new Uint8Array(18)), (x) => x.toString(16).padStart(2, '0')).join('');
+      backend.delTickets.set(ticket, { userId: u.id, exp: Date.now() + 60000 });
+      return { result: 'ok', ticket };
+    },
+
     'bio.setAsk': async (a) => {
       sess.require('customer.view');
       if (cap()) await native('setAsk', { userId: me().id, on: !!(a && a.on) });

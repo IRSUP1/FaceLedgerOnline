@@ -4362,3 +4362,81 @@ html[data-theme="dark"] body input.sw:checked{background:#2FB36A}
 html body input.sw,html body input.sw:focus{box-shadow:none!important;outline:none}
 html body input.sw:focus-visible{outline:2px solid var(--accent)!important;outline-offset:2px}
 .toast.vn-hidebar span{flex:1;text-align:left}
+
+/* ================= b087: হোম থেকে লুকান · পুরোপুরি মুছুন ================= */
+.ed .ed-void{display:none} /* (replaced by "পুরোপুরি মুছুন") */
+.tx-opts{flex:none;margin:12px 0 4px;background:#fff;border-radius:16px;box-shadow:0 1px 2px rgba(31,39,46,.06),inset 0 0 0 1px var(--line);overflow:hidden}
+.tx-opt{display:flex;align-items:center;gap:14px;width:100%;min-height:64px!important;padding:10px 14px!important;border:none!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;color:var(--ink)!important;text-align:left;cursor:pointer}
+.tx-opt + .tx-opt{border-top:1px solid var(--line)!important}
+.tx-oi{flex:none;display:grid;place-items:center;width:28px;color:#1E3A5F}
+.tx-ot{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.35}
+.tx-ot b{font-size:16.5px}
+.tx-ot small{font-size:13.5px;color:var(--muted)}
+.tx-och{flex:none;font-size:22px;color:var(--muted)}
+.tx-opt.del .tx-oi,.tx-opt.del .tx-ot b{color:#C9342B}
+html[data-theme="dark"] .tx-opts{background:#1A2638;box-shadow:inset 0 0 0 1px #2E3D54}
+html[data-theme="dark"] .tx-oi{color:#A9C8F5}
+html[data-theme="dark"] .tx-opt.del .tx-oi,html[data-theme="dark"] .tx-opt.del .tx-ot b{color:#FF8178}
+/* Home: the row slides out; the day's "Nটি লুকানো · সব দেখুন-এ আছে" */
+.fdr.fd-gone{transition:transform .26s ease-in,opacity .26s ease-in,height .26s ease-in .05s,padding .26s ease-in .05s;transform:translateX(-105%);opacity:0;height:0!important;padding-top:0!important;padding-bottom:0!important;overflow:hidden}
+.fd-hid{display:block;margin:2px 0 0;padding:0!important;min-height:0!important;border:none!important;background:none!important;box-shadow:none!important;color:var(--muted)!important;font-size:13px;font-weight:500;text-align:left;cursor:pointer}
+/* History: the লুকানো chip, tag and "হোমে দেখান" */
+.hv-types .hchip.t-hidden.on{background:#5B6879!important;border-color:#5B6879!important;color:#fff!important}
+.hv-hid{display:inline-block;vertical-align:2px;margin-left:6px;padding:1px 7px;border-radius:6px;background:#EEF1F5;color:#5B6879;font-size:11.5px;font-weight:600;line-height:1.5}
+.hv-show{flex:none;min-height:34px!important;padding:0 12px!important;border:none!important;border-radius:9px!important;background:#1E3A5F!important;color:#fff!important;font-size:13.5px;font-weight:700;box-shadow:none!important;white-space:nowrap}
+.hrow .hr-r .hv-show{margin-top:4px}
+.hv-hidnote{text-align:center;color:var(--muted);font-size:13.5px;margin:12px 10px}
+.hchip.hidden{display:none}
+html[data-theme="dark"] .hv-hid{background:#2E3D54;color:#B4C2D3}
+html[data-theme="dark"] .hv-show{background:#335C8F!important}
+/* the delete sheet */
+.txd{display:flex;flex-direction:column;align-items:stretch;gap:12px;padding:4px 2px 6px}
+.txd-ic{align-self:center;display:grid;place-items:center;width:64px;height:64px;border-radius:50%;background:#FDECEA;color:#C9342B}
+.txd h2{text-align:center;margin:0;font-size:21px}
+.txd-card{display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;background:#F3F5F8}
+.txd-cm{display:flex;flex-direction:column;min-width:0;line-height:1.35}
+.txd-cm b{font-size:16.5px}.txd-cm small{color:var(--muted);font-size:13.5px}
+.txd-eff{padding:12px 14px;border-radius:14px;background:#FFF8E8;box-shadow:inset 0 0 0 1.5px #F5D08A;display:flex;flex-direction:column;gap:6px}
+.txd-eh{font-size:14.5px;color:#8A5A00}
+.txd-r{display:flex;justify-content:space-between;gap:12px;font-size:14.5px}
+.txd-r span:last-child{text-align:right}
+.txd-ln{margin:0;font-size:14px;color:#8A5A00;font-weight:600}
+.txd-warn{padding:12px 14px;border-radius:14px;background:#FDECEA;color:#B3261E;font-size:14px;line-height:1.5}
+.txd-yes{min-height:56px!important;border:none!important;border-radius:14px!important;background:#D93A2F!important;color:#fff!important;font-size:18px;font-weight:800;box-shadow:none!important}
+.txd-no{align-self:center;min-height:44px;font-size:16px;color:var(--muted)!important;font-weight:600}
+html[data-theme="dark"] .txd-card{background:#16202E}
+html[data-theme="dark"] .txd-ic{background:#3A1F22;color:#FF8178}
+html[data-theme="dark"] .txd-eff{background:#2A2414;box-shadow:inset 0 0 0 1.5px #4A3A1A}
+html[data-theme="dark"] .txd-eh,html[data-theme="dark"] .txd-ln{color:#FFB938}
+html[data-theme="dark"] .txd-warn{background:#3A1F22;color:#FF8178}
+/* PIN / fingerprint */
+.txv{display:flex;flex-direction:column;align-items:center;gap:8px;padding:2px 0 6px}
+.txv h2{margin:0;font-size:21px}
+.txv-sub{margin:0;font-size:14.5px}
+.txv-need{margin:4px 0 0;padding:6px 12px;border-radius:999px;background:#FFF1DA;color:#8A5A00;font-weight:700;font-size:14px}
+.txv-fp{display:flex;flex-direction:column;align-items:center;gap:8px;width:170px;min-height:120px!important;padding:16px!important;border:none!important;border-radius:18px!important;background:#EEF2F6!important;color:#1E3A5F!important;box-shadow:none!important}
+.txv-fp b{font-size:15px}
+.txv-or{margin:6px 0 0;color:var(--muted);font-size:14px;font-weight:600}
+.txv-dots{display:flex;gap:14px;min-height:18px;margin:4px 0}
+.txv-dots i{width:15px;height:15px;border-radius:50%;box-shadow:inset 0 0 0 2px #1E3A5F}
+.txv-dots i.on{background:#1E3A5F}
+.txv-dots.shake{animation:txvShake .3s}
+@keyframes txvShake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.txv-err{min-height:20px;color:#C9342B;font-weight:700;font-size:14px;text-align:center}
+.txv-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%;max-width:340px}
+.txv-pad button{min-height:54px!important;border:none!important;border-radius:12px!important;background:#F1F4F8!important;color:var(--ink)!important;font-size:22px;font-weight:700;box-shadow:none!important}
+.txv-pad button.txv-ok{background:#1E3A5F!important;color:#fff!important}
+.txv-pad button:disabled{opacity:.45}
+.txv-cancel{min-height:44px;color:var(--muted)!important;font-weight:600;font-size:16px}
+html[data-theme="dark"] .txv-fp{background:#1A2638!important;color:#A9C8F5!important}
+html[data-theme="dark"] .txv-dots i{box-shadow:inset 0 0 0 2px #A9C8F5}
+html[data-theme="dark"] .txv-dots i.on{background:#A9C8F5}
+html[data-theme="dark"] .txv-pad button{background:#1A2638!important}
+html[data-theme="dark"] .txv-pad button.txv-ok{background:#335C8F!important}
+html[data-theme="dark"] .txv-need{background:#4A3A1A;color:#FFB938}
+/* কাজের ইতিহাস */
+.act-tx .act-line{display:block;font-size:14px;line-height:1.45;margin:2px 0}
+.act-tx{display:flex;flex-direction:column;gap:2px}
+.act-tx.del .act-line b{color:#C9342B}
+html[data-theme="dark"] .act-tx.del .act-line b{color:#FF8178}
+.tx-ot b,.tx-ot small{white-space:normal;overflow-wrap:anywhere}

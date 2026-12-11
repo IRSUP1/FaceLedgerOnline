@@ -201,7 +201,7 @@ async function main() {
   must(/Rahima Begum/.test(edTxt) && /Now owes ৳/.test(edTxt) && /Open khata/.test(edTxt), 'customer box: name, Now owes (red), Open khata ›');
   must(/Soybean Oil 1L/.test(edTxt) && /2 \w* ?× ৳\s?190/.test(edTxt) && /৳\s?380/.test(edTxt), 'item line: Soybean Oil 1L, 2 × ৳190, ৳380');
   must(/Items total\s?৳\s?465/.test(edTxt) && /Paid now · Cash\s?৳\s?0/.test(edTxt) && /Added to baki\s?৳\s?465/.test(edTxt), 'totals: Items total, Paid now, Added to baki (red)');
-  must(await p.$('#edPrint') && await p.$('#edShare') && await p.$('#edEdit') && await p.$('#edReturn') && await p.$('#edVoid'), 'Print · Share · Edit · Return, and Void this sale');
+  must(await p.$('#edPrint') && await p.$('#edShare') && await p.$('#edEdit') && await p.$('#edReturn') && await p.$('#edHide') && await p.$('#edDel') && !(await p.$('#edVoid')), 'Print · Share · Edit · Return; (b087) Hide from Home · Delete completely, no Void');
   must(/Edits and voids are kept in the Activity log/.test(edTxt), 'footer: Activity log note');
   await shot('hs-05-detail-en');
   const owes0 = await owesNow(seed.rahima);
@@ -266,30 +266,31 @@ async function main() {
   K = await khata();
   must(K.last === owes2 && K.closing === K.owes, `khata last balance ৳${K.last / 100} = Owes now after the edit`);
 
-  step('Void the ৳465 sale: its return goes too, stock and baki back');
+  step('(b087) Delete the ৳465 sale completely: its return goes too, stock and baki back');
   const owesBeforeVoid = await owesNow(seed.rahima);
   const oilBV = (await fl('svc.stockLevels', {}))[oilId];
   await p.click(`.kh-tbl tr[data-ke="${seed.s465}"]`); await dlgOpen(); await dlgSettled(); await viaDetails();
-  await p.click('#edVoid'); await dlgOpen(); await dlgSettled();
-  must(/Void this entry\?/.test(await p.textContent('#dlg h2')) && /can’t be undone/.test(await p.textContent('#dlg')), 'confirm: "Void this entry? This can’t be undone."');
-  await p.click('#dlg .dlg-foot .primary'); await p.waitForTimeout(700); await dlgOpen(); await dlgSettled();
-  must(/Voided ·/.test(await p.textContent('#dlg .ed-ban')) && /Voided/.test(await p.textContent('#dlg .ed-top .htag')), 'the sheet shows Voided · time · by Karim');
-  must((await fl('svc.stockLevels', {}))[oilId] === oilBV + 1, 'oil stock +1 (sold 2, 1 already returned: the void puts back the other one)');
+  await p.click('#edDel'); await p.waitForSelector('#txdYes');
+  must(/Delete it completely\?/.test(await p.textContent('#dlg h2')) && /What will change/.test(await p.textContent('#dlg')) && /return is deleted too/.test(await p.textContent('#dlg')), 'confirm: "Delete it completely?", what will change, its return goes too');
+  await p.click('#txdYes'); await p.waitForSelector('.txv-pad');
+  for (const k of ['1', '2', '3', '4', 'ok']) await p.click(`.txv-pad [data-k="${k}"]`);
+  await p.waitForTimeout(900);
+  must((await fl('svc.stockLevels', {}))[oilId] === oilBV + 1, 'oil stock +1 (sold 2, 1 already returned: deleting puts back the other one)');
   const owes3 = await owesNow(seed.rahima);
   must(owes3 === owesBeforeVoid - tk(465) + tk(190), `Owes now ৳${owes3 / 100} (৳465 sale and its ৳190 return both gone)`);
-  await p.evaluate(() => document.querySelector('#dlg').close()); await p.waitForTimeout(600);
+  await p.evaluate(() => { const d = document.querySelector('#dlg'); if (d.open) d.close(); }); await p.waitForTimeout(600);
   K = await khata();
   must(K.last === owes3 && K.closing === K.owes, 'khata still ends at Owes now');
   await p.click('.kh-sec [data-kvoid]'); await p.waitForTimeout(600);
-  must(await p.$('.kh-tbl tr.voided'), '"Show voided" shows the voided lines (greyed, struck through)');
+  must(!(await p.$(`.kh-tbl tr[data-ke="${seed.s465}"]`)), '"Show voided": a deleted sale is not there at all');
   const chk1 = await fl('svc.checkBalances', {});
-  must(!chk1.bad.length, 'balance check after edit, return and void: every khata matches');
+  must(!chk1.bad.length, 'balance check after edit, return and delete: every khata matches');
 
   step('History: voided entries under All only; Reports → All transactions; More → History');
   await p.evaluate(() => { const d = document.querySelector('#dlg'); if (d.open) d.close(); });
   await toTab('counter'); await p.waitForTimeout(300);
   await toTab('settings'); await p.click('.snav [data-st="history"]'); await histReady();
-  must(await p.$(`.hrow.voided[data-he="${seed.s465}"]`), 'the voided sale is greyed and struck through under All');
+  must(!(await p.$(`[data-he="${seed.s465}"]`)), '(b087) the deleted sale is not in History, not even under All');
   await p.click('#hvTypes [data-ht=baki]'); await p.waitForTimeout(500); await histReady();
   must(!(await hist()).ids.includes(seed.s465), '…and hidden under Baki');
   await shot('hs-09-voided-en');
@@ -341,7 +342,7 @@ async function main() {
   await p.click('#hvX'); await histReady();
   H = await search('রহিমা');
   await p.evaluate(async (id) => { window.__flKhata = null; }, seed.rahima);
-  await p.click('.hrow'); await dlgOpen(); await dlgSettled();
+  await p.click('.hrow'); await dlgOpen(); await dlgSettled(); await viaDetails(); // (b087: the first row is now an open baki)
   await p.click('#edKhata'); K = await khata(); await p.waitForFunction(() => !document.querySelector('#dlg').open);
   must(K.last === await owesNow(seed.rahima), 'Bangla: khata last balance = Owes now');
   must(/শুরুর বাকি/.test(await p.textContent('.kh-tbl')), '"শুরুর বাকি" (Opening baki)');

@@ -64,6 +64,10 @@
         method: { type: 'text', max: 30 },
         staff_id: { type: 'text', max: 64 },
         device_id: { type: 'text', max: 64 },
+        // b087: "হোম থেকে লুকান" — off Home's সব লেনদেন list only; it still counts everywhere (a flag, not a void)
+        hidden_home: { type: 'int' },
+        hidden_at: { type: 'int' },
+        hidden_by: { type: 'text', max: 64 },
       },
     },
     visits: {

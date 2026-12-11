@@ -4,7 +4,7 @@
  * and files. The Electron main process and the web app's background worker
  * both run exactly this code, so a shop behaves the same on every platform.
  */
-const { Session } = require('./auth');
+const { Session, verifyPin, err: authErr } = require('./auth');
 const { Service } = require('./service');
 const { SyncClient } = require('./sync');
 const licence = require('../shared/licence');
@@ -441,6 +441,38 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     'addExpense', 'deleteExpense', 'listExpenses', 'smsPreview', 'smsHonor', 'quickInfo', 'sendSms', 'smsBulkTargets', 'report', 'auditLog', 'usageStats'];
   for (const m of svcCalls) handlers['svc.' + m] = (a) => svc[m](a || {});
 
+  // ---- b087: হোম থেকে লুকান (no PIN) · পুরোপুরি মুছুন (the owner's PIN or fingerprint, every time) ----
+  // Delete is not an svc.* call: only this handler can run it, after the check. Staff need the OWNER's PIN
+  // (a staff fingerprint is never accepted); 3 wrong PINs → 30 s wait.
+  const delGuard = { n: 0, until: 0 };
+  const delTickets = new Map(); // one-time, from 'bio.deleteTicket' (the owner's fingerprint on this phone)
+  handlers['tx.hide'] = (a) => svc.txHide({ entryId: a && a.entryId, hidden: !(a && a.hidden === false) });
+  handlers['tx.deletePreview'] = (a) => svc.txDeletePreview({ entryId: a && a.entryId });
+  handlers['tx.deleteWho'] = () => { const u = sess.require('customer.view'); return { owner: u.role === 'owner', wait: Math.max(0, delGuard.until - Date.now()) }; };
+  handlers['tx.delete'] = (a) => {
+    const u = sess.require('customer.view');
+    let via = 'pin', approver = null;
+    const tk = a && a.ticket ? delTickets.get(String(a.ticket)) : null;
+    if (a && a.ticket) {
+      delTickets.delete(String(a.ticket));
+      if (!tk || tk.exp < Date.now() || tk.userId !== u.id || u.role !== 'owner') throw authErr('Please try again', 'bad_pin');
+      via = 'bio'; approver = u.id;
+    } else {
+      const now = Date.now();
+      if (delGuard.until > now) throw authErr(`Too many wrong PINs. Try again in ${Math.ceil((delGuard.until - now) / 1000)} seconds`, 'locked');
+      const pin = String((a && a.pin) || '');
+      const hit = db.all("SELECT id, pin_hash FROM staff WHERE deleted = 0 AND active = 1 AND role = 'owner'").find((o) => pin && verifyPin(pin, o.pin_hash));
+      if (!hit) {
+        delGuard.n++;
+        if (delGuard.n >= 3) { delGuard.n = 0; delGuard.until = now + 30000; throw authErr('Too many wrong PINs. Try again in 30 seconds', 'locked'); }
+        throw authErr('Wrong PIN', 'bad_pin');
+      }
+      delGuard.n = 0; approver = hit.id;
+    }
+    return svc.txDelete({ entryId: a && a.entryId, via, approverId: approver });
+  };
+  handlers['tx.undoDelete'] = (a) => svc.txUndoDelete({ token: a && a.token });
+
   /** Run a handler and wrap the result the way the UI expects. */
   async function invoke(name, args) {
     const fn = handlers[name];
@@ -454,7 +486,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
   }
 
   return {
-    db, svc, sess, handlers, invoke, appState, pushState, licenceStatus, localSettings,
+    db, svc, sess, handlers, invoke, appState, pushState, licenceStatus, localSettings, delTickets,
     get sync() { return syncClient; },
     start(intervalMs = 60000) {
       if (syncClient) syncClient.start(intervalMs);

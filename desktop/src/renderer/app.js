@@ -3518,18 +3518,21 @@
     const m = (v) => (amountsHidden() ? '•••' : fmt(v || 0));
     tot = tot || { billed: 0, n: 0, cash: 0, baki: 0, recv: 0 };
     const isToday = day === dhakaDay(Date.now());
+    const hid = (S.feed.hidden || {})[day] || 0; // (b087)
     return `<div class="fd-dh"><div class="fd-dh1"><span class="fd-dlab">${feedDayHead(day)}</span><span class="fd-dsum">${t('fd_day_sum', { a: m(tot.billed), n: digits(tot.n) })}</span></div>
-</div>
+${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hidden', { n: digits(hid) })}</button>` : ''}</div>
       <div class="fd-rows"${isToday ? ' id="todayTx"' : ''}>${rows.map(feedRow).join('')}</div>`;
   }
   const feedArgs = () => ({ type: S.feed.type, q: S.feed.q.trim() });
   /** Group the loaded pages by day (newest first), with each day's full totals. */
   function feedGroups() {
     const groups = new Map(), totals = {};
+    S.feed.hidden = {};
     for (const pg of S.feed.pages) {
-      Object.assign(totals, pg.days);
+      Object.assign(totals, pg.days); Object.assign(S.feed.hidden, pg.hidden || {});
       for (const x of pg.rows) { if (!groups.has(x.day)) groups.set(x.day, []); groups.get(x.day).push(x); }
     }
+    for (const d of Object.keys(S.feed.hidden)) if (!groups.has(d) && !S.feed.q.trim() && S.feed.type === 'all') groups.set(d, []); // (b087: a day whose rows are all hidden keeps its header)
     return [...groups.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([day, rows]) => ({ day, rows: rows.sort((a, b) => b.at - a.at), tot: totals[day] }));
   }
   /** Draw: unchanged days keep their DOM; changed days are replaced; new days are inserted in order. */
@@ -3625,6 +3628,8 @@
     $('#fdQx').onclick = () => { q.value = ''; S.feed.q = ''; box.classList.add('hidden'); feedRefresh(true); };
     // one listener for every row: an open baki → the আদায় sheet; anything else → its details
     $('#fdList').onclick = (e) => {
+      const hd = e.target.closest('[data-hday]'); // b087: "Nটি লুকানো · সব দেখুন-এ আছে" → History, লুকানো, that day
+      if (hd) { const a = new Date(hd.dataset.hday + 'T00:00:00').getTime(), v = $('#v-counter'); S.feed.keep = { scroll: v ? v.scrollTop : 0 }; openHistory({ from: a, to: a + DAY, type: 'hidden' }); return; }
       const r = e.target.closest('[data-fid]'); if (!r) return;
       e.stopPropagation(); e.preventDefault();
       const x = S.feed.rows.get(r.dataset.fid); if (!x) return;
@@ -6928,7 +6933,7 @@
 
   // ---------- b042: History — one list of every sale, baki, payment and return ----------
   S.hist = { range: 'today', from: 0, to: 0, type: 'all', q: '', staff: '', rows: [], days: {}, sum: null, count: 0, more: false, loading: false, seq: 0, back: 'counter', staffList: [] };
-  const HIST_TYPES = ['all', 'cash', 'baki', 'received', 'return'];
+  const HIST_TYPES = ['all', 'cash', 'baki', 'received', 'return', 'hidden'];
   const ICON_CAL = '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>';
   const ICON_SRCH = '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>';
   function histRange(r) {
@@ -6969,7 +6974,7 @@
           <button type="button" class="hv-menu hidden" id="hvMenu" aria-label="${t('hs_by_staff')}">⋮</button></div>
         <div class="hv-chips" id="hvRange">${['today', 'yesterday', 'week', 'month'].map((k) => chip(k, H.range === k, t('hs_' + k))).join('')}
           ${chip('custom', H.range === 'custom', li(ICON_CAL, 16) + (H.range === 'custom' ? `<span>${esc(rangeText(H.from, H.to))}</span>` : ''))}</div>
-        <div class="hv-chips hv-types" id="hvTypes">${HIST_TYPES.map((k) => `<button type="button" data-ht="${k}" class="hchip t-${k}${H.type === k ? ' on' : ''}">${t('hs_t_' + k)}</button>`).join('')}</div>
+        <div class="hv-chips hv-types" id="hvTypes">${HIST_TYPES.map((k) => `<button type="button" data-ht="${k}" class="hchip t-${k}${H.type === k ? ' on' : ''}${k === 'hidden' && !(H.hiddenCount > 0) && H.type !== 'hidden' ? ' hidden' : ''}">${k === 'hidden' ? t('tx_hidden_chip', { n: digits(H.hiddenCount || 0) }) : t('hs_t_' + k)}</button>`).join('')}</div>
         <div class="hv-staff${H.staff ? '' : ' hidden'}" id="hvStaff"></div>
       </div>
       <div class="hv-list" id="hvList">${'<div class="hv-skel"><i></i><b></b></div>'.repeat(5)}</div>
@@ -7005,7 +7010,7 @@
     catch (e) { if (seq === H.seq) { H.loading = false; const l = $('#hvList'); if (l && reset) l.innerHTML = `<div class="empty">${esc(e.message || '')} <button type="button" class="linkish" id="hvRetry">${t('try_again')}</button></div>`; const b = $('#hvRetry'); if (b) b.onclick = () => loadHistory(true); } return; }
     if (seq !== H.seq) return; // a newer search took over
     H.loading = false;
-    if (reset) { H.rows = []; H.days = r.days; H.sum = r.summary; H.count = r.count; H.staffList = r.staff || []; }
+    if (reset) { H.rows = []; H.days = r.days; H.sum = r.summary; H.count = r.count; H.staffList = r.staff || []; H.hiddenCount = r.hiddenCount || 0; }
     H.rows = H.rows.concat(r.rows); H.more = r.more;
     drawHistory();
     window.__flHistory = { count: H.count, shown: H.rows.length, sum: H.sum, ids: H.rows.map((x) => x.id), more: H.more }; // (tests)
@@ -7025,6 +7030,8 @@
     const tile = x.cash ? `<span class="av sm ht-cash">৳</span>` : x.quick && !x.name ? `<span class="av sm ht-quick">?</span>` : avatar(c || { name: x.name }, 'av sm');
     const who = x.cash ? t('cash_sale') : x.name ? x.name : x.tag ? t('hs_quick_tag', { tag: x.tag }) : t('quick_baki');
     const time = fmtTime(x.at);
+    const hidTag = x.hidden && !x.voided ? ` <span class="hv-hid">${t('tx_hidden')}</span>` : ''; // (b087)
+    const showBtn = x.hidden && !x.voided && S.hist.type === 'hidden' ? `<button type="button" class="hv-show" data-hshow="${esc(x.id)}">${t('tx_show_home')}</button>` : '';
     let sub;
     if (x.type === 'payment') sub = [t('hs_baki_received'), methodName(x.method), time].join(' · ');
     else if (x.type === 'return') sub = [t('hs_return'), itemsShort(x.items, 2), time].filter(Boolean).join(' · ');
@@ -7033,20 +7040,21 @@
     if (x.name && x.tag && x.quick === false && x.movedTo) sub = t('hs_quick_tag', { tag: x.tag }) + ' · ' + sub;
     // b073: a payment: blue ✓, "বাকি আদায় · <who>", "টাকা পেলাম · <time>"; a baki entry: only what is left of it
     if (x.type === 'payment' && !x.voided) {
-      return `<button type="button" class="hrow pay" data-he="${esc(x.id)}">${payAv()}<span class="hr-m"><b>${esc(t('bk_pay_title'))} · ${esc(x.quick && !x.name ? x.tag || t('quick_baki') : who)}</b><small>${esc([t('bk_pay_sub'), x.method && x.method !== 'cash' ? methodName(x.method) : '', time].filter(Boolean).join(' · '))}</small></span>
+      return `<button type="button" class="hrow pay" data-he="${esc(x.id)}">${payAv()}<span class="hr-m"><b>${esc(t('bk_pay_title'))} · ${esc(x.quick && !x.name ? x.tag || t('quick_baki') : who)}${hidTag}</b><small>${esc([t('bk_pay_sub'), x.method && x.method !== 'cash' ? methodName(x.method) : '', time].filter(Boolean).join(' · '))}</small></span>
       <span class="hr-r"><span class="hr-a k-received">${amountsHidden() ? '•••' : '+' + fmt(x.amount)}</span></span></button>`;
     }
     if (x.bk && !x.voided) {
       const part = bkSub(x.bk);
-      return `<div role="button" tabindex="0" class="hrow bkrow${x.bk.left > 0 ? ' open' : ' done'}" data-he="${esc(x.id)}" data-bkh="1">${tile}<span class="hr-m"><b>${esc(who)}</b><small>${esc(part ? part : sub)}</small></span>
-      ${voiceCell(x.vid, x.vms)}${bkRight(x.bk)}</div>`;
+      return `<div role="button" tabindex="0" class="hrow bkrow${x.bk.left > 0 ? ' open' : ' done'}" data-he="${esc(x.id)}" data-bkh="1">${tile}<span class="hr-m"><b>${esc(who)}${hidTag}</b><small>${esc(part ? part : sub)}</small></span>
+      ${voiceCell(x.vid, x.vms)}${showBtn ? `<span class="hr-r">${bkRight(x.bk)}${showBtn}</span>` : bkRight(x.bk)}</div>`;
     }
     const money = amountsHidden() ? '•••' : (x.kind === 'received' ? '+' : '') + fmt(x.amount);
-    return `<div role="button" tabindex="0" class="hrow${x.voided ? ' voided' : ''}" data-he="${esc(x.id)}">${tile}<span class="hr-m"><b>${esc(who)}</b><small>${esc(sub)}</small></span>
-      ${x.voided ? '' : voiceCell(x.vid, x.vms)}<span class="hr-r"><span class="hr-a k-${x.voided ? 'void' : x.kind}">${money}</span>${hTag(x.kind, x.voided)}</span></div>`;
+    return `<div role="button" tabindex="0" class="hrow${x.voided ? ' voided' : ''}" data-he="${esc(x.id)}">${tile}<span class="hr-m"><b>${esc(who)}${hidTag}</b><small>${esc(sub)}</small></span>
+      ${x.voided ? '' : voiceCell(x.vid, x.vms)}<span class="hr-r"><span class="hr-a k-${x.voided ? 'void' : x.kind}">${money}</span>${showBtn || hTag(x.kind, x.voided)}</span></div>`;
   }
   function drawHistory() {
     const H = S.hist, list = $('#hvList'); if (!list) return;
+    { const hc = $('#hvTypes [data-ht="hidden"]'); if (hc) { hc.textContent = t('tx_hidden_chip', { n: digits(H.hiddenCount || 0) }); hc.classList.toggle('hidden', !(H.hiddenCount > 0) && H.type !== 'hidden'); } } // (b087)
     if (!H.rows.length) {
       const filtered = H.type !== 'all' || H.q || H.staff;
       list.innerHTML = `<div class="empty hv-empty"><span class="ico">${li(ICON_SRCH, 44)}</span><b>${t('hs_empty')}</b>
@@ -7060,7 +7068,8 @@
         html += histRow(x);
       }
       list.innerHTML = html + '</div>' + (H.more ? '<div class="hv-loading">…</div>' : '');
-      $$('[data-he]', list).forEach((b) => (b.onclick = () => { const x = b.dataset.bkh && H.rows.find((y) => y.id === b.dataset.he); if (x && collectFromRow(x, x.id)) return; entrySheet(b.dataset.he); }));
+      $$('[data-he]', list).forEach((b) => (b.onclick = (ev) => { const sh = ev.target.closest('[data-hshow]'); if (sh) { ev.stopPropagation(); txHideNow(sh.dataset.hshow, false); return; } const x = b.dataset.bkh && H.rows.find((y) => y.id === b.dataset.he); if (x && collectFromRow(x, x.id)) return; entrySheet(b.dataset.he); }));
+      if (H.type === 'hidden') list.insertAdjacentHTML('beforeend', `<p class="hv-hidnote">${t('tx_show_note')}</p>`);
       loadProdPhotos(list);
     }
     const s = H.sum || { sales: 0, cash: 0, baki: 0, received: 0 }, m = (v) => (amountsHidden() ? '•••' : fmt(v));
@@ -7141,7 +7150,6 @@
     const hasRet = d.returns.some((r) => !r.voided);
     const canEdit = live && e.type === 'sale' && can('entry.void') && !hasRet;
     const canRet = live && e.type === 'sale' && can('entry.void') && back.some((q) => q > 0.0005);
-    const canVoid = live && can('entry.void');
     const banner = d.voided ? `<div class="ed-ban void">${t('hs_voided_ban', { time: fmtDateTime(d.voided.at), name: d.voided.by || '—' })}${d.voided.reason ? ` · ${esc(d.voided.reason)}` : ''}</div>`
       : d.replaced ? `<div class="ed-ban void">${t('hs_old_version', { time: fmtDateTime(d.replaced.at) })}${d.replaced.by ? ` <button type="button" class="linkish" data-he="${esc(d.replaced.by)}">${t('hs_see_current')} ›</button>` : ''}</div>` : '';
     openDialog({
@@ -7154,7 +7162,7 @@
           ${e.type === 'sale' || e.type === 'payment' ? `<button type="button" id="edShare">${li('<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/>', 18)}<span>${t('share')}</span></button>` : ''}
           ${canEdit ? `<button type="button" id="edEdit">${li('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>', 18)}<span>${t('edit')}</span></button>` : ''}
           ${canRet ? `<button type="button" id="edReturn">${li('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>', 18)}<span>${t('hs_return_btn')}</span></button>` : ''}</div>
-        ${canVoid ? `<button type="button" class="ed-void" id="edVoid">${e.type === 'sale' ? t('hs_void_sale') : e.type === 'payment' ? t('pay_void') : t('hs_void_entry')}</button>` : ''}
+        ${txOptsHtml(d, voided, moved)}
         ${moved ? `<p class="muted ed-note">${t('hs_moved_note')}</p>` : ''}
         <div class="ed-foot muted">${d.edited ? `<div>${t('hs_edited_by', { time: fmtDateTime(d.edited.at), name: d.edited.by || '—' })} · <button type="button" class="linkish" data-he="${esc(d.edited.prevId)}">${t('hs_see_earlier')}</button></div>` : ''}<small>${t('hs_log_note')}</small></div>
         <div class="dlg-foot"><span></span><button type="button" data-close>${t('close')}</button></div></div>`,
@@ -7167,9 +7175,142 @@
         const sh = $('#edShare'); if (sh) sh.onclick = async () => { const blob = await receiptImage(d); await shareImage(blob, `receipt-${d.no || e.id.slice(0, 6)}.png`, (c && c.phone) || '', false); };
         const ed = $('#edEdit'); if (ed) ed.onclick = () => editSaleFlow(d);
         const rt = $('#edReturn'); if (rt) rt.onclick = () => returnSheet(d);
-        const vo = $('#edVoid'); if (vo) vo.onclick = () => voidSheet(d);
+        const th = $('#edHide'); if (th) th.onclick = () => txHideNow(e.id, true);
+        const ts = $('#edShow'); if (ts) ts.onclick = () => txHideNow(e.id, false);
+        const td = $('#edDel'); if (td) td.onclick = () => txDeleteSheet(e.id);
         window.__flEntry = { id: e.id, no: d.no, kind: d.kind, due: c ? c.due : 0, balance: d.balance, returnable: d.returnable, voided }; // (tests)
       },
+    });
+  }
+  // ---------- b087: হোম থেকে লুকান (a flag: off Home only) · পুরোপুরি মুছুন (owner's PIN / fingerprint; 6 s undo) ----------
+  const TX_BOX = '<rect x="3" y="4" width="18" height="5" rx="1.2"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>';
+  const TX_BIN = '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>';
+  const TX_FP = '<path d="M12 11v3a8 8 0 0 1-1.5 4.7M8.5 13a3.5 3.5 0 0 1 7 0v1.5a11 11 0 0 1-.8 4M5.6 16.5A11 11 0 0 0 6 13a6 6 0 0 1 9.8-4.6M18 13.5V13a6 6 0 0 0-.4-2.1M4.5 9.5A9 9 0 0 1 19.6 8M7.5 5.2A9 9 0 0 1 16.5 5"/>';
+  function txOptsHtml(d, voided, moved) {
+    const row = (id, icon, title, sub, cls) => `<button type="button" class="tx-opt${cls ? ' ' + cls : ''}" id="${id}"><span class="tx-oi">${li(icon, 22)}</span><span class="tx-ot"><b>${title}</b><small>${sub}</small></span><span class="tx-och" aria-hidden="true">›</span></button>`;
+    const hide = voided ? '' : d.hidden ? row('edShow', TX_BOX, t('tx_show_home'), t('tx_show_home_sub')) : row('edHide', TX_BOX, t('tx_hide_home'), t('tx_hide_home_sub'));
+    const del = moved ? '' : row('edDel', TX_BIN, t('tx_delete'), t('tx_delete_sub'), 'del');
+    return hide || del ? `<div class="tx-opts">${hide}${del}</div>` : '';
+  }
+  /** A dark bar above the bottom nav for 6 s: the text and an amber "ফেরত আনুন". */
+  function actBar(text, onBack) {
+    $$('.act-bar').forEach((b) => b.remove());
+    const bar = document.createElement('div'); bar.className = 'toast undo bkpay vn-hidebar act-bar';
+    bar.innerHTML = `<span>${esc(text)}</span><button type="button" class="t-undo">${t('vn_bring_back')}</button>`;
+    document.body.appendChild(bar);
+    const nav = $('#nav'), nr = nav && nav.offsetParent !== null ? nav.getBoundingClientRect() : null;
+    bar.style.bottom = Math.round(window.innerHeight - ((nr && nr.height ? nr.top : window.innerHeight) - 12)) + 'px';
+    let done = false;
+    bar.querySelector('button').onclick = () => { if (done) return; done = true; bar.remove(); onBack(); };
+    setTimeout(() => bar.remove(), 6000);
+    return bar;
+  }
+  function txAfter() {
+    feedRefresh(); updateTodayStrip();
+    if (S.tab === 'history') loadHistory(true);
+    reloadCustomers().then(() => { if (S.tab === 'khata') renderKhata(); if (S.current) reloadDetail(); }).catch(() => {});
+  }
+  async function txHideNow(id, on, quiet) {
+    try { await call('tx.hide', { entryId: id, hidden: on }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; }
+    if ($('#dlg').open) closeDialog();
+    if (on) {
+      const row = $(`#fdList [data-fid="${CSS.escape(id)}"]`);
+      if (row && S.tab === 'counter') { row.style.height = row.offsetHeight + 'px'; void row.offsetHeight; row.classList.add('fd-gone'); await new Promise((r) => setTimeout(r, 280)); }
+      actBar(t('tx_hidden_bar'), () => txHideNow(id, false, true));
+    } else if (!quiet) toast(t('tx_shown_toast'));
+    txAfter();
+  }
+  const txKind = (x) => (x.type === 'sale' ? t(x.kind === 'cash' ? 'tx_k_cash' : 'tx_k_baki') : x.type === 'payment' ? t('tx_k_received') : x.type === 'return' ? t('tx_k_return') : t(x.kind === 'baki' ? 'tx_k_baki_add' : 'tx_k_adjust'));
+  const txWho = (x) => (x.cash ? t('cash_sale') : x.name ? x.name : x.tag ? t('hs_quick_tag', { tag: x.tag }) : t('quick_baki'));
+  const txItems = (items) => (items || []).map(([n, q, u, pid]) => `${itemName({ n, p: pid })} ${qtyFmt(q)}${u && !/^(pcs?|piece)$/i.test(u) ? ' ' + unitText(u) : ''}`).join(', ');
+  async function txDeleteSheet(id) {
+    let pv;
+    try { pv = await call('tx.deletePreview', { entryId: id }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; }
+    const x = pv.entry, m = (v) => fmt(v || 0);
+    const c = !x.cash && x.name ? (S.customers || []).find((y) => y.name === x.name) : null;
+    const av = x.cash ? '<span class="av sm ht-cash">৳</span>' : x.quick ? '<span class="av sm ht-quick">?</span>' : avatar(c || { name: x.name }, 'av sm');
+    const when = fmtDate(x.at, { day: 'numeric', month: 'short' }) + ' ' + fmtTime(x.at);
+    const eff = [];
+    if (pv.sales) eff.push([pv.sales.today ? t('tx_eff_today') : t('tx_eff_day', { d: fmtDate(new Date(pv.sales.day + 'T00:00:00').getTime(), { day: 'numeric', month: 'short' }) }), `${m(pv.sales.before)} → <b>${m(pv.sales.after)}</b>`]);
+    if (pv.due && pv.due.before !== pv.due.after) eff.push([t('tx_eff_due', { name: esc(txWho(x)) }), `${m(pv.due.before)} → <b>${m(pv.due.after)}</b>`]);
+    if (pv.stock.length) {
+      const back = pv.stock.filter((s) => s.qty > 0), out = pv.stock.filter((s) => s.qty < 0);
+      const list = (a) => a.map((s) => `${esc(itemName({ n: s.name, p: s.id }))} ${qtyFmt(Math.abs(s.qty))}${s.unit && !/^(pcs?|piece)$/i.test(s.unit) ? ' ' + esc(unitText(s.unit)) : ''}`).join(', ');
+      if (back.length) eff.push([t('tx_eff_stock'), `${list(back)} <b>${t('tx_eff_back')}</b>`]);
+      if (out.length) eff.push([t('tx_eff_stock'), `${list(out)} <b>${t('tx_eff_out')}</b>`]);
+    }
+    const notes = pv.linked.map((l) => `<p class="txd-ln">${t(l.type === 'payment' ? 'tx_eff_pay' : l.type === 'return' ? 'tx_eff_ret' : 'tx_eff_other', { a: m(l.amount) })}</p>`).join('') + (pv.voice ? `<p class="txd-ln">${t('tx_eff_voice')}</p>` : '');
+    openDialog({ sheet: 'up', html: `<div class="txd">
+        <span class="txd-ic">${li(TX_BIN, 30)}</span>
+        <h2>${t('tx_del_q')}</h2>
+        <div class="txd-card">${av}<span class="txd-cm"><b>${esc(txWho(x))} · ${m(x.amount)}</b><small>${esc(txKind(x))} · ${esc(when)}</small></span></div>
+        ${eff.length || notes ? `<div class="txd-eff"><b class="txd-eh">${t('tx_del_changes')}</b>${eff.map(([a, b]) => `<div class="txd-r"><span>${a}</span><span>${b}</span></div>`).join('')}${notes}</div>` : ''}
+        <div class="txd-warn">${t('tx_del_warn')}</div>
+        <button type="button" class="txd-yes" id="txdYes">${t('tx_del_yes')}</button>
+        <button type="button" class="linkish txd-no" data-close>${t('tx_del_no')}</button></div>`,
+      onOpen() { $('#txdYes').onclick = () => txVerify(id, x); window.__flTxPreview = pv; },
+    });
+  }
+  /** The owner's fingerprint (owner only, when it is on), else the owner's PIN. Staff: "মালিকের অনুমতি লাগবে". */
+  async function txVerify(id, x) {
+    let who = { owner: false, wait: 0 }; try { who = await fl.call('tx.deleteWho'); } catch (e) { /* */ }
+    let bio = { usable: false }; if (who.owner) { try { bio = await fl.call('bio.status'); } catch (e) { bio = { usable: false }; } }
+    const useBio = who.owner && bio && bio.usable;
+    const dg = (n) => (I18N.getLang() === 'bn' ? M.asciiToBnDigits(String(n)) : String(n));
+    openDialog({ sheet: 'up', html: `<div class="txv">
+        <h2>${t('tx_verify_t')}</h2>
+        <p class="muted txv-sub">${esc(txWho(x))} · ${fmt(x.amount)} ${esc(txKind(x))}</p>
+        ${who.owner ? '' : `<p class="txv-need">${t('tx_need_owner')}</p>`}
+        ${useBio ? `<button type="button" class="txv-fp" id="txvFp">${li(TX_FP, 40)}<b>${t('tx_fp')}</b></button>` : ''}
+        <p class="txv-or">${t(useBio ? 'tx_or_pin' : 'tx_owner_pin')}</p>
+        <div class="txv-dots" id="txvDots"></div>
+        <div class="txv-err" id="txvErr" role="alert"></div>
+        <div class="txv-pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button type="button" data-k="${n}">${dg(n)}</button>`).join('')}<button type="button" data-k="ok" class="txv-ok" aria-label="${t('continue_btn')}">✓</button><button type="button" data-k="0">${dg(0)}</button><button type="button" data-k="del" aria-label="⌫">⌫</button></div>
+        <button type="button" class="linkish txv-cancel" data-close>${t('cancel')}</button></div>`,
+      onOpen(f) {
+        let pin = '', busy = false, waitT = null;
+        const dots = () => { const n = Math.max(4, pin.length); $('#txvDots', f).innerHTML = Array.from({ length: n }, (_, i) => `<i class="${i < pin.length ? 'on' : ''}"></i>`).join(''); };
+        const errMsg = (m) => { $('#txvErr', f).textContent = m || ''; };
+        const lock = (ms) => {
+          clearInterval(waitT); $$('.txv-pad button', f).forEach((b) => (b.disabled = true));
+          const end = Date.now() + ms;
+          const tick = () => { const s = Math.ceil((end - Date.now()) / 1000); if (s <= 0) { clearInterval(waitT); errMsg(''); $$('.txv-pad button', f).forEach((b) => (b.disabled = false)); return; } errMsg(t('tx_wait', { n: dg(s) })); };
+          tick(); waitT = setInterval(tick, 500);
+        };
+        const done = async (args) => {
+          busy = true;
+          let r;
+          try { r = await fl.call('tx.delete', { entryId: id, ...args }); }
+          catch (e) {
+            busy = false; pin = ''; dots();
+            if (e.code === 'locked') { let w = 30000; try { w = (await fl.call('tx.deleteWho')).wait || w; } catch (x2) { /* */ } lock(w); }
+            else if (e.code === 'bad_pin') { errMsg(t('tx_pin_wrong')); const d = $('#txvDots', f); d.classList.remove('shake'); void d.offsetWidth; d.classList.add('shake'); }
+            else errMsg(e.message);
+            return;
+          }
+          clearInterval(waitT); closeDialog();
+          actBar(t('tx_deleted_bar'), async () => { try { await call('tx.undoDelete', { token: r.token }, { quiet: true }); } catch (e) { toast(t('tx_undo_late'), 'bad'); } txAfter(); });
+          txAfter();
+        };
+        const tryBio = async () => {
+          if (busy) return;
+          let r; try { r = await fl.call('bio.deleteTicket', { title: t('tx_verify_t'), subtitle: `${txWho(x)} · ${fmt(x.amount)}`, negative: t('tx_pin_give') }); } catch (e) { r = { result: 'pin' }; }
+          if (r && r.result === 'ok' && r.ticket) done({ ticket: r.ticket });
+        };
+        $$('.txv-pad [data-k]', f).forEach((b) => (b.onclick = () => {
+          if (busy) return;
+          const k = b.dataset.k; errMsg('');
+          if (k === 'del') pin = pin.slice(0, -1); else if (k === 'ok') { if (pin.length >= 4) done({ pin }); return; } else if (pin.length < 8) pin += k;
+          dots();
+        }));
+        const fp = $('#txvFp', f); if (fp) fp.onclick = tryBio;
+        dots();
+        if (who.wait > 0) lock(who.wait);
+        else if (useBio) setTimeout(tryBio, 150); // (the fingerprint first; "PIN দিন" falls back to the keypad)
+        f.__txvKeys = (e) => { if (!f.isConnected) return; if (/^\d$/.test(e.key)) { const b = $(`.txv-pad [data-k="${e.key}"]`, f); if (b) b.click(); } else if (e.key === 'Backspace') $('.txv-pad [data-k="del"]', f).click(); else if (e.key === 'Enter') $('.txv-pad [data-k="ok"]', f).click(); };
+        document.addEventListener('keydown', f.__txvKeys);
+      },
+      onClose() { /* */ },
     });
   }
   /** Edit a sale in the Sell sheet; saving replaces it (the old one is kept as "edited"). */
@@ -10277,12 +10418,25 @@
         return `${esc(k)} ${esc(typeof v === 'number' ? digits(v) : String(v).slice(0, 80))}`;
       }).filter(Boolean).join(' · ');
     };
+    // b087: hide / show again / delete / undo — one readable line each (what, how much, when; for a delete: the items, how it was allowed)
+    const TXA = { 'entry.hide': 'act_tx_hide', 'entry.unhide': 'act_tx_unhide', 'entry.delete': 'act_tx_delete', 'entry.restore': 'act_tx_restore' };
+    const txLine = (r) => {
+      let o = {}; try { o = JSON.parse(r.detail || '{}'); } catch (e) { o = {}; }
+      const bits = [`${esc(txWho(o))} · ${amt(o.amount || 0)} ${esc(txKind(o))} (${esc(fmtDate(o.at, { day: 'numeric', month: 'short' }) + ' ' + fmtTime(o.at))})`];
+      if (r.action === 'entry.delete') {
+        if (o.items && o.items.length) bits.push(esc(txItems(o.items)) + (o.more > 0 ? '…' : ''));
+        if (o.linked && o.linked.length) bits.push(t('act_tx_linked', { a: o.linked.map(([k, a]) => `${amt(a)} ${esc(txKind({ type: k === 'received' ? 'payment' : k === 'return' ? 'return' : 'adjust', kind: k }))}`).join(', ') }));
+        if (o.by) bits.push(t('act_tx_by', { name: esc(o.by) }));
+        bits.push(t(o.via === 'bio' ? 'act_tx_via_bio' : 'act_tx_via_pin') + (o.approver && o.approver !== r.staff ? ' (' + esc(o.approver) + ')' : ''));
+      }
+      return `<div class="act act-tx${r.action === 'entry.delete' ? ' del' : ''}"><span class="act-line"><b>${t(TXA[r.action])}:</b> ${bits.join(' · ')}</span><small class="muted">${fmtDate(r.created_at)}${r.staff ? ' · ' + esc(r.staff) : ''}</small></div>`;
+    };
     body.innerHTML = `<h2>${t('set_activity')}</h2><div class="actlog">${rows.length ? '' : `<div class="rep-none">${t('rep_nothing')}</div>`}
-      ${rows.map((r) => `<div class="act"><div class="act-h"><b>${esc(String(r.action || '').replace(/[._]/g, ' '))}</b><small class="muted">${fmtDate(r.created_at)}</small></div><small class="muted">${esc(r.staff || '')}${r.detail ? ' · ' : ''}${detail(r.detail)}</small></div>`).join('')}</div>`;
+      ${rows.map((r) => (TXA[r.action] ? txLine(r) : `<div class="act"><div class="act-h"><b>${esc(String(r.action || '').replace(/[._]/g, ' '))}</b><small class="muted">${fmtDate(r.created_at)}</small></div><small class="muted">${esc(r.staff || '')}${r.detail ? ' · ' : ''}${detail(r.detail)}</small></div>`)).join('')}</div>`;
   }
 
   // ---------- start ----------
   window.addEventListener('error', (e) => console.error('[ui]', e.error || e.message));
   refreshState().catch((e) => { document.body.innerHTML = '<pre>' + esc(e.stack || e.message) + '</pre>'; });
-  window.__fl = { S, visitWhen, help: () => openHelp(), markSeen: (id) => S.lastVisit.set(id, { visitId: null, at: Date.now() }), showReco: (id) => { const c = S.byId.get(id); if (c) showReco(c); }, get vision() { return vision; }, showCustomer: (id) => showCustomer(id, false, false), recognized: (id, cam) => onRecognized(id, cam, true), maybeSendStats, statsNotice, maybeCheckUpdate }; // for diagnostics/tests
+  window.__fl = { S, visitWhen, entry: (id) => entrySheet(id), help: () => openHelp(), markSeen: (id) => S.lastVisit.set(id, { visitId: null, at: Date.now() }), showReco: (id) => { const c = S.byId.get(id); if (c) showReco(c); }, get vision() { return vision; }, showCustomer: (id) => showCustomer(id, false, false), recognized: (id, cam) => onRecognized(id, cam, true), maybeSendStats, statsNotice, maybeCheckUpdate }; // for diagnostics/tests
 })();

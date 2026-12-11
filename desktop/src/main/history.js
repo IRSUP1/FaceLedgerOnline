@@ -127,18 +127,23 @@ module.exports = {
    * match, the period's totals (sales, cash, baki, received) and each day's sales for the day headers.
    * type: all | cash | baki | received | return. Voided rows are only in "all".
    */
-  history({ from, to, type = 'all', staffId, q, offset = 0, limit = 50, tz, all } = {}) {
+  history({ from, to, type = 'all', staffId, q, offset = 0, limit = 50, tz, all, home } = {}) {
     this.session.require('customer.view');
     const a = Number(from) || 0, b = Number(to) || Date.now() + 60000;
     const query = String(q || '').trim();
     const args = [a, b];
-    let sql = `SELECT id, customer_id, type, total, paid, amount, refunded, discount, method, note, ref_id, staff_id, created_at${query ? ', items' : ''}
+    let sql = `SELECT id, customer_id, type, total, paid, amount, refunded, discount, method, note, ref_id, staff_id, created_at, hidden_home${query ? ', items' : ''}
       FROM entries WHERE deleted = 0 AND created_at >= ? AND created_at < ? AND type != 'void'`;
     if (staffId) { sql += ' AND staff_id = ?'; args.push(String(staffId)); }
     sql += ' ORDER BY created_at DESC, rowid DESC';
     const voids = this.voidMap(), nos = this.saleNos(), moved = this.mergeMap();
     const cust = new Map(this.db.all('SELECT id, name, quick, notes, deleted FROM customers').map((c) => [c.id, c]));
     let rows = this.db.all(sql, ...args).filter((e) => !(e.type === 'adjust' && isMergeNote(e.note)) && !(voids.get(e.id) || {}).edited && !(voids.get(e.id) || {}).undone);
+    // b087: "হোম থেকে লুকান" — Home's list leaves them out (they still count in its day totals); History shows them
+    // with a লুকানো tag, and its লুকানো filter has only them
+    if (home) rows = rows.filter((e) => !e.hidden_home);
+    const hiddenCount = home ? 0 : rows.filter((e) => e.hidden_home && !voids.has(e.id)).length;
+    if (type === 'hidden') rows = rows.filter((e) => e.hidden_home && !voids.has(e.id));
     const want = { cash: 'cash', baki: 'baki', received: 'received', return: 'return', returns: 'return' }[type];
     if (want) rows = rows.filter((e) => !voids.has(e.id) && kindOf(e) === want);
     // b075 (Home feed): বিক্রি = every sale (cash and baki); বাকি = baki sales only (paid off or not)
@@ -191,11 +196,11 @@ module.exports = {
         customerId: e.customer_id === CASH_SALE_ID ? null : to || e.customer_id, cash: e.customer_id === CASH_SALE_ID,
         name: toC ? toC.name || '' : c ? c.name || '' : '', quick: !!(c && (c.quick || (to && !c.name))), tag: c && (c.quick || to) ? c.notes || '' : '', movedTo: to || null,
         items: items.map((it) => ({ n: it.name, p: it.product_id || '', q: it.qty, ...(it.amount ? { a: 1 } : {}) })), no: e.type === 'sale' ? nos.get(e.id) || null : null,
-        voided: !!v, edited: e.type === 'sale' && !!e.ref_id, staff: names[e.staff_id] || '', ...bkOf(bks, e), ...(vm.get(e.id) || {}),
+        voided: !!v, edited: e.type === 'sale' && !!e.ref_id, staff: names[e.staff_id] || '', hidden: !!e.hidden_home, ...bkOf(bks, e), ...(vm.get(e.id) || {}),
       };
     });
     const staffList = this.db.all('SELECT id, name FROM staff WHERE deleted = 0 ORDER BY name');
-    return { rows: out, count: rows.length, more: off + lim < rows.length, summary: sum, days, staff: staffList };
+    return { rows: out, count: rows.length, more: off + lim < rows.length, summary: sum, days, staff: staffList, hiddenCount };
   },
 
   /**
@@ -213,7 +218,7 @@ module.exports = {
     const kind = { all: 'all', sales: 'sales', baki: 'bakisales', bakisales: 'bakisales', received: 'received', pay: 'received' }[type] || 'all';
     let start = end - 30 * DAYMS, h = { rows: [] };
     for (let i = 0; i < 60; i++) { // (skip months with nothing in them, up to the very first record)
-      h = this.history({ from: start, to: end, type: kind, q, all: true, tz: -360 });
+      h = this.history({ from: start, to: end, type: kind, q, all: true, tz: -360, home: true });
       if (h.rows.length || oldest == null || start <= oldest) break;
       end = start; start = end - 30 * DAYMS;
     }
@@ -227,7 +232,7 @@ module.exports = {
       GROUP BY dn`, start, end)) {
       days[new Date(r.dn * DAYMS).toISOString().slice(0, 10)] = { billed: r.billed || 0, n: r.n || 0, cash: r.cash || 0, baki: r.baki || 0, recv: r.recv || 0 };
     }
-    return { from: start, to: end, rows: h.rows, days, atStart: oldest == null || start <= oldest };
+    return { from: start, to: end, rows: h.rows, days, hidden: this.hiddenByDay(start, end), atStart: oldest == null || start <= oldest };
   },
 
   /** Balance before and after one entry, on the khata it belongs to. */
@@ -244,7 +249,7 @@ module.exports = {
     if (!e || e.deleted || e.type === 'void') throw err('Entry not found', 'not_found');
     const names = this.staffNames(), voids = this.voidMap(), nos = this.saleNos();
     const v = voids.get(e.id);
-    const out = { entry: e, kind: kindOf(e), no: e.type === 'sale' ? nos.get(e.id) || null : null, staff: names[e.staff_id] || '', cash: e.customer_id === CASH_SALE_ID,
+    const out = { entry: e, kind: kindOf(e), no: e.type === 'sale' ? nos.get(e.id) || null : null, staff: names[e.staff_id] || '', cash: e.customer_id === CASH_SALE_ID, hidden: !!e.hidden_home,
       voided: v && !v.edited ? { at: v.at, by: names[v.staffId] || '', reason: v.reason } : null, replaced: null, edited: null, returns: [], sale: null, customer: null, balance: null,
       voice: (() => { const x = this.voiceMap().get(e.id); return x ? { id: x.vid, ms: x.vms } : null; })() };
     if (v && v.edited) { const nx = this.db.get("SELECT id FROM entries WHERE ref_id = ? AND type = 'sale' AND deleted = 0", e.id); out.replaced = { by: nx ? nx.id : null, at: v.at, staff: names[v.staffId] || '' }; }

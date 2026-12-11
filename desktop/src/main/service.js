@@ -1994,5 +1994,6 @@ class Service {
 
 Object.assign(Service.prototype, require('./history'));
 Object.assign(Service.prototype, require('./voicenotes')); // b083: ভয়েস নোট
+Object.assign(Service.prototype, require('./txactions')); // b087: হোম থেকে লুকান · পুরোপুরি মুছুন
 
 module.exports = { Service, DEFAULT_SETTINGS, productId, allocateBaki };

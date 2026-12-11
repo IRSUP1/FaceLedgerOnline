@@ -313,12 +313,14 @@ async function main() {
   await p.screenshot({ path: path.join(OUT, 'b073-8-history.png') });
   // the owner cancels a payment later, from its details
   await p.evaluate(() => { const r = [...document.querySelectorAll('#hvList .hrow.pay')].find((x) => /সাদা গেঞ্জি/.test(x.innerText)); r.click(); });
-  await p.waitForSelector('#edVoid');
-  must(/এই আদায় বাতিল করুন/.test(await p.textContent('#edVoid')), 'its details: "এই আদায় বাতিল করুন"');
-  await p.click('#edVoid'); await p.waitForSelector('#dlg[open] input[name=reason]');
-  must(/এই আদায় বাতিল করবেন\?/.test(await p.textContent('#dlg[open] h2')), 'with a confirm: "এই আদায় বাতিল করবেন?"');
-  await p.click('#dlg[open] .dlg-foot button.primary'); await p.waitForTimeout(900);
-  must((await p.evaluate((id) => window.fl.call('svc.listCustomers').then((l) => l.find((c) => c.id === id).due), q3.id)) === 5000, 'cancelled: the ৳৩০ goes back onto that baki (৳৫০ due again)');
+  await p.waitForSelector('#edDel');
+  must(/পুরোপুরি মুছুন/.test(await p.textContent('#edDel')), 'its details: (b087) "পুরোপুরি মুছুন"');
+  await p.click('#edDel'); await p.waitForSelector('#txdYes');
+  must(/পুরোপুরি মুছে দেবেন\?/.test(await p.textContent('#dlg[open] h2')), 'with a confirm: "পুরোপুরি মুছে দেবেন?"');
+  await p.click('#txdYes'); await p.waitForSelector('.txv-pad');
+  for (const k of ['1', '2', '3', '4', 'ok']) await p.click(`.txv-pad [data-k="${k}"]`);
+  await p.waitForTimeout(900);
+  must((await p.evaluate((id) => window.fl.call('svc.listCustomers').then((l) => l.find((c) => c.id === id).due), q3.id)) === 5000, 'deleted: the ৳৩০ goes back onto that baki (৳৫০ due again)');
   must(errs.length === 0, 'no console errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
 
   await browser.close(); srv.close && srv.close();

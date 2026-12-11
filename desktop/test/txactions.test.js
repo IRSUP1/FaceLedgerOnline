@@ -1,0 +1,127 @@
+'use strict';
+// b087: হোম থেকে লুকান (a flag: off Home only, counts everywhere) · পুরোপুরি মুছুন (rows gone, a log line stays, 6 s undo).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { LocalDB } = require('../src/main/db');
+const { Session } = require('../src/main/auth');
+const { Service } = require('../src/main/service');
+const quiet = { info() {}, warn() {}, error() {} };
+
+function shop() {
+  const db = new LocalDB(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fltx-')), 'f.db'));
+  const session = new Session();
+  const svc = new Service(db, { session, deviceId: () => 'dev1', licenceState: () => 'active', log: quiet, onChange: () => {} });
+  svc.setupOwner({ name: 'Owner', pin: '1234' });
+  return { db, session, svc };
+}
+const dump = (db) => ({
+  entries: db.all('SELECT rowid AS r, * FROM entries ORDER BY id'),
+  moves: db.all('SELECT rowid AS r, * FROM stock_moves ORDER BY id'),
+  customers: db.all('SELECT id, voice, voice_ms, updated_at FROM customers ORDER BY id'),
+});
+const stockOf = (db, pid) => db.get('SELECT COALESCE(SUM(qty), 0) q FROM stock_moves WHERE product_id = ? AND deleted = 0', pid).q;
+
+test('hide from Home: off the Home list only; counts everywhere; History shows it (লুকানো filter); logged', () => {
+  const { svc, db } = shop();
+  const karim = svc.createCustomer({ name: 'Karim', phone: '01711000001' }).id;
+  const a = svc.createSale({ customerId: karim, items: [{ name: 'Rice', qty: 5, price: 7800 }], paid: 11000 });
+  const b = svc.createSale({ customerId: 'cash-sale', items: [{ name: 'Soap', qty: 1, price: 4000 }], paid: 4000 });
+  const before = svc.homeFeed({});
+  const dayKey = Object.keys(before.days)[0];
+  assert.equal(before.rows.length, 2);
+  svc.txHide({ entryId: a.id });
+  const after = svc.homeFeed({});
+  assert.deepEqual(after.rows.map((r) => r.id), [b.id], 'hidden: off Home');
+  assert.deepEqual(after.days[dayKey], before.days[dayKey], 'day totals unchanged');
+  assert.equal(after.hidden[dayKey], 1, 'the day knows: ১টি লুকানো');
+  assert.equal(svc.balanceOf(karim), 39000 - 11000, 'the due is unchanged');
+  const h = svc.history({ from: 0 });
+  assert.equal(h.rows.length, 2); assert.equal(h.hiddenCount, 1);
+  assert.ok(h.rows.find((r) => r.id === a.id).hidden);
+  assert.equal(h.summary.sales, 39000 + 4000, 'History totals unchanged');
+  assert.deepEqual(svc.history({ from: 0, type: 'hidden' }).rows.map((r) => r.id), [a.id]);
+  assert.ok(svc.entryDetail({ id: a.id }).hidden);
+  svc.txHide({ entryId: a.id, hidden: false });
+  assert.equal(svc.homeFeed({}).rows.length, 2, 'shown again');
+  const log = svc.auditLog({ limit: 10 }).map((x) => x.action);
+  assert.ok(log.includes('entry.hide') && log.includes('entry.unhide'));
+  const hd = JSON.parse(svc.auditLog({ limit: 10 }).find((x) => x.action === 'entry.hide').detail);
+  assert.equal(hd.name, 'Karim'); assert.equal(hd.amount, 39000); assert.equal(hd.kind, 'baki'); assert.deepEqual(hd.items.map((x) => x.slice(0, 3)), [['Rice', 5, '']]); assert.ok(hd.items[0][3], 'the product id (its name in the app language)');
+  void db;
+});
+
+test('delete fully: a baki sale with a payment for it and stock: preview, removal, totals, 6 s undo exactly', () => {
+  const { svc, db } = shop();
+  svc.saveProduct({ nameEn: 'Rice', nameBn: 'চাল', price: 7800, unit: 'kg' });
+  const rice = svc.listProducts().find((p) => p.name_en === 'Rice');
+  svc.adjustStock({ productId: rice.id, qty: 50, note: 'start' });
+  const karim = svc.createCustomer({ name: 'Karim', phone: '01711000001' }).id;
+  const other = svc.createSale({ customerId: karim, items: [{ name: 'Salt', qty: 1, price: 4000 }], paid: 0 });
+  const s = svc.createSale({ customerId: karim, items: [{ name: rice.name, productId: rice.id, qty: 5, price: 7800 }], paid: 11000 });
+  const pay = svc.createPayment({ customerId: karim, amount: 3000, entryId: s.id });
+  const keep = svc.createPayment({ customerId: karim, amount: 1000 });
+  assert.equal(stockOf(db, rice.id), 45000);
+  const pv = svc.txDeletePreview({ entryId: s.id });
+  assert.deepEqual(pv.linked.map((l) => [l.type, l.amount]), [['payment', 3000]], 'the linked payment is listed');
+  assert.deepEqual(pv.due, { before: 4000 + 28000 - 3000 - 1000, after: 4000 - 1000 });
+  assert.equal(pv.sales.before, 4000 + 39000); assert.equal(pv.sales.after, 4000); assert.ok(pv.sales.today);
+  assert.equal(pv.stock.length, 1); assert.equal(pv.stock[0].qty, 5);
+  const snapshot = dump(db);
+  const r = svc.txDelete({ entryId: s.id, via: 'pin', approverId: null });
+  assert.equal(r.removed, 2);
+  assert.equal(db.get('SELECT COUNT(*) n FROM entries WHERE id IN (?, ?)', s.id, pay.id).n, 0, 'rows gone from the table');
+  assert.equal(stockOf(db, rice.id), 50000, 'stock back');
+  assert.equal(svc.balanceOf(karim), 3000, 'due corrected');
+  assert.ok(!svc.history({ from: 0 }).rows.some((x) => x.id === s.id || x.id === pay.id), 'not in History');
+  assert.ok(!svc.homeFeed({}).rows.some((x) => x.id === s.id));
+  assert.ok(svc.khataStatement({ id: karim, from: 0, showVoided: true }).rows.every((x) => x.id !== s.id && x.id !== pay.id));
+  assert.throws(() => svc.entryDetail({ id: s.id }), /not found/i);
+  assert.deepEqual(svc.checkBalances().bad, []);
+  const del = svc.auditLog({ limit: 5 }).find((x) => x.action === 'entry.delete');
+  const d = JSON.parse(del.detail);
+  assert.equal(d.name, 'Karim'); assert.equal(d.amount, 39000); assert.equal(d.via, 'pin'); assert.deepEqual(d.linked, [['received', 3000]]);
+  // ফেরত আনুন: exactly as it was
+  svc.txUndoDelete({ token: r.token });
+  const back = dump(db);
+  assert.deepEqual(back.entries, snapshot.entries, 'entries restored exactly (ids, times, rowids)');
+  assert.deepEqual(back.moves, snapshot.moves, 'stock moves restored exactly');
+  assert.equal(svc.balanceOf(karim), 29000 - 1000);
+  assert.throws(() => svc.txUndoDelete({ token: r.token }), /no longer/);
+  assert.ok(svc.auditLog({ limit: 5 }).some((x) => x.action === 'entry.restore'));
+  // after 6 s: no undo
+  const r2 = svc.txDelete({ entryId: s.id, via: 'pin' });
+  svc._txUndo.at -= 11000;
+  assert.throws(() => svc.txUndoDelete({ token: r2.token }), /no longer/);
+  void other; void keep;
+});
+
+test('delete fully: an edited sale goes with its earlier versions; a sale with a return; a nameless baki and its voice', () => {
+  const { svc, db } = shop();
+  const karim = svc.createCustomer({ name: 'Karim', phone: '01711000001' }).id;
+  const s = svc.createSale({ customerId: karim, items: [{ name: 'Rice', qty: 1, price: 1000 }], paid: 0 });
+  const s2 = svc.editSale({ entryId: s.id, items: [{ name: 'Rice', qty: 2, price: 1000 }], paid: 0 });
+  svc.txDelete({ entryId: s2.id, via: 'pin' });
+  assert.equal(db.get('SELECT COUNT(*) n FROM entries').n, 0, 'both versions and the #edited void are gone');
+  assert.equal(svc.balanceOf(karim), 0);
+  // a return
+  const t = svc.createSale({ customerId: karim, items: [{ name: 'Oil', qty: 2, price: 2000 }], paid: 0 });
+  svc.returnItems({ saleId: t.id, lines: [{ line: 0, qty: 1 }], refund: 0 });
+  assert.equal(svc.txDeletePreview({ entryId: t.id }).linked[0].type, 'return');
+  svc.txDelete({ entryId: t.id, via: 'pin' });
+  assert.equal(db.get('SELECT COUNT(*) n FROM entries').n, 0);
+  // a nameless baki with its voice
+  const q = svc.createQuickBaki({ amount: 3600, amountSale: true, amountName: 'x', paid: 0, tag: '', voice: 'data:audio/webm;base64,AAAA', voiceMs: 3000 });
+  const qid = q.customerId || q.id;
+  const vrow = () => db.get('SELECT voice_ms FROM customers WHERE id = ?', qid);
+  assert.ok(vrow().voice_ms > 0);
+  assert.ok(svc.txDeletePreview({ entryId: q.entryId }).voice);
+  const r = svc.txDelete({ entryId: q.entryId, via: 'bio' });
+  assert.ok(!vrow().voice_ms, 'its voice is deleted');
+  svc.txUndoDelete({ token: r.token });
+  assert.equal(vrow().voice_ms, 3000, 'undo: the voice is back');
+  svc.txHide({ entryId: q.entryId });
+  assert.equal(svc.homeFeed({}).rows.length, 0);
+});
