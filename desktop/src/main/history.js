@@ -369,7 +369,8 @@ module.exports = {
       rows.push({ id: e.id, at: e.created_at, type: e.type, kind: kindOf(e), items: (e.items || []).map((it) => ({ n: it.name, p: it.product_id || '', q: it.qty })),
         total: e.total, paid: e.paid, amount: e.amount, refunded: e.refunded, method: e.method || '', note: e.note || '', no: e.type === 'sale' ? nos.get(e.id) || null : null,
         delta, balance: bal, voided: !!v, edited: e.type === 'sale' && !!e.ref_id, fromQuick: e.fromQuick || null, quickTag: e.quickTag || '', ...bkOf(bks, e), ...(vm.get(e.id) || {}),
-        ...(notes ? { cut: v && v.cut ? { at: v.at, by: names[v.staffId] || '', via: v.via } : null, ed: ed(e), ao: amountOnly(e), by: names[e.staff_id] || '' } : {}) });
+        // (b097: cut — an older বাতিল line too — shows struck the same way, with its day)
+        ...(notes ? { cut: v ? { at: v.at, by: names[v.staffId] || '', via: v.cut ? v.via : '', old: !v.cut } : null, ed: ed(e), ao: amountOnly(e), by: names[e.staff_id] || '' } : {}) });
     }
     if (!opened) opening = bal;
     const owes = summarize(list.filter((e) => e.type !== 'note')).due;

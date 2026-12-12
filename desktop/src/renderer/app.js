@@ -965,6 +965,7 @@
     if (PHONE && tab === 'customers' && (!S.custOpen || !S.current)) { S.custOpen = false; tab = 'khata'; } // (one list of customers: খাতা — b065: the old list is gone)
     if (tab === 'reports' && !can('reports.view')) tab = 'counter';
     S.tab = tab;
+    if (tab !== 'customers') kpLayout(false); // (b097: the khata page's fixed layout belongs to that page only)
     document.documentElement.dataset.tab = tab; // CSS keys Home-only pieces (the setup banner) on this
     for (const v of ['counter', 'khata', 'customers', 'reports', 'settings', 'history', 'notes']) $('#v-' + v).classList.toggle('hidden', v !== tab);
     $$('#nav [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
@@ -1887,6 +1888,7 @@
     });
   }
 
+  const RENEW_TEL = '+8801344472497', RENEW_TEL_SHOW = '01344-472497'; // (FaceLedger Online: renewals)
   function renderBanners() {
     const el = $('#banners');
     if (!el) return;
@@ -1900,7 +1902,7 @@
     else if (L.reason === 'revoked') out.push(['bad', t('lic_revoked')]);
     else if (L.state === 'readonly') out.push(['bad', L.reason === 'suspended' ? t('lic_suspended') : L.reason === 'offline_too_long' ? t(isOnline() ? 'lic_offline_now' : 'lic_offline_soon') : L.reason === 'invalid' && isOnline() ? t('lic_invalid') : t('lic_readonly')]);
     else if (L.state === 'grace') out.push(['warn', L.reason === 'offline_soon' ? t('lic_offline_soon') : t('lic_grace', { n: L.daysLeft })]);
-    else if (isOnline() && L.state === 'active' && L.daysLeft <= 5) out.push(['warn', t('lic_expiring_online', { n: L.daysLeft })]);
+    else if (isOnline() && L.state === 'active' && L.daysLeft <= 5) out.push(['sub', t('lic_sub_line', { n: digits(L.daysLeft) })]); // (b097: one line, Home only)
     const skew = S.app.sync && S.app.sync.clockSkew;
     if (skew && Math.abs(skew) > 5 * 60000) out.push(['warn', t('clock_wrong', { n: Math.round(Math.abs(skew) / 60000) })]);
     if (OFFLINE && S.backup && can('backup.manage')) {
@@ -1921,7 +1923,15 @@
     let snoozed = 0; try { snoozed = +localStorage.getItem('fl.setupSnooze') || 0; } catch (e) { /* storage off */ }
     const strip = left && S.tab === 'counter' && Date.now() > snoozed && !PHONE // (phones: one small card under today's list)
       ? `<button type="button" class="setup-strip" id="setupOpen"><span class="ring">${digits(left)}</span><span class="tx">${t(left === 1 ? 'fin_left_1' : 'fin_left', { n: left })}</span><span class="chev">›</span></button>` : '';
-    el.innerHTML = out.map(([k, h]) => `<div class="banner ${k}">${h}</div>`).join('') + strip;
+    // b097: the subscription line — Home only, and its ✕ hides it until tomorrow
+    let subHid = ''; try { subHid = localStorage.getItem('fl.subHide') || ''; } catch (e) { /* */ }
+    const todayKey = new Date().toDateString();
+    el.innerHTML = out.filter(([k]) => k !== 'sub' || (S.tab === 'counter' && subHid !== todayKey)).map(([k, h]) => (k === 'sub'
+      ? `<div class="banner warn sub-line"><button type="button" class="sub-go" id="subGo">${h} <b>${t('lic_renew')} ›</b></button><button type="button" class="sub-x" id="subX" aria-label="${t('close')}">✕</button></div>`
+      : `<div class="banner ${k}">${h}</div>`)).join('') + strip;
+    const sx = $('#subX'); if (sx) sx.onclick = () => { try { localStorage.setItem('fl.subHide', todayKey); } catch (e) { /* */ } renderBanners(); };
+    const sg = $('#subGo'); if (sg) sg.onclick = () => openDialog({ sheet: 'up', html: `<div class="kn sub-sheet"><span class="cs-grip" aria-hidden="true"></span><h2>${t('lic_renew_t')}</h2><p>${t('lic_expiring_online', { n: digits(L.daysLeft) })}</p><a class="primary big sub-call" href="tel:${RENEW_TEL}" id="subCall">${li(P_PHONE, 20)} ${locDigits(RENEW_TEL_SHOW)}</a><button type="button" class="linkish" data-close>${t('close')}</button></div>`,
+      onOpen(f) { const a = $('#subCall', f); a.onclick = (e) => { e.preventDefault(); fl.call('open.url', { url: 'tel:' + RENEW_TEL }).catch(() => { window.location.href = 'tel:' + RENEW_TEL; }); }; } });
     // the Welcome card lists the same steps: redraw it if its open count has drifted from the banner's
     const gsCard = $('#detail-counter .gs');
     if (gsCard && !S.current && !S.detail && gsCard.querySelectorAll('.gs-step:not(.done)').length !== left) renderDetail();
@@ -2829,12 +2839,20 @@
     const fab = $('#nav .sellfab .ni'), fr = fab ? fab.getBoundingClientRect() : null;
     let bottomEdge = nr && nr.height ? nr.top : window.innerHeight;
     if (fr && fr.height && fr.top < bottomEdge) bottomEdge = Math.min(bottomEdge, fr.top + 4);
-    return { W, H, minY: top, maxY: Math.max(top, bottomEdge - 16 - H), vw: window.innerWidth };
+    let minY = top;
+    if (document.documentElement.classList.contains('kp-open')) { // b097: never over the page's bottom bar or its three buttons
+      const bar = $('#kpgBar'), hd = $('#kpgHead');
+      if (bar && bar.offsetHeight) bottomEdge = Math.min(bottomEdge, bar.getBoundingClientRect().top + 4);
+      if (hd && hd.offsetHeight) minY = Math.max(minY, hd.getBoundingClientRect().bottom + 8);
+      const vb = [...el.querySelectorAll('#vnfBtn, #vnfPill')].find((x) => !x.classList.contains('hidden') && x.offsetHeight), BH = vb ? vb.offsetTop + vb.offsetHeight : H; // (the round button itself)
+      return { W, H, minY, maxY: Math.max(minY, bottomEdge - 12 - BH), vw: window.innerWidth, kp: true }; // (bar height + 12dp)
+    }
+    return { W, H, minY, maxY: Math.max(top, bottomEdge - 16 - H), vw: window.innerWidth };
   }
   function vnPlace(el, side, y) {
     const b = vnBounds(el), pos = S.app.local.vnFabPos || {};
     const sd = side || pos.side || 'r';
-    let top = y != null ? y : pos.bottom != null ? window.innerHeight - pos.bottom - b.H : b.maxY;
+    let top = y != null ? y : b.kp ? b.maxY : pos.bottom != null ? window.innerHeight - pos.bottom - b.H : b.maxY; // (b097: on the khata page always just above its bottom bar)
     top = Math.max(b.minY, Math.min(b.maxY, top));
     if (y == null) top = vnAvoidCard(el, top); // (b084: not over the Home card's ▶; a drag still goes anywhere)
     el.style.top = Math.round(top) + 'px';
@@ -3938,6 +3956,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const g1 = $('#v-counter .counter-grid'); if (g1) g1.classList.toggle('has-cur', cur && !PHONE);
     const g2 = $('#v-customers .split'); if (g2) g2.classList.toggle('has-cur', (cur || !!(S.current && S.detailErr)) && (!PHONE || !!S.custOpen));
     // phones: a customer's page is a sub-page — back arrow + their name in the header
+    if (PHONE && !(S.tab === 'customers' && cur && S.custOpen && !S.detail.customer.quick)) kpLayout(false); // (b097)
     if (PHONE && S.tab === 'customers') {
       setCrumb(cur && S.custOpen ? S.detail.customer.name || t('quick_baki') : t('nav_customers'), S.custOpen ? custBack : null);
       if (cur && S.custOpen) khPageWire(S.detail); // (b090: "পাতা ১২ করিম উদ্দিন", the ⋮ menu, swipe, the bottom bar)
@@ -7968,12 +7987,14 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const pa = paidAt(c), when = relDays(pa);
       const sub = pa ? t('kp_paid_when', { when }) : t('kp_never_paid');
       const rem = c.due > 0 && c.promise_at ? (sameDay(c.promise_at, now) ? t('kp_rem_today') : c.promise_at < now ? t('kp_rem_ask') : '') : '';
-      return `<div class="kp-row${rem ? ' rem' : ''}" data-open="${esc(c.id)}" role="button" tabindex="0"><span class="kp-pg">${c.page_no ? `<small>${t('page_word')}</small><b>${locDigits(c.page_no)}</b>` : plain && can('customer.edit') ? `<button type="button" class="kp-give" data-kgive="${esc(c.id)}">${t('kp_give_no')}</button>` : '<b class="none">—</b>'}</span>
+      return `<div class="kp-row${rem ? ' rem' : ''}" data-open="${esc(c.id)}" role="button" tabindex="0"><span class="kp-pg">${c.page_no ? `<small>${t('page_word')}</small><b>${locDigits(c.page_no)}</b>` : '<b class="none">—</b>'}</span>
         <span class="avw">${avatar(c, 'av')}${faceBadge(c)}</span>
-        <span class="kp-m"><span class="kp-l1"><b>${esc(c.name)}</b><span class="kp-due">${c.due > 0 ? `<strong class="red">${fmtDue(c.due)}</strong>` : c.due < 0 ? `<strong class="green">${t('advance')} ${fmtDue(-c.due)}</strong>` : `<strong class="kp-clear">${t('no_baki')}</strong>`}</span></span><small>${esc(sub)}${c.due > 0 && overLimit(c) ? ` <span class="kh-over">${t('over_limit_tag')}</span>` : ''}</small>${rem ? `<small class="kp-rem">${li(KP_BELL, 14)}${rem}</small>` : ''}</span>
+        <span class="kp-m"><span class="kp-l1"><b>${esc(c.name)}</b>${!c.page_no && can('customer.edit') ? `<button type="button" class="kp-give kp-givechip" data-kgive="${esc(c.id)}"><span>${t('kp_give_no')}</span></button>` : ''}<span class="kp-due">${c.due > 0 ? `<strong class="red">${fmtDue(c.due)}</strong>` : c.due < 0 ? `<strong class="green">${t('advance')} ${fmtDue(-c.due)}</strong>` : `<strong class="kp-clear">${t('no_baki')}</strong>`}</span></span><small>${esc(sub)}${c.due > 0 && overLimit(c) ? ` <span class="kh-over">${t('over_limit_tag')}</span>` : ''}</small>${rem ? `<small class="kp-rem">${li(KP_BELL, 14)}${rem}</small>` : ''}</span>
         <button type="button" class="kp-call" data-kcall="${esc(c.id)}" aria-label="${t('call_word')}">${li(P_PHONE, 18)}</button></div>`;
     };
     let html = '';
+    const noPage = kpNamed().filter((c) => !c.page_no);
+    if (noPage.length && !q && can('customer.edit')) html += `<button type="button" class="kp-giveall" id="kpGiveAll">${li(KP_BOOK, 20)}<span>${t('kp_nopage_banner', { n: digits(noPage.length) })}</span><b>${t('kp_give_all')} ›</b></button>`; // b097
     if (plain) {
       const paged = list.filter((c) => c.page_no), none = list.filter((c) => !c.page_no);
       let prev = 0;
@@ -7987,6 +8008,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     $$('[data-open]', box).forEach((b) => { b.onclick = (e) => { e.stopPropagation(); if (e.target.closest('[data-kcall], [data-kgive]')) return; showCustomer(b.dataset.open, false, false); }; b.onkeydown = (e) => { if (e.key === 'Enter') b.click(); }; });
     $$('[data-kcall]', box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.kcall); if (c) khCall(c); }));
     $$('[data-kgap]', box).forEach((b) => (b.onclick = () => { if (can('customer.create')) newCustomerSheet(+b.dataset.kgap); }));
+    const ga = $('#kpGiveAll', box); if (ga) ga.onclick = () => giveAllPages();
     $$('[data-kgive]', box).forEach((b) => (b.onclick = async (e) => {
       e.stopPropagation(); const c = S.byId.get(b.dataset.kgive); if (!c) return;
       const n = kpFreePage();
@@ -7994,6 +8016,33 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       catch (er) { toast(er.message, 'bad'); return; }
       toast(t('kp_given', { name: c.name, n: digits(n) })); await reloadCustomers(); renderKhata();
     }));
+  }
+  /** "২, ৩, ৪, ৭" → "২–৪, ৭" */
+  const pageRanges = (ps) => { const out = []; for (let i = 0; i < ps.length; i++) { let j = i; while (j + 1 < ps.length && ps[j + 1] === ps[j] + 1) j++; out.push(j > i ? `${locDigits(ps[i])}–${locDigits(ps[j])}` : locDigits(ps[i])); i = j; } return out.join(', '); };
+  /** b097 "সবাইকে নম্বর দিন": everyone without a page number gets the next free ones, by name or in the order they were added. */
+  async function giveAllPages() {
+    const none = kpNamed().filter((c) => !c.page_no); if (!none.length) return;
+    let pages = []; try { pages = (await fl.call('svc.previewPages', { n: none.length })).pages; } catch (e) { toast(e.message, 'bad'); return; }
+    const coll = new Intl.Collator((S.lang || I18N.getLang()) === 'bn' ? ['bn', 'en'] : ['en', 'bn'], { sensitivity: 'base', numeric: true });
+    const orders = { name: none.slice().sort((a, b) => coll.compare(a.name || '', b.name || '')), added: none.slice().sort((a, b) => (a.created_at || 0) - (b.created_at || 0)) };
+    let ord = 'name';
+    const preview = () => orders[ord].slice(0, 4).map((c, i) => `<div class="ga-r"><b>${locDigits(pages[i])}</b><span>${esc(c.name)}</span></div>`).join('') + (none.length > 4 ? `<div class="ga-r muted"><b>…</b><span>${t('rm_n_more', { n: digits(none.length - 4) })}</span></div>` : '');
+    openDialog({ sheet: 'up', html: `<div class="kn ga"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('kp_give_all')}</h2><p class="muted">${t('kp_nopage_banner', { n: digits(none.length) })}</p></div>${txX()}</div>
+      <p class="ga-q" id="gaQ"></p>
+      <div class="lseg ga-ord" role="radiogroup"><button type="button" role="radio" data-ord="name" class="on" aria-checked="true">${t('kp_ord_name')}</button><button type="button" role="radio" data-ord="added" aria-checked="false">${t('kp_ord_added')}</button></div>
+      <div class="ga-list" id="gaList">${preview()}</div><div class="err" id="gaErr" role="alert"></div>
+      <button type="button" class="primary big" id="gaGo">${t('kp_give_go', { r: pageRanges(pages) })} ✓</button></div>`,
+      onOpen(f) {
+        const q = () => { $('#gaQ', f).innerHTML = t(ord === 'name' ? 'kp_give_q_name' : 'kp_give_q_added', { r: `<b>${pageRanges(pages)}</b>` }); $('#gaList', f).innerHTML = preview(); };
+        $$('[data-ord]', f).forEach((b) => (b.onclick = () => { ord = b.dataset.ord; $$('[data-ord]', f).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); }); q(); }));
+        q();
+        $('#gaGo', f).onclick = async () => {
+          const go = $('#gaGo', f); go.disabled = true;
+          let r; try { r = await call('svc.assignPages', { ids: orders[ord].map((c) => c.id) }, { quiet: true }); } catch (e) { go.disabled = false; $('#gaErr', f).textContent = e.message; return; }
+          closeDialog(); toast(t('kp_given_all', { n: digits(r.given.length) })); await reloadCustomers(); renderKhata();
+        };
+        sheetSwipe(f);
+      } });
   }
   /** F) "নতুন কাস্টমার": the next free page fills itself; ফোনবুক picks a number (Android's picker, no permission). */
   function newCustomerSheet(pageNo) {
@@ -8080,26 +8129,28 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const sub = [c.phone ? fmtPhone(c.phone) : '', c.area ? esc(t('kp_village', { v: c.area })) : ''].filter(Boolean).join(' · ');
     const pno = c.page_no || (S.byId.get(c.id) || {}).page_no; // (b096: the পাতা badge whenever there is a page number)
     const pr = d.promise && due > 0 ? `<div class="kpg-prom ${d.promise.status}">${li(KP_BELL, 16)}<span>${d.promise.status === 'missed' ? t('kp_prom_was') : t('kp_prom')} <b>${sameDay(d.promise.at, Date.now()) ? t('today') + ', ' : ''}${esc(fmtDate(d.promise.at, sameDay(d.promise.at, Date.now()) ? { weekday: 'long' } : { weekday: 'short', day: 'numeric', month: 'short' }))}</b>${d.promise.amount ? ' · ' + amt(d.promise.amount) : ''}</span>${can('payment.create') ? `<button type="button" class="linkish" data-act="promise">${t('kp_change')}</button>` : ''}</div>` : '';
+    const shop = due < 0; // (the customer paid more than owed: the shop owes them — blue, never "−৳" in red)
     return `<div class="kpg" id="kpg" data-kid="${esc(c.id)}">
-      <div class="kpg-paper">
+      <div class="kpg-head" id="kpgHead">
         <div class="kpg-top">${pno ? `<span class="kpg-badge"><small>${t('page_word')}</small><b>${locDigits(pno)}</b></span>` : `<span class="avw">${avatar(c, 'av')}</span>`}
           <div class="kpg-who"><b>${esc(c.name)}</b>${sub ? `<small>${sub}</small>` : ''}</div>
-          <div class="kpg-due ${due > 0 ? 'owes' : 'clear'}" ${amountsHidden() ? `data-act="revealDue"` : ''}><small>${due < 0 ? t('advance') : t('kp_total_due')}</small><b>${fmtDue(Math.abs(due), S.revealDetail)}</b></div></div>
-        <div class="kpg-acts3"><button type="button" class="kpg-call" data-act="kcall">${li(P_PHONE, 20)}<span>${t('kp_call_s')}</span></button>
-          <button type="button" class="kpg-rem" data-act="remind" ${due > 0 ? '' : 'disabled'}>${li(KP_BELL, 20)}<span>${t('kp_remind')}</span></button>
-          <button type="button" class="kpg-wa" data-act="sharekhata">${waLogo()}<span>WhatsApp</span></button></div>
+          <div class="kpg-due ${due > 0 ? 'owes' : shop ? 'shop' : 'clear'}" ${amountsHidden() ? `data-act="revealDue"` : ''}><small>${shop ? t('kp_shop_owes') : t('kp_total_due')}</small><b>${fmtDue(Math.abs(due), S.revealDetail)}</b></div></div>
+        <div class="kpg-acts3"><button type="button" class="kpg-call" data-act="kcall" aria-label="${t('call_big')}">${li(P_PHONE, 20)}<span>${t('kp_call_s')}</span></button>
+          <button type="button" class="kpg-rem" data-act="remind" aria-label="${t('kp_remind')}" ${due > 0 ? '' : 'disabled'}>${li(KP_BELL, 20)}<span>${t('kp_remind')}</span></button>
+          <button type="button" class="kpg-wa" data-act="sharekhata" aria-label="WhatsApp">${waLogo()}<span>WhatsApp</span></button></div>
         ${rmHeadLine(d, due) || pr}
-        <div class="kh-sec kpg-sec" data-kh="${esc(c.id)}">${S.khFor === c.id && S.khHtml ? S.khHtml : `<div class="hv-skel"><i></i><b></b></div>`}</div>
       </div>
+      <div class="kpg-mid" id="kpgMid">
+        <div class="kpg-paper"><div class="kh-sec kpg-sec" data-kh="${esc(c.id)}">${S.khFor === c.id && S.khHtml ? S.khHtml : `<div class="hv-skel"><i></i><b></b></div>`}</div></div>
       ${nb.prev || nb.next ? `<div class="kpg-nav">${nb.prev ? `<button type="button" class="linkish" data-kpgo="${esc(nb.prev.id)}">‹ ${t('page_word')} ${locDigits(nb.prev.page_no)} · ${esc(nb.prev.name)}</button>` : '<span></span>'}${nb.next ? `<button type="button" class="linkish" data-kpgo="${esc(nb.next.id)}">${t('page_word')} ${locDigits(nb.next.page_no)} · ${esc(nb.next.name)} ›</button>` : '<span></span>'}</div>` : ''}
-      ${d.topItems && d.topItems.length ? `<div class="kpg-usual"><h4>${t('usually_buys')}</h4><div class="chips">${d.topItems.map((i) => `<button data-act="again" data-name="${esc(i.name)}" data-price="${i.price}">${prodPic(prodOf(i), i.name, 'sm')}${esc(i.name)} · ${esc(fmtNum(i.qty))}</button>`).join('')}</div></div>` : ''}
-      <div class="kpg-bar"><div class="kpg-main">${can('sale.create') ? `<button type="button" class="kpg-give" data-act="sale" ${ro ? 'disabled' : ''}>+ ${t('kp_gave')}</button>` : ''}${can('payment.create') ? `<button type="button" class="kpg-got" data-act="pay">✓ ${t('kp_got')}</button>` : ''}</div>
+      </div>
+      <div class="kpg-bar" id="kpgBar"><div class="kpg-main">${can('sale.create') ? `<button type="button" class="kpg-give" data-act="sale" ${ro ? 'disabled' : ''}>+ ${t('kp_gave')}</button>` : ''}${can('payment.create') ? `<button type="button" class="kpg-got" data-act="pay">✓ ${t('kp_got')}</button>` : ''}</div>
         <div class="kpg-small"><button type="button" data-act="sharekhata">${t('kp_send')}</button><button type="button" data-act="stmt">${t('print')}</button>${can('customer.edit') ? `<button type="button" data-act="edit">${t('kp_change')}</button>` : ''}</div></div>
     </div>`;
   }
   /** The page's table: তারিখ | বিবরণ | বাকি দিলাম | পেলাম | বাকি থাকল — oldest at the top; the last line is the due everywhere. */
-  /** Item names; a product that has a photo keeps its small picture (as the customer page always showed it). */
-  const kpItems = (items, n = 3) => (items || []).slice(0, n).map((i) => { const p = prodOf({ product_id: i.p, name: i.n }); return p && p.pv ? `<span class="hitem">${prodPic(p, itemName(i), 'sm')}${esc(itemName(i))}</span>` : esc(itemName(i)); }).join(', ') + ((items || []).length > n ? '…' : '');
+  /** Item names, as text. */
+  const kpItems = (items, n = 4) => esc((items || []).slice(0, n).map((i) => itemName(i)).join(', ')) + ((items || []).length > n ? '…' : ''); // (b097: names only — no pictures in the ledger)
   function kpWhat(r) {
     if (r.type === 'sale') return kpItems(r.items, 3) || t('hs_sale_no', { n: digits(r.no || '') });
     if (r.type === 'note') return r.nk === 'remind' ? `<span class="kpg-nt kpg-rmsent">${li(KP_BELL, 14)} ${esc(r.note)}</span>` : `<span class="kpg-nt">✎ ${esc(r.note)}</span>`;
@@ -8138,10 +8189,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       // b091: like ink — a corrected amount keeps the old one, struck, above the new; a cut line stays, struck
       const cur = gave || got, old = r.ed && r.ed.old != null && r.ed.old !== cur && !r.voided ? r.ed.old : null;
       const cell = (v, c) => (v ? (old != null ? `<s class="kpg-old">${m(old)}</s>` : '') + m(v) : c ? `<s class="kpg-old">${m(c)}</s>` : '');
-      const edTag = r.ed && !r.cut ? `<small class="kpg-ed">✎ ${t('kl_changed')} · ${esc(sameDay(r.ed.at, Date.now()) ? fmtTime(r.ed.at) : fmtDate(r.ed.at, { day: 'numeric', month: 'short' }))}${r.ed.by ? ' · ' + esc(r.ed.by) : ''}</small>` : '';
-      const cutTag = r.cut ? `<small class="kpg-cutby">✂ ${t('kl_cut_done')} · ${r.cut.via ? `${t('kl_role_owner')} · ${t(r.cut.via === 'bio' ? 'kl_via_bio' : 'kl_via_pin')}` : esc(r.cut.by || '')}</small>` : struck ? `<small class="kpg-cutby">✂ ${t('kl_cut_done')}${r.note && !String(r.note).startsWith('#') && r.type !== 'note' ? '' : ''}</small>` : '';
+      const edTag = r.ed && !r.cut ? `<small class="kpg-ed">✎ ${t('kl_changed')} · ${esc(sameDay(r.ed.at, Date.now()) ? t('today') + ' ' + fmtTime(r.ed.at) : fmtDate(r.ed.at, { day: 'numeric', month: 'short' }))}${r.ed.by ? ' · ' + esc(r.ed.by) : ''}</small>` : '';
+      const cw = r.cut || {}, cutTag = struck ? `<small class="kpg-cutby">✂ ${t('kl_cut_done')}${cw.via ? ' · ' + t('kl_role_owner') : cw.by ? ' · ' + esc(cw.by) : ''}${cw.at ? ' · ' + esc(kpDay(cw.at)) : ''}</small>` : '';
       body += `<tr class="${r.voided ? 'voided' : ''}${struck ? ' cut' : ''}${r.type === 'note' ? ' kpg-note' : ''}${last ? ' last' : ''}" data-ke="${esc(r.id)}"><td class="kd">${digits(new Date(r.at).getDate())}</td><td class="kw"${r.type === 'note' ? ' colspan="3"' : ''}>${r.vid && !r.voided ? `<span class="kw-v">${voiceCell(r.vid, r.vms)}</span>` : ''}<span class="kw-t">${kpWhat(r)}</span>${struck ? cutTag : r.voided ? ` <small class="htag void">${t('hs_tag_voided')}</small>` : r.bk && !hide ? (r.bk.left > 0 ? `<small class="kh-bk"><span class="bk-due">${t('bk_left', { a: fmt(r.bk.left) })}</span>${r.bk.collected > 0 ? ' · ' + esc(t('bk_collected', { a: fmt(r.bk.collected) })) : ''}</small>` : `<small class="kh-bk"><span class="bk-done">✓ ${t('bk_done')}</span></small>`) : ''}${edTag}</td>
-        ${r.type === 'note' ? '' : `<td class="num kg">${cell(gave, cg)}</td><td class="num kp">${cell(got, cp)}</td>`}<td class="num kb">${r.type === 'note' || struck ? '' : (r.balance < 0 ? '−' : '') + m(r.balance)}</td></tr>`;
+        ${r.type === 'note' ? '' : `<td class="num kg">${cell(gave, cg)}</td><td class="num kp">${cell(got, cp)}</td>`}<td class="num kb${r.balance < 0 && !struck && r.type !== 'note' ? ' shop' : ''}">${r.type === 'note' || struck ? '' : r.balance < 0 ? `<small>${t('kp_shop_owes')}</small>${m(-r.balance)}` : m(r.balance)}</td></tr>`;
     });
     const html = `<div class="kh-wrap"><table class="kh-tbl kpg-tbl"><thead><tr><th>${t('col_date')}</th><th>${t('kp_col_what')}</th><th class="num">${t('kp_gave')}</th><th class="num">${t('kp_col_got')}</th><th class="num">${t('kp_col_left')}</th></tr></thead>
       <tbody>${body || `<tr class="kh-none"><td></td><td colspan="4" class="muted">${t('kp_empty')}</td></tr>`}</tbody></table>${kpNewHtml()}</div>
@@ -8159,7 +8210,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     }));
     kpNewWire(host, id, st);
     loadProdPhotos(host);
-    if (first || S.kpBottom) { S.kpBottom = false; const v = $('#v-customers'); if (v) { v.scrollTop = v.scrollHeight; requestAnimationFrame(() => { v.scrollTop = v.scrollHeight; }); } } // (open at the newest line)
+    if (first || S.kpBottom) { S.kpBottom = false; kpCompact(false); kpToBottom(); } // (open at the newest line)
     window.__flKhata = { id, opening: 0, closing: st.closing, owes: st.owes, rows: st.rows.length, took: st.took, paid: st.paid, last: st.rows.length ? st.rows[st.rows.length - 1].balance : 0, lines: st.rows.map((r) => ({ id: r.id, cols: kpCols(r), balance: r.balance })) }; // (tests)
   }
   /** After the page is drawn: the header, its ⋮ menu, prev / next, the swipe. */
@@ -8169,7 +8220,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     if (cp && pno) cp.innerHTML = `<span class="kpg-cp">${t('page_word')} ${locDigits(pno)}</span><span class="kpg-cn"> · ${esc(c.name)}</span>`;
     const ro = S.app.licence.state === 'readonly';
     const act = (a) => () => { const b = document.createElement('button'); b.dataset.act = a; b.hidden = true; pg.appendChild(b); b.click(); b.remove(); };
+    kpLayout(true);
     setHeaderMenu([
+      { label: t('kp_info'), icon: '<circle cx="12" cy="8" r="3.500"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/>', run: () => customerInfoSheet(d) }, // b097: with "সাধারণত কেনেন"
       ...(can('customer.create') || can('due.adjust') ? [{ label: t('ko_title'), icon: KP_BOOK, run: act('kopening') }] : []),
       ...(can('customer.face') && !ro ? [{ label: t('add_face'), icon: '<path d="M4 8h3l2-2.500h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.200"/>', run: act('face') }] : []),
       ...(can('customer.edit') ? [{ label: t('baki_limit'), icon: '<path d="M4 6h16M7 12h10M10 18h4"/>', run: act('limit') }] : []),
@@ -8215,38 +8268,121 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       setTimeout(kpHintGone, 4000);
     }
   }
+  /**
+   * b097: the page is one screen in three parts — the head (badge, name, total, কল · মনে করান · WhatsApp) and the
+   * bottom bar stay put; only the ledger between them scrolls. html.kp-open while a khata page is on screen.
+   */
+  function kpLayout(on) {
+    const H = document.documentElement;
+    if (!on || !PHONE) { if (H.classList.contains('kp-open')) { H.classList.remove('kp-open'); if (S.app) vnFab(); } return; }
+    const tb = $('.topbar'); H.style.setProperty('--kp-top', Math.round(tb ? tb.getBoundingClientRect().bottom : 56) + 'px');
+    { // the bottom bar sits on the nav bar (and clear of the raised + button)
+      const nav = $('#nav'), nr = nav && nav.offsetParent !== null ? nav.getBoundingClientRect() : null, fab = $('#nav .sellfab .ni'), fr = fab ? fab.getBoundingClientRect() : null;
+      let edge = nr && nr.height ? nr.top : window.innerHeight; if (fr && fr.height && fr.top < edge) edge = Math.min(edge, fr.top - 4);
+      H.style.setProperty('--kp-bot', Math.max(0, Math.round(window.innerHeight - edge)) + 'px');
+    }
+    const was = H.classList.contains('kp-open'); H.classList.add('kp-open');
+    const mid = kpMid(), head = $('#kpgHead');
+    if (mid && !mid.__kpw) {
+      mid.__kpw = true; let last = mid.scrollTop, quiet = 0;
+      mid.addEventListener('scroll', () => {
+        if (mid.__last != null) { last = mid.__last; mid.__last = null; }
+        if (Date.now() >= (mid.__quiet || 0)) mid.__stick = 0;
+        const y = mid.scrollTop, dy = y - last; last = y;
+        if (Date.now() < quiet || Date.now() < (mid.__quiet || 0)) return;
+        const room = mid.scrollHeight - mid.clientHeight;
+        if (dy < -6 && room > 60 && head && !head.classList.contains('mini')) { quiet = Date.now() + 260; kpCompact(true); }
+        else if (dy > 0 && head && head.classList.contains('mini')) {
+          const row = $('#kpgNew', mid), mb = mid.getBoundingClientRect().bottom;
+          if (room - y < 4 || (row && row.getBoundingClientRect().bottom <= mb)) { quiet = Date.now() + 260; kpCompact(false); requestAnimationFrame(kpToBottom); }
+        }
+      }, { passive: true });
+    }
+    if (S.app) { if (!was) vnFab(); requestAnimationFrame(() => { if (H.classList.contains('kp-open')) vnFab(); }); } // (the voice-note button moves above the bottom bar, once the page has its size)
+  }
+  /** The head as one row: badge · name · total · three small icon buttons (while the ledger is scrolled). */
+  function kpCompact(mini) { const h = $('#kpgHead'); if (h) h.classList.toggle('mini', !!mini); }
+  window.addEventListener('resize', () => { if (document.documentElement.classList.contains('kp-open')) kpLayout(true); });
+  /** ⋮ কাস্টমারের তথ্য: the details, and what they usually buy (b097: moved here from the page). */
+  function customerInfoSheet(d) {
+    const c = d.customer, pno = c.page_no || (S.byId.get(c.id) || {}).page_no;
+    const row = (k, v) => (v ? `<div class="ci-r"><span>${k}</span><b>${v}</b></div>` : '');
+    openDialog({ sheet: 'up', html: `<div class="kn ci"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('kp_info')}</h2><p class="muted">${pno ? `${t('page_word')} ${locDigits(pno)} · ` : ''}${esc(c.name)}</p></div>${txX()}</div>
+      <div class="ci-list">${row(t('kn_mobile'), c.phone ? esc(fmtPhone(c.phone)) : '')}${row(t('kn_area'), c.area ? esc(c.area) : '')}${row(t('kp_page_no'), pno ? locDigits(pno) : '')}${row(t('baki_limit'), c.credit_limit ? fmt(c.credit_limit) : '')}${row(t('kp_since'), c.created_at ? esc(fmtDate(c.created_at, { day: 'numeric', month: 'short', year: 'numeric' })) : '')}</div>
+      <h4 class="ci-h">${t('usually_buys')}</h4>
+      ${d.topItems && d.topItems.length ? `<div class="chips ci-usual">${d.topItems.map((i) => `<button type="button" data-ci-again data-name="${esc(i.name)}" data-price="${i.price}">${prodPic(prodOf(i), i.name, 'sm')}${esc(i.name)} · ${esc(fmtNum(i.qty))}</button>`).join('')}</div>` : `<p class="muted">${t('kp_usual_none')}</p>`}
+      ${can('customer.edit') ? `<button type="button" class="outline big ci-edit" id="ciEdit">✎ ${t('kp_change')}</button>` : ''}</div>`,
+      onOpen(f) {
+        $$('[data-ci-again]', f).forEach((b) => (b.onclick = () => { if (!can('sale.create')) return; closeDialog(); saleDialog(S.byId.get(c.id) || c, [{ name: b.dataset.name, price: +b.dataset.price }]); }));
+        const e = $('#ciEdit', f); if (e) e.onclick = () => { closeDialog(); editDialog(S.byId.get(c.id) || c); };
+        loadProdPhotos(f); // (the small product photos)
+        sheetSwipe(f);
+      } });
+  }
   function kpHintGone() { const h = $('#kpHint'); if (h) { h.classList.add('gone'); setTimeout(() => h.remove(), 250); } }
 
   // ---------- E) b091: write, correct and cut on the page itself ----------
   /** ⋮ "কাটা লাইন দেখান": on unless it was switched off. */
   const kpShowCut = () => { try { return localStorage.getItem('fl.kpCut') !== '0'; } catch (e) { return true; } };
-  /** The page's last row: always an empty amber line to write on. */
+  /**
+   * The page's last row (b097): one compact line "＋ নতুন লাইন লিখুন…"; a tap opens it in place — today's date,
+   * "কী নিল?" and the amount side by side, + বাকি দিলাম (chosen) · ✓ পেলাম · ✎ শুধু নোট, "বাকি থাকল হবে", লাইন লিখুন ✓.
+   */
   function kpNewHtml() {
     const ro = S.app.licence.state === 'readonly', k = S.kpn || {};
     const chip = (kind, label, ok) => (ok ? `<button type="button" class="kpn-chip ${kind}${k.kind === kind ? ' on' : ''}" data-kn="${kind}">${label}</button>` : '');
-    return `<div class="kpg-new${k.kind ? ' open' : ''}" id="kpgNew"><div class="kpn-chips">${chip('gave', '+ ' + t('kp_gave'), can('sale.create') && !ro)}${chip('got', '✓ ' + t('kp_col_got'), can('payment.create'))}${chip('note', '✎ ' + t('kl_note_chip'), true)}</div>
-      <div class="kpn-form"><div class="kpn-in"><input id="kpnWhat" maxlength="120" autocomplete="off" enterkeyhint="next" value="${esc(k.what || '')}"><input id="kpnAmt" inputmode="decimal" autocomplete="off" placeholder="৳" value="${esc(k.amt || '')}"></div>
+    return `<div class="kpg-new${k.open ? ' open' : ''}" id="kpgNew" data-kind="${esc(k.kind || '')}">
+      <button type="button" class="kpn-open" id="kpnOpen"><span class="kpn-d">${digits(new Date().getDate())}</span><span>＋ ${t('kp_write_new')}</span></button>
+      <div class="kpn-form"><div class="kpn-in"><span class="kpn-d">${digits(new Date().getDate())}</span><input id="kpnWhat" maxlength="120" autocomplete="off" enterkeyhint="next" value="${esc(k.what || '')}"><input id="kpnAmt" inputmode="decimal" autocomplete="off" placeholder="৳" value="${esc(k.amt || '')}"></div>
+        <div class="kpn-chips">${chip('gave', '+ ' + t('kp_gave'), can('sale.create') && !ro)}${chip('got', '✓ ' + t('kp_col_got'), can('payment.create'))}${chip('note', '✎ ' + t('kl_note_chip'), true)}</div>
         <div class="kpn-prev" id="kpnPrev"></div><div class="err" id="kpnErr" role="alert"></div>
         <button type="button" class="kpn-go" id="kpnGo">${t('kl_write')} ✓</button></div></div>`;
   }
+  const kpMid = () => $('#kpgMid');
+  /** "৯ ডিসে." / "9 Dec." — short, so a tag stays on one line. */
+  const kpDay = (ts) => { const d = new Date(ts); return `${locDigits(String(d.getDate()))} ${t('mon_s_' + (d.getMonth() + 1))}`; };
+  /** The newest line and the new-line row in view, clear of the voice-note button (a scroll the app makes never folds the head). */
+  function kpToBottom() {
+    const m = kpMid(); if (!m) return;
+    const go = () => {
+      const row = $('#kpgNew', m); m.__quiet = Date.now() + 450;
+      if (!row) { m.scrollTop = m.scrollHeight; m.__last = m.scrollTop; return; }
+      const f = $('#vnFab'), fb = f && !f.classList.contains('hidden') && getComputedStyle(f).display !== 'none' ? [...f.querySelectorAll('#vnfBtn, #vnfPill, #vnfTab')].map((x) => x.getBoundingClientRect()).find((r) => r.height) : null;
+      const fv = fb ? Math.round(fb.height) + 14 : 0; // (the round button's own height, not its box)
+      const rb = row.getBoundingClientRect().bottom - m.getBoundingClientRect().top + m.scrollTop; // (the row's bottom inside the scroll)
+      m.style.paddingBottom = Math.max(16, fv) + 'px';
+      m.scrollTop = Math.max(0, Math.min(m.scrollHeight - m.clientHeight, rb + fv + 6 - m.clientHeight));
+      m.__last = m.scrollTop;
+    };
+    go(); requestAnimationFrame(go);
+    // the page settles for a moment (the head, the mic button, the table): stay on the newest line until the owner scrolls
+    m.__stick = Date.now() + 1500; m.__go = go;
+    if (!m.__ro && window.ResizeObserver) { m.__ro = new ResizeObserver(() => { if (Date.now() < (m.__stick || 0) && m.__go) requestAnimationFrame(() => m.__go && m.__go()); }); m.__ro.observe(m); const sec = $('.kpg-sec', m); if (sec) m.__ro.observe(sec); }
+    setTimeout(() => { if (S.app && document.documentElement.classList.contains('kp-open')) vnFab(); if (Date.now() < (m.__stick || 0) + 50 && m.__go) m.__go(); }, 600); // (and the mic button settles just above the bar)
+  }
   function kpNewWire(host, id, st) {
     const box = $('#kpgNew', host); if (!box) return;
-    if (S.kpnFor !== id) { S.kpnFor = id; S.kpn = {}; box.classList.remove('open'); $$('.kpn-chip', box).forEach((b) => b.classList.remove('on')); }
+    if (S.kpnFor !== id) { S.kpnFor = id; S.kpn = {}; }
     const what = $('#kpnWhat', box), amtIn = $('#kpnAmt', box), prev = $('#kpnPrev', box), er = $('#kpnErr', box), go = $('#kpnGo', box);
     const hide = amountsHidden() && !S.revealDetail;
+    const firstKind = () => ($('.kpn-chip.gave', box) ? 'gave' : $('.kpn-chip.got', box) ? 'got' : 'note');
     const draw = () => {
-      const k = S.kpn || {}; box.classList.toggle('open', !!k.kind); box.dataset.kind = k.kind || '';
+      const k = S.kpn || {}; box.classList.toggle('open', !!k.open); box.dataset.kind = k.kind || '';
       $$('.kpn-chip', box).forEach((b) => b.classList.toggle('on', b.dataset.kn === k.kind));
-      what.placeholder = t(k.kind === 'note' ? 'kl_note_ph' : 'kl_what_ph'); what.maxLength = k.kind === 'note' ? 300 : 120;
+      what.placeholder = t(k.kind === 'note' ? 'kl_note_ph' : 'kp_what_took'); what.maxLength = k.kind === 'note' ? 300 : 120;
       amtIn.classList.toggle('hidden', k.kind === 'note');
       const a = M.toPaisa(amtIn.value) || 0, after = st.closing + (k.kind === 'gave' ? a : k.kind === 'got' ? -a : 0);
-      prev.innerHTML = k.kind && k.kind !== 'note' && a > 0 ? t('kl_left_will', { a: `<b>${hide ? '•••' : (after < 0 ? '−' : '') + fmt(Math.abs(after))}</b>` }) : '';
+      prev.innerHTML = k.kind && k.kind !== 'note' && a > 0 ? t('kl_left_will', { a: `<b class="${after < 0 ? 'shop' : ''}">${hide ? '•••' : after < 0 ? t('kp_shop_owes') + ' ' + fmt(-after) : fmt(after)}</b>` }) : '';
       prev.dataset.after = String(after);
     };
-    $$('.kpn-chip', box).forEach((b) => (b.onclick = () => {
-      S.kpn = { ...(S.kpn || {}), kind: S.kpn && S.kpn.kind === b.dataset.kn ? '' : b.dataset.kn }; er.textContent = ''; draw();
-      if (S.kpn.kind) { const v = $('#v-customers'); requestAnimationFrame(() => { if (v) v.scrollTop = v.scrollHeight; (S.kpn.kind === 'note' ? what : amtIn).focus({ preventScroll: true }); }); }
-    }));
+    const open = (kind, focus) => {
+      S.kpn = { ...(S.kpn || {}), open: true, kind: kind || (S.kpn && S.kpn.kind) || firstKind() }; er.textContent = ''; draw();
+      requestAnimationFrame(() => { kpToBottom(); if (focus) focus.focus({ preventScroll: true }); setTimeout(kpToBottom, 350); });
+    };
+    $('#kpnOpen', box).onclick = () => open(null, what);
+    $$('.kpn-chip', box).forEach((b) => (b.onclick = () => open(b.dataset.kn, b.dataset.kn === 'note' || !what.value.trim() ? what : amtIn)));
+    // back to one compact line when the row is left empty
+    box.addEventListener('focusout', () => setTimeout(() => { if (!box.isConnected || box.contains(document.activeElement)) return; if (!what.value.trim() && !amtIn.value.trim() && S.kpn && S.kpn.open) { S.kpn = {}; er.textContent = ''; draw(); } }, 250));
     what.oninput = () => { S.kpn = { ...(S.kpn || {}), what: what.value }; };
     amtIn.oninput = () => { S.kpn = { ...(S.kpn || {}), amt: amtIn.value }; er.textContent = ''; draw(); };
     what.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); if ((S.kpn || {}).kind === 'note') go.click(); else amtIn.focus(); } };
@@ -8265,6 +8401,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       try { await call('svc.lineWrite', { customerId: id, kind: k.kind, amount: a, what: k.kind === 'gave' ? text || t('amount_sale') : text, overLimit: !!overLimit }, { quiet: true }); }
       catch (e) { busy = false; go.disabled = false; er.textContent = e.message; return; }
       busy = false; S.kpn = {}; S.kpBottom = true;
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       toast(t('kl_written')); await reloadCustomers(); if (S.current === id) reloadDetail();
     };
     go.onclick = () => write(false);
@@ -11478,5 +11615,5 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   // ---------- start ----------
   window.addEventListener('error', (e) => console.error('[ui]', e.error || e.message));
   refreshState().catch((e) => { document.body.innerHTML = '<pre>' + esc(e.stack || e.message) + '</pre>'; });
-  window.__fl = { S, rmOpen: (x) => rmOpen(x), visitWhen, entry: (id) => entrySheet(id), full: (id) => txFull(id), help: () => openHelp(), markSeen: (id) => S.lastVisit.set(id, { visitId: null, at: Date.now() }), showReco: (id) => { const c = S.byId.get(id); if (c) showReco(c); }, get vision() { return vision; }, showCustomer: (id) => showCustomer(id, false, false), recognized: (id, cam) => onRecognized(id, cam, true), maybeSendStats, statsNotice, maybeCheckUpdate }; // for diagnostics/tests
+  window.__fl = { S, rmOpen: (x) => rmOpen(x), renderBanners: () => renderBanners(), visitWhen, entry: (id) => entrySheet(id), full: (id) => txFull(id), help: () => openHelp(), markSeen: (id) => S.lastVisit.set(id, { visitId: null, at: Date.now() }), showReco: (id) => { const c = S.byId.get(id); if (c) showReco(c); }, get vision() { return vision; }, showCustomer: (id) => showCustomer(id, false, false), recognized: (id, cam) => onRecognized(id, cam, true), maybeSendStats, statsNotice, maybeCheckUpdate }; // for diagnostics/tests
 })();

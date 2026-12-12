@@ -112,7 +112,7 @@ async function main() {
   await fits('Khata', '.khata .kh-hero *, .khata .kh-search *, .kh-sort *, .kp-row *');
   await shot('hk-03-khata');
   // receive a payment: tap the row → the customer's page → Receive
-  await p.click('.kp-row'); await p.waitForSelector('.kpg [data-act="pay"]'); // (b090: the khata page) await p.waitForTimeout(300);
+  await p.click('.kp-row .kp-l1 > b'); await p.waitForSelector('.kpg [data-act="pay"]'); // (b090: the khata page) await p.waitForTimeout(300);
   await p.evaluate(() => { const b = document.querySelector('.kpg [data-act="pay"]'); if (b) b.click(); });
   await p.waitForSelector('#dlg[open] input[name=amount]');
   await p.click('#dlg .p2-quick button:first-child'); // (b067: the amount starts empty — "Full ৳…" fills it)

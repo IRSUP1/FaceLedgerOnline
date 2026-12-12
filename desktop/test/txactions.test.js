@@ -296,3 +296,17 @@ test('b093 reminders: one open per customer, promise sets the customer promise, 
   assert.ok(svc.auditLog({ limit: 10 }).some((x) => x.action === 'remind.sent'));
   assert.deepEqual(svc.checkBalances().bad, []);
 });
+
+test('b097 assignPages: every customer without a page gets the next free one, no duplicates', () => {
+  const { svc, db } = shop();
+  const a = svc.createCustomer({ name: 'A', pageNo: 3 }).id;
+  svc.createCustomer({ name: 'B', pageNo: 5 });
+  const ids = ['Zed', 'Mia', 'Kai', 'Lu'].map((n) => svc.createCustomer({ name: n }).id);
+  assert.deepEqual(svc.previewPages({ n: 4 }).pages, [4, 6, 7, 8]);
+  const r = svc.assignPages({ ids: [...ids, a] });
+  assert.deepEqual(r.given.map((g) => g.page), [4, 6, 7, 8]);
+  assert.equal(db.getRow('customers', ids[0]).page_no, 4);
+  const pages = db.all('SELECT page_no FROM customers WHERE deleted = 0 AND page_no IS NOT NULL').map((x) => x.page_no);
+  assert.equal(new Set(pages).size, pages.length);
+  assert.equal(svc.assignPages({ ids }).given.length, 0, 'nothing left to give');
+});

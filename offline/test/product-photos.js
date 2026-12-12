@@ -54,6 +54,7 @@ const FAKE = () => {
     await pin();
     await page.waitForFunction(() => !document.querySelector('.lockscreen'), null, { timeout: 10000 });
     const check = async (root, where) => {
+      if (root.includes('detail-customers')) await page.waitForSelector(root + ' .kpg-tbl', { timeout: 10000 }); else if (root.includes('.ci')) await page.waitForFunction((root) => { const im = document.querySelector(root + ' .chips img[data-pphoto]'); return im && im.getAttribute('src') && im.complete && im.naturalWidth > 0; }, root, { timeout: 10000 }); else
       await page.waitForFunction((root) => { const im = document.querySelector(root + ' .hitem img[data-pphoto]'); return im && im.getAttribute('src') && im.complete && im.naturalWidth > 0; }, root, { timeout: 10000 }).catch(() => { throw new Error(where + ': the product photo did not appear in History after a cold start'); });
       const r = await page.evaluate((root) => {
         const box = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)]; };
@@ -65,13 +66,19 @@ const FAKE = () => {
           chipPh: q('.chips .pph').map((e) => [e.textContent, box(e)]),
         };
       }, root);
-      if (!r.histImg.length || r.histImg.some((x) => x[0][0] !== 28 || x[0][1] !== 28 || !x[1])) throw new Error(where + ' history photo: ' + JSON.stringify(r.histImg));
+      if (root.includes('detail-customers')) { if (r.histImg.length || r.histPh.length) throw new Error(where + ' (b097) the khata page shows no pictures: ' + JSON.stringify(r.histImg)); }
+      else if (!root.includes('.ci') && (!r.histImg.length || r.histImg.some((x) => x[0][0] !== 28 || x[0][1] !== 28 || !x[1]))) throw new Error(where + ' history photo: ' + JSON.stringify(r.histImg));
+      if (root.includes('detail-customers')) return;
       // (b090: on the khata page only products with a photo carry a picture; the others are plain names)
       if (r.chipImg.length !== 1 || r.chipImg[0][0][0] !== 28 || r.chipImg[0][0][1] !== 28 || !r.chipImg[0][1] || r.chipImg[0][2] !== 'cover') throw new Error(where + ' "Usually buys" photo must be a 28x28 square: ' + JSON.stringify(r.chipImg));
       if (r.chipPh.length !== 2 || r.chipPh.some((x) => x[1][0] !== 28 || x[1][1] !== 28)) throw new Error(where + ' "Usually buys" placeholders: ' + JSON.stringify(r.chipPh));
     };
     await page.click('#nav [data-tab=khata]'); await page.evaluate((id) => window.__fl.showCustomer(id), karim); await sleep(600); // (b064: customers live in খাতা)
     await check('#detail-customers', 'Customers tab');
+    // (b097: "Usually buys" moved to ⋮ কাস্টমারের তথ্য)
+    await page.click('#hdrMenu'); await sleep(350); await page.evaluate(() => { const b = [...document.querySelectorAll('#hdrMenuList button, .hdr-sheet button')].find((x) => /কাস্টমারের তথ্য|Customer info/.test(x.textContent)); b.click(); }); await page.waitForSelector('#dlg[open] .ci'); await sleep(500);
+    await check('#dlg .ci', 'Customer info');
+    await page.evaluate(() => document.querySelector('#dlg').close()); await sleep(300);
     await page.screenshot({ path: path.join(OUT, 'pp-customer.png'), fullPage: true });
     ok('after a cold start (locked, then PIN): photos show in History and "Usually buys" on the Customers tab');
     await page.click('#v-customers .backbtn').catch(() => {});

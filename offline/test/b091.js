@@ -169,7 +169,11 @@ async function main() {
   step('1 · the last row is always an empty amber line: + বাকি দিলাম · ✓ পেলাম · ✎ শুধু নোট');
   await boot(); await khata(); await pageOpen(seed.karim);
   const N0 = await p.evaluate(() => { const n = document.querySelector('#kpgNew'), c = getComputedStyle(n), tb = document.querySelector('.kpg-tbl'); return { bg: c.backgroundColor, bt: c.borderTopStyle + ' ' + c.borderTopColor, chips: [...n.querySelectorAll('.kpn-chip')].map((b) => b.textContent.trim()), after: !!(tb.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING), open: n.classList.contains('open'), h: [...n.querySelectorAll('.kpn-chip')].every((b) => b.getBoundingClientRect().height >= 44) }; });
-  must(N0.bg === 'rgb(255, 248, 225)' && /dashed rgb\(224, 164, 34\)/.test(N0.bt) && N0.after && !N0.open && N0.h, `amber #FFF8E1 line with a dashed amber top, under the last line (${N0.bg}, ${N0.bt})`);
+  must(/dashed rgb\(224, 164, 34\)/.test(N0.bt) && N0.after && !N0.open && /নতুন লাইন লিখুন…/.test(await p.$eval('#kpnOpen', (e) => e.textContent)), `(b097) one compact line "＋ নতুন লাইন লিখুন…" with a dashed amber top, under the last line`);
+  await p.click('#kpnOpen'); await p.waitForTimeout(300);
+  const N0o = await p.evaluate(() => { const n = document.querySelector('#kpgNew'); return { bg: getComputedStyle(n).backgroundColor, h: [...n.querySelectorAll('.kpn-chip')].every((b) => b.getBoundingClientRect().height >= 44) }; });
+  must(N0o.bg === 'rgb(255, 248, 225)' && N0o.h, `tapped: the amber #FFF8E1 line, chips ≥44dp (${N0o.bg})`);
+  await p.click('#kpgHead .kpg-who'); await p.waitForTimeout(400);
   must(N0.chips.join('|') === '+ বাকি দিলাম|✓ পেলাম|✎ শুধু নোট', `chips: ${N0.chips.join(' · ')}`);
   const due0 = await dueOf(seed.karim);
   await writeLine('gave', 'চাল ২ কেজি', 250);
@@ -237,7 +241,7 @@ async function main() {
   must(!(await p.$('.txv')) && (await p.textContent('#kleCut')).trim() === '✂ কাটতে আবার চাপুন' && (await dueOf(seed.karim)) === due0 + 15000, "today's own line: no PIN pad; the first tap only asks \"কাটতে আবার চাপুন\"");
   await p.click('#kleCut'); await p.waitForTimeout(1300);
   const CT = await p.evaluate((id) => { const r = document.querySelector(`.kpg-tbl tr[data-ke="${id}"]`); if (!r) return null; const tag = r.querySelector('.kpg-cutby'); return { cls: r.className, tag: tag && tag.textContent, what: getComputedStyle(r.querySelector('.kw-t')).textDecorationLine, amt: r.querySelector('td.kg').innerText.trim(), amtDec: getComputedStyle(r.querySelector('td.kg')).textDecorationLine, bal: r.querySelector('td.kb').textContent.trim() }; }, gaveId);
-  must(CT && /cut/.test(CT.cls) && CT.tag === '✂ কাটা হয়েছে · করিম' && CT.what === 'line-through' && CT.amtDec === 'line-through' && /৳২০০/.test(CT.amt) && CT.bal === '', `the cut line stays, struck: "${CT && CT.tag}"`);
+  must(CT && /cut/.test(CT.cls) && /^✂ কাটা হয়েছে · করিম · \S+ ডিসে/.test(CT.tag) && CT.what === 'line-through' && CT.amtDec === 'line-through' && /৳২০০/.test(CT.amt) && CT.bal === '', `the cut line stays, struck: "${CT && CT.tag}"`);
   const nums1 = await numbers();
   must((await dueOf(seed.karim)) === due0 - 5000 && nums1 !== nums0 && (await p.evaluate(() => window.__flKhata.closing === window.__flKhata.owes)), 'it counts nowhere: the due, today\'s numbers, the page\'s last line all agree');
   await p.screenshot({ path: path.join(OUT, 'b091-4-cut.png') });
@@ -254,7 +258,7 @@ async function main() {
   const cutDirect = await p.evaluate(async (id) => { try { await window.fl.call('line.cut', { id }); return 'cut'; } catch (e) { return e.code; } }, oldLine.id);
   must(cutDirect === 'bad_pin', `without the PIN the backend refuses (${cutDirect})`);
   await padPin('1234'); await p.waitForTimeout(1300);
-  must((await dueOf(seed.karim)) === dueC + oldLine.cols[1] && /✂ কাটা হয়েছে · মালিক · PIN/.test(await rowTxt(oldLine.id)), 'cut with the PIN: "✂ কাটা হয়েছে · মালিক · PIN"');
+  must((await dueOf(seed.karim)) === dueC + oldLine.cols[1] && /✂ কাটা হয়েছে · মালিক · \S+ ডিসে/.test(await rowTxt(oldLine.id)), 'cut with the PIN: "✂ কাটা হয়েছে · মালিক · PIN"');
   // ⋮ কাটা লাইন দেখান (on by default)
   const menu = async (label) => { await p.click('#hdrMenu'); await p.waitForTimeout(350); await p.evaluate((l) => { [...document.querySelectorAll('#hdrMenuList button, .hdr-sheet button')].find((b) => b.textContent.trim() === l).click(); }, label); await p.waitForTimeout(900); };
   await menu('কাটা লাইন লুকান');
@@ -304,7 +308,7 @@ async function main() {
   await tapLine(mine); await p.click('#kleCut'); await p.waitForSelector('.txv'); await padPin('5678');
   must((await p.textContent('#txvErr')) === 'ভুল PIN', "cut: the cashier's own PIN is refused, even for their own line");
   await padPin('1234'); await p.waitForTimeout(1200);
-  must((await dueOf(seed.karim)) === dueS && /✂ কাটা হয়েছে · মালিক · PIN/.test(await rowTxt(mine)), "cut with the owner's PIN");
+  must((await dueOf(seed.karim)) === dueS && /✂ কাটা হয়েছে · মালিক · \S+ ডিসে/.test(await rowTxt(mine)), "cut with the owner's PIN");
   const bal = await p.evaluate(async () => (await window.fl.call('svc.checkBalances', {})).bad.length);
   must(bal === 0, 'every khata still balances line by line');
 
@@ -326,7 +330,7 @@ async function main() {
     await p.$eval('#kpgNew [data-kn="gave"]', (b) => b.click()); await p.waitForTimeout(300); await p.fill('#kpnAmt', '75');
     const A = await p.evaluate(() => { const n = document.querySelector('#kpgNew'), k = document.querySelector('#kpg'); const c = getComputedStyle(n); return { fit: k.scrollWidth <= k.clientWidth + 1 && n.getBoundingClientRect().right <= innerWidth && [...n.querySelectorAll('button, input')].every((b) => { const r = b.getBoundingClientRect(); return r.width === 0 || (r.right <= innerWidth && r.left >= 0); }) && [...n.querySelectorAll('.kpn-chip')].every((b) => b.scrollWidth <= b.clientWidth + 1), bg: c.backgroundColor, chip: getComputedStyle(n.querySelector('.kpn-chip.note')).color, go: n.querySelector('#kpnGo').textContent.trim(), pv: n.querySelector('#kpnPrev').innerText.replace(/\s+/g, ' '), cutTag: (document.querySelector('.kpg-cutby') || {}).textContent, edTag: (document.querySelector('.kpg-ed') || {}).textContent }; });
     must(A.fit && A.go === (lang === 'bn' ? 'লাইন লিখুন ✓' : 'Write the line ✓') && (lang === 'bn' ? /^বাকি থাকল হবে: ৳/ : /^Baki left will be: ৳/).test(A.pv), `${tag}: the amber line fits; "${A.go}"; "${A.pv}"`);
-    must(lang === 'bn' ? /^✂ কাটা হয়েছে · মালিক · PIN$/.test(A.cutTag) && /^✎ বদলানো · /.test(A.edTag) : /^✂ Cut · Owner · PIN$/.test(A.cutTag) && /^✎ Changed · /.test(A.edTag), `${tag}: "${A.cutTag}" · "${A.edTag}"`);
+    must(lang === 'bn' ? /^✂ কাটা হয়েছে · মালিক · \S+ ডিসে\.?$/.test(A.cutTag) && /^✎ বদলানো · /.test(A.edTag) : /^✂ Cut · Owner · \d+ Dec$/.test(A.cutTag) && /^✎ Changed · /.test(A.edTag), `${tag}: "${A.cutTag}" · "${A.edTag}"`);
     if (theme === "dark") must(A.bg === "rgb(42, 36, 16)" && A.chip === "rgb(255, 185, 56)", `${tag}: night amber strip #2A2410 with #FFB938 text (${A.bg} / ${A.chip})`);
     await p.screenshot({ path: path.join(OUT, `b091-${tag}-1.png`) });
     await p.$eval('#kpgNew [data-kn="gave"]', (b) => b.click());

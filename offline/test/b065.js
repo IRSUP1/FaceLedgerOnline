@@ -147,7 +147,7 @@ async function main() {
   await p.waitForTimeout(150);
   const y0 = await p.evaluate(() => document.querySelector('#v-khata').scrollTop);
   const pick = await p.evaluate(() => { const r = [...document.querySelectorAll('.kp-row')].find((x) => { const b = x.getBoundingClientRect(); return b.top > 120 && b.bottom < window.innerHeight - 120; }); return r && r.dataset.open; });
-  await p.click(`.kp-row[data-open="${pick}"] .kp-m`); await p.waitForSelector('#detail-customers .cust, #detail-customers [data-act], #detail-customers h2, #detail-customers .ph-head', { timeout: 8000 }).catch(() => {});
+  await p.click(`.kp-row[data-open="${pick}"] .kp-m .kp-l1 > b`); await p.waitForSelector('#detail-customers .cust, #detail-customers [data-act], #detail-customers h2, #detail-customers .ph-head', { timeout: 8000 }).catch(() => {});
   await p.waitForTimeout(600);
   must(await p.evaluate(() => !document.querySelector('#v-customers').classList.contains('hidden') && !document.querySelector('#custList') && !document.querySelector('#custChips') && !/এখনো আসেনি/.test(document.body.innerText)), 'a row opens the customer page; the old list (#custList, its chips, "এখনো আসেনি") does not exist');
   await p.evaluate(() => history.back()); await p.waitForTimeout(900);
@@ -165,7 +165,7 @@ async function main() {
   must(routes === 0, 'nothing on screen leads to the old list (no customers tab or আরও row)');
   for (const mode of ['null', 'empty', 'throw']) {
     await p.evaluate((m) => { window.__failCust = m; }, mode);
-    await p.click(`.kp-row[data-open="${pick}"] .kp-m`); await p.waitForSelector('#custErr', { timeout: 6000 });
+    await p.click(`.kp-row[data-open="${pick}"] .kp-m .kp-l1 > b`); await p.waitForSelector('#custErr', { timeout: 6000 });
     const E = await p.evaluate(() => ({ t: document.querySelector('#custErr b').textContent, r: document.querySelector('#custRetry').textContent, k: document.querySelector('#custToKhata').textContent }));
     must(E.t === 'কাস্টমারের তথ্য খোলা যায়নি' && E.r === 'আবার চেষ্টা করুন' && E.k === 'খাতায় ফিরুন', `getCustomer ${mode === 'throw' ? 'throws' : 'returns ' + mode}: the error card`);
     if (mode === 'null') { await p.screenshot({ path: path.join(OUT, 'b65-custerr.png') }); await p.evaluate(() => { window.__failCust = null; }); await p.click('#custRetry'); await p.waitForTimeout(800); must(await p.evaluate(() => !document.querySelector('#custErr') && !!window.__fl.S.detail), 'আবার চেষ্টা করুন loads it'); await p.evaluate(() => history.back()); await p.waitForTimeout(700); }
@@ -234,7 +234,7 @@ async function main() {
     const s2 = await sub();
     if (s2.some((x) => x.cut || x.lines !== 1)) throw new Error(`FAILED: ${tag}: খাতা subtitle ${JSON.stringify(s2.find((x) => x.cut || x.lines !== 1))}`);
     await p.screenshot({ path: path.join(OUT, `b65-${tag}-khata.png`) });
-    await p.evaluate(() => { window.__failCust = 'null'; }); await p.click('.kp-row .kp-m'); await p.waitForSelector('#custErr', { timeout: 6000 });
+    await p.evaluate(() => { window.__failCust = 'null'; }); await p.$eval('.kp-row .kp-m', (e) => e.click()); await p.waitForSelector('#custErr', { timeout: 6000 });
     await p.waitForTimeout(300); await p.screenshot({ path: path.join(OUT, `b65-${tag}-err.png`) });
     await p.evaluate(() => { window.__failCust = null; }); await p.click('#custToKhata'); await p.waitForTimeout(500);
     if (await p.$('#custList')) throw new Error(`FAILED: ${tag}: the old list exists`);

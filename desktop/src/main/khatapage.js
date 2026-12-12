@@ -68,6 +68,35 @@ module.exports = {
     for (const r of this.db.all("SELECT customer_id AS c, MAX(created_at) AS at FROM entries WHERE type = 'payment' AND deleted = 0 AND id NOT IN (SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL) GROUP BY customer_id")) out[r.c] = r.at;
     return out;
   },
+  /** The free page numbers to give `n` customers: from the lowest page in use (or 1) up, skipping pages in use. */
+  freePages(n) {
+    const used = new Set(this.db.all('SELECT page_no FROM customers WHERE deleted = 0 AND page_no IS NOT NULL').map((r) => r.page_no));
+    const out = [];
+    let p = used.size ? Math.min(...used) : 1;
+    while (out.length < n && p <= 99999) { if (!used.has(p)) out.push(p); p++; }
+    return out;
+  },
+  /**
+   * b097 "সবাইকে নম্বর দিন": every customer without a page number gets the next free one, in the order given
+   * (by name, or the order they were added). One transaction: no page is given twice.
+   * { ids } (the renderer's list, in its order) → { given: [{ id, page }] }
+   */
+  assignPages({ ids } = {}) {
+    this.session.require('customer.edit');
+    const want = [...new Set((Array.isArray(ids) ? ids : []).map(String))].slice(0, 5000);
+    const rows = want.map((id) => this.db.getRow('customers', id)).filter((c) => c && !c.deleted && c.page_no == null && !c.quick);
+    if (!rows.length) return { given: [] };
+    const given = [];
+    this.db.tx(() => {
+      const pages = this.freePages(rows.length);
+      rows.forEach((c, i) => { this.save('customers', { ...c, page_no: pages[i] }); given.push({ id: c.id, page: pages[i] }); });
+      this.audit('pages.assign', null, { n: given.length, from: given[0].page, to: given[given.length - 1].page });
+    });
+    this.changed('customers');
+    return { given };
+  },
+  /** What "সবাইকে নম্বর দিন" would give (for the question before). */
+  previewPages({ n } = {}) { this.session.require('customer.view'); return { pages: this.freePages(Math.max(0, Math.min(5000, parseInt(n, 10) || 0))) }; },
   freePage({ from } = {}) {
     this.session.require('customer.view');
     const used = new Set(this.db.all('SELECT page_no FROM customers WHERE deleted = 0 AND page_no IS NOT NULL').map((r) => r.page_no));

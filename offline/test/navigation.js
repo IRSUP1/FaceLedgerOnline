@@ -194,7 +194,7 @@ async function main() {
   await p.evaluate(() => document.querySelector('#dlg').close());
   await shot('khata');
   // customer page: back arrow + name; back → Khata
-  await p.click('#khList .kp-row[data-open] .kp-m'); await p.waitForTimeout(800);
+  await p.click('#khList .kp-row[data-open] .kp-m .kp-l1 > b'); await p.waitForTimeout(800);
   const cpName = await p.evaluate(() => window.__fl.S.detail.customer.name);
   const cp = await p.evaluate(() => ({ back: !document.querySelector('#crumbBack').classList.contains('hidden'), title: document.querySelector('#crumbPage').textContent, nav: getComputedStyle(document.querySelector('#nav')).display !== 'none' }));
   must(cp.back && cp.title.replace(/\s+/g, ' ').trim().endsWith(cpName) && cp.nav, `the customer page: back arrow + "${cp.title}", bottom nav still there`);
@@ -256,7 +256,7 @@ async function main() {
       ['who', async () => { await p.click('[data-smode="amt"]'); await tapKeys('20'); await p.click('#sellBaki'); await p.waitForSelector('.who-card'); await p.waitForTimeout(300); }],
       ['joma', async () => { await p.evaluate(() => document.querySelector('#dlg').close()); await p.click('#homeReceive'); await p.waitForSelector('.who-card'); await p.waitForTimeout(300); }],
       ['khata', async () => { await toTab('khata'); }],
-      ['customer', async () => { await p.click('#khList .kp-row .kp-m'); await p.waitForTimeout(700); }],
+      ['customer', async () => { await p.click('#khList .kp-row .kp-m .kp-l1 > b'); await p.waitForTimeout(700); }],
       ['reports', async () => { await toTab('reports'); await p.waitForTimeout(400); }],
       ['history', async () => { await toTab('settings'); await p.click('.snav [data-st="history"]'); await p.waitForTimeout(800); }],
       ['more', async () => { await toTab('settings'); }],
