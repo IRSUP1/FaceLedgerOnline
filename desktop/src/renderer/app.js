@@ -8078,21 +8078,21 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const due = d.due, ro = S.app.licence.state === 'readonly';
     const nb = kpNeighbours(c);
     const sub = [c.phone ? fmtPhone(c.phone) : '', c.area ? esc(t('kp_village', { v: c.area })) : ''].filter(Boolean).join(' · ');
+    const pno = c.page_no || (S.byId.get(c.id) || {}).page_no; // (b096: the পাতা badge whenever there is a page number)
     const pr = d.promise && due > 0 ? `<div class="kpg-prom ${d.promise.status}">${li(KP_BELL, 16)}<span>${d.promise.status === 'missed' ? t('kp_prom_was') : t('kp_prom')} <b>${sameDay(d.promise.at, Date.now()) ? t('today') + ', ' : ''}${esc(fmtDate(d.promise.at, sameDay(d.promise.at, Date.now()) ? { weekday: 'long' } : { weekday: 'short', day: 'numeric', month: 'short' }))}</b>${d.promise.amount ? ' · ' + amt(d.promise.amount) : ''}</span>${can('payment.create') ? `<button type="button" class="linkish" data-act="promise">${t('kp_change')}</button>` : ''}</div>` : '';
     return `<div class="kpg" id="kpg" data-kid="${esc(c.id)}">
       <div class="kpg-paper">
-        <div class="kpg-top">${c.page_no ? `<span class="kpg-badge"><small>${t('page_word')}</small><b>${locDigits(c.page_no)}</b></span>` : `<span class="avw">${avatar(c, 'av')}</span>`}
+        <div class="kpg-top">${pno ? `<span class="kpg-badge"><small>${t('page_word')}</small><b>${locDigits(pno)}</b></span>` : `<span class="avw">${avatar(c, 'av')}</span>`}
           <div class="kpg-who"><b>${esc(c.name)}</b>${sub ? `<small>${sub}</small>` : ''}</div>
           <div class="kpg-due ${due > 0 ? 'owes' : 'clear'}" ${amountsHidden() ? `data-act="revealDue"` : ''}><small>${due < 0 ? t('advance') : t('kp_total_due')}</small><b>${fmtDue(Math.abs(due), S.revealDetail)}</b></div></div>
-        <div class="kpg-acts3"><button type="button" class="kpg-call" data-act="kcall">${li(P_PHONE, 18)}<span>${t('call_big')}</span></button>
-          <button type="button" class="kpg-rem" data-act="remind" ${due > 0 ? '' : 'disabled'}>${li(KP_BELL, 18)}<span>${t('kp_remind')}</span></button>
+        <div class="kpg-acts3"><button type="button" class="kpg-call" data-act="kcall">${li(P_PHONE, 20)}<span>${t('kp_call_s')}</span></button>
+          <button type="button" class="kpg-rem" data-act="remind" ${due > 0 ? '' : 'disabled'}>${li(KP_BELL, 20)}<span>${t('kp_remind')}</span></button>
           <button type="button" class="kpg-wa" data-act="sharekhata">${waLogo()}<span>WhatsApp</span></button></div>
         ${rmHeadLine(d, due) || pr}
         <div class="kh-sec kpg-sec" data-kh="${esc(c.id)}">${S.khFor === c.id && S.khHtml ? S.khHtml : `<div class="hv-skel"><i></i><b></b></div>`}</div>
       </div>
       ${nb.prev || nb.next ? `<div class="kpg-nav">${nb.prev ? `<button type="button" class="linkish" data-kpgo="${esc(nb.prev.id)}">‹ ${t('page_word')} ${locDigits(nb.prev.page_no)} · ${esc(nb.prev.name)}</button>` : '<span></span>'}${nb.next ? `<button type="button" class="linkish" data-kpgo="${esc(nb.next.id)}">${t('page_word')} ${locDigits(nb.next.page_no)} · ${esc(nb.next.name)} ›</button>` : '<span></span>'}</div>` : ''}
       ${d.topItems && d.topItems.length ? `<div class="kpg-usual"><h4>${t('usually_buys')}</h4><div class="chips">${d.topItems.map((i) => `<button data-act="again" data-name="${esc(i.name)}" data-price="${i.price}">${prodPic(prodOf(i), i.name, 'sm')}${esc(i.name)} · ${esc(fmtNum(i.qty))}</button>`).join('')}</div></div>` : ''}
-      <label class="check kh-void"><input type="checkbox" data-kvoid ${S.khVoid ? 'checked' : ''}> ${t('hs_show_voided')}</label>
       <div class="kpg-bar"><div class="kpg-main">${can('sale.create') ? `<button type="button" class="kpg-give" data-act="sale" ${ro ? 'disabled' : ''}>+ ${t('kp_gave')}</button>` : ''}${can('payment.create') ? `<button type="button" class="kpg-got" data-act="pay">✓ ${t('kp_got')}</button>` : ''}</div>
         <div class="kpg-small"><button type="button" data-act="sharekhata">${t('kp_send')}</button><button type="button" data-act="stmt">${t('print')}</button>${can('customer.edit') ? `<button type="button" data-act="edit">${t('kp_change')}</button>` : ''}</div></div>
     </div>`;
@@ -8125,7 +8125,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   async function loadKhPage(host, id) {
     if (S.khFor !== id) { S.khFor = id; S.khVoid = false; S.khHtml = ''; }
     let st;
-    try { st = await fl.call('svc.khataStatement', { id, from: 0, showVoided: S.khVoid, notes: true, showCut: kpShowCut() }); } catch (e) { host.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+    try { st = await fl.call('svc.khataStatement', { id, from: 0, showVoided: kpShowCut(), notes: true, showCut: kpShowCut() }); } catch (e) { host.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; } // (b096: ⋮ কাটা লাইন দেখান — cut and older বাতিল lines alike)
     if (S.current !== id || !host.isConnected) return;
     const hide = amountsHidden() && !S.revealDetail, m = (v) => (hide ? '•••' : fmt(Math.abs(v)));
     let month = '', body = '';
@@ -8133,14 +8133,15 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const mk = fmtDate(r.at, { month: 'long', year: 'numeric' });
       if (mk !== month) { month = mk; body += `<tr class="kpg-mon"><td colspan="5">${esc(mk)}</td></tr>`; }
       const [gave, got] = kpCols(r), last = i === st.rows.length - 1;
-      const [cg, cp] = r.cut ? kpCols(r, true) : [0, 0];
+      const struck = r.voided || !!r.cut; // (b096: a cut line, or an older বাতিল one: struck through on the page)
+      const [cg, cp] = struck ? kpCols({ ...r, cut: r.cut || true }, true) : [0, 0];
       // b091: like ink — a corrected amount keeps the old one, struck, above the new; a cut line stays, struck
       const cur = gave || got, old = r.ed && r.ed.old != null && r.ed.old !== cur && !r.voided ? r.ed.old : null;
       const cell = (v, c) => (v ? (old != null ? `<s class="kpg-old">${m(old)}</s>` : '') + m(v) : c ? `<s class="kpg-old">${m(c)}</s>` : '');
       const edTag = r.ed && !r.cut ? `<small class="kpg-ed">✎ ${t('kl_changed')} · ${esc(sameDay(r.ed.at, Date.now()) ? fmtTime(r.ed.at) : fmtDate(r.ed.at, { day: 'numeric', month: 'short' }))}${r.ed.by ? ' · ' + esc(r.ed.by) : ''}</small>` : '';
-      const cutTag = r.cut ? `<small class="kpg-cutby">✂ ${t('kl_cut_done')} · ${r.cut.via ? `${t('kl_role_owner')} · ${t(r.cut.via === 'bio' ? 'kl_via_bio' : 'kl_via_pin')}` : esc(r.cut.by || '')}</small>` : '';
-      body += `<tr class="${r.voided ? 'voided' : ''}${r.cut ? ' cut' : ''}${r.type === 'note' ? ' kpg-note' : ''}${last ? ' last' : ''}" data-ke="${esc(r.id)}"><td class="kd">${digits(new Date(r.at).getDate())}</td><td class="kw"${r.type === 'note' ? ' colspan="3"' : ''}>${r.vid && !r.voided ? `<span class="kw-v">${voiceCell(r.vid, r.vms)}</span>` : ''}<span class="kw-t">${kpWhat(r)}</span>${r.cut ? cutTag : r.voided ? ` <small class="htag void">${t('hs_tag_voided')}</small>` : r.bk && !hide ? (r.bk.left > 0 ? `<small class="kh-bk"><span class="bk-due">${t('bk_left', { a: fmt(r.bk.left) })}</span>${r.bk.collected > 0 ? ' · ' + esc(t('bk_collected', { a: fmt(r.bk.collected) })) : ''}</small>` : `<small class="kh-bk"><span class="bk-done">✓ ${t('bk_done')}</span></small>`) : ''}${edTag}</td>
-        ${r.type === 'note' ? '' : `<td class="num kg">${cell(gave, cg)}</td><td class="num kp">${cell(got, cp)}</td>`}<td class="num kb">${r.type === 'note' || r.cut ? '' : (r.balance < 0 ? '−' : '') + m(r.balance)}</td></tr>`;
+      const cutTag = r.cut ? `<small class="kpg-cutby">✂ ${t('kl_cut_done')} · ${r.cut.via ? `${t('kl_role_owner')} · ${t(r.cut.via === 'bio' ? 'kl_via_bio' : 'kl_via_pin')}` : esc(r.cut.by || '')}</small>` : struck ? `<small class="kpg-cutby">✂ ${t('kl_cut_done')}${r.note && !String(r.note).startsWith('#') && r.type !== 'note' ? '' : ''}</small>` : '';
+      body += `<tr class="${r.voided ? 'voided' : ''}${struck ? ' cut' : ''}${r.type === 'note' ? ' kpg-note' : ''}${last ? ' last' : ''}" data-ke="${esc(r.id)}"><td class="kd">${digits(new Date(r.at).getDate())}</td><td class="kw"${r.type === 'note' ? ' colspan="3"' : ''}>${r.vid && !r.voided ? `<span class="kw-v">${voiceCell(r.vid, r.vms)}</span>` : ''}<span class="kw-t">${kpWhat(r)}</span>${struck ? cutTag : r.voided ? ` <small class="htag void">${t('hs_tag_voided')}</small>` : r.bk && !hide ? (r.bk.left > 0 ? `<small class="kh-bk"><span class="bk-due">${t('bk_left', { a: fmt(r.bk.left) })}</span>${r.bk.collected > 0 ? ' · ' + esc(t('bk_collected', { a: fmt(r.bk.collected) })) : ''}</small>` : `<small class="kh-bk"><span class="bk-done">✓ ${t('bk_done')}</span></small>`) : ''}${edTag}</td>
+        ${r.type === 'note' ? '' : `<td class="num kg">${cell(gave, cg)}</td><td class="num kp">${cell(got, cp)}</td>`}<td class="num kb">${r.type === 'note' || struck ? '' : (r.balance < 0 ? '−' : '') + m(r.balance)}</td></tr>`;
     });
     const html = `<div class="kh-wrap"><table class="kh-tbl kpg-tbl"><thead><tr><th>${t('col_date')}</th><th>${t('kp_col_what')}</th><th class="num">${t('kp_gave')}</th><th class="num">${t('kp_col_got')}</th><th class="num">${t('kp_col_left')}</th></tr></thead>
       <tbody>${body || `<tr class="kh-none"><td></td><td colspan="4" class="muted">${t('kp_empty')}</td></tr>`}</tbody></table>${kpNewHtml()}</div>
@@ -8164,8 +8165,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   /** After the page is drawn: the header, its ⋮ menu, prev / next, the swipe. */
   function khPageWire(d) {
     const c = d.customer, pg = $('#kpg'); if (!pg || c.quick) return;
-    const cp = $('#crumbPage');
-    if (cp && c.page_no) cp.innerHTML = `<span class="kpg-cp">${t('page_word')} ${locDigits(c.page_no)}</span> <small class="kpg-cn">${esc(c.name)}</small>`;
+    const cp = $('#crumbPage'), pno = c.page_no || (S.byId.get(c.id) || {}).page_no;
+    if (cp && pno) cp.innerHTML = `<span class="kpg-cp">${t('page_word')} ${locDigits(pno)}</span><span class="kpg-cn"> · ${esc(c.name)}</span>`;
     const ro = S.app.licence.state === 'readonly';
     const act = (a) => () => { const b = document.createElement('button'); b.dataset.act = a; b.hidden = true; pg.appendChild(b); b.click(); b.remove(); };
     setHeaderMenu([
@@ -8180,7 +8181,6 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       ...(can('face.remove') && c.faces ? [{ label: t('remove_face'), icon: '<path d="M6 6l12 12M18 6 6 18"/>', run: act('rmface') }] : []),
       ...(can('customer.delete') ? [{ label: t('delete_customer'), icon: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', run: act('delete') }] : []),
     ]);
-    const kv = $('[data-kvoid]', pg); if (kv) kv.onchange = () => { S.khVoid = kv.checked; S.kpBottom = false; loadKhataTable(); };
     const turn = async (id, dir) => {
       if (pg.__turning) return; pg.__turning = true;
       pg.classList.add(dir > 0 ? 'out-l' : 'out-r');
@@ -8565,7 +8565,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         setRemind(body);
       };
     }
-    $$('[data-rso]', body).forEach((b) => (b.onclick = async () => { try { if (b.dataset.rso === 'notifications') await fl.call('device.remindAsk'); await fl.call('device.openSettings', { what: b.dataset.rso }); } catch (e) { /* */ } }));
+    $$('[data-rso]', body).forEach((b) => (b.onclick = async () => { if (b.dataset.rso === 'battery') toast(t('rm_batt_hint')); try { if (b.dataset.rso === 'notifications') await fl.call('device.remindAsk'); await fl.call('device.openSettings', { what: b.dataset.rso }); } catch (e) { /* */ } }));
     const tb = $('#rmTest', body);
     if (tb) tb.onclick = async () => {
       try { await fl.call('device.remindAsk'); } catch (e) { /* */ }
@@ -8963,7 +8963,6 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       ${st ? `<h3 class="bg-h">${t('bg_android_h')} ${st.running ? `<span class="chip clear">${t('bg_running')}</span>` : ''}</h3>
         ${row(st.notifications, t('bg_r_notif'), t('bg_r_notif_s'), 'notifications')}
         ${row(st.battery, t('bg_r_battery'), t('bg_r_battery_s'), 'battery')}
-        ${row(st.reopen, t('bg_r_reopen'), t('bg_r_reopen_s'), 'overlay')}
         <div class="bg-row"><span class="bg-ic">${li('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.900 4.900l2.100 2.100M17 17l2.100 2.100M2 12h3M19 12h3M4.900 19.100 7 17M17 7l2.100-2.100"/>', 20)}</span><div class="b"><b>${t('bg_r_maker')}${makerName ? ' · ' + makerName : ''}</b><small>${t('bg_r_maker_s')}</small></div><button type="button" data-bgopen="autostart">${t('bg_open')}</button></div>
         <p class="muted" style="margin-top:10px"><small>${t('bg_note')}</small></p>` : ''}`;
     const save = async () => {
@@ -8971,7 +8970,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       if (vision && vision.ready && keepWatching()) vision.start();
     };
     $('#bgWatch').onchange = save; $('#bgNotify').onchange = save; $('#bgNew').onchange = save;
-    $$('[data-bgopen]', body).forEach((b) => (b.onclick = () => fl.call('device.openSettings', { what: b.dataset.bgopen }).catch(() => {})));
+    $$('[data-bgopen]', body).forEach((b) => (b.onclick = () => { if (b.dataset.bgopen === 'battery') toast(t('rm_batt_hint')); fl.call('device.openSettings', { what: b.dataset.bgopen }).catch(() => {}); }));
   }
   // coming back from Android's settings: show the new state
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.tab === 'settings' && S.settingsTab === 'background') renderSettings(); });

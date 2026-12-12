@@ -177,7 +177,7 @@ async function main() {
   step('2 · পাতা [ ] যান ›, an empty page, 🔍, sort (remembered), নম্বর দিন');
   await p.fill('#kpGo', '12'); must((await p.inputValue('#kpGo')) === '১২', 'the box shows Bangla digits');
   await p.click('#kpGoBtn'); await p.waitForSelector(`#kpg[data-kid="${seed.karim}"]`); await p.waitForTimeout(500);
-  must((await crumb()) === 'পাতা ১২ করিম উদ্দিন', `header: "${await crumb()}"`);
+  must((await crumb()) === 'পাতা ১২ · করিম উদ্দিন', `header: "${await crumb()}"`);
   await p.click('#crumbBack'); await p.waitForSelector('.kp-list'); await p.waitForTimeout(400);
   await p.fill('#kpGo', '15'); await p.click('#kpGoBtn'); await p.waitForSelector('#dlg[open] .kp-ask');
   must(/পাতা ১৫ খালি — নতুন কাস্টমার লিখবেন\?/.test(await p.textContent('.kp-ask')), '"পাতা ১৫ খালি — নতুন কাস্টমার লিখবেন?"');
@@ -225,7 +225,7 @@ async function main() {
   await p.screenshot({ path: path.join(OUT, 'b090-3-opening.png') });
   await p.click('#koGo'); await p.waitForSelector(`#kpg[data-kid="${zakir.id}"] .kpg-tbl`); await p.waitForTimeout(700);
   const Z = await p.evaluate(() => ({ t: document.querySelector('.kpg-tbl tbody').innerText.replace(/\s+/g, ' '), due: document.querySelector('.kpg-due').innerText.replace(/\s+/g, ' ') }));
-  must((await crumb()) === 'পাতা ১৫ জাকির হোসেন' && /আগের হিসাব ?পুরোনো খাতা/.test(Z.t) && /৳১,৭৩০/.test(Z.t) && Z.due === 'মোট বাকি ৳১,৭৩০', 'the new page opens: first line "আগের হিসাব · পুরোনো খাতা", মোট বাকি ৳১,৭৩০');
+  must((await crumb()) === 'পাতা ১৫ · জাকির হোসেন' && /আগের হিসাব ?পুরোনো খাতা/.test(Z.t) && /৳১,৭৩০/.test(Z.t) && Z.due === 'মোট বাকি ৳১,৭৩০', 'the new page opens: first line "আগের হিসাব · পুরোনো খাতা", মোট বাকি ৳১,৭৩০');
   must((await dueOf(zakir.id)) === 173000 && (await p.evaluate(async () => JSON.stringify((await window.fl.call('svc.todayNumbers')).sales))) === sales0, 'it counts in the due, not in today\'s sales');
   must(!(await p.evaluate(async (id) => (await window.fl.call('svc.homeFeed', {})).rows.some((r) => r.customerId === id || r.name === 'জাকির হোসেন'), zakir.id)), '… and is not a transaction on Home');
 
@@ -245,7 +245,7 @@ async function main() {
   must(PG.rows.length === 6 && /আগের হিসাব/.test(PG.rows[0][1]) && PG.rows[0][4] === '৳৯৫০' && /^চাল /.test(PG.rows[1][1]) && PG.rows[1].slice(2).join('|') === '৳৭৮০||৳১,৭৩০' && PG.rows[2].slice(1).join('|') === 'টাকা পেলাম (ক্যাশ)||৳৫০০|৳১,২৩০' && /^তেল, চিনি, ডাল /.test(PG.rows[3][1]) && PG.rows[3].slice(2).join('|') === '৳৪৬৫||৳১,৬৯৫' && PG.rows[4].slice(1).join('|') === 'টাকা পেলাম (বিকাশ)||৳৩০০|৳১,৩৯৫' && /^সাবান, ডিম ৳৩১০ বাকি/.test(PG.rows[5][1]) && PG.rows[5].slice(2).join('|') === '৳৩১০||৳১,৭০৫', `lines: ${PG.rows.map((r) => r.slice(1).join(' ')).join(' ‖ ')}`);
   let bal = 0, okLines = true; PG.f.lines.forEach((l, i) => { bal = i === 0 ? l.balance : bal + l.cols[0] - l.cols[1]; if (bal !== l.balance) okLines = false; });
   must(okLines && PG.f.last === 170500 && PG.f.closing === PG.f.owes && (await dueOf(seed.karim)) === 170500, 'each line: before + বাকি দিলাম − পেলাম = বাকি থাকল; the last = the due everywhere (৳১,৭০৫)');
-  must(PG.acts.join('|') === 'কল করুন|মনে করান|WhatsApp' && PG.callBg === 'rgb(26, 138, 74)' && /দেবে বলেছে: আজ, .*বার · ৳৫০০/.test(PG.prom.replace(/\s+/g, ' ')) && /বদলান/.test(PG.prom), `top buttons ${PG.acts.join(' · ')}; strip "${PG.prom.replace(/\s+/g, ' ').trim()}"`);
+  must(PG.acts.join('|') === 'কল|মনে করান|WhatsApp' && PG.callBg === 'rgb(26, 138, 74)' && /দেবে বলেছে: আজ, .*বার · ৳৫০০/.test(PG.prom.replace(/\s+/g, ' ')) && /বদলান/.test(PG.prom), `top buttons ${PG.acts.join(' · ')}; strip "${PG.prom.replace(/\s+/g, ' ').trim()}"`);
   must(PG.main.join(' ') === '+ বাকি দিলাম|rgb(217, 58, 47) ✓ টাকা পেলাম|rgb(26, 138, 74)' && PG.small.join('|') === 'পাতা পাঠান|প্রিন্ট|বদলান' && PG.barVis, 'bottom: + বাকি দিলাম (red) · ✓ টাকা পেলাম (green); পাতা পাঠান · প্রিন্ট · বদলান');
   must(PG.nav.join(' | ') === '‹ পাতা ১১ · জামাল ভাই | পাতা ১৩ · শুভ মিয়া ›', `under the paper: ${PG.nav.join(' | ')}`);
   must(PG.lastBg === 'rgb(253, 236, 236)' && PG.marg === 'rgb(231, 179, 174)' && PG.paper === 'rgb(255, 253, 246)' && PG.bottom, 'paper look; opened scrolled to the newest line');
@@ -256,15 +256,15 @@ async function main() {
   step('5 · turn pages: swipe left / right; a vertical scroll never turns; the links');
   await p.evaluate(() => { const h = document.querySelector('#kpHint'); if (h) h.remove(); });
   await swipe(300, 420, 60, 430);
-  must((await crumb()) === 'পাতা ১৩ শুভ মিয়া', `swipe left → "${await crumb()}"`);
+  must((await crumb()) === 'পাতা ১৩ · শুভ মিয়া', `swipe left → "${await crumb()}"`);
   await swipe(60, 420, 300, 415);
-  must((await crumb()) === 'পাতা ১২ করিম উদ্দিন', 'swipe right → back to পাতা ১২');
+  must((await crumb()) === 'পাতা ১২ · করিম উদ্দিন', 'swipe right → back to পাতা ১২');
   await swipe(200, 560, 240, 260);
-  must((await crumb()) === 'পাতা ১২ করিম উদ্দিন', 'a vertical scroll (with some drift) does not turn the page');
+  must((await crumb()) === 'পাতা ১২ · করিম উদ্দিন', 'a vertical scroll (with some drift) does not turn the page');
   await p.click('.kpg-nav button:first-child'); await p.waitForTimeout(900);
-  must((await crumb()) === 'পাতা ১১ জামাল ভাই', 'the "‹ পাতা ১১" link');
+  must((await crumb()) === 'পাতা ১১ · জামাল ভাই', 'the "‹ পাতা ১১" link');
   await swipe(300, 420, 60, 425); await swipe(300, 420, 60, 425); await swipe(300, 420, 60, 425);
-  must((await crumb()) === 'পাতা ১৪ নতুন লোক', `empty numbers are skipped in order (… → "${await crumb()}")`);
+  must((await crumb()) === 'পাতা ১৪ · নতুন লোক', `empty numbers are skipped in order (… → "${await crumb()}")`);
   await p.click('#crumbBack'); await p.waitForSelector('.kp-list'); await p.waitForTimeout(400);
   must(true, 'back returns to the list');
 

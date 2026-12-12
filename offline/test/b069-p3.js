@@ -151,7 +151,7 @@ async function main() {
   await p.evaluate(() => [...document.querySelectorAll('.kp-row')].find((r) => /সালমা/.test(r.textContent)).querySelector('.kp-m').click());
   await p.waitForSelector('#kpg .kpg-badge'); await p.waitForTimeout(500);
   const H = await p.evaluate(() => ({ first: document.querySelector('#kpg .kpg-badge').innerText.replace(/\s+/g, ' ').trim(), all: document.querySelector('#crumbPage').textContent.replace(/\s+/g, ' ').trim() }));
-  must(H.first === 'পাতা ২৭' && H.all === 'পাতা ২৭ সালমা খাতুন', `(b090) the khata page: badge "${H.first}", header "${H.all}"`);
+  must(H.first === 'পাতা ২৭' && H.all === 'পাতা ২৭ · সালমা খাতুন', `(b090) the khata page: badge "${H.first}", header "${H.all}"`);
 
   step('the edit form: পাতা নং, duplicate named inline');
   await p.evaluate(() => { const b = document.querySelector('#detail-customers [data-act="edit"]'); if (b) b.click(); });

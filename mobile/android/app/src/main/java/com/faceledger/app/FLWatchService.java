@@ -160,9 +160,10 @@ public class FLWatchService extends Service {
         super.onTaskRemoved(rootIntent);
     }
 
-    /** Reopen the app in the background-capable way Android allows, otherwise ask with a notification. */
+    /** Reopen the app in the background-capable way Android allows, otherwise ask with a notification.
+     *  (b096: no SYSTEM_ALERT_WINDOW any more, so from Android 6 on this is the notification.) */
     static void reopen(Context c) {
-        if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(c)) {
+        if (Build.VERSION.SDK_INT < 23) {
             try {
                 c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("fl_background", true));
                 return;

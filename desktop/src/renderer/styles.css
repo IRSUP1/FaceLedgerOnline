@@ -4936,3 +4936,11 @@ html[data-theme="dark"] .kpg-rmsent{color:#B4C2D3}
 .rmset label.rs-inl{display:flex!important;flex-direction:row!important;align-items:center;text-align:left}
 .rmset .rs-inl input{width:150px!important;min-height:46px}
 .rmset > div > .primary{min-height:50px;width:100%}
+/* ---- b096: the page's three top buttons — equal columns, icon above a short label; fit at 320dp ---- */
+.kpg-acts3{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:6px!important;padding:10px 8px!important}
+.kpg-acts3 button{flex-direction:column;gap:3px!important;min-height:52px!important;padding:5px 2px!important;font-size:13px!important;line-height:1.15;white-space:normal!important;min-width:0}
+.kpg-acts3 button span{display:block;max-width:100%;text-align:center;overflow-wrap:anywhere}
+.kpg-acts3 button svg{width:20px!important;height:20px!important}
+.kpg-cn{font-size:inherit!important;font-weight:inherit!important;opacity:1!important;margin-left:0!important}
+/* b096: "পাতা ১২ · করিম উদ্দিন" in the title — a little smaller on the narrowest phones (a long name still ends in …, the page number stays) */
+@media (max-width:340px){html.phone .topbar .crumbs.has-back #crumbPage:has(.kpg-cp){font-size:16.5px}}

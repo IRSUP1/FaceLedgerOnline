@@ -1517,6 +1517,8 @@
     act_rm_sent: "Reminded",
     act_rm_set: "Reminder set",
     act_rm_done: "Reminder removed",
+    kp_call_s: "Call",
+    rm_batt_hint: "In the list, find FaceLedger and choose \"Don't optimise\" (or \"No restrictions\").",
     // b055 (en) end
   };
 
@@ -3030,6 +3032,8 @@
     act_rm_sent: "মনে করানো হয়েছে",
     act_rm_set: "রিমাইন্ডার দেওয়া হয়েছে",
     act_rm_done: "রিমাইন্ডার বাদ",
+    kp_call_s: "কল",
+    rm_batt_hint: "তালিকায় FaceLedger খুঁজে \"অপ্টিমাইজ করবেন না\" (বা \"কোনো বাধা নেই\") বেছে নিন।",
     // b055 (bn) end
   };
 

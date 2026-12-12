@@ -106,7 +106,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- the short buzz after a save (More › দেখতে সুবিধা › সেভ হলে শব্দ) -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- in-app update: install a newer APK over this one (the user confirms on Android's own screen) -->
+    <!-- in-app update: FaceLedger Online is given out as an APK (GitHub releases), not through Play, so the app
+         installs its own newer version: More › অ্যাপ আপডেট downloads it and hands it to Android's installer, and the
+         user confirms on Android's own screen. Without this permission the app could never update itself. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Wi-Fi cameras: read the shop network to find cameras; cameras and phone-webcam apps
          speak plain http/rtsp on the local network, hence usesCleartextTraffic above. -->
@@ -114,8 +116,8 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
     <!-- Background watching: foreground service + its notification, keep the CPU and Wi-Fi awake
-         while the screen is off, start again after a restart, and (if the owner allows) reopen the
-         app by itself and run without battery restrictions. -->
+         while the screen is off, start again after a restart. (b096: if Android stops the app, a
+         notification asks to open it again — the app does not draw over other apps.) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -126,8 +128,11 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- b093: a baki reminder at the exact minute (Android 12+ asks the owner once; without it: within ±10 minutes) -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- b096 (Play safety): no direct "ignore battery optimisation" dialog — the battery button opens Android's
+         battery-optimisation list (and the maker's own screens); nothing draws over other apps (the floating
+         note button lives inside the app). Removed here also if a library would add them. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove" />
 
     <!-- Face recognition needs the camera. Capacitor's WebView grants the getUserMedia request
          once this runtime permission is held, and prompts the user on first use. -->
@@ -136,6 +141,9 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- b071: Firebase Analytics would add the advertising-ID permission; FaceLedger never uses it -->
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
+    <!-- b096: and the Android ad-services permissions (ad ID collection is off) -->
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" tools:node="remove" />
     <!-- b069: a voice note on a nameless baki (hold the mic, up to 10 s; kept on the phone only) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />

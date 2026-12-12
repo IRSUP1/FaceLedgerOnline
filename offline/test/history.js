@@ -274,8 +274,8 @@ async function main() {
   await p.evaluate(() => { const d = document.querySelector('#dlg'); if (d.open) d.close(); }); await p.waitForTimeout(600);
   K = await khata();
   must(K.last === owes3 && K.closing === K.owes, 'khata still ends at Owes now');
-  await p.click('.kpg [data-kvoid]'); await p.waitForTimeout(600);
-  must(!(await p.$(`.kh-tbl tr[data-ke="${seed.s465}"]`)), '"Show voided": a deleted sale is not there at all');
+  // (b096: no "বাতিলগুলো দেখান" checkbox — ⋮ কাটা লাইন দেখান is on by default)
+  must(!(await p.$(`.kh-tbl tr[data-ke="${seed.s465}"]`)), 'a deleted sale is not on the page at all (even with ⋮ কাটা লাইন দেখান on)');
   const chk1 = await fl('svc.checkBalances', {});
   must(!chk1.bad.length, 'balance check after edit, return and delete: every khata matches');
 

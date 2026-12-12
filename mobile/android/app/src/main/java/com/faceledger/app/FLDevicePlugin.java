@@ -702,7 +702,7 @@ public class FLDevicePlugin extends Plugin {
         o.put("notifications", NotificationManagerCompat.from(c).areNotificationsEnabled());
         PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
         o.put("battery", Build.VERSION.SDK_INT < 23 || pm.isIgnoringBatteryOptimizations(c.getPackageName()));
-        o.put("reopen", Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(c));
+        o.put("reopen", false); // (b096: the app no longer draws over other apps; a notification asks instead)
         o.put("running", FLWatchService.running);
         o.put("maker", Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase());
         o.put("sdk", Build.VERSION.SDK_INT);
@@ -723,11 +723,12 @@ public class FLDevicePlugin extends Plugin {
                 Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg);
                 getActivity().startActivity(i);
             } else if ("battery".equals(what) && Build.VERSION.SDK_INT >= 23) {
-                @SuppressWarnings("BatteryLife")
-                Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + pkg));
-                getActivity().startActivity(i);
-            } else if ("overlay".equals(what) && Build.VERSION.SDK_INT >= 23) {
-                getActivity().startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + pkg)));
+                // b096: no direct "ignore optimisation" dialog (and no permission for it): the maker's own battery
+                // screen for this app where there is one (Xiaomi), otherwise Android's battery-optimisation list
+                if (!openMakerBattery(pkg)) {
+                    Intent i = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    if (i.resolveActivity(c.getPackageManager()) != null) getActivity().startActivity(i); else openAppDetails(pkg);
+                }
             } else if ("exact".equals(what) && Build.VERSION.SDK_INT >= 31) {
                 // b093: Android 12+ "Alarms & reminders" — the reminder at the exact minute
                 getActivity().startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + pkg)));
@@ -747,6 +748,18 @@ public class FLDevicePlugin extends Plugin {
 
     private void openAppDetails(String pkg) {
         getActivity().startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg)));
+    }
+
+    /** b096: the maker's own per-app battery screen (Xiaomi / Redmi / POCO: "Battery saver → No restrictions"). */
+    private boolean openMakerBattery(String pkg) {
+        String m = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase();
+        if (!(m.contains("xiaomi") || m.contains("redmi") || m.contains("poco"))) return false;
+        String label = "FaceLedger";
+        try { label = String.valueOf(getContext().getPackageManager().getApplicationLabel(getContext().getApplicationInfo())); } catch (Exception ignored) { /* */ }
+        Intent i = new Intent().setComponent(new ComponentName("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity"))
+                .putExtra("package_name", pkg).putExtra("package_label", label).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (i.resolveActivity(getContext().getPackageManager()) == null) return false;
+        try { getContext().startActivity(i); return true; } catch (Exception e) { return false; }
     }
 
     /** The "auto-start" / "background" screens phone makers add on top of Android. */
