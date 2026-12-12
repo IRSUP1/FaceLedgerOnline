@@ -183,8 +183,8 @@ async function main() {
 
   step('1 · the khata list: one banner "N জন কাস্টমারের পাতা নম্বর নেই · সবাইকে নম্বর দিন ›", a small chip by the name');
   await khata();
-  const G0 = await p.evaluate(() => ({ b: (document.querySelector('#kpGiveAll') || {}).innerText, chips: [...document.querySelectorAll('.kp-givechip')].map((c) => { const r = c.getBoundingClientRect(), n = c.closest('.kp-l1').querySelector('b').getBoundingClientRect(); return { h: r.height, next: r.left >= n.right - 1 && r.left - n.right < 20 }; }), margin: document.querySelectorAll('.kp-pg .kp-give').length }));
-  must(/^৪ জন কাস্টমারের পাতা নম্বর নেই\s*সবাইকে নম্বর দিন ›$/.test((G0.b || '').replace(/\s+/g, ' ').trim()) && G0.chips.length === 4 && G0.chips.every((c) => c.next && c.h <= 32) && G0.margin === 0, `"${(G0.b || '').replace(/\s+/g, ' ')}"; ${G0.chips.length} small chips next to the names`);
+  const G0 = await p.evaluate(() => ({ b: (document.querySelector('#kpGiveAll') || {}).innerText, chips: [...document.querySelectorAll('.kp-givechip')].map((c) => { const r = c.querySelector('span').getBoundingClientRect(), n = c.closest('.kp-l1').querySelector('b').getBoundingClientRect(); return { h: r.height, tap: c.getBoundingClientRect().height, next: r.left >= n.right - 1 && r.left - n.right < 20 }; }), margin: document.querySelectorAll('.kp-pg .kp-give').length }));
+  must(/^৪ জন কাস্টমারের পাতা নম্বর নেই\s*সবাইকে নম্বর দিন ›$/.test((G0.b || '').replace(/\s+/g, ' ').trim()) && G0.chips.length === 4 && G0.chips.every((c) => c.next && c.h <= 32 && c.tap >= 44) && G0.margin === 0, `"${(G0.b || '').replace(/\s+/g, ' ')}"; ${G0.chips.length} small chips next to the names (44dp to tap)`);
   await p.screenshot({ path: path.join(OUT, 'b097-1-list.png') });
   await p.click('#kpGiveAll'); await p.waitForSelector('#dlg[open] .ga'); await p.waitForTimeout(300);
   const GQ = await p.$eval('#gaQ', (e) => e.innerText);
