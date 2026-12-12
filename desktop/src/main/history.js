@@ -74,7 +74,7 @@ module.exports = {
     const m = new Map();
     for (const v of this.db.all("SELECT ref_id, note, method, created_at, staff_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL")) {
       m.set(v.ref_id, { at: v.created_at, staffId: v.staff_id, reason: v.note === EDITED || v.note === UNDO || v.note === CUT ? '' : v.note || '', edited: v.note === EDITED, undone: v.note === UNDO,
-        cut: v.note === CUT, via: v.note === CUT ? v.method || 'pin' : '' }); // (b091: "#cut" = cut on the khata page)
+        cut: v.note === CUT, via: v.note === CUT ? (v.method === 'none' ? '' : v.method || 'pin') : '' }); // (b091: "#cut" = cut on the khata page)
     }
     return m;
   },

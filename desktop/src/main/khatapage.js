@@ -61,6 +61,13 @@ module.exports = {
     return { id };
   },
   /** The lowest page number nobody has (the new-customer sheet fills it in). from: start looking at this page. */
+  /** When each customer last paid — for the খাতা list of someone without the reports permission (a cashier). */
+  khataLastPay() {
+    this.session.require('customer.view');
+    const out = {};
+    for (const r of this.db.all("SELECT customer_id AS c, MAX(created_at) AS at FROM entries WHERE type = 'payment' AND deleted = 0 AND id NOT IN (SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL) GROUP BY customer_id")) out[r.c] = r.at;
+    return out;
+  },
   freePage({ from } = {}) {
     this.session.require('customer.view');
     const used = new Set(this.db.all('SELECT page_no FROM customers WHERE deleted = 0 AND page_no IS NOT NULL').map((r) => r.page_no));

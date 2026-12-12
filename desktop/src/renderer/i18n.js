@@ -1421,6 +1421,8 @@
     act_line_edit: "Line changed",
     act_line_cut: "Line cut",
     act_line_note: "Note written",
+    kl_cut_sure: "Tap again to cut",
+    kl_pin_cashier: "Changing or cutting a line needs the owner's PIN",
     // b055 (en) end
   };
 
@@ -2838,6 +2840,8 @@
     act_line_edit: "লাইন বদলানো হয়েছে",
     act_line_cut: "লাইন কাটা হয়েছে",
     act_line_note: "নোট লেখা হয়েছে",
+    kl_cut_sure: "কাটতে আবার চাপুন",
+    kl_pin_cashier: "লাইন বদলাতে বা কাটতে মালিকের PIN লাগবে",
     // b055 (bn) end
   };
 

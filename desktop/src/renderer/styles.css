@@ -4856,3 +4856,5 @@ html[data-theme="dark"] .kpg-tbl .kpg-cutby,html[data-theme="dark"] .klh-r.cut >
 html[data-theme="dark"] .kle-pin,html[data-theme="dark"] .txv-why{background:#2A2410;color:#FFB938}
 html[data-theme="dark"] .kle-cutnote{background:#3A1F22;color:#FF8178}
 html[data-theme="dark"] .kpg-tbl tr.kpg-note td.kw{color:#B4C2D3}
+.kle-cut.sure{background:#D93A2F;color:#fff}
+html[data-theme="dark"] .kle-cut.sure{color:#fff}

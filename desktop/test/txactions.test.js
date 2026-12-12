@@ -225,10 +225,16 @@ test('b091 khata page lines: write (gave / got / note), correct in place with hi
   assert.equal(st.closing, st.owes);
   assert.equal(svc.khataStatement({ id: k, from: 0, notes: true, showCut: false }).rows.some((r) => r.id === s.id), false);
   assert.throws(() => svc.lineEdit({ id: s.id, what: 'y' }), /cut/);
+  // today's own line: cut with no PIN — the page then names who cut it
+  const g2 = svc.lineWrite({ customerId: k, kind: 'gave', amount: 1000, what: 'x' });
+  assert.equal(svc.lineNeedsPin(g2.id), false);
+  svc.lineCut({ id: g2.id });
+  const c2 = svc.khataStatement({ id: k, from: 0, notes: true, showCut: true }).rows.find((r) => r.id === g2.id).cut;
+  assert.ok(c2.via === '' && c2.by === 'Owner');
   svc.lineCut({ id: n.id }, { via: 'bio', approverId: session.staff.id });
   assert.ok(svc.khataStatement({ id: k, from: 0, notes: true, showCut: true }).rows.find((r) => r.id === n.id).cut.via === 'bio');
   const hist = svc.lineHistory({ customerId: k });
-  assert.equal(hist.filter((h) => h.act === 'cut').length, 2);
+  assert.equal(hist.filter((h) => h.act === 'cut').length, 3);
   assert.ok(hist.filter((h) => h.act === 'edit').length >= 5);
   const acts = svc.auditLog({ limit: 30 }).map((x) => x.action);
   assert.ok(acts.includes('line.edit') && acts.includes('line.cut') && acts.includes('line.note'));

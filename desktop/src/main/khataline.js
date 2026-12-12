@@ -54,11 +54,12 @@ module.exports = {
     throw err('Entry not found', 'not_found');
   },
   lineIsCut(e) { return e._note ? !!e.cut_at : !!this.db.get("SELECT 1 FROM entries WHERE type = 'void' AND ref_id = ? AND deleted = 0", e.id); },
-  /** Changing this line needs the owner's PIN / fingerprint? (today's line: its writer or the owner do not) */
+  /** Changing or cutting this line needs the owner's PIN / fingerprint? (today's line: its writer or the owner do not) */
   lineNeedsPin(id) {
     const staff = this.session.require('customer.view');
     const e = this.lineRow(id);
     const today = dayNo(e.created_at) === dayNo(Date.now());
+    if (staff.role === 'cashier') return true; // (a cashier writes new lines; changing or cutting one is the owner's say)
     return !(today && (staff.role === 'owner' || (e.staff_id && e.staff_id === staff.id)));
   },
   lineDeps(e) { return e._note ? 0 : this.db.all("SELECT 1 FROM entries WHERE ref_id = ? AND deleted = 0 AND type != 'void'", e.id).length; },
@@ -75,7 +76,7 @@ module.exports = {
     const sh = shapeOf(e, this.lineDeps(e));
     if (moved || this.lineIsCut(e)) sh.can = { what: false, amount: false, kind: false, at: false };
     return { id: e.id, note: !!e._note, type: e._note ? 'note' : e.type, customerId: e.customer_id, at: e.created_at, by: names[e.staff_id] || '', ...sh,
-      cut: this.lineIsCut(e), needPin: this.lineNeedsPin(id), owner: staff.role === 'owner', edits: this.lineEditsOut(e) };
+      cut: this.lineIsCut(e), needPin: this.lineNeedsPin(id), owner: staff.role === 'owner', cashier: staff.role === 'cashier', edits: this.lineEditsOut(e) };
   },
 
   /** The amber row. kind: 'gave' | 'got' | 'note'. No PIN: whoever may sell / take money may write. */
@@ -168,7 +169,7 @@ module.exports = {
     const e = this.lineRow(id);
     if (this.lineIsCut(e)) throw err('This line is cut', 'invalid');
     const c = this.db.getRow('customers', e.customer_id) || {};
-    const via = ok.via === 'bio' ? 'bio' : 'pin', approver = ok.approverId ? ((this.db.getRow('staff', ok.approverId) || {}).name || '') : '';
+    const via = ok.via === 'bio' ? 'bio' : ok.via === 'pin' ? 'pin' : '', approver = ok.approverId ? ((this.db.getRow('staff', ok.approverId) || {}).name || '') : '';
     const sh = shapeOf(e, 0);
     const log = { customerId: e.customer_id, name: c.name || '', type: e._note ? 'note' : e.type, kind: sh.kind, amount: sh.amount, what: String(sh.what || '').slice(0, 80), at: e.created_at, via, approver };
     if (e._note) {
@@ -177,7 +178,7 @@ module.exports = {
       this.changed('page_notes');
       return { ok: true, id: e.id };
     }
-    this.voidEntry({ entryId: e.id, reason: CUT }, { approved: true, method: via, audit: ['line.cut', log] });
+    this.voidEntry({ entryId: e.id, reason: CUT }, { approved: true, method: via || 'none', audit: ['line.cut', log] });
     this._saleNos = null; this._nos = null;
     return { ok: true, id: e.id };
   },
@@ -195,12 +196,12 @@ module.exports = {
       if (e.type === 'void') continue;
       for (const x of editsOf(e)) out.push({ id: e.id, act: 'edit', at: x.at, by: names[x.by] || '', via: x.via || '', o: x.o || {}, n: x.n || {}, ...what(e) });
       const v = cuts.get(e.id);
-      if (v) out.push({ id: e.id, act: 'cut', at: v.created_at, by: names[v.staff_id] || '', via: v.method || 'pin', ...what(e) });
+      if (v) out.push({ id: e.id, act: 'cut', at: v.created_at, by: names[v.staff_id] || '', via: v.method === 'none' ? '' : v.method || 'pin', ...what(e) });
     }
     for (const r of this.db.all('SELECT * FROM page_notes WHERE customer_id = ? AND deleted = 0', customerId)) {
       const nrow = { ...this.db.decode('page_notes', r), _note: true };
       for (const x of editsOf(nrow)) out.push({ id: nrow.id, act: 'edit', at: x.at, by: names[x.by] || '', via: x.via || '', o: x.o || {}, n: x.n || {}, ...what(nrow) });
-      if (nrow.cut_at) out.push({ id: nrow.id, act: 'cut', at: nrow.cut_at, by: names[nrow.cut_by] || '', via: nrow.cut_via || 'pin', ...what(nrow) });
+      if (nrow.cut_at) out.push({ id: nrow.id, act: 'cut', at: nrow.cut_at, by: names[nrow.cut_by] || '', via: nrow.cut_via || '', ...what(nrow) });
     }
     return out.sort((a, b) => b.at - a.at);
   },
@@ -210,7 +211,7 @@ module.exports = {
     return this.db.all('SELECT rowid AS _r, * FROM page_notes WHERE customer_id = ? AND deleted = 0', customerId).map((r) => {
       const nrow = this.db.decode('page_notes', r);
       return { ...nrow, _r: 1e12 + r._r, type: 'note', // (at the very same moment a note comes after the money lines)
-        _note: true, _cut: nrow.cut_at ? { at: nrow.cut_at, by: names[nrow.cut_by] || '', via: nrow.cut_via || 'pin' } : null };
+        _note: true, _cut: nrow.cut_at ? { at: nrow.cut_at, by: names[nrow.cut_by] || '', via: nrow.cut_via || '' } : null };
     });
   },
 };

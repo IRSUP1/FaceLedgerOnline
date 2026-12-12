@@ -7780,8 +7780,13 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     try { await reloadCustomers(); } catch (e) { /* keep what we have */ }
     let rep, anal, qinfo = {};
     const [kf, kt] = rangeFor('month');
-    try { rep = await call('svc.report', { from: kf, to: kt }); } catch (e) { return; }
-    try { anal = await call('svc.analytics', { from: kf, to: kt }); } catch (e) { anal = null; }
+    if (can('reports.view')) {
+      try { rep = await call('svc.report', { from: kf, to: kt }); } catch (e) { return; }
+      try { anal = await call('svc.analytics', { from: kf, to: kt }); } catch (e) { anal = null; }
+    } else { // a cashier sees the খাতা too: the list and the pages, without the report panels
+      let lp = {}; try { lp = await fl.call('svc.khataLastPay'); } catch (e) { lp = {}; }
+      rep = { dueAging: null, debtors: Object.entries(lp).map(([id, at]) => ({ id, lastPayment: at })) }; anal = null;
+    }
     try { qinfo = await fl.call('svc.quickInfo'); } catch (e) { qinfo = {}; }
     S.qinfo = qinfo;
     let qst = {}; try { qst = await fl.call('svc.quickStatus'); } catch (e) { qst = {}; } // b073: what is left / collected on each
@@ -7822,9 +7827,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       </section>` : ''}
       ${can('customer.create') ? `<button type="button" class="kh-new2 big outline" id="khNew">+ ${t('new_customer')}</button>` : ''}
       <p class="kh-legend">${li('<path d="M4 8h3l2-2.500h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.200"/>', 14)}<span>${t('kh_legend')}</span></p>
-      <section class="panel kh-aging"><div class="panel-h"><h3>${t('dues_by_age')}</h3></div><div class="scroll"><table><tbody>
+      ${ag ? `<section class="panel kh-aging"><div class="panel-h"><h3>${t('dues_by_age')}</h3></div><div class="scroll"><table><tbody>
         ${aging.map(([lbl, dk, nk]) => `<tr><td>${t(lbl)} <small class="muted">(${fmtNum(ag[nk])})</small></td><td class="num ${dk === 'd90' && ag[dk] ? 'plus' : ''}">${fmt(ag[dk], false)}</td></tr>`).join('')}
-      </tbody></table></div></section>
+      </tbody></table></div></section>` : ''}
       ${anal && anal.slow && anal.slow.length ? `<section class="panel kh-slow"><div class="panel-h"><h3>${t('slow_payers')}</h3></div><div class="scroll"><table><thead><tr><th>${t('customer')}</th><th class="num">${t('days_since_pay')}</th><th class="num">${t('amount_due')}</th></tr></thead><tbody>
         ${anal.slow.map((c) => `<tr data-open="${esc(c.id)}" style="cursor:pointer"><td><div class="who">${avatar(S.byId.get(c.id) || c, 'av sm')}<span>${esc(c.name)}</span></div></td><td class="num ${c.days >= 60 ? 'minus' : ''}">${fmtNum(c.days)}</td><td class="num plus">${fmt(c.due, false)}</td></tr>`).join('')}
       </tbody></table></div></section>` : ''}
@@ -8130,7 +8135,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const cur = gave || got, old = r.ed && r.ed.old != null && r.ed.old !== cur && !r.voided ? r.ed.old : null;
       const cell = (v, c) => (v ? (old != null ? `<s class="kpg-old">${m(old)}</s>` : '') + m(v) : c ? `<s class="kpg-old">${m(c)}</s>` : '');
       const edTag = r.ed && !r.cut ? `<small class="kpg-ed">✎ ${t('kl_changed')} · ${esc(sameDay(r.ed.at, Date.now()) ? fmtTime(r.ed.at) : fmtDate(r.ed.at, { day: 'numeric', month: 'short' }))}${r.ed.by ? ' · ' + esc(r.ed.by) : ''}</small>` : '';
-      const cutTag = r.cut ? `<small class="kpg-cutby">✂ ${t('kl_cut_done')} · ${t('kl_role_owner')} · ${t(r.cut.via === 'bio' ? 'kl_via_bio' : 'kl_via_pin')}</small>` : '';
+      const cutTag = r.cut ? `<small class="kpg-cutby">✂ ${t('kl_cut_done')} · ${r.cut.via ? `${t('kl_role_owner')} · ${t(r.cut.via === 'bio' ? 'kl_via_bio' : 'kl_via_pin')}` : esc(r.cut.by || '')}</small>` : '';
       body += `<tr class="${r.voided ? 'voided' : ''}${r.cut ? ' cut' : ''}${r.type === 'note' ? ' kpg-note' : ''}${last ? ' last' : ''}" data-ke="${esc(r.id)}"><td class="kd">${digits(new Date(r.at).getDate())}</td><td class="kw"${r.type === 'note' ? ' colspan="3"' : ''}>${r.vid && !r.voided ? `<span class="kw-v">${voiceCell(r.vid, r.vms)}</span>` : ''}<span class="kw-t">${kpWhat(r)}</span>${r.cut ? cutTag : r.voided ? ` <small class="htag void">${t('hs_tag_voided')}</small>` : r.bk && !hide ? (r.bk.left > 0 ? `<small class="kh-bk"><span class="bk-due">${t('bk_left', { a: fmt(r.bk.left) })}</span>${r.bk.collected > 0 ? ' · ' + esc(t('bk_collected', { a: fmt(r.bk.collected) })) : ''}</small>` : `<small class="kh-bk"><span class="bk-done">✓ ${t('bk_done')}</span></small>`) : ''}${edTag}</td>
         ${r.type === 'note' ? '' : `<td class="num kg">${cell(gave, cg)}</td><td class="num kp">${cell(got, cp)}</td>`}<td class="num kb">${r.type === 'note' || r.cut ? '' : (r.balance < 0 ? '−' : '') + m(r.balance)}</td></tr>`;
     });
@@ -8288,7 +8293,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <label><span>${t('kl_date')}</span><input type="date" name="at" max="${today}" value="${toDateInput(info.at)}" ${info.can.at ? '' : 'disabled'}></label></div>
       ${info.note ? '' : `<div class="kle-kind" role="group"><button type="button" class="gave${info.kind === 'gave' ? ' on' : ''}" data-klk="gave" ${info.can.kind ? '' : 'disabled'}>${t('kp_gave')}</button><button type="button" class="got${info.kind === 'got' ? ' on' : ''}" data-klk="got" ${info.can.kind ? '' : 'disabled'}>${t('kp_col_got')}</button></div>`}
       ${info.items && !info.cut ? `<p class="muted kle-hint">${t('kl_items_hint')}</p>` : ''}
-      ${any && info.needPin ? `<p class="kle-pin">${li('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', 15)} ${t('kl_pin_edit')}</p>` : ''}
+      ${!info.cut && info.needPin ? `<p class="kle-pin">${li('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', 15)} ${t(info.cashier ? 'kl_pin_cashier' : 'kl_pin_edit')}</p>` : ''}
       ${hist}
       <div class="err" id="kleErr" role="alert"></div>
       ${info.cut ? '' : `<div class="kle-btns"><button type="button" class="kle-cut" id="kleCut">✂ ${t('kl_cut')}</button>${any ? `<button type="button" class="primary big kle-go" id="kleGo">${t('kl_ok')} ✓</button>` : ''}</div>`}
@@ -8310,12 +8315,18 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           if (info.can.kind && kind !== info.kind) p.kind = kind;
           if (info.note && p.what === '') { er.textContent = t('kl_note_ph'); f.what.focus(); return; }
           if (Object.keys(p).length === 1) { closeDialog(); return; }
-          if (info.needPin) { txVerify(id, null, { title: t('kl_edit_t'), sub, need: t('kl_pin_edit'), run: (args) => fl.call('line.edit', { ...p, ...args }), after: () => after(t('kl_saved')) }); return; }
+          if (info.needPin) { txVerify(id, null, { title: t('kl_edit_t'), sub, need: t(info.cashier ? 'kl_pin_cashier' : 'kl_pin_edit'), run: (args) => fl.call('line.edit', { ...p, ...args }), after: () => after(t('kl_saved')) }); return; }
           try { await call('line.edit', p, { quiet: true }); } catch (e) { er.textContent = e.message; return; }
           closeDialog(); after(t('kl_saved'));
         };
         const cut = $('#kleCut', f);
-        if (cut) cut.onclick = () => txVerify(id, null, { title: '✂ ' + t('kl_cut'), sub, need: t('kl_pin_cut'), run: (args) => fl.call('line.cut', { id, ...args }), after: () => after(t('kl_cut_toast')) });
+        if (cut) cut.onclick = async () => {
+          if (info.needPin) { txVerify(id, null, { title: '✂ ' + t('kl_cut'), sub, need: t(info.cashier ? 'kl_pin_cashier' : 'kl_pin_cut'), run: (args) => fl.call('line.cut', { id, ...args }), after: () => after(t('kl_cut_toast')) }); return; }
+          // today's own line: no PIN — but a second tap, so a slip of the thumb cuts nothing
+          if (!cut.classList.contains('sure')) { cut.classList.add('sure'); cut.textContent = '✂ ' + t('kl_cut_sure'); setTimeout(() => { if (cut.isConnected) { cut.classList.remove('sure'); cut.textContent = '✂ ' + t('kl_cut'); } }, 4000); return; }
+          try { await call('line.cut', { id }, { quiet: true }); } catch (e) { $('#kleErr', f).textContent = e.message; return; }
+          closeDialog(); after(t('kl_cut_toast'));
+        };
         sheetSwipe(f);
         window.__flLine = info; // (tests)
       } });
