@@ -198,21 +198,16 @@ jobs:
   # as OpenCV 4.10, and the shrunk release APK starts without a crash. (A check, not a real phone.)
   arm-phones:
     needs: apk
-    runs-on: ${{ matrix.os || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 50
-    # (trial: Android 8 and 13 on an ARM build machine — the x86 images of those versions cannot run ARM apps)
-    continue-on-error: ${{ matrix.trial || false }}
     strategy:
       fail-fast: false
       matrix:
-        # Android 11, 14 and 15 (14: a recent WebView, like phones that update it from Play) on x86 machines
-        # with Google's ARM translation; Android 8 and 13 have no such x86 image, so they run on an ARM machine.
-        include:
-          - { api: 30, target: google_apis }
-          - { api: 34, target: google_apis }
-          - { api: 35, target: google_apis }
-          - { api: 26, target: google_apis, os: ubuntu-24.04-arm, arch: arm64-v8a, trial: true }
-          - { api: 33, target: google_apis, os: ubuntu-24.04-arm, arch: arm64-v8a, trial: true }
+        # Android 11, 14 and 15 (14: a recent WebView, like phones that update it from Play). The build machines
+        # are x86 and run this ARM-only app through Google's ARM translation, which only these images have.
+        # Android 8 and 13 cannot be checked here: their x86 images have no ARM translation (tried: build 93), and
+        # GitHub's ARM machines have no KVM, so no emulator starts there (tried: build 95).
+        api: [30, 34, 35]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -221,21 +216,20 @@ jobs:
           path: phonecheck
       - name: Enable KVM
         run: |
-          ls -l /dev/kvm || echo "no /dev/kvm on this machine ($(uname -m))"
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
-          target: ${{ matrix.target }}
-          arch: ${{ matrix.arch || 'x86_64' }}
+          target: google_apis
+          arch: x86_64
           ram-size: 3072M
           disable-animations: true
           script: cd phonecheck && bash ../mobile/scripts/emulator-check.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: phonecheck-results-${{ matrix.api }}-${{ matrix.arch || 'x86_64' }}
+          name: phonecheck-results-${{ matrix.api }}
           path: |
             phonecheck/*.txt
             phonecheck/*.png
