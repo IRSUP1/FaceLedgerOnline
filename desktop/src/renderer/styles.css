@@ -5213,3 +5213,49 @@ html.phone #kpg .ksub button{font-size:12px!important;padding:0 6px!important}
 html.phone #kpg .nseg .kpn-chip{font-size:12px}
 html.phone #kpg .pbig b{font-size:18px}html.phone #kpg .ptop .f b{font-size:16px}
 }
+/* =========================================================================================
+   b099: "বাকির কথা মনে করান" — header → total → the "Remind me" box → (green strip) → tell the customer
+   ========================================================================================= */
+.rms .rms-later{display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:16px;background:#FFF7E3;border:1.5px dashed #F5A524}
+.rms .rms-later > b.rms-bt{display:flex;align-items:center;gap:6px;color:#7A4B00;font-size:16px;font-weight:800}
+.rms .rms-bt svg{flex:none}
+.rms .rms-chips{display:flex;flex-wrap:wrap;gap:6px}
+.rms .rms-chips .kchip,.rms .rms-wd .kchip{flex:1 1 auto;min-height:40px!important;padding:0 10px!important;font-size:14px!important;white-space:nowrap;background:#fff;border:1px solid #E1E6ED;color:#12263F}
+.rms .rms-chips .kchip.on,.rms .rms-wd .kchip.on{background:#1E3A5F;border-color:#1E3A5F;color:#fff}
+.rms .rms-dl,.rms .rms-two label{display:flex;flex-direction:column;gap:4px;margin:0}
+.rms .rms-dl.hidden{display:none}
+.rms .rms-dl > span,.rms .rms-two label > span{font-size:12px;font-weight:600;color:#6B6250}
+.rms .rms-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.rms .rms-two select,.rms .rms-two input,.rms .rms-dl input{width:100%;min-width:0;min-height:46px;font-size:16px;border-radius:10px;background:#fff}
+.rms .rms-when{margin:0;font-size:14px;color:#5B4A1E}
+.rms .rms-later .err:empty{display:none}
+.rms .rms-go{width:100%;min-height:54px;border-radius:14px;border:0;background:#F5A524;color:#3A2600;font-size:17px;font-weight:800}
+.rms .rms-go:disabled{opacity:.6}
+.rms .rms-ok{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;background:#E3F5EA;color:#16834A;font-weight:700;font-size:14px}
+.rms .rms-ok.hidden{display:none}
+.rms .rms-ok > span{flex:1;min-width:0}
+.rms .rms-ok .linkish{flex:none;min-height:36px;font-size:13.5px;color:#C9342B;font-weight:700}
+.rms .rms-tell{display:flex;flex-direction:column;gap:10px;margin-top:4px}
+.rms .rms-th{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.rms .rms-th b{font-size:16px;color:#12263F}
+.rms .rms-th small{font-size:12.5px;color:#8A93A0;font-weight:600}
+.rms .rms-tell textarea{width:100%;font-size:15px;line-height:1.45}
+.rms .rms-nophone{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:8px 12px;border-radius:10px;background:#FDECEC;color:#8A2A22;font-weight:600}
+.rms .rms-nophone .linkish{flex:none;min-height:36px}
+.rms .rms-ways{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:8px}
+.rms .rms-ways button{flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:64px;padding:6px 4px;border-radius:12px;font-size:14px;font-weight:700;line-height:1.2}
+.rms .rms-ways button span{white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.rms .rms-ways .rms-call{background:#fff!important;color:#16834A!important;border:1.5px solid #16834A!important}
+.rms .rms-ways button:disabled{opacity:.45}
+html[data-theme="dark"] .rms .rms-later{background:#2A2410;border-color:#FFB938}
+html[data-theme="dark"] .rms .rms-later > b.rms-bt,html[data-theme="dark"] .rms .rms-when{color:#FFB938}
+html[data-theme="dark"] .rms .rms-chips .kchip:not(.on),html[data-theme="dark"] .rms .rms-wd .kchip:not(.on){background:#1A2638;border-color:#2E3D54;color:#F4F7FB}
+html[data-theme="dark"] .rms .rms-chips .kchip.on,html[data-theme="dark"] .rms .rms-wd .kchip.on{background:#335C8F;border-color:#335C8F}
+html[data-theme="dark"] .rms .rms-dl > span,html[data-theme="dark"] .rms .rms-two label > span{color:#B4C2D3}
+html[data-theme="dark"] .rms .rms-two select,html[data-theme="dark"] .rms .rms-two input,html[data-theme="dark"] .rms .rms-dl input{background:#0F1A2A;color:#F4F7FB}
+html[data-theme="dark"] .rms .rms-go{background:#FFB938;color:#2A1A00}
+html[data-theme="dark"] .rms .rms-ok{background:#12321F;color:#4FE08F}
+html[data-theme="dark"] .rms .rms-ok .linkish{color:#FF8178}
+html[data-theme="dark"] .rms .rms-th b{color:#F4F7FB}html[data-theme="dark"] .rms .rms-th small{color:#8A9AB0}
+html[data-theme="dark"] .rms .rms-nophone{background:#3A1F22;color:#FF8178}
+html[data-theme="dark"] .rms .rms-ways .rms-call{background:transparent!important;color:#4FE08F!important;border-color:#2C6B49!important}

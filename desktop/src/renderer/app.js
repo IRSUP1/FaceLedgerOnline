@@ -8520,25 +8520,35 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const WD = [6, 0, 1, 2, 3, 4, 5]; // শনি … শুক্র (the Bangladeshi week)
     const nextWd = (w) => { const d = new Date(base); d.setDate(d.getDate() + (((w - d.getDay()) + 7) % 7 || 7)); return d.getTime(); };
     let pick = rem ? new Date(rem.at).setHours(0, 0, 0, 0) : base.getTime() + DAY, chip = rem ? 'date' : '1';
-    const time0 = rem ? `${String(new Date(rem.at).getHours()).padStart(2, '0')}:${String(new Date(rem.at).getMinutes()).padStart(2, '0')}` : cfg.morningAt;
+    let askLater = false;
+    const time0 = rem ? `${String(new Date(rem.at).getHours()).padStart(2, '0')}:${String(new Date(rem.at).getMinutes()).padStart(2, '0')}` : '09:00'; // (b099: 9:00 AM unless one is set)
+    // (b099) the time is a dropdown: every half hour, 6 AM – 10 PM, plus the set reminder's own time
+    const tOpts = []; for (let m = 6 * 60; m <= 22 * 60; m += 30) tOpts.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+    if (!tOpts.includes(time0)) { tOpts.push(time0); tOpts.sort(); }
+    const tLabel = (hm) => { const d = new Date(); const [h, m] = rmHHMM(hm); d.setHours(h, m, 0, 0); return fmtTime(d.getTime()); };
+    const okText = (at, a) => t('rm_set_done', { w: `${esc(fmtDate(at, { weekday: 'short', day: 'numeric', month: 'short' }))} · ${esc(fmtTime(at))}${a ? ' · ' + fmt(a) : ''}` });
+    // (b099) order: header → total → "Remind me" box → (green strip) → tell the customer
     openDialog({ sheet: 'up', html: `<div class="kn rms" data-kid="${esc(c.id)}"><span class="cs-grip" aria-hidden="true"></span>
       <div class="fs-head"><div class="fs-ht"><h2>${t('rm_title')}</h2><p class="muted">${c.page_no ? `${t('page_word')} ${locDigits(c.page_no)} · ` : ''}${esc(c.name)}</p></div>${txX()}</div>
       <div class="rms-due"><span>${t('kp_total_due')}</span><b>${amt(Math.max(0, due))}</b></div>
-      <label class="rms-msg"><span>${t('rm_message')}</span><textarea id="rmsText" rows="4" maxlength="700">${esc(rmFill(cfg.template, c, due))}</textarea></label>
-      ${mine ? `<button type="button" class="linkish rms-keep" id="rmsKeep">${t('rm_keep_tpl')}</button>` : ''}
-      ${has ? '' : `<p class="rms-nophone">${t('kp_no_phone')} ${can('customer.edit') ? `<button type="button" class="linkish" id="rmsPhone">${t('kp_add_phone')}</button>` : ''}</p>`}
-      <div class="rms-ways"><button type="button" class="rms-wa" id="rmsWa" ${has ? '' : 'disabled'}>${waLogo()}<span>${t('rm_wa')}</span></button>
-        <button type="button" class="rms-sms" id="rmsSms" ${has ? '' : 'disabled'}>${li(P_MSG, 20)}<span>SMS</span></button>
-        <button type="button" class="rms-call" id="rmsCall" ${has ? '' : 'disabled'}>${li(P_PHONE, 20)}<span>${t('call_big')}</span></button></div>
-      <small class="muted rms-help">${t('rm_free')}</small>
-      <div class="rms-later"><b>${t('rm_later_t')}</b>
+      <div class="rms-later" id="rmsBox"><b class="rms-bt">${li(KP_BELL, 18)}<span>${t('rm_later_t')}</span></b>
         <div class="rms-chips" role="radiogroup">${[['1', t('rm_tomorrow')], ['3', t('rm_in3')], ['wd', t('rm_weekday')], ['date', t('rm_date')]].map(([k, l]) => `<button type="button" role="radio" class="kchip${chip === k ? ' on' : ''}" data-rmc="${k}" aria-checked="${chip === k}">${l}</button>`).join('')}</div>
         <div class="rms-wd hidden" id="rmsWd">${WD.map((w) => `<button type="button" class="kchip" data-wd="${w}">${esc(fmtDate(nextWd(w), { weekday: 'long' }))}</button>`).join('')}</div>
-        <div class="grid2"><label class="${chip === 'date' ? '' : 'hidden'}" id="rmsDateL"><span>${t('rm_date')}</span><input type="date" id="rmsDate" min="${toDateInput(Date.now())}" value="${toDateInput(pick)}"></label>
-          <label><span>${t('rm_time')}</span><input type="time" id="rmsTime" value="${esc(time0)}"></label></div>
-        <label class="rms-said"><span>${t('rm_said_l')}</span><input id="rmsAmt" inputmode="decimal" autocomplete="off" placeholder="৳" value="${rem && rem.amount ? esc(M.toInputString(rem.amount)) : ''}"></label>
+        <label class="rms-dl${chip === 'date' ? '' : ' hidden'}" id="rmsDateL"><span>${t('rm_date')}</span><input type="date" id="rmsDate" min="${toDateInput(Date.now())}" value="${toDateInput(pick)}"></label>
+        <div class="rms-two"><label><span>${t('rm_time')}</span><select id="rmsTime">${tOpts.map((v) => `<option value="${v}"${v === time0 ? ' selected' : ''}>${esc(tLabel(v))}</option>`).join('')}</select></label>
+          <label class="rms-said"><span>${t('rm_said_l')}</span><input id="rmsAmt" inputmode="decimal" autocomplete="off" placeholder="${t('rm_said_ph')}" value="${rem && rem.amount ? esc(M.toInputString(rem.amount)) : ''}"></label></div>
         <p class="rms-when" id="rmsWhen"></p><div class="err" id="rmsErr" role="alert"></div>
-        <div class="rms-btns">${rem ? `<button type="button" class="outline" id="rmsDone">✓ ${t('rm_drop')}</button>` : ''}<button type="button" class="primary big" id="rmsGo">${t('rm_set')} ✓</button></div></div></div>`,
+        <button type="button" class="rms-go" id="rmsGo">${t('rm_set')} ✓</button></div>
+      <div class="rms-ok${rem ? '' : ' hidden'}" id="rmsOk" role="status"><span id="rmsOkT">${rem ? okText(rem.at, rem.amount) : ''}</span><button type="button" class="linkish" id="rmsDone">${t('rm_remove')}</button></div>
+      <div class="rms-tell"><div class="rms-th"><b>${t('rm_tell')}</b><small>${t('rm_opt')}</small></div>
+        <textarea id="rmsText" rows="4" maxlength="700" aria-label="${t('rm_message')}">${esc(rmFill(cfg.template, c, due))}</textarea>
+        ${mine ? `<button type="button" class="linkish rms-keep" id="rmsKeep">${t('rm_keep_tpl')}</button>` : ''}
+        ${has ? '' : `<div class="rms-nophone"><span>${t('kp_no_phone')}</span>${can('customer.edit') ? `<button type="button" class="linkish" id="rmsPhone">${t('rm_add_phone')}</button>` : ''}</div>`}
+        <div class="rms-ways"><button type="button" class="rms-wa" id="rmsWa" ${has ? '' : 'disabled'}>${waLogo()}<span>${t('rm_wa')}</span></button>
+          <button type="button" class="rms-sms" id="rmsSms" ${has ? '' : 'disabled'}>${li(P_MSG, 20)}<span>SMS</span></button>
+          <button type="button" class="rms-call" id="rmsCall" ${has ? '' : 'disabled'}>${li(P_PHONE, 20)}<span>${t('rm_call')}</span></button></div>
+        <small class="muted rms-help">${t('rm_free')}</small></div></div>`,
+      onClose() { if (askLater) setTimeout(() => rmAskSheet(), 50); },
       onOpen(f) {
         const text = () => $('#rmsText', f).value.trim();
         const whenTs = () => rmAt(pick, $('#rmsTime', f).value || cfg.morningAt);
@@ -8552,7 +8562,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         }));
         $$('[data-wd]', f).forEach((b) => (b.onclick = () => { pick = nextWd(+b.dataset.wd); $$('[data-wd]', f).forEach((x) => x.classList.toggle('on', x === b)); showWhen(); }));
         $('#rmsDate', f).onchange = () => { const v = new Date($('#rmsDate', f).value + 'T00:00:00').getTime(); if (v) pick = v; showWhen(); };
-        $('#rmsTime', f).oninput = showWhen;
+        $('#rmsTime', f).onchange = showWhen;
         showWhen();
         const sent = (via) => fl.call('svc.logReminderSent', { customerId: c.id, via, text: t('rm_sent_' + via) }).then(() => { if (S.current === c.id) reloadDetail(); }).catch(() => {});
         $('#rmsWa', f).onclick = async () => {
@@ -8578,14 +8588,19 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           try { await call('svc.saveSettings', { key: 'remind', value: { template: v } }, { quiet: true }); await reloadSettings(); toast(t('rm_tpl_kept')); } catch (e) { toast(e.message, 'bad'); }
         };
         const dn = $('#rmsDone', f);
-        if (dn) dn.onclick = async () => { try { await call('svc.reminderDone', { customerId: c.id }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; } closeDialog(); toast(t('rm_dropped')); rmAfter(c.id); };
+        if (dn) dn.onclick = async () => { try { await call('svc.reminderDone', { customerId: c.id }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; } $('#rmsOk', f).classList.add('hidden'); toast(t('rm_dropped')); rmAfter(c.id); }; // (b099: "Remove" in the strip; the sheet stays)
         $('#rmsGo', f).onclick = async () => {
           const er = $('#rmsErr', f); er.textContent = '';
           const at = whenTs(); if (!(at > Date.now())) { er.textContent = t('rm_past'); return; }
           const a = M.toPaisa($('#rmsAmt', f).value || '0') || 0;
-          try { await call('svc.addReminder', { customerId: c.id, at, amount: a }, { quiet: true }); } catch (e) { er.textContent = e.message; return; }
-          closeDialog(); toast(t('rm_set_ok', { w: rmWhen(at) }));
-          rmAfter(c.id, true);
+          const go = $('#rmsGo', f); go.disabled = true;
+          try { await call('svc.addReminder', { customerId: c.id, at, amount: a }, { quiet: true }); } catch (e) { er.textContent = e.message; go.disabled = false; return; }
+          go.disabled = false;
+          // (b099) the sheet stays open: the green strip says what was set
+          $('#rmsOkT', f).innerHTML = okText(at, a); $('#rmsOk', f).classList.remove('hidden');
+          toast(t('rm_set_ok', { w: rmWhen(at) }));
+          rmAfter(c.id);
+          if (RM_DEVICE()) { try { const s2 = await fl.call('device.remindStatus'); if (s2 && !s2.notifications) askLater = true; } catch (e2) { /* */ } }
         };
         sheetSwipe(f);
       } });

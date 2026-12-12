@@ -213,8 +213,8 @@ async function main() {
   step('2 · মনে করান: the message from the template; WhatsApp with the page picture, SMS (smsto:), call — each a grey line on the page');
   await boot(); await khata(); await openRemind(seed.karim);
   const M0 = await p.evaluate(() => { const f = document.querySelector('.rms'); return { h: f.querySelector('h2').textContent, msg: f.querySelector('#rmsText').value, due: f.querySelector('.rms-due').innerText.replace(/\s+/g, ' '), ways: [...f.querySelectorAll('.rms-ways button')].map((b) => b.textContent.trim()), chips: [...f.querySelectorAll('[data-rmc]')].map((b) => b.textContent), time: f.querySelector('#rmsTime').value, go: f.querySelector('#rmsGo').textContent.trim(), when: f.querySelector('#rmsWhen').innerText }; });
-  must(M0.h === 'বাকি আদায় মনে করান' && M0.msg === TPL('করিম উদ্দিন', '১,৭০৫', '১২'), `the message: "${M0.msg}"`);
-  must(M0.ways.join('|') === 'WhatsApp + পাতা|SMS|কল করুন' && M0.chips.join('|') === 'কাল|৩ দিন পর|বার বেছে নিন|তারিখ' && M0.time === '09:00' && M0.go === 'মনে করিয়ে দিন ✓' && /^মনে করিয়ে দেব: কাল · /.test(M0.when), `three ways; "আমাকে মনে করিয়ে দিন" কাল · ৩ দিন পর · বার · তারিখ, 9:00 AM (${M0.when})`);
+  must(M0.h === 'বাকির কথা মনে করান' && M0.msg === TPL('করিম উদ্দিন', '১,৭০৫', '১২'), `the message: "${M0.msg}"`);
+  must(M0.ways.join('|') === 'WhatsApp|SMS|কল' && M0.chips.join('|') === 'কাল|৩ দিন পরে|সপ্তাহের দিন|তারিখ' && M0.time === '09:00' && M0.go === 'মনে করান ✓' && /^মনে করাব: কাল · /.test(M0.when), `three ways; "আমাকে মনে করিয়ে দিন" কাল · ৩ দিন পর · বার · তারিখ, 9:00 AM (${M0.when})`);
   await p.screenshot({ path: path.join(OUT, 'b093-3-remind.png') });
   await p.fill('#rmsText', M0.msg + ' 🙏');
   await p.click('#rmsWa'); await p.waitForTimeout(1500);
@@ -237,10 +237,14 @@ async function main() {
   const wds = await p.$$eval('[data-wd]', (b) => b.map((x) => x.textContent));
   must(wds.join('|') === 'শনিবার|রবিবার|সোমবার|মঙ্গলবার|বুধবার|বৃহস্পতিবার|শুক্রবার', `বার বেছে নিন: ${wds.join(' ')}`);
   await p.click('[data-wd="5"]'); await p.waitForTimeout(200);
-  must(/^মনে করিয়ে দেব: শুক্রবার, /.test(await p.$eval('#rmsWhen', (e) => e.innerText)), 'a weekday: the next শুক্রবার');
-  await p.click('[data-rmc="1"]'); await p.fill('#rmsTime', '10:30'); await p.fill('#rmsAmt', '500'); await p.waitForTimeout(200);
+  must(/^মনে করাব: শুক্রবার, /.test(await p.$eval('#rmsWhen', (e) => e.innerText)), 'a weekday: the next শুক্রবার');
+  await p.click('[data-rmc="1"]'); await p.selectOption('#rmsTime', '10:30'); await p.fill('#rmsAmt', '500'); await p.waitForTimeout(200);
   const n0 = await plansN();
   await p.click('#rmsGo'); await p.waitForTimeout(1500);
+  // (b099) the sheet stays open with the green strip
+  const OK = await p.evaluate(() => { const o = document.querySelector('#dlg[open] #rmsOk'); return o && !o.classList.contains('hidden') ? o.innerText.replace(/\s+/g, ' ').trim() : null; });
+  must(OK && /^✓ মনে করানো ঠিক হলো: .+ · (সকাল )?১০:৩০( AM)? · ৳৫০০ বাদ দিন$/.test(OK), `set: the sheet stays open, "${OK}"`);
+  await p.evaluate(() => document.querySelector('#dlg').close()); await p.waitForTimeout(500);
   const tom = await p.evaluate(() => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(10, 30, 0, 0); return d.getTime(); });
   const P1 = await waitPlan(n0);
   const it = P1.items.find((x) => x.cid === seed.karim);
@@ -254,7 +258,7 @@ async function main() {
   must(au && /^শুভ মিয়া (২১|২০) দিন টাকা দেয়নি$/.test(au.title) && /^https:\/\/wa\.me\/8801610000111\?text=/.test(au.wa) && au.tel === '+8801610000111', `"অনেকদিন দেয়নি": "${au && au.title}", with কল and WhatsApp`);
   // the same customer again: one open reminder
   await openRemind(seed.karim);
-  must(await p.evaluate(() => document.querySelector('#rmsTime').value === '10:30' && document.querySelector('#rmsAmt').value === '500' && !!document.querySelector('#rmsDone')), 'opening it again shows the reminder that is set');
+  must(await p.evaluate(() => document.querySelector('#rmsTime').value === '10:30' && document.querySelector('#rmsAmt').value === '500' && !document.querySelector('#rmsOk').classList.contains('hidden') && /^✓ মনে করানো ঠিক হলো: .+ · (সকাল )?১০:৩০( AM)? · ৳৫০০$/.test(document.querySelector('#rmsOkT').innerText.trim())), 'opening it again shows the reminder that is set');
   await p.evaluate(() => document.querySelector('#dlg').close());
 
   step('4 · notification taps: টাকা পেলাম → the আদায় sheet; তালিকা দেখুন → আজ চাইতে হবে; পরে → moved');
@@ -300,6 +304,8 @@ async function main() {
   // notifications off on the phone: one sheet with the one button
   await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('fl.test.rm')); s.notif = false; localStorage.setItem('fl.test.rm', JSON.stringify(s)); });
   await khata(); await openRemind(seed.shuvo); await p.click('[data-rmc="3"]'); await p.click('#rmsGo'); await p.waitForTimeout(1500);
+  must(!!(await p.$('#dlg[open] .rms')), 'notifications off: the remind sheet still stays open'); // (b099: asked once it closes)
+  await p.evaluate(() => document.querySelector('#dlg').close()); await p.waitForTimeout(800);
   must(/নোটিফিকেশন বন্ধ আছে/.test(await p.$eval('#dlg[open] .rmask', (e) => e.innerText)), 'notifications off: "নোটিফিকেশন বন্ধ আছে" with চালু করুন');
   const asks0 = (await RM()).asks; await p.click('#rmAskGo'); await p.waitForTimeout(500);
   must((await RM()).asks === asks0 + 1, 'চালু করুন asks Android (POST_NOTIFICATIONS)');
