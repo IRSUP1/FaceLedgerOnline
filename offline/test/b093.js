@@ -175,9 +175,9 @@ async function main() {
   await p.evaluate(() => { try { localStorage.setItem('fl.vnTipSeen', '1'); } catch (e) { /* */ } });
 
   const lines = () => p.evaluate(() => window.__flKhata.lines);
-  const rowTxt = (id) => p.$eval(`.kpg-tbl tr[data-ke="${id}"]`, (e) => e.innerText.replace(/\s+/g, ' ').trim());
+  const rowTxt = (id) => p.$eval(`.kpg-led .lr[data-ke="${id}"]`, (e) => e.innerText.replace(/\s+/g, ' ').trim());
   const reopen = async (id) => { await boot(); await khata(); await pageOpen(id); };
-  const tapLine = async (id) => { await p.$eval(`.kpg-tbl tr[data-ke="${id}"] td.kd`, (e) => e.click()); await p.waitForSelector('#dlg[open] .kle'); await p.waitForTimeout(350); };
+  const tapLine = async (id) => { await p.$eval(`.kpg-led .lr[data-ke="${id}"] .c1`, (e) => e.click()); await p.waitForSelector('#dlg[open] .kle'); await p.waitForTimeout(350); };
   const lastId = async () => (await lines()).slice(-1)[0].id;
   const writeLine = async (kind, what, amount) => {
     await p.$eval(`#kpgNew [data-kn="${kind}"]`, (b) => { if (!b.classList.contains('on')) b.click(); }); await p.waitForTimeout(250);
@@ -226,9 +226,9 @@ async function main() {
   await p.click('#rmsCall'); await p.waitForTimeout(700);
   must((await p.evaluate(() => window.__opened)).some((u) => u === 'tel:+8801712345678' || /^tel:.*1712345678/.test(u)), 'কল: the dialer');
   await p.evaluate(() => document.querySelector('#dlg').close()); await p.waitForTimeout(1200);
-  const grey = await p.$$eval('.kpg-tbl tr.kpg-note .kpg-rmsent', (r) => r.map((e) => e.textContent.trim()));
+  const grey = await p.$$eval('.kpg-led .lr.kpg-note .kpg-rmsent', (r) => r.map((e) => e.textContent.trim()));
   must(grey.slice(-3).join('|') === 'মনে করানো হয়েছে · WhatsApp|মনে করানো হয়েছে · SMS|বাকির জন্য কল করা হয়েছে', `each reminder sent is a grey line on the page: ${grey.join(' | ')}`);
-  const grc = await p.$eval('.kpg-tbl tr.kpg-note .kpg-rmsent', (e) => getComputedStyle(e).color);
+  const grc = await p.$eval('.kpg-led .lr.kpg-note .kpg-rmsent', (e) => getComputedStyle(e).color);
   must(grc === 'rgb(91, 104, 121)' && (await dueOf(seed.karim)) === 170500, 'grey; no money moves');
 
   step('3 · "আমাকে মনে করিয়ে দিন": কাল 10:30, দেবে বলেছে ৳৫০০ → the page says so; Android gets the exact time');
@@ -246,7 +246,7 @@ async function main() {
   const it = P1.items.find((x) => x.cid === seed.karim);
   must(it && it.at === tom && it.title === 'টাকা চাওয়ার সময়: করিম উদ্দিন' && it.body === 'পাতা ১২ · মোট বাকি ৳১,৭০৫ · দেবে বলেছে ৳৫০০' && it.tel === '+8801712345678', `Android gets it: ${it && it.title} · ${it && it.body} at tomorrow 10:30`);
   const HL = await p.$eval('#kpg .kpg-rmline', (e) => e.innerText.replace(/\s+/g, ' ').trim());
-  must(/^মনে করাবে: কাল · ১০:৩০ AM · দেবে বলেছে ৳৫০০ বদলান$/.test(HL) || /^মনে করাবে: কাল · .*১০:৩০.* · দেবে বলেছে ৳৫০০ বদলান$/.test(HL), `the page head: "${HL}"`);
+  must(/^(🔔 )?মনে করাবে: কাল · ১০:৩০ AM · দেবে বলেছে ৳৫০০ বদলান$/.test(HL) || /^(🔔 )?মনে করাবে: কাল · .*১০:৩০.* · দেবে বলেছে ৳৫০০ বদলান$/.test(HL), `the page head: "${HL}"`);
   const M1 = P1.morning;
   const nine = await p.evaluate(() => { const d = new Date(); d.setHours(9, 0, 0, 0); if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1); return d.getTime(); });
   must(M1.on && M1.at === nine && /^আজ চাইতে হবে: \S+ জন$/.test(M1.title) && M1.lines.some((l) => /^পাতা ১৩ · শুভ মিয়া — ৳৩,১০০ · /.test(l)), `the morning list at 9:00: "${M1.title}" ${M1.lines[0]}`);

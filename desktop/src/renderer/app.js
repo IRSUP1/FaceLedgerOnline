@@ -8128,24 +8128,27 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const nb = kpNeighbours(c);
     const sub = [c.phone ? fmtPhone(c.phone) : '', c.area ? esc(t('kp_village', { v: c.area })) : ''].filter(Boolean).join(' · ');
     const pno = c.page_no || (S.byId.get(c.id) || {}).page_no; // (b096: the পাতা badge whenever there is a page number)
-    const pr = d.promise && due > 0 ? `<div class="kpg-prom ${d.promise.status}">${li(KP_BELL, 16)}<span>${d.promise.status === 'missed' ? t('kp_prom_was') : t('kp_prom')} <b>${sameDay(d.promise.at, Date.now()) ? t('today') + ', ' : ''}${esc(fmtDate(d.promise.at, sameDay(d.promise.at, Date.now()) ? { weekday: 'long' } : { weekday: 'short', day: 'numeric', month: 'short' }))}</b>${d.promise.amount ? ' · ' + amt(d.promise.amount) : ''}</span>${can('payment.create') ? `<button type="button" class="linkish" data-act="promise">${t('kp_change')}</button>` : ''}</div>` : '';
+    const pr = d.promise && due > 0 ? `<div class="promise kpg-prom ${d.promise.status}">🔔 <span class="pt">${d.promise.status === 'missed' ? t('kp_prom_was') : t('kp_prom')} <b>${sameDay(d.promise.at, Date.now()) ? t('today') + ', ' : ''}${esc(fmtDate(d.promise.at, sameDay(d.promise.at, Date.now()) ? { weekday: 'long' } : { weekday: 'short', day: 'numeric', month: 'short' }))}</b>${d.promise.amount ? ' · ' + amt(d.promise.amount) : ''}</span>${can('payment.create') ? `<button type="button" class="linkish" data-act="promise">${t('kp_change')}</button>` : ''}</div>` : '';
     const shop = due < 0; // (the customer paid more than owed: the shop owes them — blue, never "−৳" in red)
+    const ICO_CALL = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg>';
+    const ICO_BELL = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>';
+    const ICO_WA = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1.3-4A8 8 0 1 1 8 18.7z"/><path d="M9 9.5c.5 2 2 3.5 4 4l1.2-1.2 2 1-1 1.7c-3 0-6.7-3.6-6.7-6.7l1.7-1 1 2z"/></svg>';
+    const ICO_PRINT = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg>'; // (b098: the reference's 🖨, drawn — no emoji in the app)
+    const ICO_SHARE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>';
     return `<div class="kpg" id="kpg" data-kid="${esc(c.id)}">
-      <div class="kpg-head" id="kpgHead">
-        <div class="kpg-top">${pno ? `<span class="kpg-badge"><small>${t('page_word')}</small><b>${locDigits(pno)}</b></span>` : `<span class="avw">${avatar(c, 'av')}</span>`}
-          <div class="kpg-who"><b>${esc(c.name)}</b>${sub ? `<small>${sub}</small>` : ''}</div>
-          <div class="kpg-due ${due > 0 ? 'owes' : shop ? 'shop' : 'clear'}" ${amountsHidden() ? `data-act="revealDue"` : ''}><small>${shop ? t('kp_shop_owes') : t('kp_total_due')}</small><b>${fmtDue(Math.abs(due), S.revealDetail)}</b></div></div>
-        <div class="kpg-acts3"><button type="button" class="kpg-call" data-act="kcall" aria-label="${t('call_big')}">${li(P_PHONE, 20)}<span>${t('kp_call_s')}</span></button>
-          <button type="button" class="kpg-rem" data-act="remind" aria-label="${t('kp_remind')}" ${due > 0 ? '' : 'disabled'}>${li(KP_BELL, 20)}<span>${t('kp_remind')}</span></button>
-          <button type="button" class="kpg-wa" data-act="sharekhata" aria-label="WhatsApp">${waLogo()}<span>WhatsApp</span></button></div>
+      <div class="topfix" id="kpgHead"><div class="paper tb">
+        <div class="ptop kpg-top"><div class="kpg-badge">${pno ? `<small>${t('page_word')}</small><b>${locDigits(pno)}</b>` : `<small>${t('page_word')}</small><b>—</b>`}</div>
+          <div class="f kpg-who"><b>${esc(c.name)}</b>${sub ? `<small>${sub}</small>` : ''}</div>
+          <div class="pbig kpg-due ${due > 0 ? 'owes' : shop ? 'shop' : 'clear'}" ${amountsHidden() ? `data-act="revealDue"` : ''}><small>${shop ? t('kp_shop_owes') : t('kp_total_due')}</small><b>${fmtDue(Math.abs(due), S.revealDetail)}</b></div></div>
+        <div class="cact kpg-acts3"><button type="button" class="ca call kpg-call" data-act="kcall" aria-label="${t('call_big')}">${ICO_CALL}<span>${t('call_big')}</span></button><button type="button" class="ca rem kpg-rem" data-act="remind" aria-label="${t('kp_remind')}" ${due > 0 ? '' : 'disabled'}>${ICO_BELL}<span>${t('kp_remind')}</span></button><button type="button" class="ca wa2 kpg-wa" data-act="sharekhata" aria-label="WhatsApp">${ICO_WA}<span>WhatsApp</span></button></div>
         ${rmHeadLine(d, due) || pr}
+      </div></div>
+      <div class="scroll kpg-mid" id="kpgMid">
+        <div class="paper kh-sec kpg-sec" data-kh="${esc(c.id)}">${S.khFor === c.id && S.khHtml ? S.khHtml : `<div class="hv-skel"><i></i><b></b></div>`}</div>
+      ${nb.prev || nb.next ? `<div class="flip kpg-nav">${nb.prev ? `<button type="button" class="flipl" data-kpgo="${esc(nb.prev.id)}">‹ ${t('page_word')} ${locDigits(nb.prev.page_no)} · ${esc(nb.prev.name)}</button>` : '<span></span>'}${nb.next ? `<button type="button" class="flipl" data-kpgo="${esc(nb.next.id)}">${t('page_word')} ${locDigits(nb.next.page_no)} · ${esc(nb.next.name)} ›</button>` : '<span></span>'}</div>` : ''}
       </div>
-      <div class="kpg-mid" id="kpgMid">
-        <div class="kpg-paper"><div class="kh-sec kpg-sec" data-kh="${esc(c.id)}">${S.khFor === c.id && S.khHtml ? S.khHtml : `<div class="hv-skel"><i></i><b></b></div>`}</div></div>
-      ${nb.prev || nb.next ? `<div class="kpg-nav">${nb.prev ? `<button type="button" class="linkish" data-kpgo="${esc(nb.prev.id)}">‹ ${t('page_word')} ${locDigits(nb.prev.page_no)} · ${esc(nb.prev.name)}</button>` : '<span></span>'}${nb.next ? `<button type="button" class="linkish" data-kpgo="${esc(nb.next.id)}">${t('page_word')} ${locDigits(nb.next.page_no)} · ${esc(nb.next.name)} ›</button>` : '<span></span>'}</div>` : ''}
-      </div>
-      <div class="kpg-bar" id="kpgBar"><div class="kpg-main">${can('sale.create') ? `<button type="button" class="kpg-give" data-act="sale" ${ro ? 'disabled' : ''}>+ ${t('kp_gave')}</button>` : ''}${can('payment.create') ? `<button type="button" class="kpg-got" data-act="pay">✓ ${t('kp_got')}</button>` : ''}</div>
-        <div class="kpg-small"><button type="button" data-act="sharekhata">${t('kp_send')}</button><button type="button" data-act="stmt">${t('print')}</button>${can('customer.edit') ? `<button type="button" data-act="edit">${t('kp_change')}</button>` : ''}</div></div>
+      <div class="kpg-bar" id="kpgBar"><div class="kfoot kpg-main">${can('sale.create') ? `<button type="button" class="kb red kpg-give" data-act="sale" ${ro ? 'disabled' : ''}>+ ${t('kp_gave')}</button>` : ''}${can('payment.create') ? `<button type="button" class="kb green kpg-got" data-act="pay">✓ ${t('kp_got')}</button>` : ''}</div>
+        <div class="ksub kpg-small"><button type="button" data-act="sharekhata">${ICO_SHARE}<span>${t('kp_send')}</span></button><button type="button" data-act="stmt">${ICO_PRINT}<span>${t('print')}</span></button>${can('customer.edit') ? `<button type="button" data-act="edit"><span>${t('kp_change')}</span></button>` : ''}</div></div>
     </div>`;
   }
   /** The page's table: তারিখ | বিবরণ | বাকি দিলাম | পেলাম | বাকি থাকল — oldest at the top; the last line is the due everywhere. */
@@ -8157,7 +8160,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     if (r.type === 'sale' && r.ao) { const nm = klPlain(r.items[0] ? r.items[0].n : ''); return nm ? esc(nm) : t('kp_gave'); }
     if (r.type === 'payment') return t('kp_paid_m', { m: methodName(r.method) }) + (r.note && !r.note.startsWith('#') && klPlain(r.note) ? ` <small class="muted kp-on">${esc(r.note)}</small>` : '');
     if (r.type === 'return') return t('hs_return') + (r.items.length ? ' · ' + esc(itemsShort(r.items, 2)) : '');
-    if (r.note === 'Opening due' || String(r.note || '').startsWith('#opening')) { const x = String(r.note).split('|'); return `${t('kp_opening')}<small class="kp-old">${t('kp_old_khata')}</small>${x[2] ? `<small class="muted kp-on">${esc(x.slice(2).join('|'))}</small>` : ''}`; }
+    if (r.note === 'Opening due' || String(r.note || '').startsWith('#opening')) { const x = String(r.note).split('|'); return `${t('kp_opening')} <i class="ob kp-old">${t('kp_old_khata')}</i>${x[2] ? `<small class="muted kp-on">${esc(x.slice(2).join('|'))}</small>` : ''}`; }
     if (r.note === '#change-back') return t('tx_change_back');
     if (r.note === '#quick baki') return t('hs_baki_added');
     return r.note && !r.note.startsWith('#') ? esc(noteText(r.note)) : t(r.amount > 0 ? 'hs_baki_added' : 'tx_adjust');
@@ -8179,32 +8182,38 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     try { st = await fl.call('svc.khataStatement', { id, from: 0, showVoided: kpShowCut(), notes: true, showCut: kpShowCut() }); } catch (e) { host.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; } // (b096: ⋮ কাটা লাইন দেখান — cut and older বাতিল lines alike)
     if (S.current !== id || !host.isConnected) return;
     const hide = amountsHidden() && !S.revealDetail, m = (v) => (hide ? '•••' : fmt(Math.abs(v)));
+    // b098: the reference ledger, 1:1 — a grid of rows (.lr: 38px | 1fr | 62px | 56px | 66px), month bands (.mon),
+    // the opening line's "পুরোনো খাতা" (.ob), changed (.fixed), note (.nte), cut (.cutl), last (.last), overpaid (.owe)
     let month = '', body = '';
     st.rows.forEach((r, i) => {
       const mk = fmtDate(r.at, { month: 'long', year: 'numeric' });
-      if (mk !== month) { month = mk; body += `<tr class="kpg-mon"><td colspan="5">${esc(mk)}</td></tr>`; }
-      const [gave, got] = kpCols(r), last = i === st.rows.length - 1;
-      const struck = r.voided || !!r.cut; // (b096: a cut line, or an older বাতিল one: struck through on the page)
+      if (mk !== month) { month = mk; body += `<div class="mon kpg-mon">${esc(mk)}</div>`; }
+      const [gave, got] = kpCols(r), last = i === st.rows.length - 1, note = r.type === 'note';
+      const struck = r.voided || !!r.cut; // (a cut line, or an older বাতিল one: struck through)
       const [cg, cp] = struck ? kpCols({ ...r, cut: r.cut || true }, true) : [0, 0];
-      // b091: like ink — a corrected amount keeps the old one, struck, above the new; a cut line stays, struck
       const cur = gave || got, old = r.ed && r.ed.old != null && r.ed.old !== cur && !r.voided ? r.ed.old : null;
-      const cell = (v, c) => (v ? (old != null ? `<s class="kpg-old">${m(old)}</s>` : '') + m(v) : c ? `<s class="kpg-old">${m(c)}</s>` : '');
-      const edTag = r.ed && !r.cut ? `<small class="kpg-ed">✎ ${t('kl_changed')} · ${esc(sameDay(r.ed.at, Date.now()) ? t('today') + ' ' + fmtTime(r.ed.at) : fmtDate(r.ed.at, { day: 'numeric', month: 'short' }))}${r.ed.by ? ' · ' + esc(r.ed.by) : ''}</small>` : '';
-      const cw = r.cut || {}, cutTag = struck ? `<small class="kpg-cutby">✂ ${t('kl_cut_done')}${cw.via ? ' · ' + t('kl_role_owner') : cw.by ? ' · ' + esc(cw.by) : ''}${cw.at ? ' · ' + esc(kpDay(cw.at)) : ''}</small>` : '';
-      body += `<tr class="${r.voided ? 'voided' : ''}${struck ? ' cut' : ''}${r.type === 'note' ? ' kpg-note' : ''}${last ? ' last' : ''}" data-ke="${esc(r.id)}"><td class="kd">${digits(new Date(r.at).getDate())}</td><td class="kw"${r.type === 'note' ? ' colspan="3"' : ''}>${r.vid && !r.voided ? `<span class="kw-v">${voiceCell(r.vid, r.vms)}</span>` : ''}<span class="kw-t">${kpWhat(r)}</span>${struck ? cutTag : r.voided ? ` <small class="htag void">${t('hs_tag_voided')}</small>` : r.bk && !hide ? (r.bk.left > 0 ? `<small class="kh-bk"><span class="bk-due">${t('bk_left', { a: fmt(r.bk.left) })}</span>${r.bk.collected > 0 ? ' · ' + esc(t('bk_collected', { a: fmt(r.bk.collected) })) : ''}</small>` : `<small class="kh-bk"><span class="bk-done">✓ ${t('bk_done')}</span></small>`) : ''}${edTag}</td>
-        ${r.type === 'note' ? '' : `<td class="num kg">${cell(gave, cg)}</td><td class="num kp">${cell(got, cp)}</td>`}<td class="num kb${r.balance < 0 && !struck && r.type !== 'note' ? ' shop' : ''}">${r.type === 'note' || struck ? '' : r.balance < 0 ? `<small>${t('kp_shop_owes')}</small>${m(-r.balance)}` : m(r.balance)}</td></tr>`;
+      const cell = (v, c) => (v ? (old != null ? `<s class="kpg-old">${m(old)}</s><br>` : '') + m(v) : c ? `<s>${m(c)}</s>` : '');
+      const edTag = r.ed && !struck ? `<small class="fx kpg-ed">✎ ${t('kl_changed')} · ${esc(sameDay(r.ed.at, Date.now()) ? t('today') + ' ' + fmtTime(r.ed.at) : kpDay(r.ed.at))}${r.ed.by ? ' · ' + esc(r.ed.by) : ''}</small>` : '';
+      const cw = r.cut || {}, cutTag = struck ? `<small class="fx red kpg-cutby">✂ ${t('kl_cut_done')}${cw.via ? ` · ${t('kl_role_owner')} · ${t(cw.via === 'bio' ? 'kl_via_bio' : 'kl_via_pin')}` : cw.by ? ' · ' + esc(cw.by) : ''}</small>` : '';
+      const what = struck ? `<s class="kw-t">${klWhatText(r) || kpWhat(r)}</s>` : `<span class="kw-t">${kpWhat(r)}</span>`;
+      const bal = note || struck ? '' : r.balance < 0 ? `${t('kp_shop_owes')} ${m(-r.balance)}` : m(r.balance);
+      const cls = ['lr', struck ? 'cutl cut' : '', note ? 'nte kpg-note' : '', old != null ? 'fixed' : '', last ? 'last' : ''].filter(Boolean).join(' ');
+      body += `<div class="${cls}" data-ke="${esc(r.id)}" role="button" tabindex="0"><div class="c1 kd">${digits(new Date(r.at).getDate())}</div>`
+        + `<div class="c2 kw${note ? ' pn' : ''}">${r.vid && !r.voided ? `<span class="kw-v">${voiceCell(r.vid, r.vms)}</span>` : ''}${what}${struck ? cutTag : edTag}</div>`
+        + `<div class="c3 kg">${note ? '' : cell(gave, cg)}</div><div class="c4 kp">${note ? '' : cell(got, cp)}</div>`
+        + `<div class="c5 kb${r.balance < 0 && !struck && !note ? ' owe shop' : ''}">${bal}</div></div>`;
     });
-    const html = `<div class="kh-wrap"><table class="kh-tbl kpg-tbl"><thead><tr><th>${t('col_date')}</th><th>${t('kp_col_what')}</th><th class="num">${t('kp_gave')}</th><th class="num">${t('kp_col_got')}</th><th class="num">${t('kp_col_left')}</th></tr></thead>
-      <tbody>${body || `<tr class="kh-none"><td></td><td colspan="4" class="muted">${t('kp_empty')}</td></tr>`}</tbody></table>${kpNewHtml()}</div>
+    const html = `<div class="kpg-tbl kpg-led"><div class="lr lh"><div class="c1">${t('col_date')}</div><div class="c2">${t('kp_col_what')}</div><div class="c3">${t('kp_gave')}</div><div class="c4">${t('kp_col_got')}</div><div class="c5">${t('kp_col_left')}</div></div>
+      ${body || `<div class="lr kh-none"><div class="c1"></div><div class="c2 mut">${t('kp_empty')}</div><div class="c3"></div><div class="c4"></div><div class="c5"></div></div>`}${kpNewHtml()}</div>
       ${st.closing !== st.owes ? `<div class="err kh-check" data-kcheck="bad">${t('hs_check_bad')}</div>` : ''}`;
     S.khHtml = html;
     const first = !host.querySelector('.kpg-tbl');
     host.innerHTML = html;
     // b091: a tap on a line opens its edit box (the "৳X বাকি" tag itself still takes money for that one line)
+    $$('[data-ke]', host).forEach((r) => (r.onkeydown = (e) => { if (e.key === 'Enter') r.click(); }));
     $$('[data-ke]', host).forEach((r) => (r.onclick = (e) => {
       if (e.target.closest('[data-vplay]')) return;
       const x = st.rows.find((y) => y.id === r.dataset.ke); if (!x) return;
-      if (e.target.closest('.kh-bk') && !x.voided && collectFromRow({ ...x, customerId: id }, x.id)) return;
       if (kpIsOpening(x) && !x.voided && (can('due.adjust') || can('customer.create'))) { const c = S.byId.get(id); if (c) { openingSheet(c); return; } }
       lineSheet(x.id, { ...x, customerId: id });
     }));
@@ -8217,7 +8226,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   function khPageWire(d) {
     const c = d.customer, pg = $('#kpg'); if (!pg || c.quick) return;
     const cp = $('#crumbPage'), pno = c.page_no || (S.byId.get(c.id) || {}).page_no;
-    if (cp && pno) cp.innerHTML = `<span class="kpg-cp">${t('page_word')} ${locDigits(pno)}</span><span class="kpg-cn"> · ${esc(c.name)}</span>`;
+    if (cp && pno) cp.innerHTML = `<span class="kpg-cp">${t('page_word')} ${locDigits(pno)}</span> <span class="kpg-cn">${esc(c.name)}</span>`; // (b098: as the reference — "পাতা ১২  করিম উদ্দিন")
     const ro = S.app.licence.state === 'readonly';
     const act = (a) => () => { const b = document.createElement('button'); b.dataset.act = a; b.hidden = true; pg.appendChild(b); b.click(); b.remove(); };
     kpLayout(true);
@@ -8329,14 +8338,14 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
    * "কী নিল?" and the amount side by side, + বাকি দিলাম (chosen) · ✓ পেলাম · ✎ শুধু নোট, "বাকি থাকল হবে", লাইন লিখুন ✓.
    */
   function kpNewHtml() {
-    const ro = S.app.licence.state === 'readonly', k = S.kpn || {};
+    const ro = S.app.licence.state === 'readonly', k = S.kpn || {}, day = digits(new Date().getDate());
     const chip = (kind, label, ok) => (ok ? `<button type="button" class="kpn-chip ${kind}${k.kind === kind ? ' on' : ''}" data-kn="${kind}">${label}</button>` : '');
-    return `<div class="kpg-new${k.open ? ' open' : ''}" id="kpgNew" data-kind="${esc(k.kind || '')}">
-      <button type="button" class="kpn-open" id="kpnOpen"><span class="kpn-d">${digits(new Date().getDate())}</span><span>＋ ${t('kp_write_new')}</span></button>
-      <div class="kpn-form"><div class="kpn-in"><span class="kpn-d">${digits(new Date().getDate())}</span><input id="kpnWhat" maxlength="120" autocomplete="off" enterkeyhint="next" value="${esc(k.what || '')}"><input id="kpnAmt" inputmode="decimal" autocomplete="off" placeholder="৳" value="${esc(k.amt || '')}"></div>
-        <div class="kpn-chips">${chip('gave', '+ ' + t('kp_gave'), can('sale.create') && !ro)}${chip('got', '✓ ' + t('kp_col_got'), can('payment.create'))}${chip('note', '✎ ' + t('kl_note_chip'), true)}</div>
-        <div class="kpn-prev" id="kpnPrev"></div><div class="err" id="kpnErr" role="alert"></div>
-        <button type="button" class="kpn-go" id="kpnGo">${t('kl_write')} ✓</button></div></div>`;
+    return `<div class="nl kpg-new${k.open ? ' open' : ''}" id="kpgNew" data-kind="${esc(k.kind || '')}">
+      <button type="button" class="kpn-open" id="kpnOpen"><span class="c1 kpn-d">${day}</span><span class="kpn-t">＋ ${t('kp_write_new')}</span></button>
+      <div class="kpn-form"><div class="nlr kpn-in"><div class="c1 kpn-d">${day}</div><input class="nin" id="kpnWhat" maxlength="120" autocomplete="off" enterkeyhint="next" value="${esc(k.what || '')}"><input class="nam" id="kpnAmt" inputmode="decimal" autocomplete="off" placeholder="৳" value="${esc(k.amt || '')}"></div>
+        <div class="nseg kpn-chips">${chip('gave', '+ ' + t('kp_gave'), can('sale.create') && !ro)}${chip('got', '✓ ' + t('kp_col_got'), can('payment.create'))}${chip('note', '✎ ' + t('kl_note_chip'), true)}</div>
+        <div class="nprev kpn-prev" id="kpnPrev"></div><div class="err" id="kpnErr" role="alert"></div>
+        <button type="button" class="nsave kpn-go" id="kpnGo">${t('kl_write')} ✓</button></div></div>`;
   }
   const kpMid = () => $('#kpgMid');
   /** "৯ ডিসে." / "9 Dec." — short, so a tag stays on one line. */
@@ -8499,7 +8508,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const r = d.reminder;
     if (!r || due <= 0) return '';
     const late = r.at < Date.now();
-    return `<div class="kpg-prom ${late ? 'missed' : 'pending'} kpg-rmline">${li(KP_BELL, 16)}<span>${t(late ? 'rm_line_was' : 'rm_line')} <b>${rmWhen(r.at)}</b>${r.amount ? ' · ' + t('rm_said', { a: amt(r.amount) }) : ''}</span><button type="button" class="linkish" data-act="remind">${t('kp_change')}</button></div>`;
+    return `<div class="promise kpg-prom ${late ? 'missed' : 'pending'} kpg-rmline">🔔 <span class="pt">${t(late ? 'rm_line_was' : 'rm_line')} <b>${rmWhen(r.at)}</b>${r.amount ? ' · ' + t('rm_said', { a: amt(r.amount) }) : ''}</span><button type="button" class="linkish" data-act="remind">${t('kp_change')}</button></div>`;
   }
   /** "বাকি আদায় মনে করান": the message (WhatsApp with the page picture / SMS / কল) and "আমাকে মনে করিয়ে দিন". */
   async function remindSheet(c0) {

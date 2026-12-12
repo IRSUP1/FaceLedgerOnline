@@ -157,9 +157,9 @@ async function main() {
   await p.evaluate(() => { try { localStorage.setItem('fl.vnTipSeen', '1'); } catch (e) { /* */ } });
 
   const lines = () => p.evaluate(() => window.__flKhata.lines);
-  const rowTxt = (id) => p.$eval(`.kpg-tbl tr[data-ke="${id}"]`, (e) => e.innerText.replace(/\s+/g, ' ').trim());
+  const rowTxt = (id) => p.$eval(`.kpg-led .lr[data-ke="${id}"]`, (e) => e.innerText.replace(/\s+/g, ' ').trim());
   const reopen = async (id) => { await boot(); await khata(); await pageOpen(id); };
-  const tapLine = async (id) => { await p.$eval(`.kpg-tbl tr[data-ke="${id}"] td.kd`, (e) => e.click()); await p.waitForSelector('#dlg[open] .kle'); await p.waitForTimeout(350); };
+  const tapLine = async (id) => { await p.$eval(`.kpg-led .lr[data-ke="${id}"] .c1`, (e) => e.click()); await p.waitForSelector('#dlg[open] .kle'); await p.waitForTimeout(350); };
   const lastId = async () => (await lines()).slice(-1)[0].id;
   const writeLine = async (kind, what, amount) => {
     await p.$eval(`#kpgNew [data-kn="${kind}"]`, (b) => { if (!b.classList.contains('on')) b.click(); }); await p.waitForTimeout(250);
@@ -186,18 +186,18 @@ async function main() {
         badge: (k.querySelector('.kpg-badge') || {}).innerText, title: document.querySelector('#crumbPage').textContent.replace(/\s+/g, ' ').trim(), titleCut: (() => { const c = document.querySelector('#crumbPage'); return c.scrollWidth > c.clientWidth + 1; })(),
         box: !!k.querySelector('[data-kvoid], .kh-void') };
     });
-    const L = lang === 'bn' ? ['কল', 'মনে করান', 'WhatsApp'] : ['Call', 'Remind', 'WhatsApp'];
-    must(A.labels.join('|') === L.join('|') && !A.cut && A.iconAbove && !A.over && A.h.every((x) => x >= 52) && Math.max(...A.w) - Math.min(...A.w) <= 1 && A.fs.every((f) => f === '13px'), `${tag}: ${A.labels.join(' · ')} — equal (${A.w.join('/')}), ≥52dp (${A.h.map(Math.round).join('/')}), icon above, 13sp, nothing cut, no overflow`);
-    must(A.badge.replace(/\s+/g, ' ') === (lang === 'bn' ? 'পাতা ১২' : 'Page 12') && A.title === (lang === 'bn' ? 'পাতা ১২ · করিম উদ্দিন' : 'Page 12 · করিম উদ্দিন') && (vw < 360 || !A.titleCut), `${tag}: badge "${A.badge.replace(/\s+/g, ' ')}", title "${A.title}"`);
+    const L = lang === 'bn' ? ['কল করুন', 'মনে করান', 'WhatsApp'] : ['Call', 'Remind', 'WhatsApp']; // (b098: the reference — icon beside the label, one row)
+    must(A.labels.join('|') === L.join('|') && !A.cut && !A.iconAbove && !A.over && A.h.every((x) => x >= 34) && Math.max(...A.w) - Math.min(...A.w) <= 3 && A.fs.every((f) => f === (vw <= 340 ? '12px' : '13.5px')), `${tag}: ${A.labels.join(' · ')} — equal (${A.w.join('/')}), ${A.h.map(Math.round).join('/')}dp, icon beside, ${A.fs[0]}, nothing cut, no overflow`);
+    must(A.badge.replace(/\s+/g, ' ') === (lang === 'bn' ? 'পাতা ১২' : 'Page 12') && A.title === (lang === 'bn' ? 'পাতা ১২ করিম উদ্দিন' : 'Page 12 করিম উদ্দিন') && (vw < 360 || !A.titleCut), `${tag}: badge "${A.badge.replace(/\s+/g, ' ')}", title "${A.title}"`);
     must(!A.box, `${tag}: no "বাতিলগুলো দেখান" checkbox on the page`);
-    await p.waitForSelector(`.kpg-tbl tr[data-ke="${vId}"]`, { timeout: 8000 }).catch(() => {});
-    const V = await p.evaluate((id) => { const r = document.querySelector(`.kpg-tbl tr[data-ke="${id}"]`); return r ? { cls: r.className, tag: (r.querySelector('.kpg-cutby') || {}).textContent, dec: getComputedStyle(r.querySelector('td.kp')).textDecorationLine, amt: r.querySelector('td.kp').innerText.trim(), bal: r.querySelector('td.kb').textContent } : null; }, vId);
+    await p.waitForSelector(`.kpg-led .lr[data-ke="${vId}"]`, { timeout: 8000 }).catch(() => {});
+    const V = await p.evaluate((id) => { const r = document.querySelector(`.kpg-led .lr[data-ke="${id}"]`); return r ? { cls: r.className, tag: (r.querySelector('.kpg-cutby') || {}).textContent, dec: getComputedStyle(r.querySelector('.c4 s') || r.querySelector('.c4')).textDecorationLine, amt: r.querySelector('.c4').innerText.trim(), bal: r.querySelector('.c5').textContent } : null; }, vId);
     must(V && /cut/.test(V.cls) && V.dec === 'line-through' && /৭৭/.test(V.amt.replace(/77/, '৭৭')) && V.bal === '' && /^✂ /.test(V.tag), `${tag}: the older বাতিল line shows struck (${V && V.tag})`);
     await p.evaluate(() => { const v = document.querySelector('#v-customers'); if (v) v.scrollTop = 0; }); await p.waitForTimeout(200);
     await p.screenshot({ path: path.join(OUT, `b096-${tag}.png`) });
     if (vw === 360 && theme === 'light' && lang === 'bn') {
-      must(await menu('কাটা লাইন লুকান') && !(await p.$(`.kpg-tbl tr[data-ke="${vId}"]`)), '⋮ "কাটা লাইন লুকান": the struck lines leave the page');
-      must(await menu('কাটা লাইন দেখান') && !!(await p.$(`.kpg-tbl tr[data-ke="${vId}"]`)), '⋮ "কাটা লাইন দেখান": back (default on)');
+      must(await menu('কাটা লাইন লুকান') && !(await p.$(`.kpg-led .lr[data-ke="${vId}"]`)), '⋮ "কাটা লাইন লুকান": the struck lines leave the page');
+      must(await menu('কাটা লাইন দেখান') && !!(await p.$(`.kpg-led .lr[data-ke="${vId}"]`)), '⋮ "কাটা লাইন দেখান": back (default on)');
       must((await dueOf(seed.karim)) === 170500, 'the বাতিল line counts nowhere');
     }
   }

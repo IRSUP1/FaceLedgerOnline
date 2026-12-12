@@ -45,7 +45,7 @@ async function main() {
   const hist = () => p.evaluate(() => window.__flHistory);
   const histReady = async () => { await p.waitForFunction(() => { const H = window.__flHistory; const l = document.querySelector('#hvList'); return H && l && !l.querySelector('.hv-skel'); }, null, { timeout: 10000 }); await p.waitForTimeout(150); };
   const search = async (q) => { await p.evaluate(() => { window.__flHistory = null; }); await p.fill('#hvQ', q); await p.waitForTimeout(350); await p.waitForFunction(() => !!window.__flHistory, null, { timeout: 8000 }); await p.waitForTimeout(100); return hist(); };
-  const khata = () => p.waitForFunction(() => window.__flKhata && document.querySelector('.kh-sec .kh-tbl'), null, { timeout: 8000 }).then(() => p.evaluate(() => window.__flKhata));
+  const khata = () => p.waitForFunction(() => window.__flKhata && document.querySelector('.kh-sec .kpg-led'), null, { timeout: 8000 }).then(() => p.evaluate(() => window.__flKhata));
   const owesNow = async (id) => (await fl('svc.getCustomer', { id })).due;
 
   await p.goto('file://' + APP);
@@ -223,23 +223,23 @@ async function main() {
   must(!(await p.$('#edEdit')), 'a sale with a return cannot be edited (void the return first)');
 
   step('Open khata from the sheet: running balance; the last line = Owes now');
-  await p.click('#edKhata'); await p.waitForSelector('.kpg .kh-sec .kh-tbl', { timeout: 8000 }); await p.waitForFunction(() => !document.querySelector('#dlg').open);
+  await p.click('#edKhata'); await p.waitForSelector('.kpg .kh-sec .kpg-led', { timeout: 8000 }); await p.waitForFunction(() => !document.querySelector('#dlg').open);
   let K = await khata();
   must(K.closing === owes1 && K.last === owes1 && K.owes === owes1, `(b090) the khata page: last balance ৳${K.last / 100} = Owes now`);
-  const navy = await p.evaluate(() => ({ t: document.querySelector('.kpg-due').textContent.replace(/\s+/g, ' '), btn: !!document.querySelector('.kpg-got'), th: [...document.querySelectorAll('.kpg-tbl th')].map((x) => x.textContent).join('|') }));
+  const navy = await p.evaluate(() => ({ t: document.querySelector('.kpg-due').textContent.replace(/\s+/g, ' '), btn: !!document.querySelector('.kpg-got'), th: [...document.querySelectorAll('.kpg-led .lr.lh > div')].map((x) => x.textContent).join('|') }));
   must(/Total baki/.test(navy.t) && navy.btn && navy.th === 'Date|Details|Baki given|Got|Baki left', '(b090) paper card: Total baki; ✓ Got money; ' + navy.th);
-  const ret = await p.$$eval('.kh-tbl tbody tr', (r) => r.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
+  const ret = await p.$$eval('.kpg-led > .lr:not(.lh)', (r) => r.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
   must(ret.some((x) => /Return ·.*Soybean Oil 1L/.test(x) && /৳\s?190/.test(x)), 'the return line: ৳190 in "Got"');
   await p.evaluate(() => document.querySelector('.kh-sec').scrollIntoView());
   await shot('hs-07-khata-en');
   must(K.opening === 0 && K.last === owes1 && K.rows > 50, `the whole page: ${K.rows} lines, ends at Owes now`);
   let run = 0; must(K.lines.every((l, i) => { run = l.cols[0] || l.cols[1] || i > 0 ? run + l.cols[0] - l.cols[1] : l.balance; return run === l.balance; }), 'every line: before + Baki given − Got = Baki left');
-  must(ret.some((x) => /Got money \(bKash\)/.test(x) && /৳\s?300/.test(x)) && (await p.$$('.kpg-tbl tr.kpg-mon')).length >= 2, 'payment lines read "Got money (bKash) ৳300"; month dividers');
+  must(ret.some((x) => /Got money \(bKash\)/.test(x) && /৳\s?300/.test(x)) && (await p.$$('.kpg-led .kpg-mon')).length >= 2, 'payment lines read "Got money (bKash) ৳300"; month dividers');
 
   step('Edit a sale from the khata: the running balance and Owes now follow');
   // the newest Rahima sale before today: change its quantity
-  const lastSale = await p.evaluate((skip) => { const rows = [...document.querySelectorAll('.kh-tbl tr[data-ke]')]; const r = rows.reverse().find((x) => x.querySelector('.kg').textContent.trim() && !/^Return|Earlier|Baki added/.test(x.querySelector('.kw').textContent.trim()) && x.dataset.ke !== skip); return r && r.dataset.ke; }, seed.s465);
-  await p.click(`.kh-tbl tr[data-ke="${lastSale}"]`); await dlgOpen(); await dlgSettled(); await viaDetails();
+  const lastSale = await p.evaluate((skip) => { const rows = [...document.querySelectorAll('.kpg-led .lr[data-ke]')]; const r = rows.reverse().find((x) => x.querySelector('.kg').textContent.trim() && !/^Return|Earlier|Baki added/.test(x.querySelector('.kw').textContent.trim()) && x.dataset.ke !== skip); return r && r.dataset.ke; }, seed.s465);
+  await p.click(`.kpg-led .lr[data-ke="${lastSale}"]`); await dlgOpen(); await dlgSettled(); await viaDetails();
   const before2 = await p.evaluate(() => window.__flEntry);
   const d2 = await fl('svc.entryDetail', { id: lastSale });
   await p.click('#edEdit'); await dlgOpen(); await p.waitForTimeout(600);
@@ -262,7 +262,7 @@ async function main() {
   step('(b087) Delete the ৳465 sale completely: its return goes too, stock and baki back');
   const owesBeforeVoid = await owesNow(seed.rahima);
   const oilBV = (await fl('svc.stockLevels', {}))[oilId];
-  await p.click(`.kh-tbl tr[data-ke="${seed.s465}"]`); await dlgOpen(); await dlgSettled(); await viaDetails();
+  await p.click(`.kpg-led .lr[data-ke="${seed.s465}"]`); await dlgOpen(); await dlgSettled(); await viaDetails();
   await p.click('#edDel'); await p.waitForSelector('#txdYes');
   must(/Delete it completely\?/.test(await p.textContent('#dlg h2')) && /What will change/.test(await p.textContent('#dlg')) && /return is deleted too/.test(await p.textContent('#dlg')), 'confirm: "Delete it completely?", what will change, its return goes too');
   await p.click('#txdYes'); await p.waitForSelector('.txv-pad');
@@ -275,7 +275,7 @@ async function main() {
   K = await khata();
   must(K.last === owes3 && K.closing === K.owes, 'khata still ends at Owes now');
   // (b096: no "বাতিলগুলো দেখান" checkbox — ⋮ কাটা লাইন দেখান is on by default)
-  must(!(await p.$(`.kh-tbl tr[data-ke="${seed.s465}"]`)), 'a deleted sale is not on the page at all (even with ⋮ কাটা লাইন দেখান on)');
+  must(!(await p.$(`.kpg-led .lr[data-ke="${seed.s465}"]`)), 'a deleted sale is not on the page at all (even with ⋮ কাটা লাইন দেখান on)');
   const chk1 = await fl('svc.checkBalances', {});
   must(!chk1.bad.length, 'balance check after edit, return and delete: every khata matches');
 
@@ -338,7 +338,7 @@ async function main() {
   await p.click('.hrow'); await dlgOpen(); await dlgSettled(); await viaDetails(); // (b087: the first row is now an open baki)
   await p.click('#edKhata'); K = await khata(); await p.waitForFunction(() => !document.querySelector('#dlg').open);
   must(K.last === await owesNow(seed.rahima), 'Bangla: khata last balance = Owes now');
-  must(/বাকি থাকল/.test(await p.textContent('.kh-tbl')), '(b090) "বাকি থাকল"');
+  must(/বাকি থাকল/.test(await p.textContent('.kpg-led')), '(b090) "বাকি থাকল"');
   await p.evaluate(() => document.querySelector('.kh-sec').scrollIntoView());
   await shot('hs-13-khata-bn-dark');
   await p.evaluate(async () => { await window.fl.call('local.set', { theme: 'light' }); }); await p.waitForTimeout(300);

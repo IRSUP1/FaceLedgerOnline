@@ -157,9 +157,9 @@ async function main() {
   await p.evaluate(() => { try { localStorage.setItem('fl.vnTipSeen', '1'); } catch (e) { /* */ } });
 
   const lines = () => p.evaluate(() => window.__flKhata.lines);
-  const rowTxt = (id) => p.$eval(`.kpg-tbl tr[data-ke="${id}"]`, (e) => e.innerText.replace(/\s+/g, ' ').trim());
+  const rowTxt = (id) => p.$eval(`.kpg-led .lr[data-ke="${id}"]`, (e) => e.innerText.replace(/\s+/g, ' ').trim());
   const reopen = async (id) => { await boot(); await khata(); await pageOpen(id); };
-  const tapLine = async (id) => { await p.$eval(`.kpg-tbl tr[data-ke="${id}"] td.kd`, (e) => e.click()); await p.waitForSelector('#dlg[open] .kle'); await p.waitForTimeout(350); };
+  const tapLine = async (id) => { await p.$eval(`.kpg-led .lr[data-ke="${id}"] .c1`, (e) => e.click()); await p.waitForSelector('#dlg[open] .kle'); await p.waitForTimeout(350); };
   const lastId = async () => (await lines()).slice(-1)[0].id;
   const writeLine = async (kind, what, amount) => {
     await p.$eval(`#kpgNew [data-kn="${kind}"]`, (b) => { if (!b.classList.contains('on')) b.click(); }); await p.waitForTimeout(250);
@@ -206,11 +206,11 @@ async function main() {
     await boot(); await khata(); await pageOpen(seed.karim); await p.waitForTimeout(500);
     const geo = () => p.evaluate(() => {
       const r = (q) => { const e = document.querySelector(q); if (!e) return null; const b = e.getBoundingClientRect(); return { t: Math.round(b.top), b: Math.round(b.bottom), l: Math.round(b.left), r: Math.round(b.right), h: Math.round(b.height) }; };
-      const mid = document.querySelector('#kpgMid'), rows = [...document.querySelectorAll('.kpg-tbl tbody tr')];
+      const mid = document.querySelector('#kpgMid'), rows = [...document.querySelectorAll('.kpg-led > .lr:not(.lh)')];
       const bar = r('#kpgBar'), midR = r('#kpgMid'), nav = r('#nav');
       const below = rows.filter((x) => { const b = x.getBoundingClientRect(); return b.height && b.bottom > bar.t + 1 && b.top < bar.t && false; }).length;
       return { head: r('#kpgHead'), bar, mid: midR, nav, tb: r('.topbar'), st: mid.scrollTop, sh: mid.scrollHeight, ch: mid.clientHeight, mini: document.querySelector('#kpgHead').classList.contains('mini'), rows: rows.length, below,
-        last: (() => { const l = document.querySelector('.kpg-tbl tr.last').getBoundingClientRect(); return { t: Math.round(l.top), b: Math.round(l.bottom) }; })(), thb: (() => { const th = document.querySelector('.kpg-tbl thead th'); return getComputedStyle(th).position === 'sticky' ? Math.round(th.getBoundingClientRect().bottom) : 0; })(), docOver: document.documentElement.scrollWidth > innerWidth };
+        last: (() => { const l = document.querySelector('.kpg-led .lr.last').getBoundingClientRect(); return { t: Math.round(l.top), b: Math.round(l.bottom) }; })(), thb: (() => { const th = document.querySelector('.kpg-led .lr.lh > div'); return getComputedStyle(th).position === 'sticky' ? Math.round(th.getBoundingClientRect().bottom) : 0; })(), docOver: document.documentElement.scrollWidth > innerWidth };
     });
     let g = await geo();
     must(g.rows >= 33 && g.bar.b <= g.nav.t + 1 && g.mid.b <= g.bar.t + 1 && g.head.t >= g.tb.b - 1 && g.mid.t >= g.head.b - 1 && !g.docOver, `${tag}: head ${g.head.t}–${g.head.b} · ledger ${g.mid.t}–${g.mid.b} · bar ${g.bar.t}–${g.bar.b} · nav from ${g.nav.t}`);
@@ -231,15 +231,15 @@ async function main() {
     const g3 = await geo();
     must(!g3.mini, `${tag}: at the newest line the head is full again`);
     // headers: not cut, Date | Details apart with the red margin line
-    const TH = await p.evaluate(() => [...document.querySelectorAll('.kpg-tbl thead th')].map((th) => { const cs = getComputedStyle(th); return { t: th.innerText.replace(/\s+/g, ' ').trim(), cut: th.scrollWidth > th.clientWidth + 1, lines: Math.round(th.getBoundingClientRect().height / parseFloat(cs.lineHeight || 14)), w: Math.round(th.getBoundingClientRect().width), br: cs.borderRightStyle + ' ' + cs.borderRightColor }; }));
+    const TH = await p.evaluate(() => [...document.querySelectorAll('.kpg-led .lr.lh > div')].map((th) => { const cs = getComputedStyle(th); return { t: th.innerText.replace(/\s+/g, ' ').trim(), cut: th.scrollWidth > th.clientWidth + 1, lines: Math.round(th.getBoundingClientRect().height / parseFloat(cs.lineHeight || 14)), w: Math.round(th.getBoundingClientRect().width), br: cs.borderRightStyle + ' ' + cs.borderRightColor }; }));
     if (TH.some((x) => x.cut)) console.log("TH", JSON.stringify(TH.map((x) => [x.t, x.w, x.cut])));
-    must(TH.every((x) => !x.cut) && TH[0].br === 'solid rgb(231, 179, 174)' && (lang === 'bn' ? TH.map((x) => x.t).join('|') === 'তারিখ|বিবরণ|বাকি দিলাম|পেলাম|বাকি থাকল' : true), `${tag}: headers ${TH.map((x) => x.t + '(' + x.w + ')').join(' · ')}`);
-    if (vw === 360) must(TH[0].w === 36 && TH[2].w === 64 && TH[3].w === 58 && TH[4].w === 70 && TH[1].w >= 110, `${tag}: 36 · ${TH[1].w} · 64 · 58 · 70`);
+    must(TH.every((x) => !x.cut) && TH[0].br === (theme === 'dark' ? 'solid rgb(107, 58, 58)' : 'solid rgb(231, 179, 174)') && (lang === 'bn' ? TH.map((x) => x.t).join('|') === 'তারিখ|বিবরণ|বাকি দিলাম|পেলাম|বাকি থাকল' : true), `${tag}: headers ${TH.map((x) => x.t + '(' + x.w + ')').join(' · ')}`);
+    if (vw === 360) must(TH[0].w === 38 && TH[2].w === 62 && TH[3].w === 56 && TH[4].w === 66 && TH[1].w >= 110, `${tag}: 38 · ${TH[1].w} · 62 · 56 · 66 (b098: the reference)`);
     // a cut line, cleanly
-    const CT = await p.evaluate((id) => { const tr = document.querySelector(`.kpg-tbl tr[data-ke="${id}"]`); if (!tr) return null; const w = tr.querySelector('.kw-t').getBoundingClientRect(), tg = tr.querySelector('.kpg-cutby'), tr2 = tg.getBoundingClientRect(); return { tag: tg.textContent, apart: tr2.top >= w.bottom - 1, dec: getComputedStyle(tr.querySelector('.kw-t')).textDecorationLine, amt: tr.querySelector('td.kg').innerText.trim(), kb: tr.querySelector('td.kb').textContent, inCol: tr.querySelector('td.kg s') && tr.querySelector('td.kg s').getBoundingClientRect().right <= tr.querySelector('td.kg').getBoundingClientRect().right + 0.5 }; }, X.cut);
-    must(CT && CT.apart && CT.dec === 'line-through' && CT.kb === '' && CT.inCol && (lang === 'bn' ? /^✂ কাটা হয়েছে · করিম · \S+ ডিসে/ : /^✂ Cut · করিম · \S+ Dec/).test(CT.tag), `${tag}: the cut line — "${CT && CT.tag}" on its own line, ${CT && CT.amt} struck in its column, Baki-left empty`);
+    const CT = await p.evaluate((id) => { const tr = document.querySelector(`.kpg-led .lr[data-ke="${id}"]`); if (!tr) return null; const w = tr.querySelector('.kw-t').getBoundingClientRect(), tg = tr.querySelector('.kpg-cutby'), tr2 = tg.getBoundingClientRect(); return { tag: tg.textContent, apart: tr2.top >= w.bottom - 1, dec: getComputedStyle(tr.querySelector('.kw-t')).textDecorationLine, amt: tr.querySelector('.c3').innerText.trim(), kb: tr.querySelector('.c5').textContent, inCol: tr.querySelector('.c3 s') && tr.querySelector('.c3 s').getBoundingClientRect().right <= tr.querySelector('.c3').getBoundingClientRect().right + 0.5 }; }, X.cut);
+    must(CT && CT.apart && CT.dec === 'line-through' && CT.kb === '' && CT.inCol && (lang === 'bn' ? /^✂ কাটা হয়েছে · করিম$/ : /^✂ Cut · করিম$/).test(CT.tag), `${tag}: the cut line — "${CT && CT.tag}" on its own line, ${CT && CT.amt} struck in its column, Baki-left empty`);
     // no pictures in the ledger; names as text, at most two lines
-    const IM = await p.evaluate(() => ({ img: document.querySelectorAll('.kpg-tbl img, .kpg-tbl .hitem').length, two: [...document.querySelectorAll('.kpg-tbl .kw-t')].every((e) => e.getBoundingClientRect().height <= parseFloat(getComputedStyle(e).lineHeight || 20) * 3 + 2) }));
+    const IM = await p.evaluate(() => ({ img: document.querySelectorAll('.kpg-tbl img, .kpg-tbl .hitem').length, two: [...document.querySelectorAll('.kpg-tbl .kw-t')].every((e) => e.getBoundingClientRect().height <= (parseFloat(getComputedStyle(e).lineHeight) || parseFloat(getComputedStyle(e).fontSize) * 1.7) * 2 + 2) }));
     must(IM.img === 0 && IM.two, `${tag}: no pictures in the ledger; details at most two lines`);
     must(!(await p.$('#kpg .kpg-usual')) && !(await p.evaluate(() => /সাধারণত কেনেন|Usually buys/.test(document.querySelector('#kpg').innerText))), `${tag}: no "সাধারণত কেনেন" on the page`);
     // the mic button: never over the bottom bar or the head
@@ -276,8 +276,8 @@ async function main() {
     // an overpaid customer: "দোকান দেবে ৳১,১৬৪" in blue, never −৳ in red
     await p.evaluate(() => { const b = document.querySelector('#crumbBack'); if (b) b.click(); }); await p.waitForTimeout(500);
     await boot(); await khata(); await pageOpen(seed.monir); await p.waitForTimeout(400);
-    const SO = await p.evaluate(() => { const kb = document.querySelector('.kpg-tbl tr.last td.kb'), du = document.querySelector('#kpgHead .kpg-due'); return { kb: kb.innerText.replace(/\s+/g, ' ').trim(), kbc: getComputedStyle(kb).color, due: du.innerText.replace(/\s+/g, ' ').trim(), duc: getComputedStyle(du.querySelector('b')).color, minus: /−|-৳/.test(document.querySelector('#kpg').innerText) }; });
-    const blue = theme === 'light' ? 'rgb(31, 95, 209)' : 'rgb(127, 178, 255)';
+    const SO = await p.evaluate(() => { const kb = document.querySelector('.kpg-led .lr.last .c5'), du = document.querySelector('#kpgHead .kpg-due'); return { kb: kb.innerText.replace(/\s+/g, ' ').trim(), kbc: getComputedStyle(kb).color, due: du.innerText.replace(/\s+/g, ' ').trim(), duc: getComputedStyle(du.querySelector('b')).color, minus: /−|-৳/.test(document.querySelector('#kpg').innerText) }; });
+    const blue = theme === 'light' ? 'rgb(31, 95, 209)' : 'rgb(140, 184, 255)';
     must(SO.kb === (lang === 'bn' ? 'দোকান দেবে ৳১,১৬৪' : 'Shop owes ৳1,164') && SO.due === SO.kb && SO.kbc === blue && SO.duc === blue && !SO.minus, `${tag}: overpaid — "${SO.kb}" in blue, the page total the same`);
     await p.screenshot({ path: path.join(OUT, `b097-${tag}-4.png`) });
   }

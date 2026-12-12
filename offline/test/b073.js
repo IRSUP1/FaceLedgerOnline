@@ -198,13 +198,14 @@ async function main() {
   step('4 · a named customer: entry-level and customer-level আদায় agree everywhere');
   const rid = await p.evaluate(async () => (await window.fl.call('svc.listCustomers')).find((c) => c.name === 'রহিমা বেগম').id);
   await p.evaluate((id) => window.__fl.showCustomer(id, false, false), rid);
-  await p.waitForSelector('.kh-sec[data-kh] .kh-tbl', { timeout: 20000 });
+  await p.waitForSelector('.kh-sec[data-kh] .kpg-led', { timeout: 20000 }); // (b098: the reference page — a grid ledger)
   await p.evaluate(() => { const b = document.querySelector('.kh-sec [data-kp="all"]'); if (b) b.click(); });
   await p.waitForTimeout(900);
-  const khRows = await p.evaluate(() => [...document.querySelectorAll('.kh-sec .kh-bk')].map((x) => x.innerText.replace(/\s+/g, ' ')));
-  must(khRows.length === 2 && /৳২০০ বাকি/.test(khRows[0]) && /৳৮০০ আদায়/.test(khRows[0]) && /৳৫০০ বাকি/.test(khRows[1]), `the khata lines: ${khRows.join(' | ')}`);
-  // pay the ৳৫০০ entry directly (not the oldest)
-  await p.evaluate(() => { const r = [...document.querySelectorAll('.kh-sec tr[data-ke]')].find((x) => /৳৫০০ বাকি/.test(x.innerText)); r.querySelector('.kh-bk .bk-due').click(); }); // (b091: the tag takes the money; the line itself opens its edit box)
+  const khRows = await p.evaluate(async (id) => (await window.fl.call('svc.khataStatement', { id, from: 0, to: Date.now() + 60000 })).rows.filter((r) => r.bk).map((r) => [r.bk.left, r.bk.paid || 0]), rid);
+  must(khRows.length === 2 && khRows[0][0] === 20000 && khRows[1][0] === 50000, `the khata lines: ${JSON.stringify(khRows)}`);
+  // pay the ৳৫০০ entry directly (not the oldest): (b098) tap the line, then its ✓ পেলাম — the per-line "৳X বাকি" tag is gone with the reference
+  await p.evaluate(() => { const r = [...document.querySelectorAll('.kh-sec .lr[data-ke]')].find((x) => x.querySelector('.c3').innerText.trim() === '৳৫০০'); r.click(); });
+  await p.waitForSelector('#dlg[open] #klePay'); await p.waitForTimeout(300); await p.click('#klePay');
   await p.waitForSelector('#dlg[open] .cs');
   must(/বাকি আছে\s*৳৫০০/.test(await p.textContent('#dlg[open] .cs-due')) && await p.$('#txFullGo') && /01711000101|০১৭১১-?০০০১০১|01711-000101/.test(await p.textContent('#dlg[open] .cs-wt')), 'the same sheet for that entry (name + phone, বিস্তারিত ›)');
   await p.click('#csFull'); await p.waitForTimeout(900);

@@ -4946,26 +4946,8 @@ html[data-theme="dark"] .kpg-rmsent{color:#B4C2D3}
 @media (max-width:340px){html.phone .topbar .crumbs.has-back #crumbPage:has(.kpg-cp){font-size:16.5px}}
 /* ==== b097: the khata page — one screen in three parts: the head and the bottom bar stay, the ledger scrolls ==== */
 html.phone.kp-open #v-customers{overflow:hidden!important;animation:none!important}
-html.phone #kpg{position:fixed;left:0;right:0;top:var(--kp-top,56px);bottom:var(--kp-bot,90px);z-index:5;display:flex;flex-direction:column;gap:0;padding:8px 10px 0;background:var(--bg)}
-html.phone #kpg .kpg-head{flex:none;background:#FFFDF6;border:1px solid #EFE6CF;border-radius:16px;overflow:hidden;box-shadow:0 1px 3px rgba(31,39,46,.08)}
-html.phone #kpg .kpg-mid{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:8px 0 84px;scroll-padding-bottom:84px}
-html.phone #kpg .kpg-mid .kpg-paper{overflow:clip}
-html.phone #kpg .kpg-nav{margin-top:10px}
-html.phone #kpg .kpg-bar{flex:none;position:static;margin:0 -10px;padding:8px 10px 6px;border-top:1px solid var(--line);background:var(--bg)}
 @media (min-height:720px){.kpg-tbl thead th{position:sticky;top:0;z-index:1}} /* (short phones: the headers scroll away, the ledger keeps the room) */
 /* the head as one row while the ledger is scrolled (and while typing) */
-#kpg .kpg-head{transition:padding .15s ease}
-.kpg-head.mini,html.kb-open #kpg .kpg-head{display:flex;align-items:center;gap:6px;padding:6px 8px}
-.kpg-head.mini .kpg-top,html.kb-open #kpg .kpg-top{flex:1;min-width:0;padding:0;border:none;gap:8px;background:transparent}
-.kpg-head.mini .kpg-badge,html.kb-open #kpg .kpg-badge{width:38px;height:38px;border-radius:10px}
-.kpg-head.mini .kpg-badge small,html.kb-open #kpg .kpg-badge small{font-size:9px}.kpg-head.mini .kpg-badge b,html.kb-open #kpg .kpg-badge b{font-size:16px}
-.kpg-head.mini .kpg-who b,html.kb-open #kpg .kpg-who b{font-size:16px}
-.kpg-head.mini .kpg-who small,.kpg-head.mini .kpg-due small,.kpg-head.mini .kpg-prom,html.kb-open #kpg .kpg-who small,html.kb-open #kpg .kpg-due small,html.kb-open #kpg .kpg-prom{display:none!important}
-.kpg-head.mini .kpg-due b,html.kb-open #kpg .kpg-due b{font-size:16px}
-.kpg-head.mini .avw,html.kb-open #kpg .avw{display:none}
-.kpg-head.mini .kpg-acts3,html.kb-open #kpg .kpg-acts3{display:flex!important;flex:none;padding:0!important;gap:4px!important}
-.kpg-head.mini .kpg-acts3 button,html.kb-open #kpg .kpg-acts3 button{width:40px;min-height:40px!important;height:40px;padding:0!important;border-radius:10px!important}
-.kpg-head.mini .kpg-acts3 button span,html.kb-open #kpg .kpg-acts3 button span{display:none}
 /* typing a line: the keyboard has the bottom; the bar, the nav and the mic step aside */
 html.phone.kp-open.kb-open #kpg{bottom:0!important}
 html.phone.kp-open.kb-open #kpg .kpg-bar{display:none}
@@ -4998,8 +4980,6 @@ html.phone.kp-open.kb-open #kpg .kpg-mid{padding-bottom:12px}
 html[data-theme="dark"] .kpg-tbl td.kb.shop,html[data-theme="dark"] .kpg-tbl tr.last td.kb.shop,html[data-theme="dark"] .kpg-due.shop small,html[data-theme="dark"] .kpg-due.shop b,html[data-theme="dark"] .kpn-prev b.shop{color:#7FB2FF!important}
 html[data-theme="dark"] .kpg-tbl tr.last td.kb.shop{background:#1B2D4D}
 html[data-theme="dark"] .kpg-tbl tr.cut td{color:#7C8AA0}
-html[data-theme="dark"] #kpg .kpg-head{background:#1A2638;border-color:#2E3D54}
-html[data-theme="dark"] .kpg-head.mini .kpg-top,html[data-theme="dark"].kb-open #kpg .kpg-top{background:transparent}
 /* the new-line row: one compact line until tapped */
 .kpg-new{background:transparent!important;border-top:1.5px dashed #E0A422;padding:0!important}
 .kpg-new::before{display:none}
@@ -5052,31 +5032,9 @@ html[data-theme="dark"] .banner.sub-line .sub-go b{color:#FFB938}
 .kp-l1 .kp-due{margin-left:auto}
 @media (max-width:340px){.kpg-tbl th{font-size:11px!important;padding:6px 2px!important;letter-spacing:-.1px}.kpg-tbl th:nth-child(1){width:32px!important}.kpg-tbl th:nth-child(2){padding-left:6px!important}.kpn-d{width:32px}}
 /* b097: a compact head band and bar, so the ledger gets the room */
-html.phone #kpg .kpg-top{padding:8px 10px;gap:10px}
-html.phone #kpg .kpg-badge{width:46px;height:46px;border-radius:11px}
-html.phone #kpg .kpg-badge b{font-size:19px}
-html.phone #kpg .kpg-who b{font-size:18px}
-html.phone #kpg .kpg-due b{font-size:20px}
-html.phone #kpg .kpg-acts3{padding:6px 8px!important}
-html.phone #kpg .kpg-prom{padding:5px 10px;font-size:13.5px;min-height:36px}
-html.phone #kpg .kpg-prom span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-html.phone #kpg .kpg-bar{gap:4px;padding:6px 10px 4px}
-html.phone #kpg .kpg-main button{min-height:50px!important;font-size:17px}
-html.phone #kpg .kpg-small button{min-height:36px!important}
-html.phone #kpg .kpg-mid{padding-bottom:16px;scroll-padding-bottom:16px}
 .kpg-tbl .kpg-cutby,.kpg-tbl .kpg-ed{white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-html.phone #kpg .kpg-head.mini .kpg-top,html.phone.kb-open #kpg .kpg-head .kpg-top{padding:0!important;gap:8px}
-html.phone #kpg .kpg-head.mini .kpg-badge,html.phone.kb-open #kpg .kpg-head .kpg-badge{width:36px!important;height:36px!important;border-radius:9px}
-html.phone #kpg .kpg-head.mini .kpg-badge b,html.phone.kb-open #kpg .kpg-head .kpg-badge b{font-size:15px}
-html.phone #kpg .kpg-head.mini .kpg-who b,html.phone.kb-open #kpg .kpg-head .kpg-who b{font-size:15px}
-html.phone #kpg .kpg-head.mini .kpg-due b,html.phone.kb-open #kpg .kpg-head .kpg-due b{font-size:15px}
-html.phone #kpg .kpg-head.mini .kpg-acts3,html.phone.kb-open #kpg .kpg-head .kpg-acts3{padding:0!important}
-html.phone #kpg .kpg-head.mini .kpg-acts3 button,html.phone.kb-open #kpg .kpg-head .kpg-acts3 button{width:38px!important;height:38px!important;min-height:38px!important}
-@media (max-width:340px){html.phone #kpg .kpg-head.mini .kpg-acts3 button,html.phone.kb-open #kpg .kpg-head .kpg-acts3 button{width:34px!important;height:36px!important;min-height:36px!important}}
 .kpg-tbl th{text-transform:none!important;letter-spacing:0!important}
 .kpg-tbl th{white-space:normal!important;overflow-wrap:normal}
-html.phone #kpg .kpg-mid{padding-top:0!important}
-html.phone #kpg .kpg-mid > .kpg-paper{margin-top:8px}
 .kpg-tbl .kpg-cutby{white-space:normal!important;overflow:visible;font-size:11px!important}
 .kpg-tbl tr.cut .kw-t{-webkit-line-clamp:1}
 
@@ -5089,3 +5047,169 @@ html.phone.kp-open .kp-hint{bottom:calc(var(--kp-bot,90px) + 120px)!important}
 .kp-l1 .kp-givechip span{display:inline-flex;align-items:center;height:26px;padding:0 9px;border-radius:999px;background:#EEF4FE;color:#1F5FD1;font-size:12px;font-weight:700;white-space:nowrap}
 html[data-theme="dark"] .kp-l1 .kp-givechip span{background:#1E3354;color:#8CB8FF}
 .kp-giveall{min-height:52px!important}
+/* ===================================================================================================================
+   b098: the khata page — ported 1:1 from khata_page_reference.html (its CSS values copied; scoped to #kpg so
+   nothing leaks). Zones: .topfix (does not scroll) · .scroll (the only scroll) · .kfoot + .ksub (fixed, above the nav).
+   =================================================================================================================== */
+html.phone #kpg{position:fixed;left:0;right:0;top:var(--kp-top,62px);bottom:var(--kp-bot,72px);z-index:5;display:flex!important;flex-direction:column;gap:0!important;padding:0!important;background:#F2F4F7;color:#12263F;line-height:normal}
+html.phone #kpg *{box-sizing:border-box}
+html.phone #kpg button{font-family:inherit;box-shadow:none!important;min-height:0!important;margin:0;letter-spacing:normal;text-transform:none}
+html.phone #kpg .topfix{flex:none;padding:10px 12px 0}
+html.phone #kpg .paper{background:#FFFDF6;border:1px solid #EFE6CF;border-radius:16px;overflow:hidden;box-shadow:0 2px 6px rgba(120,90,20,.08)}
+html.phone #kpg .paper.tb{border-radius:16px 16px 0 0;border-bottom:0}
+html.phone #kpg .scroll{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain;padding:0 12px 16px}
+html.phone #kpg .scroll .paper{border-radius:0 0 16px 16px;border-top:0;margin:0!important;padding:0!important}
+/* the band */
+html.phone #kpg .ptop{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:2px solid #1E3A5F;background:transparent}
+html.phone #kpg .ptop>div:first-child{flex:none;width:auto;height:auto;display:block;text-align:center;background:#1E3A5F;color:#fff;border-radius:10px;padding:4px 9px}
+html.phone #kpg .ptop>div:first-child small{display:block;font-size:10px;opacity:.8;font-weight:400;color:#fff}
+html.phone #kpg .ptop>div:first-child b{display:block;font-weight:700;font-size:20px;line-height:1;color:#fff}
+html.phone #kpg .ptop .f{flex:1;min-width:0;display:block;line-height:normal}
+html.phone #kpg .ptop .f b{font-size:17px;font-weight:700;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#12263F}
+html.phone #kpg .ptop .f small{display:block;font-size:12px;color:#6B6250;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.phone #kpg .pbig{flex:none;text-align:right;display:block;line-height:normal}
+html.phone #kpg .pbig small{display:block;font-size:11px;color:#8E2A24;font-weight:700}
+html.phone #kpg .pbig b{font-weight:700;font-size:20px;color:#C9342B;white-space:nowrap}
+html.phone #kpg .pbig.clear small,html.phone #kpg .pbig.clear b{color:#16834A}
+html.phone #kpg .pbig.shop small,html.phone #kpg .pbig.shop b{color:#1F5FD1}
+html.phone #kpg .cact{display:flex!important;gap:6px!important;padding:8px 10px!important;border-bottom:1px solid #EDE3C8;background:transparent;grid-template-columns:none!important}
+html.phone #kpg .ca{flex:1;min-width:0;display:flex!important;flex-direction:row!important;align-items:center;justify-content:center;gap:5px!important;font-weight:700;font-size:13.5px!important;line-height:normal;padding:10px 4px!important;border-radius:11px!important;white-space:nowrap;border:0!important;height:auto!important;width:auto!important}
+html.phone #kpg .ca svg{flex:none;width:18px!important;height:18px!important}
+html.phone #kpg .ca span{display:inline-block!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap!important;min-width:0}
+html.phone #kpg .ca.call{background:#16834A!important;color:#fff!important}
+html.phone #kpg .ca.rem{background:#FFE7B8!important;color:#7A4B00!important}
+html.phone #kpg .ca.rem:disabled{opacity:.5}
+html.phone #kpg .ca.wa2{background:#fff!important;border:1.5px solid #CFE9D9!important;color:#16834A!important}
+html.phone #kpg .ca.wa2 span{letter-spacing:-.35px}html.phone #kpg .ca.wa2{gap:4px!important}html.phone #kpg .ca.wa2 svg{width:17px!important;height:17px!important}
+html.phone #kpg .promise{display:flex;align-items:center;gap:4px;background:#FFF6E3;padding:7px 12px;font-weight:600;font-size:13px;color:#7A4B00;border-bottom:1px solid #EDE3C8;border-top:0;min-height:0}
+html.phone #kpg .promise.missed{background:#FFF6E3;color:#7A4B00}
+html.phone #kpg .promise .pt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.phone #kpg .promise b{color:#12263F;font-weight:700}
+html.phone #kpg .promise .linkish{margin-left:auto;flex:none;color:#1F5FD1!important;font-weight:700;font-size:13px;background:none!important;border:0!important;padding:0!important;text-decoration:none}
+/* the ledger */
+html.phone #kpg .lr{display:grid;grid-template-columns:38px 1fr 62px 56px 66px;align-items:center;font-size:13px;border-bottom:1px solid #EDE3C8;min-height:34px;cursor:pointer}
+html.phone #kpg .lr>div{padding:6px 5px;min-width:0}
+html.phone #kpg .lr .c1{border-right:2px solid #E7B3AE;text-align:center;color:#6B6250;font-weight:600}
+html.phone #kpg .lr .c2{color:#12263F;overflow-wrap:break-word}
+html.phone #kpg .lr .c3{color:#C9342B;font-weight:700;text-align:right}
+html.phone #kpg .lr .c4{color:#16834A;font-weight:700;text-align:right}
+html.phone #kpg .lr .c5{font-weight:700;text-align:right;background:rgba(30,58,95,.04);color:#12263F}
+html.phone #kpg .lr.lh{font-weight:700;font-size:11px;color:#6B6250;background:#F7EFD9;min-height:28px;cursor:default}
+html.phone #kpg .lr.lh .c2{color:#6B6250}
+html.phone #kpg .lr.lh .c3,html.phone #kpg .lr.lh .c4,html.phone #kpg .lr.lh .c5{color:#6B6250}
+html.phone #kpg .lr.last .c5{color:#C9342B;background:#FDECEA}
+html.phone #kpg .mon{font-weight:700;font-size:11.5px;color:#1E3A5F;background:#F2ECDD;padding:4px 10px}
+html.phone #kpg .ob{font-style:normal;font-weight:700;font-size:10.5px;background:#F2ECDD;color:#6B6250;padding:1px 6px;border-radius:6px;margin-left:4px;display:inline;white-space:nowrap}
+html.phone #kpg .lr s{color:#A08F8F;text-decoration:line-through;text-decoration-thickness:2px;text-decoration-color:#C9342B}
+html.phone #kpg .fx{display:block;font-weight:600;font-size:10.5px;color:#1F5FD1;white-space:normal!important;overflow:visible;margin:0;line-height:normal}
+html.phone #kpg .fx.red{color:#C9342B}
+html.phone #kpg .lr.fixed .c3,html.phone #kpg .lr.fixed .c4{line-height:1.25}
+html.phone #kpg .pn{color:#8A8170!important;font-style:italic;font-weight:600}
+html.phone #kpg .cutl{background:repeating-linear-gradient(0deg,transparent,transparent 33px,#EDE3C8 33px)}
+html.phone #kpg .cutl .c2 s{color:#A08F8F}
+html.phone #kpg .cutl .c1,html.phone #kpg .cutl .c3,html.phone #kpg .cutl .c4{opacity:1;color:inherit}
+html.phone #kpg .lr .c3 s,html.phone #kpg .lr .c4 s{color:#A08F8F}
+html.phone #kpg .lr .c5.owe{color:#1F5FD1!important;font-size:11px;line-height:1.2;background:#E5EEFD!important}
+html.phone #kpg .lr .kw-t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+html.phone #kpg .lr .kw-v{float:right;margin-left:4px}
+html.phone #kpg .kh-check{margin:6px 10px}
+html.phone #kpg .flip{display:flex;justify-content:space-between;font-weight:700;font-size:12.5px;color:#1F5FD1;padding:2px 4px;margin:0}
+html.phone #kpg .flip .flipl{background:none!important;border:0!important;padding:8px 0!important;color:#1F5FD1!important;font-weight:700;font-size:12.5px;max-width:49%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-decoration:none}
+/* the new-line row */
+html.phone #kpg .nl{background:#FFF8E1!important;border-top:2px dashed #F5A524;padding:8px 10px 10px!important;display:flex;flex-direction:column;gap:8px}
+html.phone #kpg .nl:not(.open){padding:0!important}
+html.phone #kpg .kpn-open{display:flex!important;align-items:center;gap:6px;width:100%;padding:8px 10px!important;background:transparent!important;border:0!important;border-radius:0!important;text-align:left;min-height:40px!important}
+html.phone #kpg .nl.open .kpn-open{display:none!important}
+html.phone #kpg .kpn-open .c1,html.phone #kpg .nlr .c1{width:30px;flex:none;align-self:stretch;display:flex;align-items:center;justify-content:center;text-align:center;color:#6B6250;font-weight:700;border-right:2px solid #E7B3AE;font-size:13px}
+html.phone #kpg .kpn-open .kpn-t{flex:1;padding:0;color:#7A4B00;font-weight:600;font-size:14px;display:block}
+html.phone #kpg .kpn-form{display:none;flex-direction:column;gap:8px;margin:0!important;padding:0!important}
+html.phone #kpg .nl.open .kpn-form{display:flex}
+html.phone #kpg .nlr{display:flex;align-items:center;gap:6px}
+html.phone #kpg .nlr .c1{align-self:center;padding:6px 0}
+html.phone #kpg .nin{flex:1;min-width:0;width:auto!important;background:#fff;border:2px solid #F5A524;border-radius:10px;padding:8px 10px;font-weight:600;font-size:15px;min-height:0!important;height:auto!important;color:#12263F;box-shadow:none}
+html.phone #kpg .nam{flex:none;width:92px!important;background:#fff;border:2px solid #E1E6ED;border-radius:10px;padding:8px 10px;font-weight:700;font-size:15px;color:#C9342B;min-height:0!important;height:auto!important;text-align:left;box-shadow:none}
+html.phone #kpg .nl[data-kind="got"] .nam{color:#16834A}
+html.phone #kpg .nseg{display:flex;gap:6px;margin:0!important;flex-wrap:nowrap}
+html.phone #kpg .nseg .kpn-chip{flex:1;min-width:0;text-align:center;font-weight:700;font-size:13px;padding:8px 4px!important;border-radius:10px!important;background:#fff!important;border:1.5px solid #E1E6ED!important;white-space:nowrap;color:#12263F!important;overflow:hidden;text-overflow:ellipsis}
+html.phone #kpg .nseg .kpn-chip.gave.on{background:#D43B32!important;color:#fff!important;border-color:#D43B32!important}
+html.phone #kpg .nseg .kpn-chip.got.on{background:#16834A!important;color:#fff!important;border-color:#16834A!important}
+html.phone #kpg .nseg .kpn-chip.note.on{background:#5B6879!important;color:#fff!important;border-color:#5B6879!important}
+html.phone #kpg .nprev{font-weight:600;font-size:13px;color:#6B6250;margin:0!important}
+html.phone #kpg .nprev b{color:#C9342B;font-size:13px}html.phone #kpg .nprev b.shop{color:#1F5FD1}
+html.phone #kpg .nl .err{margin:0!important}
+html.phone #kpg .nsave{background:#1E3A5F!important;color:#fff!important;text-align:center;font-weight:700;font-size:16px;padding:12px!important;border-radius:12px!important;border:0!important;margin:0!important;width:100%}
+/* the bottom */
+html.phone #kpg .kpg-bar{flex:none;display:block;position:static;margin:0;padding:0;border:0;background:transparent}
+html.phone #kpg .kfoot{display:flex!important;gap:8px!important;padding:8px 12px;background:#F2F4F7;grid-template-columns:none!important}
+html.phone #kpg .kfoot .kb{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;color:#fff!important;font-weight:700;font-size:17px!important;padding:13px!important;border-radius:14px!important;border:0!important;white-space:nowrap;height:auto!important}
+html.phone #kpg .kfoot .kb.red{background:#D43B32!important}html.phone #kpg .kfoot .kb.green{background:#16834A!important}
+html.phone #kpg .ksub{height:48px;display:flex!important;justify-content:space-around;align-items:center;background:#fff;border-top:1px solid #E5E9EF;gap:0;padding:0}
+html.phone #kpg .ksub button{display:flex;align-items:center;gap:4px;font-weight:700;font-size:12.5px!important;color:#1E3A5F!important;background:transparent!important;border:0!important;padding:0 10px!important;height:48px}
+html.phone #kpg .ksub svg{flex:none}
+/* the title: "পাতা ১২  করিম উদ্দিন" */
+html.phone.kp-open #crumbPage .kpg-cp{font-size:19px!important;font-weight:700!important}
+html.phone.kp-open #crumbPage .kpg-cn{font-size:14px!important;font-weight:400!important;opacity:.8!important;margin-left:5px!important}
+/* scrolled (and while typing): the band as one row — badge · name · total · three small icon buttons */
+html.phone #kpg .topfix.mini .paper.tb,html.phone.kb-open #kpg .topfix .paper.tb{display:flex;align-items:center}
+html.phone #kpg .topfix.mini .ptop,html.phone.kb-open #kpg .topfix .ptop{flex:1;min-width:0;border-bottom:0;padding:6px 6px 6px 10px;gap:8px}
+html.phone #kpg .topfix.mini .ptop>div:first-child,html.phone.kb-open #kpg .topfix .ptop>div:first-child{padding:2px 7px}
+html.phone #kpg .topfix.mini .ptop>div:first-child small,html.phone.kb-open #kpg .topfix .ptop>div:first-child small{font-size:8.5px}
+html.phone #kpg .topfix.mini .ptop>div:first-child b,html.phone.kb-open #kpg .topfix .ptop>div:first-child b{font-size:16px}
+html.phone #kpg .topfix.mini .ptop .f b,html.phone.kb-open #kpg .topfix .ptop .f b{font-size:15px}
+html.phone #kpg .topfix.mini .ptop .f small,html.phone #kpg .topfix.mini .pbig small,html.phone #kpg .topfix.mini .promise,html.phone.kb-open #kpg .topfix .ptop .f small,html.phone.kb-open #kpg .topfix .pbig small,html.phone.kb-open #kpg .topfix .promise{display:none!important}
+html.phone #kpg .topfix.mini .pbig b,html.phone.kb-open #kpg .topfix .pbig b{font-size:15px}
+html.phone #kpg .topfix.mini .cact,html.phone.kb-open #kpg .topfix .cact{flex:none;border-bottom:0;padding:6px 8px 6px 0!important;gap:4px!important}
+html.phone #kpg .topfix.mini .ca,html.phone.kb-open #kpg .topfix .ca{flex:none;width:36px!important;height:36px!important;padding:0!important}
+html.phone #kpg .topfix.mini .ca span,html.phone.kb-open #kpg .topfix .ca span{display:none!important}
+/* typing a line: the keyboard has the bottom; the bar, the nav and the mic step aside */
+html.phone.kp-open.kb-open #kpg{bottom:0!important}
+html.phone.kp-open.kb-open #kpg .kpg-bar{display:none}
+/* night: paper #1A2638 · rules #2E3D54 · margin #6B3A3A · header band #1E3354 · red #FF8178 · green #4FE08F · blue #8CB8FF · owe #1F3459 · amber #2A2410 / #FFB938 */
+html[data-theme="dark"].phone #kpg{background:var(--bg,#0F1724);color:#F4F7FB}
+html[data-theme="dark"].phone #kpg .paper{background:#1A2638;border-color:#2E3D54;box-shadow:none}
+html[data-theme="dark"].phone #kpg .ptop{border-bottom-color:#3A5A8C;background:#1E3354}
+html[data-theme="dark"].phone #kpg .ptop>div:first-child{background:#335C8F}
+html[data-theme="dark"].phone #kpg .ptop .f b,html[data-theme="dark"].phone #kpg .lr .c2,html[data-theme="dark"].phone #kpg .lr .c5{color:#F4F7FB}
+html[data-theme="dark"].phone #kpg .ptop .f small,html[data-theme="dark"].phone #kpg .lr .c1,html[data-theme="dark"].phone #kpg .kpn-open .c1,html[data-theme="dark"].phone #kpg .nlr .c1{color:#B4C2D3}
+html[data-theme="dark"].phone #kpg .pbig small,html[data-theme="dark"].phone #kpg .pbig b,html[data-theme="dark"].phone #kpg .lr .c3,html[data-theme="dark"].phone #kpg .lr.last .c5,html[data-theme="dark"].phone #kpg .fx.red,html[data-theme="dark"].phone #kpg .nprev b{color:#FF8178}
+html[data-theme="dark"].phone #kpg .pbig.clear small,html[data-theme="dark"].phone #kpg .pbig.clear b,html[data-theme="dark"].phone #kpg .lr .c4{color:#4FE08F}
+html[data-theme="dark"].phone #kpg .pbig.shop small,html[data-theme="dark"].phone #kpg .pbig.shop b,html[data-theme="dark"].phone #kpg .fx,html[data-theme="dark"].phone #kpg .flip,html[data-theme="dark"].phone #kpg .flip .flipl,html[data-theme="dark"].phone #kpg .promise .linkish,html[data-theme="dark"].phone #kpg .nprev b.shop{color:#8CB8FF!important}
+html[data-theme="dark"].phone #kpg .lr .c5.owe{color:#8CB8FF!important;background:#1F3459!important}
+html[data-theme="dark"].phone #kpg .lr,html[data-theme="dark"].phone #kpg .cact,html[data-theme="dark"].phone #kpg .promise{border-color:#2E3D54}
+html[data-theme="dark"].phone #kpg .lr .c1,html[data-theme="dark"].phone #kpg .kpn-open .c1,html[data-theme="dark"].phone #kpg .nlr .c1{border-right-color:#6B3A3A}
+html[data-theme="dark"].phone #kpg .lr .c5{background:rgba(255,255,255,.04)}
+html[data-theme="dark"].phone #kpg .lr.last .c5{background:#3A1F22}
+html[data-theme="dark"].phone #kpg .lr.lh,html[data-theme="dark"].phone #kpg .mon{background:#1E3354;color:#B4C2D3}
+html[data-theme="dark"].phone #kpg .lr.lh .c2,html[data-theme="dark"].phone #kpg .lr.lh .c3,html[data-theme="dark"].phone #kpg .lr.lh .c4,html[data-theme="dark"].phone #kpg .lr.lh .c5{color:#B4C2D3}
+html[data-theme="dark"].phone #kpg .mon{color:#F4F7FB}
+html[data-theme="dark"].phone #kpg .ob{background:#2E3D54;color:#B4C2D3}
+html[data-theme="dark"].phone #kpg .lr s{color:#7C8AA0}
+html[data-theme="dark"].phone #kpg .pn{color:#9AA8BB!important}
+html[data-theme="dark"].phone #kpg .cutl{background:repeating-linear-gradient(0deg,transparent,transparent 33px,#2E3D54 33px)}
+html[data-theme="dark"].phone #kpg .promise{background:#2A2410;color:#FFB938}html[data-theme="dark"].phone #kpg .promise b{color:#F4F7FB}
+html[data-theme="dark"].phone #kpg .ca.rem{background:#2A2410!important;color:#FFB938!important}
+html[data-theme="dark"].phone #kpg .ca.wa2{background:transparent!important;border-color:#2C6B49!important;color:#4FE08F!important}
+html[data-theme="dark"].phone #kpg .nl{background:#2A2410!important;border-top-color:#FFB938;color:#FFB938!important}
+html[data-theme="dark"].phone #kpg .kpn-open .kpn-t{color:#FFB938}
+html[data-theme="dark"].phone #kpg .nin,html[data-theme="dark"].phone #kpg .nam{background:#0F1A2A;color:#F4F7FB}
+html[data-theme="dark"].phone #kpg .nam{border-color:#2E3D54;color:#FF8178}
+html[data-theme="dark"].phone #kpg .nseg .kpn-chip{background:#1A2638!important;border-color:#5A4A1E!important;color:#FFB938!important}
+html[data-theme="dark"].phone #kpg .nprev{color:#B4C2D3}
+html[data-theme="dark"].phone #kpg .nsave{background:#335C8F!important}
+html[data-theme="dark"].phone #kpg .kfoot{background:var(--bg,#0F1724)}
+html[data-theme="dark"].phone #kpg .ksub{background:#16202E;border-top-color:#2E3D54}
+html[data-theme="dark"].phone #kpg .ksub button{color:#B4C2D3!important}
+/* b098: phones narrower than the reference's 360 — the same page, one step smaller so every label stays whole */
+@media (max-width:340px){
+html.phone #kpg .topfix{padding:8px 8px 0}html.phone #kpg .scroll{padding-left:8px;padding-right:8px}
+html.phone #kpg .cact{gap:4px!important;padding:7px 6px!important}
+html.phone #kpg .ca{font-size:12px!important;gap:3px!important;padding:9px 2px!important}
+html.phone #kpg .ca svg{width:15px!important;height:15px!important}
+html.phone #kpg .lr{grid-template-columns:32px 1fr 58px 52px 62px;font-size:12.5px}
+html.phone #kpg .lr>div{padding:6px 4px}
+html.phone #kpg .lr.lh .c1{padding:6px 1px}
+html.phone #kpg .kfoot{gap:6px!important;padding:8px}html.phone #kpg .kfoot .kb{font-size:15.5px!important;padding:12px 6px!important}
+html.phone #kpg .ksub button{font-size:12px!important;padding:0 6px!important}
+html.phone #kpg .nseg .kpn-chip{font-size:12px}
+html.phone #kpg .pbig b{font-size:18px}html.phone #kpg .ptop .f b{font-size:16px}
+}
