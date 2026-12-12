@@ -202,7 +202,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 34]   # Android 11 and 14 images (14: a recent WebView, like phones that update it from Play)
+        # Android 8, 11, 13, 14 and 15 (14: a recent WebView, like phones that update it from Play)
+        api: [26, 30, 33, 34, 35]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4

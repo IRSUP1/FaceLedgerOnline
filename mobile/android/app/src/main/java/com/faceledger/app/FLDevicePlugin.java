@@ -728,6 +728,9 @@ public class FLDevicePlugin extends Plugin {
                 getActivity().startActivity(i);
             } else if ("overlay".equals(what) && Build.VERSION.SDK_INT >= 23) {
                 getActivity().startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + pkg)));
+            } else if ("exact".equals(what) && Build.VERSION.SDK_INT >= 31) {
+                // b093: Android 12+ "Alarms & reminders" — the reminder at the exact minute
+                getActivity().startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + pkg)));
             } else if ("autostart".equals(what)) {
                 if (!openMakerAutostart()) openAppDetails(pkg);
             } else {
@@ -775,8 +778,16 @@ public class FLDevicePlugin extends Plugin {
     @PluginMethod
     public void openUrl(PluginCall call) {
         String url = call.getString("url", "");
-        if (!(url.startsWith("https://wa.me/") || url.startsWith("sms:") || url.startsWith("tel:"))) { call.reject("bad_url"); return; }
+        if (!(url.startsWith("https://wa.me/") || url.startsWith("sms:") || url.startsWith("smsto:") || url.startsWith("tel:"))) { call.reject("bad_url"); return; }
         try {
+            // b093: smsto: opens the phone's own Messages with the text written in (the app has no SEND_SMS permission)
+            if (url.startsWith("smsto:")) {
+                int q = url.indexOf("?body=");
+                Intent sm = new Intent(Intent.ACTION_SENDTO, android.net.Uri.parse(q < 0 ? url : url.substring(0, q))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (q >= 0) sm.putExtra("sms_body", android.net.Uri.decode(url.substring(q + 6)));
+                getContext().startActivity(sm);
+                call.resolve(); return;
+            }
             // tel: opens the dialer with the number typed in; the app never places a call itself (it has no CALL_PHONE permission)
             Intent i = new Intent(url.startsWith("tel:") ? Intent.ACTION_DIAL : Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             getContext().startActivity(i);
@@ -915,6 +926,53 @@ public class FLDevicePlugin extends Plugin {
     @PermissionCallback
     private void afterNotifyPerm(PluginCall call) { call.resolve(); }
 
+    // ================= b093: বাকির রিমাইন্ডার =================
+
+    /** The page's plan (texts already in the shop's language): kept and scheduled. */
+    @PluginMethod
+    public void remindPlan(PluginCall call) {
+        Context c = getContext();
+        BakiReminders.prefs(c).edit().putString("plan", call.getData().toString()).apply();
+        BakiReminders.channel(c);
+        BakiReminders.schedule(c);
+        call.resolve(remindState(c));
+    }
+    private JSObject remindState(Context c) {
+        JSObject o = new JSObject();
+        o.put("notifications", NotificationManagerCompat.from(c).areNotificationsEnabled());
+        o.put("exact", BakiReminders.canExact(c));
+        PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+        o.put("battery", Build.VERSION.SDK_INT < 23 || pm.isIgnoringBatteryOptimizations(c.getPackageName()));
+        o.put("maker", Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase());
+        o.put("sdk", Build.VERSION.SDK_INT);
+        try { o.put("scheduled", new JSONArray(BakiReminders.prefs(c).getString("scheduled", "[]")).length()); } catch (Exception e) { o.put("scheduled", 0); }
+        return o;
+    }
+    @PluginMethod
+    public void remindStatus(PluginCall call) { call.resolve(remindState(getContext())); }
+    /** "পরীক্ষা": a reminder in 10 seconds. */
+    @PluginMethod
+    public void remindTest(PluginCall call) {
+        BakiReminders.test(getContext(), call.getData());
+        call.resolve(remindState(getContext()));
+    }
+    /** "পরে" pressed on a notification while the app was closed: [{id, to}] (then forgotten here). */
+    @PluginMethod
+    public void remindTakeLater(PluginCall call) {
+        JSObject o = new JSObject();
+        o.put("list", BakiReminders.takeLater(getContext()));
+        BakiReminders.clearLater(getContext());
+        call.resolve(o);
+    }
+    /** Android 13+: ask once for notifications (when the owner turns the reminders on or tests them). */
+    @PluginMethod
+    public void remindAsk(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) { requestPermissionForAlias("notifications", call, "afterRemindPerm"); return; }
+        call.resolve(remindState(getContext()));
+    }
+    @PermissionCallback
+    private void afterRemindPerm(PluginCall call) { call.resolve(remindState(getContext())); }
+
     /** A khata picture: straight to WhatsApp (to that customer's number when known), else Android's share sheet. */
     @PluginMethod
     public void shareImage(PluginCall call) {
@@ -931,6 +989,8 @@ public class FLDevicePlugin extends Plugin {
             try (FileOutputStream os = new FileOutputStream(out)) { os.write(Base64.decode(b64, Base64.DEFAULT)); }
             Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", out);
             Intent send = new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            String text = call.getString("text", ""); // b093: মনে করান — the message goes with the page picture
+            if (text != null && !text.isEmpty()) send.putExtra(Intent.EXTRA_TEXT, text);
             boolean wa = Boolean.TRUE.equals(call.getBoolean("whatsapp", false));
             String phone = call.getString("phone", "");
             boolean sent = false;

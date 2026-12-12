@@ -10,10 +10,12 @@ adb wait-for-device
 echo "emulator ABIs: $(adb shell getprop ro.product.cpu.abilist | tr -d '\r')"
 echo "WebView: $(adb shell dumpsys package com.google.android.webview | grep -m1 versionName | tr -d '\r')"
 ABIS_HERE=$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')
+RAN=0
 WV=$(adb shell dumpsys package com.google.android.webview | grep -m1 versionName | sed 's/.*=\([0-9]*\).*/\1/' | tr -d '\r')
 for ABI in arm64-v8a armeabi-v7a; do
   case ",$ABIS_HERE," in *",$ABI,"*) ;; *) echo "=== $ABI: this emulator cannot run it ==="; continue;; esac
   echo "=== $ABI ==="
+  RAN=1
   adb uninstall com.faceledger.online.test > /dev/null 2>&1; adb uninstall com.faceledger.online > /dev/null 2>&1
   adb install -r --abi "$ABI" release.apk || { fail "$ABI: the release APK did not install"; continue; }
   adb install -r --abi "$ABI" test.apk || { fail "$ABI: the test APK did not install"; continue; }
@@ -71,8 +73,9 @@ PY
   adb logcat -c
   # the page checks need a web view that allows WebAssembly under the page's rules (Chrome 97+); on an
   # older one only the in-app checks (face engine, ML Kit) are run
-  if [ "${WV:-0}" -ge 97 ]; then CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest,com.faceledger.app.AppSmokeTest; WANT=5
-  else CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest; WANT=4; echo "(web view $WV: the page checks run on the Android 14 image)"; fi
+  # b093: ReminderTest — the baki reminders (alarms, buttons, পরে, restart) on every Android version here (5 checks)
+  if [ "${WV:-0}" -ge 97 ]; then CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest,com.faceledger.app.AppSmokeTest,com.faceledger.app.ReminderTest; WANT=10
+  else CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest,com.faceledger.app.ReminderTest; WANT=9; echo "(web view $WV: the page checks run on the Android 14 image)"; fi
   : > "inst-$ABI.txt"; PASSED=0
   for C in ${CLASSES//,/ }; do  # one class at a time, so one crash does not hide the others
     adb logcat -c
@@ -90,4 +93,5 @@ PY
   [ "$PASSED" -eq "$WANT" ] || fail "$ABI: phone checks failed ($PASSED of $WANT passed)"
   adb logcat -d | grep -E "FATAL EXCEPTION|UnsatisfiedLinkError|ClassNotFoundException|NoSuchMethodError" | grep -i faceledger | head -5
 done
+[ "$RAN" = 1 ] || fail "this emulator (Android API $(adb shell getprop ro.build.version.sdk | tr -d '\r'), ABIs $ABIS_HERE) cannot run the ARM app: nothing was checked"
 exit $FAILED

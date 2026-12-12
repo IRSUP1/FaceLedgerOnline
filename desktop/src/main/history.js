@@ -349,7 +349,7 @@ module.exports = {
         if (e.created_at >= b) break;
         if (!opened) { opening = bal; opened = true; }
         if (e._cut && !showCut && !showVoided) continue;
-        rows.push({ id: e.id, at: e.created_at, type: 'note', kind: 'note', items: [], note: e.text || '', delta: 0, balance: bal, voided: !!e._cut, cut: e._cut, ed: ed(e), by: names[e.staff_id] || '' });
+        rows.push({ id: e.id, at: e.created_at, type: 'note', kind: 'note', nk: e.kind || 'note', items: [], note: e.text || '', delta: 0, balance: bal, voided: !!e._cut, cut: e._cut, ed: ed(e), by: names[e.staff_id] || '' });
         continue;
       }
       const v = voids.get(e.id);

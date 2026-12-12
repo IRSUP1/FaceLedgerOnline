@@ -51,6 +51,13 @@ const DEFAULT_SETTINGS = {
   // Helpers may still "Give baki anyway" over a limit ('false' = they may; it only warns).
   credit: { defaultLimit: '0', helperBlock: 'false' },
   voicenotes: { staff: 'true' }, // b083: may staff keep voice notes (the owner always may)
+  // b093: বাকির রিমাইন্ডার. morningAt 'HH:MM'; longDays: no money for this many days; overLimit: baki over this (paisa);
+  // snooze: "পরে" on a notification, minutes ('0' = tomorrow morning). template: the মনে করান message
+  // ({নাম} {দোকান} {বাকি} {পাতা}; {বাকি} is the number only, the ৳ is in the text).
+  remind: {
+    on: 'true', morning: 'true', morningAt: '09:00', longOn: 'true', longDays: '15', overOn: 'true', overLimit: '300000', snooze: '60',
+    template: 'আসসালামু আলাইকুম {নাম} ভাই, {দোকান}-এ আপনার বাকি ৳{বাকি} (পাতা {পাতা})। সুবিধামতো দিয়ে দিবেন। ধন্যবাদ।',
+  },
 };
 
 // Money paid in these ways goes into the drawer; everything else (bKash, Nagad, Rocket, Bank) does not.
@@ -311,7 +318,7 @@ class Service {
       // for the customer's report: everything bought (by money spent) and when the camera saw them
       allItems: [...items.values()].sort((a, b) => b.amount - a.amount || b.times - a.times).slice(0, 100),
       visitLog: this.db.all('SELECT id, at, camera, kind, seen_s FROM visits WHERE customer_id = ? AND deleted = 0 ORDER BY at DESC LIMIT 5000', id),
-      promise: this.promiseOf(c),
+      promise: this.promiseOf(c), reminder: this.reminderOf(c.id), // (b093: the open "মনে করিয়ে দিন")
       visits: visits.n, lastVisit: visits.last, sms, ...this.seenSincePaid(id),
     };
   }
@@ -1998,5 +2005,6 @@ Object.assign(Service.prototype, require('./voicenotes')); // b083: ভয়ে
 Object.assign(Service.prototype, require('./txactions')); // b087: হোম থেকে লুকান · পুরোপুরি মুছুন
 Object.assign(Service.prototype, require('./khatapage')); // b090: আগের হিসাব (opening balance), খালি পাতা
 Object.assign(Service.prototype, require('./khataline')); // b091: লাইন লিখুন · ঠিক করুন · কাটুন
+Object.assign(Service.prototype, require('./reminders')); // b093: মনে করান · বাকির রিমাইন্ডার · আজ চাইতে হবে
 
 module.exports = { Service, DEFAULT_SETTINGS, productId, allocateBaki };

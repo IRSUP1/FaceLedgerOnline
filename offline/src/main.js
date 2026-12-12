@@ -609,7 +609,7 @@ function platformHandlers() {
     },
     'open.url': ({ url }) => {
       const u = String(url || '');
-      if (!/^(https:\/\/wa\.me\/|sms:|tel:)/.test(u)) throw new Error('bad_url');
+      if (!/^(https:\/\/wa\.me\/|sms:|smsto:|tel:)/.test(u)) throw new Error('bad_url'); // (b093: smsto: the phone's Messages, text written in)
       if (nativeDevice()) return nativeDevice().nativePromise('FLDevice', 'openUrl', { url: u }).then(() => true);
       window.open(u, '_blank', 'noopener'); return true;
     },
@@ -735,6 +735,12 @@ function platformHandlers() {
     'device.daySummary': (o) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'daySummary', o || {}).then(() => true) : false; },
     'device.scheduleSummary': (o) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'scheduleSummary', o || {}).then(() => true) : false; },
     'device.pendingOpen': () => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'takePendingOpen', {}) : null; },
+    // b093: বাকির রিমাইন্ডার — the plan for Android's alarms; the 10-second test; "পরে" taken from a notification
+    'device.remindPlan': (o) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'remindPlan', o || {}) : (window.__flRemind ? window.__flRemind('plan', o) : null); },
+    'device.remindStatus': () => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'remindStatus', {}) : (window.__flRemind ? window.__flRemind('status') : null); },
+    'device.remindTest': (o) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'remindTest', o || {}) : (window.__flRemind ? window.__flRemind('test', o) : null); },
+    'device.remindAsk': () => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'remindAsk', {}) : (window.__flRemind ? window.__flRemind('ask') : null); },
+    'device.remindTakeLater': () => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'remindTakeLater', {}) : (window.__flRemind ? window.__flRemind('later') : { list: [] }); },
     'device.pickContact': () => { const cap = nativeApp(); if (!cap) throw err('not_native'); return cap.nativePromise('FLDevice', 'pickContact', {}); }, // (b090: ফোনবুক)
     'device.shareImage': (o) => { const cap = nativeApp(); if (!cap) throw err('not_native'); return cap.nativePromise('FLDevice', 'shareImage', o || {}); },
   };

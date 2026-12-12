@@ -81,7 +81,8 @@ public class MainActivity extends BridgeActivity {
         if (id != null && !id.isEmpty()) FLDevicePlugin.openCustomer(id);
         intent.removeExtra("fl_customer");
         String open = intent.getStringExtra("fl_open"); // the night summary: Close the day
-        if ("closeday".equals(open)) FLDevicePlugin.openScreen("closeday");
+        // b093: a baki reminder: "today" (আজ চাইতে হবে), "pay:<id>" (টাকা পেলাম), "cust:<id>" (the customer's page)
+        if (open != null && (open.equals("closeday") || open.equals("today") || open.startsWith("pay:") || open.startsWith("cust:"))) FLDevicePlugin.openScreen(open);
         intent.removeExtra("fl_open");
     }
 }

@@ -242,12 +242,29 @@
       columns: {
         customer_id: { type: 'text', max: 64, required: true },
         text: { type: 'text', max: 300, required: true },
-        kind: { type: 'text', max: 10 }, // 'note' (b092 adds the reminder lines)
+        kind: { type: 'text', max: 10 }, // 'note' · 'remind' (b093: a reminder sent — WhatsApp / SMS / call)
         staff_id: { type: 'text', max: 64 },
         edits: { type: 'json', max: 9000 },
         cut_at: { type: 'int' },
         cut_by: { type: 'text', max: 64 },
         cut_via: { type: 'text', max: 8 },
+      },
+    },
+    // b093: "আমাকে মনে করিয়ে দিন" — when to ask a customer for their baki. The phone's notifications are
+    // scheduled from these rows (and again after a restart, an update, a restore). kind: promise (he said he
+    // will pay, promised_amount) · custom (just a time) · auto (kept for later use). done_at: closed (paid,
+    // ✓ done, or replaced by a newer one). snoozed_to: "পরে" on the notification.
+    reminders: {
+      appendOnly: false,
+      columns: {
+        customer_id: { type: 'text', max: 64, required: true },
+        at: { type: 'int', required: true },
+        kind: { type: 'text', max: 10 },
+        promised_amount: { type: 'int' },
+        done_at: { type: 'int' },
+        snoozed_to: { type: 'int' },
+        note: { type: 'text', max: 200 },
+        staff_id: { type: 'text', max: 64 },
       },
     },
   };

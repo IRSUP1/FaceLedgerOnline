@@ -23,3 +23,4 @@
 -keep class com.google.android.gms.common.moduleinstall.** { *; }
 -keep class com.google.android.gms.tasks.Tasks { *; }
 # Firebase (usage / crash data) ships its own consumer rules
+-keep class com.faceledger.app.BakiReminders { *; }

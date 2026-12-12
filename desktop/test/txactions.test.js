@@ -240,3 +240,59 @@ test('b091 khata page lines: write (gave / got / note), correct in place with hi
   assert.ok(acts.includes('line.edit') && acts.includes('line.cut') && acts.includes('line.note'));
   assert.deepEqual(svc.checkBalances().bad, []);
 });
+
+test('b093 reminders: one open per customer, promise sets the customer promise, today list reasons, plan, snooze, sweep, sent log', () => {
+  const { svc, db } = shop();
+  const DAY = 86400000;
+  const k = svc.createCustomer({ name: 'Karim', phone: '01711000001', pageNo: 1 }).id;
+  const r2 = svc.createCustomer({ name: 'Rahim', phone: '01711000002', pageNo: 2 }).id;
+  const z = svc.createCustomer({ name: 'Zero', pageNo: 3 }).id;
+  svc.lineWrite({ customerId: k, kind: 'gave', amount: 100000 });
+  svc.lineWrite({ customerId: r2, kind: 'gave', amount: 400000 });
+  // a promise tomorrow
+  const t1 = Date.now() + DAY;
+  const a = svc.addReminder({ customerId: k, at: t1, amount: 50000 });
+  assert.equal(a.kind, 'promise');
+  assert.equal(db.getRow('customers', k).promise_amount, 50000);
+  const b = svc.addReminder({ customerId: k, at: t1 + 3600000 });
+  assert.equal(b.kind, 'custom');
+  assert.equal(db.all('SELECT * FROM reminders WHERE done_at IS NULL').length, 1, 'a newer one closes the older');
+  assert.throws(() => svc.addReminder({ customerId: k, at: Date.now() - DAY }), /future/);
+  // today: Rahim over the ৳৩,০০০ limit; Karim not yet (his reminder is tomorrow)
+  let ta = svc.todayAsk({});
+  assert.deepEqual(ta.rows.map((x) => [x.name, x.why.map((w) => w.k).join()]), [['Rahim', 'over']]);
+  // tomorrow: Karim's reminder comes first
+  ta = svc.todayAsk({ at: t1 + 2 * 3600000 });
+  assert.deepEqual(ta.rows.map((x) => [x.name, x.why[0].k]), [['Karim', 'custom'], ['Rahim', 'over']]);
+  // long unpaid: 20 days on
+  ta = svc.todayAsk({ at: Date.now() + 20 * DAY });
+  assert.ok(ta.rows.find((x) => x.name === 'Rahim').why.some((w) => w.k === 'long' && w.days >= 20));
+  // the plan
+  const plan = svc.reminderPlan();
+  assert.equal(plan.items.length, 1); assert.equal(plan.items[0].cid, k); assert.equal(plan.items[0].page, 1);
+  assert.ok(plan.morning.at > Date.now() && plan.morning.on);
+  assert.ok(plan.auto.some((x) => x.cid === r2));
+  // snooze from the notification
+  svc.applySnoozes({ list: [{ id: b.id, to: t1 + 5 * 3600000 }] });
+  assert.equal(svc.reminderPlan().items[0].at, t1 + 5 * 3600000);
+  // a promise is closed by the money that was promised; a customer who owes nothing has no reminder
+  svc.addReminder({ customerId: k, at: t1, amount: 30000 });
+  svc.createPayment({ customerId: k, amount: 30000 });
+  assert.equal(svc.reminderPlan().items.length, 0);
+  assert.equal(svc.openReminder({ customerId: k }), null);
+  svc.addReminder({ customerId: r2, at: t1 });
+  svc.createPayment({ customerId: r2, amount: 400000 });
+  svc.todayAsk({});
+  assert.equal(svc.openReminder({ customerId: r2 }), null);
+  // settings switch the reasons off
+  svc.saveSettings({ key: 'remind', value: { overOn: 'false' } });
+  svc.lineWrite({ customerId: z, kind: 'gave', amount: 900000 });
+  assert.equal(svc.todayAsk({}).rows.length, 0);
+  // sent: a grey line on the page, in কাজের ইতিহাস
+  svc.logReminderSent({ customerId: k, via: 'wa', text: 'মনে করানো হয়েছে · WhatsApp' });
+  const st = svc.khataStatement({ id: k, from: 0, notes: true });
+  const last = st.rows[st.rows.length - 1];
+  assert.equal(last.nk, 'remind'); assert.equal(last.note, 'মনে করানো হয়েছে · WhatsApp'); assert.equal(last.delta, 0);
+  assert.ok(svc.auditLog({ limit: 10 }).some((x) => x.action === 'remind.sent'));
+  assert.deepEqual(svc.checkBalances().bad, []);
+});
