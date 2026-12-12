@@ -50,7 +50,7 @@ public class ReminderTest {
         c = InstrumentationRegistry.getInstrumentation().getTargetContext();
         nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 33) shell("pm grant " + c.getPackageName() + " android.permission.POST_NOTIFICATIONS");
-        if (Build.VERSION.SDK_INT >= 31) shell("appops set " + c.getPackageName() + " SCHEDULE_EXACT_ALARM allow");
+        if (Build.VERSION.SDK_INT >= 31 && !BakiReminders.canExact(c)) shell("appops set " + c.getPackageName() + " SCHEDULE_EXACT_ALARM allow");
         BakiReminders.prefs(c).edit().clear().commit();
         nm.cancelAll();
     }
@@ -160,15 +160,16 @@ public class ReminderTest {
 
     @Test
     public void withoutExactAlarmsItStillSchedules() throws Exception {
-        org.junit.Assume.assumeTrue("Android 12+ only", Build.VERSION.SDK_INT >= 31);
-        shell("appops set " + c.getPackageName() + " SCHEDULE_EXACT_ALARM deny");
+        // (taking the "Alarms & reminders" permission away would stop the app's process, so the check takes
+        // the same path through a switch instead: setWindow, within ±10 minutes)
+        BakiReminders.exactForTest = false;
         try {
-            Thread.sleep(500);
-            Log.i("FLTEST", "REMIND exact after deny=" + BakiReminders.canExact(c));
-            use(plan(System.currentTimeMillis() + 3600000, 0));
+            long t0 = System.currentTimeMillis();
+            use(plan(t0 + 4000, 0));
             assertTrue("scheduled within ±10 minutes", pending("r1"));
+            Log.i("FLTEST", "REMIND without exact alarms: scheduled");
         } finally {
-            shell("appops set " + c.getPackageName() + " SCHEDULE_EXACT_ALARM allow");
+            BakiReminders.exactForTest = null;
         }
     }
 }

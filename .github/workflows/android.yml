@@ -202,8 +202,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Android 8, 11, 13, 14 and 15 (14: a recent WebView, like phones that update it from Play)
-        api: [26, 30, 33, 34, 35]
+        # Android 11, 13, 14 and 15 (14: a recent WebView, like phones that update it from Play). The build
+        # machines are x86: only images with Google's ARM translation can run this ARM-only app (Android 13: the
+        # Play Store image). Android 8 has no such image, so it cannot be checked here.
+        include:
+          - { api: 30, target: google_apis }
+          - { api: 33, target: google_apis_playstore }
+          - { api: 34, target: google_apis }
+          - { api: 35, target: google_apis }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -217,7 +223,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
-          target: google_apis
+          target: ${{ matrix.target }}
           arch: x86_64
           ram-size: 3072M
           disable-animations: true

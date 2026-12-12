@@ -57,7 +57,9 @@ public class BakiReminders extends BroadcastReceiver {
     }
 
     /** Can this phone ring at the exact minute? (Android 12+: the "Alarms & reminders" switch.) */
+    static volatile Boolean exactForTest = null; // (the phone check: the ±10-minute path without touching the permission)
     static boolean canExact(Context c) {
+        if (exactForTest != null) return exactForTest;
         if (Build.VERSION.SDK_INT < 31) return true;
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         return am != null && am.canScheduleExactAlarms();
