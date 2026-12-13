@@ -113,7 +113,7 @@ async function main() {
   must(/বিক্রি/.test(H.sell) && H.sellH === 54, `b066: the sale button is b063's + in the bar: "${H.sell}" ${H.sellH}px`);
   must(/বাকি আদায়/.test(H.joma) && /মোট পাওনা ৳[০-৯,]+ · [০-৯]+ জন/.test(H.joma) && H.jomaH >= 58 && H.jomaH <= 64, `b081: the 60dp navy button: "${H.joma}"`);
   must(H.order.every((y, i) => i === 0 || y > H.order[i - 1]), 'order: sales card, camera card, বাকি আদায়, today\'s list');
-  must(H.rows.some((x) => /৳[০-৯,]+ বাকি\s*চাপ দিন ›$/.test(x)) && H.rows.some((x) => /^✓\s*বাকি আদায় · .*\+৳[০-৯,]+$/.test(x)), 'entries (b073): name, time, "৳… বাকি · চাপ দিন ›" / "বাকি আদায় · … +৳…": ' + H.rows.join(' | '));
+  must(H.rows.some((x) => /৳[০-৯,]+ বাকি\s*মনে করান$/.test(x)) && H.rows.some((x) => /^✓\s*বাকি আদায় · .*\+৳[০-৯,]+$/.test(x)), 'entries (b073): name, time, "৳… বাকি" + the bell (b100) / "বাকি আদায় · … +৳…": ' + H.rows.join(' | '));
   // the camera: one tap
   await p.click('#cdSwitch'); await p.waitForTimeout(500);
   must(await p.evaluate(() => !!document.querySelector('#v-settings:not(.hidden) #cfCams, #cfCams')), 'with no camera, "যোগ করুন" opens camera setup');
@@ -238,7 +238,8 @@ async function main() {
           if ((hid(cs.overflowY) || hid(cs.overflow)) && cs.webkitLineClamp === 'none' && el.scrollHeight > el.clientHeight + 2 && el.clientHeight > 0 && /[ঀ-৿]/.test(el.textContent)) out.push(`cut: ${el.className || el.tagName} “${el.textContent.trim().slice(0, 24)}”`);
           const inScroller = (() => { for (let a = el.parentElement; a; a = a.parentElement) { const o = getComputedStyle(a).overflowX; if (o === 'auto' || o === 'scroll') return true; } return false; })();
           if (r.right > innerWidth + 1 && cs.position !== 'fixed' && !inScroller) out.push(`off the side: ${el.className || el.tagName} “${el.textContent.trim().slice(0, 20)}”`);
-          if (el.tagName === 'BUTTON' && r.height < 40 && r.width > 20 && /[ঀ-৿\w]/.test(el.textContent) && !el.closest('.menu-list, .tip1, .kh-tools, .hv-chips, .ci, .qp, .cs-chips, .ob-link, .linkish') && !el.classList.contains('linkish')) out.push(`small target ${Math.round(r.height)}px: ${el.className || el.id} “${el.textContent.trim().slice(0, 20)}”`);
+          // (b100: the reminder bell is 26dp by the spec, with a 36×32 tap area from its ::after — it is not checked here)
+          if (el.tagName === 'BUTTON' && r.height < 40 && r.width > 20 && /[ঀ-৿\w]/.test(el.textContent) && !el.closest('.menu-list, .tip1, .kh-tools, .hv-chips, .ci, .qp, .cs-chips, .ob-link, .linkish') && !el.classList.contains('linkish') && !el.classList.contains('rm-pill')) out.push(`small target ${Math.round(r.height)}px: ${el.className || el.id} “${el.textContent.trim().slice(0, 20)}”`);
         }
         return [...new Set(out)].slice(0, 6);
       });

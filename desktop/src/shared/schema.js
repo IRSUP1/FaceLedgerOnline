@@ -266,6 +266,7 @@
         snoozed_to: { type: 'int' },
         note: { type: 'text', max: 200 },
         staff_id: { type: 'text', max: 64 },
+        entry_id: { type: 'text', max: 64 }, // b100: a nameless baki's reminder is for that one entry (customer_id = its hidden nameless customer)
       },
     },
   };

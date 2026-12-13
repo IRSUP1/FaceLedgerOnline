@@ -468,13 +468,19 @@ class Service {
         const b = { id: uid(), customer_id: fromId, type: 'adjust', amount: -due, note: '#merged into ' + (to.name || toId), staff_id: staff.id, device_id: this.ctx.deviceId() };
         this.save('entries', a); this.save('entries', b); ids.push(a.id, b.id);
       }
+      // b100: a reminder set on the nameless baki moves to the customer (it replaces theirs: it is the newer)
+      const moving = this.reminderRows('AND done_at IS NULL AND customer_id = ?', fromId);
+      if (moving.length) {
+        for (const o of this.reminderRows('AND done_at IS NULL AND customer_id = ?', toId)) this.save('reminders', { ...o, done_at: Date.now() });
+        for (const r of moving) this.save('reminders', { ...r, customer_id: toId, entry_id: null });
+      }
       this.save('customers', { ...from, deleted: 1, quick: 0, descriptors: null, sface: null, photo: '', consent_at: null });
       this.audit('customer.merge', fromId, { toId, due });
     });
     // b070: kept (in memory, for a few minutes) so ফেরত নিন can put it back exactly — photo and face included
     this._merges = this._merges || new Map();
     this._merges.set(fromId, { row: { ...from }, toId, ids, at: Date.now() });
-    this.changed('customers', 'entries');
+    this.changed('customers', 'entries', 'reminders');
     return { id: toId, due, undo: true };
   }
   /** b070: undo a merge just made (ফেরত নিন): the nameless baki and its entries go back to the nameless customer. */

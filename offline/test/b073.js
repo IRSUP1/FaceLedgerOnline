@@ -133,7 +133,7 @@ async function main() {
   await p.waitForSelector(sel);
   const homeNums = () => p.evaluate(() => ({ sum: document.querySelector('#todaySum').innerText.replace(/\s+/g, ' '), owe: document.querySelector('#hbOwe').innerText, tx: document.querySelector('#todayTx').innerText.replace(/\s+/g, ' ') }));
   const row0 = await p.evaluate((s) => { const r = document.querySelector(s); return { text: r.innerText.replace(/\s+/g, ' '), h: r.getBoundingClientRect().height }; }, sel);
-  must(/৳৫০ বাকি/.test(row0.text) && /চাপ দিন/.test(row0.text) && row0.h >= 56, `the row: "${row0.text}" (${Math.round(row0.h)}px tall)`);
+  must(/৳৫০ বাকি/.test(row0.text) && /মনে করান/.test(row0.text) && row0.h >= 56, `the row: "${row0.text}" (${Math.round(row0.h)}px tall)`);
   const h0 = await homeNums();
   await p.screenshot({ path: path.join(OUT, 'b073-1-row.png') });
   await p.click(sel);
@@ -292,7 +292,7 @@ async function main() {
     await toTab(B2.p, 'counter'); await home(B2.p); await B2.p.waitForTimeout(900);
     const rows = await B2.p.evaluate(() => [...document.querySelectorAll('#todayTx .bkrow.open')].map((r) => ({ t: r.innerText.replace(/\s+/g, ' '), h: r.getBoundingClientRect().height, c: getComputedStyle(r.querySelector('.bk-due')).color })));
     const red = theme === 'dark' ? 'rgb(255, 129, 120)' : 'rgb(224, 62, 62)';
-    must(rows.length >= 1 && rows.every((r) => r.h >= 56 && r.c === red) && (lang === 'en' ? /৳?40 due|due/.test(rows[0].t) && /Tap/.test(rows[0].t) : /বাকি/.test(rows[0].t)), `${vw.width}×${vw.height} ${theme} ${lang}: ${rows.length} unpaid row(s) ≥56px, due in ${red}: "${rows[0].t}"`);
+    must(rows.length >= 1 && rows.every((r) => r.h >= 56 && r.c === red) && (lang === 'en' ? /৳?40 due|due/.test(rows[0].t) && /Remind/.test(rows[0].t) : /বাকি/.test(rows[0].t)), `${vw.width}×${vw.height} ${theme} ${lang}: ${rows.length} unpaid row(s) ≥56px, due in ${red}: "${rows[0].t}"`);
     must((await noGreen(B2.p)).length === 0, '  no green on any unpaid baki');
     await B2.p.click('#todayTx .bkrow.open'); await B2.p.waitForSelector('#dlg[open] .cs');
     const fullBg = await B2.p.evaluate(() => getComputedStyle(document.querySelector('#csFull')).backgroundColor);

@@ -203,7 +203,14 @@ module.exports = {
       };
     });
     const staffList = this.db.all('SELECT id, name FROM staff WHERE deleted = 0 ORDER BY name');
-    return { rows: out, count: rows.length, more: off + lim < rows.length, summary: sum, days, staff: staffList, hiddenCount };
+    return { rows: out, count: rows.length, more: off + lim < rows.length, summary: sum, days, staff: staffList, hiddenCount, ...(home ? {} : { rem: this.remindMap() }) };
+  },
+  /** b100: one row as History has it (a notification for a nameless baki opens its sheet from this). */
+  entryRow({ id } = {}) {
+    this.session.require('customer.view');
+    const e = this.db.getRow('entries', String(id || ''));
+    if (!e || e.deleted) return null;
+    return this.history({ from: e.created_at, to: e.created_at + 1, all: true, tz: -360 }).rows.find((x) => x.id === e.id) || null;
   },
 
   /**
@@ -235,7 +242,7 @@ module.exports = {
       GROUP BY dn`, start, end)) {
       days[new Date(r.dn * DAYMS).toISOString().slice(0, 10)] = { billed: r.billed || 0, n: r.n || 0, cash: r.cash || 0, baki: r.baki || 0, recv: r.recv || 0 };
     }
-    return { from: start, to: end, rows: h.rows, days, hidden: this.hiddenByDay(start, end), atStart: oldest == null || start <= oldest };
+    return { from: start, to: end, rows: h.rows, days, hidden: this.hiddenByDay(start, end), atStart: oldest == null || start <= oldest, rem: this.remindMap() }; // (b100: the bells)
   },
 
   /** Balance before and after one entry, on the khata it belongs to. */

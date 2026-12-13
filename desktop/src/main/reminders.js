@@ -42,20 +42,51 @@ module.exports = {
   /** The open reminder of a customer (or null). */
   reminderOf(customerId) {
     const r = this.reminderRows('AND done_at IS NULL AND customer_id = ? ORDER BY at DESC LIMIT 1', customerId)[0];
-    return r ? { id: r.id, at: r.snoozed_to || r.at, setAt: r.at, kind: r.kind || 'custom', amount: r.promised_amount || 0, note: r.note || '', created: r.created_at } : null;
+    return r ? { id: r.id, at: r.snoozed_to || r.at, setAt: r.at, kind: r.kind || 'custom', amount: r.promised_amount || 0, note: r.note || '', created: r.created_at, entryId: r.entry_id || null } : null;
   },
-  openReminder({ customerId }) { this.session.require('customer.view'); return this.reminderOf(customerId); },
+  /**
+   * b100: whose reminder an entry gets. A named customer's baki → that customer's one reminder (the same as the
+   * khata page's). A nameless baki → its own (customer_id = the hidden nameless customer, entry_id = the entry).
+   */
+  remindTarget(customerId, entryId) {
+    if (!entryId) return { cid: String(customerId || ''), eid: null };
+    const e = this.db.getRow('entries', String(entryId));
+    if (!e || e.deleted) throw err('Entry not found', 'not_found');
+    const cid = this.mergeMap().get(e.customer_id) || e.customer_id;
+    const c = this.db.getRow('customers', cid);
+    return { cid, eid: c && c.quick ? e.id : null };
+  },
+  openReminder({ customerId, entryId } = {}) { this.session.require('customer.view'); return this.reminderOf(this.remindTarget(customerId, entryId).cid); },
+  /**
+   * b100: one map of the open reminders for Home's list and History (never one query per row):
+   * c = { customerId: {at, amount, missed} } for named customers; e = { entryId: … } for nameless baki.
+   */
+  remindMap() {
+    this.session.require('customer.view');
+    const out = { c: {}, e: {} };
+    if (!this.reminderRows('AND done_at IS NULL LIMIT 1').length) return out;
+    this.sweepReminders(this.listCustomers());
+    const now = Date.now();
+    const quick = new Set(this.db.all('SELECT id FROM customers WHERE COALESCE(quick, 0) = 1 AND deleted = 0').map((r) => r.id));
+    for (const r of this.reminderRows('AND done_at IS NULL ORDER BY at')) {
+      const at = r.snoozed_to || r.at;
+      const v = { at, amount: r.promised_amount || 0, missed: at < now, kind: r.kind || 'custom' };
+      if (quick.has(r.customer_id)) { if (r.entry_id) out.e[r.entry_id] = v; } else out.c[r.customer_id] = v;
+    }
+    return out;
+  },
   /** "আমাকে মনে করিয়ে দিন": { customerId, at, amount (দেবে বলেছে, paisa), note } */
-  addReminder({ customerId, at, amount, note } = {}) {
+  addReminder({ customerId: cid0, entryId, at, amount, note } = {}) {
     const staff = this.session.require('customer.view');
+    const { cid: customerId, eid } = this.remindTarget(cid0, entryId); // (b100: from a list row — a nameless baki's own)
     const c = this.customerOrThrow(customerId);
-    if (c.quick || customerId === CASH_SALE_ID) throw err('Give this customer a name first', 'invalid');
+    if ((c.quick && !eid) || customerId === CASH_SALE_ID) throw err('Give this customer a name first', 'invalid');
     const when = Math.round(Number(at));
     if (!Number.isFinite(when) || when < Date.now() - 5 * 60000 || when > Date.now() + 400 * DAY) throw err('Pick a time in the future', 'invalid');
     const amt = Math.max(0, Math.round(Number(amount) || 0));
     if (amt > 0) this.session.require('payment.create'); // (a promise is what the আদায় sheet's "কবে দেবে" sets too)
     const now = Date.now();
-    const row = { id: crypto.randomUUID(), customer_id: customerId, at: when, kind: amt > 0 ? 'promise' : 'custom', promised_amount: amt || null, note: clean(note, 200) || null, staff_id: staff.id };
+    const row = { id: crypto.randomUUID(), customer_id: customerId, at: when, kind: amt > 0 ? 'promise' : 'custom', promised_amount: amt || null, note: clean(note, 200) || null, staff_id: staff.id, entry_id: eid };
     this.db.tx(() => {
       for (const o of this.reminderRows('AND done_at IS NULL AND customer_id = ?', customerId)) this.save('reminders', { ...o, done_at: now });
       this.save('reminders', row);
@@ -64,15 +95,16 @@ module.exports = {
         this.save('customers', { ...this.db.getRow('customers', customerId), promise_at: end, promise_amount: amt, promise_set_at: now, promise_note: row.note });
         this.audit('promise.set', customerId, { at: end, amount: amt });
       }
-      this.audit('remind.set', customerId, { name: c.name, at: when, amount: amt });
+      this.audit('remind.set', customerId, { name: c.name || '', at: when, amount: amt, ...(eid ? { entryId: eid } : {}) });
     });
     this.changed('reminders', 'customers');
     return { id: row.id, at: when, kind: row.kind };
   },
   /** ✓ "হয়ে গেছে" (or the reminder is no longer wanted). */
-  reminderDone({ id, customerId } = {}) {
+  reminderDone({ id, customerId, entryId } = {}) {
     this.session.require('customer.view');
-    const rows = id ? this.reminderRows('AND id = ?', String(id)) : this.reminderRows('AND done_at IS NULL AND customer_id = ?', String(customerId || ''));
+    const cid = entryId ? this.remindTarget(customerId, entryId).cid : String(customerId || '');
+    const rows = id ? this.reminderRows('AND id = ?', String(id)) : this.reminderRows('AND done_at IS NULL AND customer_id = ?', cid);
     if (!rows.length) return { ok: true };
     this.db.tx(() => { for (const r of rows) if (!r.done_at) { this.save('reminders', { ...r, done_at: Date.now() }); this.audit('remind.done', r.customer_id, { name: (this.db.getRow('customers', r.customer_id) || {}).name || '' }); } });
     this.changed('reminders');
@@ -98,10 +130,19 @@ module.exports = {
     const open = this.reminderRows('AND done_at IS NULL');
     if (!open.length) return;
     const byId = new Map(custs.map((c) => [c.id, c]));
+    // b100: a nameless customer is not in the reminder list: look it up (gone → 0)
+    const cOf = (id) => { if (!byId.has(id)) { const row = this.db.getRow('customers', id); byId.set(id, row && !row.deleted && id !== CASH_SALE_ID ? { id, due: this.balanceOf(id) } : null); } return byId.get(id); };
+    const voided = new Set(this.db.all("SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL").map((x) => x.ref_id));
     const shut = [];
     for (const r of open) {
-      const c = byId.get(r.customer_id);
+      const c = cOf(r.customer_id);
       if (!c || c.due <= 0) { shut.push(r); continue; }
+      if (r.entry_id) { // b100: a nameless baki's own: deleted, or that entry fully collected
+        const e = this.db.getRow('entries', r.entry_id);
+        if (!e || e.deleted || voided.has(e.id)) { shut.push(r); continue; }
+        const st = this.bakiStatusFor([e]).get(e.id);
+        if (st && !st.applies && !(st.left > 0)) { shut.push(r); continue; }
+      }
       if (r.kind === 'promise' && r.promised_amount > 0) {
         const paid = this.db.get(`SELECT COALESCE(SUM(CASE type WHEN 'payment' THEN amount WHEN 'sale' THEN paid ELSE 0 END), 0) s FROM entries
           WHERE customer_id = ? AND deleted = 0 AND created_at >= ? AND type IN ('payment', 'sale')
@@ -170,6 +211,15 @@ module.exports = {
       const at = r.snoozed_to || r.at;
       if (at < now - 60000) continue; // (gone by: it is in "আজ চাইতে হবে" now)
       items.push({ id: r.id, cid: c.id, at, kind: r.kind || 'custom', amount: r.promised_amount || 0, name: c.name, phone: c.phone || '', page: c.page_no || null, due: c.due });
+    }
+    // b100: a nameless baki's own reminder — "cid" e:<entry> (the notification opens that entry's sheet)
+    for (const r of this.reminderRows('AND done_at IS NULL AND entry_id IS NOT NULL')) {
+      if (byId.has(r.customer_id)) continue;
+      const e = this.db.getRow('entries', r.entry_id); if (!e || e.deleted) continue;
+      const st = this.bakiStatusFor([e]).get(e.id), left = st && !st.applies ? st.left : 0;
+      const at = r.snoozed_to || r.at;
+      if (!(left > 0) || at < now - 60000) continue;
+      items.push({ id: r.id, cid: 'e:' + e.id, at, kind: r.kind || 'custom', amount: r.promised_amount || 0, name: '', nameless: true, entryAt: e.created_at, phone: '', page: null, due: left });
     }
     items.sort((a, b) => a.at - b.at);
     const morningAt = nextAt(now, cfg.h, cfg.m);

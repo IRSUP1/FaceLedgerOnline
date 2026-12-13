@@ -5259,3 +5259,40 @@ html[data-theme="dark"] .rms .rms-ok .linkish{color:#FF8178}
 html[data-theme="dark"] .rms .rms-th b{color:#F4F7FB}html[data-theme="dark"] .rms .rms-th small{color:#8A9AB0}
 html[data-theme="dark"] .rms .rms-nophone{background:#3A1F22;color:#FF8178}
 html[data-theme="dark"] .rms .rms-ways .rms-call{background:transparent!important;color:#4FE08F!important;border-color:#2C6B49!important}
+/* =========================================================================================
+   b100: the reminder bell on baki rows (Home · History), the pop-up's "এই বাকির কথা মনে করান",
+   a nameless baki's sheet, and the after-set flash + toast
+   ========================================================================================= */
+.bk-r .rm-pill,.rm-pill{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:26px;min-height:0!important;min-width:0;padding:0 9px;margin:3px 0 0;border-radius:14px;
+  font-size:11.5px;font-weight:700;line-height:1;white-space:nowrap;flex:none;position:relative;box-shadow:none;cursor:pointer;
+  background:#FFF7E3;border:1.5px solid #F5A524;color:#7A4B00}
+.rm-pill svg{flex:none;width:13px;height:13px}
+.rm-pill span{white-space:nowrap}
+.rm-pill::after{content:'';position:absolute;left:-3px;right:-3px;top:-4px;bottom:-4px} /* (a 34dp-tall hit area) */
+.rm-pill.set{background:#F5A524;border-color:#F5A524;color:#2A1A00}
+.rm-pill.miss{background:#FDECEC;border-color:#E5534B;color:#B3261E}
+html[data-theme="dark"] .rm-pill{background:#2A2410;border-color:#FFB938;color:#FFB938}
+html[data-theme="dark"] .rm-pill.set{background:#FFB938;border-color:#FFB938;color:#2A1A00}
+html[data-theme="dark"] .rm-pill.miss{background:#3A1F22;border-color:#FF8178;color:#FF8178}
+.rm-flash{outline:2px solid #F5A524!important;outline-offset:-2px;background:#FFFBEF!important;border-radius:12px;transition:background .3s}
+html[data-theme="dark"] .rm-flash{background:#2A2410!important}
+.toast.rm-toast{display:flex;align-items:center;gap:8px;background:#12263F;color:#fff;font-weight:600}
+.toast.rm-toast svg{flex:none;color:#FFB938}
+/* the pop-up's row */
+.cs .cs-rm{display:flex;align-items:center;gap:10px;width:100%;min-height:60px;padding:10px 12px;margin:0;border-radius:12px;text-align:left;
+  background:#FFF7E3;border:1.5px solid #F5A524;color:#12263F;box-shadow:none}
+.cs .cs-rmi{flex:none;width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#F5A524;color:#2A1A00}
+.cs .cs-rmt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.cs .cs-rmt b{font-size:15px;color:#7A4B00;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cs .cs-rmt small{font-size:12.5px;color:#6B6250;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cs .cs-rm.miss .cs-rmt small{color:#B3261E}
+.cs .cs-rma{flex:none;font-size:14px;font-weight:700;color:#7A4B00;white-space:nowrap}
+html[data-theme="dark"] .cs .cs-rm{background:#2A2410;border-color:#FFB938}
+html[data-theme="dark"] .cs .cs-rmi{background:#FFB938}
+html[data-theme="dark"] .cs .cs-rmt b,html[data-theme="dark"] .cs .cs-rma{color:#FFB938}
+html[data-theme="dark"] .cs .cs-rmt small{color:#B4C2D3}
+/* a nameless baki: only you get it */
+.rms .rms-anon{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:12px;border-radius:12px;background:#F2F4F7;color:#5B6879;font-size:14px}
+.rms .rms-anon p{margin:0}.rms .rms-anon b{color:#12263F}
+.rms .rms-anon .linkish{min-height:36px;font-weight:700}
+html[data-theme="dark"] .rms .rms-anon{background:#16202E;color:#B4C2D3}html[data-theme="dark"] .rms .rms-anon b{color:#F4F7FB}

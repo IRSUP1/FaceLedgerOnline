@@ -121,7 +121,7 @@ async function main() {
   const dh = await p.textContent('.hv-dh');
   must(/TODAY/.test(dh) && /Sales ৳\s?5[,]?(85|850)/.test(dh.replace(/\s+/g, ' ')) && /· 2/.test(dh), 'day header: ' + dh.replace(/\s+/g, ' ').trim());
   const rowTxt = await p.$$eval('.hrow', (r) => r.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
-  must(rowTxt.some((x) => /Rahima Begum/.test(x) && /Soybean Oil 1L/.test(x) && /৳\s?465 due/.test(x) && /Tap/.test(x)), 'Rahima row: items, "৳465 due · Tap ›" (b073)');
+  must(rowTxt.some((x) => /Rahima Begum/.test(x) && /Soybean Oil 1L/.test(x) && /৳\s?465 due/.test(x) && /Remind/.test(x)), 'Rahima row: items, "৳465 due" and the bell (b100: in place of "Tap ›")');
   must(rowTxt.some((x) => /Cash sale/.test(x) && /Cash/.test(x)), 'cash sale row with a Cash tag');
   must(rowTxt.some((x) => /Baki collected · Jamal Uddin/.test(x) && /Money received · bKash/.test(x) && /\+৳\s?200/.test(x)), 'payment row (b073): "Baki collected · Jamal Uddin", "Money received · bKash", +৳200');
   const sum = (await p.textContent('#hvSum')).replace(/\s+/g, ' ');

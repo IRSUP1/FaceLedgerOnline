@@ -2120,6 +2120,7 @@
       const jobs = [];
       if (['customers', 'entries', 'visits', 'sms'].some((x) => tb.has(x))) jobs.push(reloadCustomers());
       if (['customers', 'entries', 'reminders', 'settings'].some((x) => tb.has(x))) { pushRemindPlan(); if (S.tab === 'khata') rmTodayCard(); } // b093
+      if (tb.has('reminders')) refreshRemMap(); // b100: the bells
       if (tb.has('customers')) jobs.push(reloadFaces());
       if (tb.has('products') || tb.has('stock_moves')) { jobs.push(reloadProducts()); refreshReorderBadge(); } // the More badge follows the stock
       if (['suppliers', 'purchases'].some((x) => tb.has(x)) && S.tab === 'settings' && S.settingsTab === 'suppliers') jobs.push(Promise.resolve().then(renderSettings));
@@ -3521,7 +3522,7 @@
       const part = bkSub(x.bk);
       cls = ' bkrow' + (x.bk.left > 0 ? ' open' : ' done');
       mid = `<b>${esc(who)}</b><small class="muted">${esc(part || [x.bk.left > 0 && (x.paid || 0) > 0 ? t('part_paid') : t('baki'), itTxt, time].filter(Boolean).join(' · '))}</small>`;
-      right = bkRight(x.bk);
+      right = bkRight(x.bk, x);
     } else if (x.type === 'sale') {
       // cash: titled by what was sold ("চাল ৫ কেজি"), else নগদ বিক্রি; a named customer who paid in full: their name
       const title = x.cash ? itTxt || t('cash_sale') : who;
@@ -3636,6 +3637,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       prev = node;
     }
     drawFeedEnd();
+    rmApplyFlash(); // (b100)
   }
   function drawFeedEnd() {
     const end = $('#fdEnd'); if (!end) return;
@@ -3651,14 +3653,14 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       if (reset || !S.feed.pages.length) {
         const pg = await fl.call('svc.homeFeed', feedArgs());
         if (gen !== S.feed.gen) return;
-        S.feed.pages = [pg]; S.feed.atStart = pg.atStart;
+        S.feed.pages = [pg]; S.feed.atStart = pg.atStart; if (pg.rem) S.remMap = pg.rem; // (b100)
         if (reset) { const l = $('#fdList'); if (l) l.innerHTML = ''; S.feed.html = {}; }
       } else {
         // the newest page from now (a new day may have begun), the rest with the same windows
         const first = await fl.call('svc.homeFeed', feedArgs());
         const rest = await Promise.all(S.feed.pages.slice(1).map((p) => fl.call('svc.homeFeed', { ...feedArgs(), to: p.to })));
         if (gen !== S.feed.gen) return;
-        S.feed.pages = [first, ...rest];
+        S.feed.pages = [first, ...rest]; if (first.rem) S.remMap = first.rem; // (b100)
       }
       const d0 = performance.now();
       drawFeed();
@@ -6135,9 +6137,94 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   // them next time), or link to a saved customer (merges the balance into that customer's khata).
   // ---------- b073: "টাকা পেলাম" — closing one baki entry ----------
   /** The right side of a row holding a baki entry: red "৳৫০ বাকি" + grey "চাপ দিন ›"; paid off: struck "৳৫০" + ✓ আদায় হয়েছে. */
-  function bkRight(bk) {
-    if (amountsHidden()) return `<span class="bk-r"><span class="bk-due">•••</span></span>`;
-    if (bk.left > 0) return `<span class="bk-r"><span class="bk-due">${t('bk_left', { a: fmt(bk.left) })}</span><small class="bk-tap">${t('bk_tap')} ›</small></span>`;
+  // ---------- b100: the reminder bell on a baki row (Home's list, History) ----------
+  S.remMap = { c: {}, e: {} };
+  /** Which reminder a row's bell is about: a named customer's one (as on the khata page) or a nameless baki's own. null: no bell. */
+  function rmRowInfo(x) {
+    if (!x || !x.bk || !(x.bk.left > 0) || x.voided || x.hidden || x.cash || !can('customer.view')) return null;
+    const cid = x.bk.customerId || x.customerId, c = S.byId.get(cid);
+    const nameless = c ? !!c.quick : !!x.quick;
+    const m = S.remMap || { c: {}, e: {} };
+    return { cid, nameless, rem: (nameless ? (m.e || {})[x.id] : (m.c || {})[cid]) || null };
+  }
+  const rmDay0 = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  /** "Today" · "Tomorrow" · "Mon" (within 6 days) · "14 Dec" */
+  function rmShortDay(at) {
+    const n = Math.round((rmDay0(at) - rmDay0(Date.now())) / DAY), d = new Date(at);
+    if (n === 0) return t('rm_p_today');
+    if (n === 1) return t('rm_p_tomorrow');
+    if (Math.abs(n) <= 6) return t('wds_' + d.getDay());
+    return `${locDigits(String(d.getDate()))} ${t('mon_s_' + (d.getMonth() + 1)).replace(/\.$/, '')}`;
+  }
+  /** "9 AM" / "9:30 AM"; Bangla "সকাল ৯টা" / "সকাল ৯:৩০" */
+  const rmShortTime = (at) => { const x = fmtTime(at); return (S.lang || I18N.getLang()) === 'bn' ? x.replace(/:০০$/, 'টা') : x.replace(/:00(?= )/, ''); };
+  function rmPillText(v) { return !v ? t('rm_p_set') : v.missed ? t('rm_p_missed', { d: rmShortDay(v.at) }) : `${rmShortDay(v.at)} ${rmShortTime(v.at)}`; }
+  function rmPill(x) {
+    const r = rmRowInfo(x); if (!r) return '';
+    const v = r.rem, label = rmPillText(v);
+    return `<button type="button" class="rm-pill${v ? (v.missed ? ' miss' : ' set') : ''}" data-rmp="${esc(x.id)}" aria-label="${esc(t('rm_p_aria'))}: ${esc(label)}">${li(KP_BELL, 13)}<span>${esc(label)}</span></button>`;
+  }
+  const rmRowById = (id) => (S.feed && S.feed.rows && S.feed.rows.get(id)) || ((S.hist && S.hist.rows) || []).find((x) => x.id === id) || (S.rmRow && S.rmRow.id === id ? S.rmRow : null);
+  /** The build-99 sheet for this row's baki; when it closes, the list shows the change at once. */
+  function rmForRow(x) {
+    const r = rmRowInfo(x); if (!r) return;
+    const after = (res) => rmListAfter(x.id, res);
+    if (r.nameless) { remindSheet(null, { entry: x, after }); return; }
+    const c = S.byId.get(r.cid); if (!c) return;
+    remindSheet(c, { after });
+  }
+  async function refreshRemMap() {
+    let m; try { m = (await fl.call('svc.remindMap')) || { c: {}, e: {} }; } catch (e) { return; }
+    // (missed is time-based, so it is part of the comparison: a reminder that has just passed turns red)
+    if (JSON.stringify(m) === JSON.stringify(S.remMap)) return;
+    S.remMap = m;
+    if ($('#fdList') && S.feed.pages.length) drawFeed();
+    if (S.tab === 'history' && $('#hvList') && S.hist.rows && S.hist.rows.length) drawHistory();
+  }
+  async function rmListAfter(id, res) {
+    await refreshRemMap();
+    if (!res || !res.at) return;
+    S.rmFlash = { id, until: Date.now() + 1500 }; rmApplyFlash();
+    setTimeout(() => { $$('.rm-flash').forEach((x) => x.classList.remove('rm-flash')); }, 1520);
+    rmToast(t('rm_set_toast', { w: `${fmtDate(res.at, { weekday: 'short', day: 'numeric', month: 'short' })} · ${fmtTime(res.at)}` }));
+  }
+  /** The row just set flashes for 1.5 s — also when the list is drawn again meanwhile. */
+  function rmApplyFlash() {
+    const f = S.rmFlash; if (!f || Date.now() > f.until) return;
+    const sel = (window.CSS && CSS.escape) ? CSS.escape(f.id) : f.id;
+    $$(`#fdList [data-fid="${sel}"], #hvList [data-he="${sel}"]`).forEach((r) => r.classList.add('rm-flash'));
+  }
+  /** A dark toast with the bell, above the bottom bar, 2.5 s. */
+  function rmToast(text) {
+    const el = document.createElement('div');
+    $$('#toasts .toast:not(.bad)').forEach((x) => x.remove()); // (the sheet's own "মনে করিয়ে দেব" says the same)
+    el.className = 'toast rm-toast'; el.setAttribute('role', 'status');
+    el.innerHTML = `${li(KP_BELL, 18)}<span>${esc(text)}</span>`;
+    $('#toasts').appendChild(el);
+    setTimeout(() => el.remove(), 2500);
+  }
+  /** A notification for a nameless baki: that entry's sheet. */
+  async function rmOpenEntry(id) {
+    let x = null; try { x = await fl.call('svc.entryRow', { id }); } catch (e) { return; }
+    if (!x || !x.bk || !(x.bk.left > 0)) { toast(t('rm_anon_gone')); return; }
+    S.rmRow = x;
+    if ($('#dlg').open) closeDialog();
+    collectFromRow(x, x.id);
+  }
+  // the bell is its own button: it never opens the row's sheet underneath
+  document.addEventListener('click', (e) => {
+    const b = e.target && e.target.closest ? e.target.closest('[data-rmp]') : null; if (!b) return;
+    e.stopPropagation(); e.preventDefault();
+    const x = rmRowById(b.dataset.rmp); if (!x) return;
+    if ($('#dlg').open) closeDialog();
+    rmForRow(x);
+  }, true);
+  document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.closest && e.target.closest('[data-rmp]')) e.stopPropagation(); }, true);
+  /** x (b100): the row — Home's list and History put the reminder bell where "চাপুন ›" was. */
+  function bkRight(bk, x) {
+    const bell = x ? rmPill(x) : '';
+    if (amountsHidden()) return `<span class="bk-r"><span class="bk-due">•••</span>${bell}</span>`;
+    if (bk.left > 0) return `<span class="bk-r"><span class="bk-due">${t('bk_left', { a: fmt(bk.left) })}</span>${bell || `<small class="bk-tap">${t('bk_tap')} ›</small>`}</span>`;
     return `<span class="bk-r"><s class="bk-struck">${fmt(bk.orig)}</s><span class="bk-done">✓ ${t('bk_done')}</span></span>`;
   }
   /** Under a part-paid entry: "৳৩০ আদায় · সকাল ৮:১০" ('' when nothing has come yet, or it is paid off) */
@@ -6157,11 +6244,13 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const pills = q && can('customer.edit') ? `<span class="cs-pills"><button type="button" class="cs-pill" id="csName">${t('cs_pill_name')}</button>${CAN_CAM_SCAN ? `<button type="button" class="cs-pill" id="csPhoto">${t('cs_pill_photo')}</button>` : ''}</span>` : '';
     const vo = o.voice && o.voice.id && o.voice.ms > 0 ? voiceCell(o.voice.id, o.voice.ms) : '';
     const eid = o.entryId;
+    const rmRow = o.row ? rmRowInfo(o.row) : null; // (b100: "এই বাকির কথা মনে করান")
     openDialog({ sheet: 'up', html: `<div class="cs cs2"><span class="cs-grip" aria-hidden="true"></span>
       <div class="cs-who">${av}<div class="cs-wt"><b>${esc(o.title)}</b><small class="muted">${esc(o.sub || '')}</small>${pills}</div>${vo}${txX()}</div>
       <div class="cs-due"><span>${t('fd_col_due')}</span><b>${amountsHidden() ? '•••' : fmt(o.left)}</b></div>
       ${allowed ? `<button type="button" class="cs-full" id="csFull">✓ ${t('cs_full', { a: fmt(o.left) })}</button>
       <button type="button" class="cs-part" id="csPart">${t('cs_part')}</button>` : `<p class="cs-noperm">${t('cs_no_perm')}</p>`}
+      ${rmRow ? `<button type="button" class="cs-rm${rmRow.rem && rmRow.rem.missed ? ' miss' : ''}" id="csRemind"><span class="cs-rmi">${li(KP_BELL, 20)}</span><span class="cs-rmt"><b>${t('cs_rm_t')}</b><small>${rmRow.rem ? esc(t('cs_rm_on', { w: rmWhen(rmRow.rem.at) })) : t('cs_rm_none')}</small></span><span class="cs-rma">${t(rmRow.rem ? 'cs_rm_change' : 'cs_rm_set')} ›</span></button>` : ''}
       ${eid ? txFullRow() : ''}
       ${eid ? txHdHtml({ hidden: !!o.hidden }) : ''}</div>`,
       onOpen(f) {
@@ -6169,6 +6258,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         const ph = $('#csPhoto'); if (ph) ph.onclick = () => { closeDialog(); addFaceDialog(q); };
         const fu = $('#csFull'); if (fu) fu.onclick = () => { fu.disabled = true; collectPay(o, o.left).finally(() => { if (fu.isConnected) fu.disabled = false; }); };
         const pa = $('#csPart'); if (pa) pa.onclick = () => partialSheet(o);
+        const rb = $('#csRemind'); if (rb) rb.onclick = () => { closeDialog(); rmForRow(o.row); };
         if (eid) { const fd = $('#txFullGo', f); fd.onclick = () => { closeDialog(); txFull(eid); }; txHdWire(f, eid); }
         window.__flCollect = { entryId: eid }; // (tests)
         sheetSwipe(f);
@@ -6240,7 +6330,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const at = x.at || x.created_at;
     const title = quick ? ((quick.notes || '').trim() || t('quick_baki')) : (c && c.name) || x.name || x.customer || t('quick_baki');
     const sub = quick ? [t('cs_nameless_sub'), I18N.okTs(at) ? relWhen(at) : ''].filter(Boolean).join(' · ') : [c && c.name !== title ? c.name : '', c && c.phone ? showPhone(c.phone) : ''].filter(Boolean).join(' · ');
-    collectSheet({ entryId: x.id, left: bk.left, title, sub, quick, customer: c, detail, hidden: !!x.hidden, voice: x.vid ? { id: x.vid, ms: x.vms } : null });
+    collectSheet({ entryId: x.id, left: bk.left, title, sub, quick, customer: c, detail, hidden: !!x.hidden, voice: x.vid ? { id: x.vid, ms: x.vms } : null, row: x });
     return true;
   }
 
@@ -7109,6 +7199,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     H.loading = false;
     if (reset) { H.rows = []; H.days = r.days; H.sum = r.summary; H.count = r.count; H.staffList = r.staff || []; H.hiddenCount = r.hiddenCount || 0; }
     H.rows = H.rows.concat(r.rows); H.more = r.more;
+    if (r.rem) S.remMap = r.rem; // (b100)
     drawHistory();
     window.__flHistory = { count: H.count, shown: H.rows.length, sum: H.sum, ids: H.rows.map((x) => x.id), more: H.more }; // (tests)
     // one more page straight away if the list does not fill the screen yet
@@ -7143,7 +7234,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     if (x.bk && !x.voided) {
       const part = bkSub(x.bk);
       return `<div role="button" tabindex="0" class="hrow bkrow${x.bk.left > 0 ? ' open' : ' done'}" data-he="${esc(x.id)}" data-bkh="1">${tile}<span class="hr-m"><b>${esc(who)}${hidTag}</b><small>${esc(part ? part : sub)}</small></span>
-      ${voiceCell(x.vid, x.vms)}${showBtn ? `<span class="hr-r">${bkRight(x.bk)}${showBtn}</span>` : bkRight(x.bk)}</div>`;
+      ${voiceCell(x.vid, x.vms)}${showBtn ? `<span class="hr-r">${bkRight(x.bk)}${showBtn}</span>` : bkRight(x.bk, x)}</div>`;
     }
     const money = amountsHidden() ? '•••' : (x.kind === 'received' ? '+' : '') + fmt(x.amount);
     return `<div role="button" tabindex="0" class="hrow${x.voided ? ' voided' : ''}" data-he="${esc(x.id)}">${tile}<span class="hr-m"><b>${esc(who)}${hidTag}</b><small>${esc(sub)}</small></span>
@@ -7169,6 +7260,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       if (H.type === 'hidden') list.insertAdjacentHTML('beforeend', `<p class="hv-hidnote">${t('tx_show_note')}</p>`);
       loadProdPhotos(list);
     }
+    rmApplyFlash(); // (b100)
     const s = H.sum || { sales: 0, cash: 0, baki: 0, received: 0 }, m = (v) => (amountsHidden() ? '•••' : fmt(v));
     $('#hvSum').innerHTML = `<div class="hs-main"><span>${t('hs_sales_total')}<small>${esc(H.range === 'custom' ? rangeText(H.from, H.to) : t('hs_' + H.range))}${H.count ? ' · ' + t(H.count === 1 ? 'hs_n_entry' : 'hs_n_entries', { n: digits(H.count) }) : ''}</small></span><b>${m(s.sales)}</b></div>
       <div class="hs-split"><span class="c"><i></i>${t('cash')} <b>${m(s.cash)}</b></span><span class="b"><i></i>${t('baki')} <b>${m(s.baki)}</b></span><span class="r"><i></i>${t('hs_t_received')} <b>${m(s.received)}</b></span></div>`;
@@ -8511,11 +8603,19 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     return `<div class="promise kpg-prom ${late ? 'missed' : 'pending'} kpg-rmline">🔔 <span class="pt">${t(late ? 'rm_line_was' : 'rm_line')} <b>${rmWhen(r.at)}</b>${r.amount ? ' · ' + t('rm_said', { a: amt(r.amount) }) : ''}</span><button type="button" class="linkish" data-act="remind">${t('kp_change')}</button></div>`;
   }
   /** "বাকি আদায় মনে করান": the message (WhatsApp with the page picture / SMS / কল) and "আমাকে মনে করিয়ে দিন". */
-  async function remindSheet(c0) {
-    const c = S.byId.get(c0.id) || c0;
+  /**
+   * o.entry (b100): a nameless baki's row — its own reminder, "এখনো বাকি" for that entry, no "কাস্টমারকে জানান".
+   * o.after(res): when the sheet closes — res = { at, amount } (set), { removed: true }, or null (nothing changed).
+   */
+  async function remindSheet(c0, o = {}) {
+    const E = o.entry || null, anon = !!E;
+    const qc = anon ? S.byId.get(E.bk.customerId) || null : null;
+    const c = anon ? qc || { id: E.bk.customerId, name: '' } : S.byId.get(c0.id) || c0;
+    const rArgs = anon ? { entryId: E.id } : { customerId: c.id };
     let st = null, rem = null;
-    try { [st, rem] = await Promise.all([fl.call('svc.khataStatement', { id: c.id, from: 0 }), fl.call('svc.openReminder', { customerId: c.id })]); } catch (e) { toast(e.message, 'bad'); return; }
-    const due = st.closing, cfg = rmCfg(), has = !!validMobile(c.phone), mine = can('settings.manage');
+    try { [st, rem] = await Promise.all([anon ? null : fl.call('svc.khataStatement', { id: c.id, from: 0 }), fl.call('svc.openReminder', rArgs)]); } catch (e) { toast(e.message, 'bad'); return; }
+    const due = anon ? E.bk.left : st.closing, cfg = rmCfg(), has = !anon && !!validMobile(c.phone), mine = can('settings.manage');
+    let res = null;
     const base = new Date(); base.setHours(0, 0, 0, 0);
     const WD = [6, 0, 1, 2, 3, 4, 5]; // শনি … শুক্র (the Bangladeshi week)
     const nextWd = (w) => { const d = new Date(base); d.setDate(d.getDate() + (((w - d.getDay()) + 7) % 7 || 7)); return d.getTime(); };
@@ -8529,8 +8629,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const okText = (at, a) => t('rm_set_done', { w: `${esc(fmtDate(at, { weekday: 'short', day: 'numeric', month: 'short' }))} · ${esc(fmtTime(at))}${a ? ' · ' + fmt(a) : ''}` });
     // (b099) order: header → total → "Remind me" box → (green strip) → tell the customer
     openDialog({ sheet: 'up', html: `<div class="kn rms" data-kid="${esc(c.id)}"><span class="cs-grip" aria-hidden="true"></span>
-      <div class="fs-head"><div class="fs-ht"><h2>${t('rm_title')}</h2><p class="muted">${c.page_no ? `${t('page_word')} ${locDigits(c.page_no)} · ` : ''}${esc(c.name)}</p></div>${txX()}</div>
-      <div class="rms-due"><span>${t('kp_total_due')}</span><b>${amt(Math.max(0, due))}</b></div>
+      <div class="fs-head"><div class="fs-ht"><h2>${t('rm_title')}</h2><p class="muted">${anon ? esc([t('cs_nameless_sub'), I18N.okTs(E.at) ? relWhen(E.at) : ''].filter(Boolean).join(' · ')) : `${c.page_no ? `${t('page_word')} ${locDigits(c.page_no)} · ` : ''}${esc(c.name)}`}</p></div>${txX()}</div>
+      <div class="rms-due"><span>${t(anon ? 'fd_col_due' : 'kp_total_due')}</span><b>${amt(Math.max(0, due))}</b></div>
       <div class="rms-later" id="rmsBox"><b class="rms-bt">${li(KP_BELL, 18)}<span>${t('rm_later_t')}</span></b>
         <div class="rms-chips" role="radiogroup">${[['1', t('rm_tomorrow')], ['3', t('rm_in3')], ['wd', t('rm_weekday')], ['date', t('rm_date')]].map(([k, l]) => `<button type="button" role="radio" class="kchip${chip === k ? ' on' : ''}" data-rmc="${k}" aria-checked="${chip === k}">${l}</button>`).join('')}</div>
         <div class="rms-wd hidden" id="rmsWd">${WD.map((w) => `<button type="button" class="kchip" data-wd="${w}">${esc(fmtDate(nextWd(w), { weekday: 'long' }))}</button>`).join('')}</div>
@@ -8540,15 +8640,15 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <p class="rms-when" id="rmsWhen"></p><div class="err" id="rmsErr" role="alert"></div>
         <button type="button" class="rms-go" id="rmsGo">${t('rm_set')} ✓</button></div>
       <div class="rms-ok${rem ? '' : ' hidden'}" id="rmsOk" role="status"><span id="rmsOkT">${rem ? okText(rem.at, rem.amount) : ''}</span><button type="button" class="linkish" id="rmsDone">${t('rm_remove')}</button></div>
-      <div class="rms-tell"><div class="rms-th"><b>${t('rm_tell')}</b><small>${t('rm_opt')}</small></div>
+      ${anon ? `<div class="rms-anon"><p>${t('rm_anon_p')}</p>${qc && can('customer.edit') ? `<button type="button" class="linkish" id="rmsName">${t('rm_anon_add')}</button>` : ''}</div>` : `<div class="rms-tell"><div class="rms-th"><b>${t('rm_tell')}</b><small>${t('rm_opt')}</small></div>
         <textarea id="rmsText" rows="4" maxlength="700" aria-label="${t('rm_message')}">${esc(rmFill(cfg.template, c, due))}</textarea>
         ${mine ? `<button type="button" class="linkish rms-keep" id="rmsKeep">${t('rm_keep_tpl')}</button>` : ''}
         ${has ? '' : `<div class="rms-nophone"><span>${t('kp_no_phone')}</span>${can('customer.edit') ? `<button type="button" class="linkish" id="rmsPhone">${t('rm_add_phone')}</button>` : ''}</div>`}
         <div class="rms-ways"><button type="button" class="rms-wa" id="rmsWa" ${has ? '' : 'disabled'}>${waLogo()}<span>${t('rm_wa')}</span></button>
           <button type="button" class="rms-sms" id="rmsSms" ${has ? '' : 'disabled'}>${li(P_MSG, 20)}<span>SMS</span></button>
           <button type="button" class="rms-call" id="rmsCall" ${has ? '' : 'disabled'}>${li(P_PHONE, 20)}<span>${t('rm_call')}</span></button></div>
-        <small class="muted rms-help">${t('rm_free')}</small></div></div>`,
-      onClose() { if (askLater) setTimeout(() => rmAskSheet(), 50); },
+        <small class="muted rms-help">${t('rm_free')}</small></div>`}</div>`,
+      onClose() { if (o.after) { try { o.after(res); } catch (e) { /* */ } } if (askLater) setTimeout(() => rmAskSheet(), 50); },
       onOpen(f) {
         const text = () => $('#rmsText', f).value.trim();
         const whenTs = () => rmAt(pick, $('#rmsTime', f).value || cfg.morningAt);
@@ -8564,6 +8664,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         $('#rmsDate', f).onchange = () => { const v = new Date($('#rmsDate', f).value + 'T00:00:00').getTime(); if (v) pick = v; showWhen(); };
         $('#rmsTime', f).onchange = showWhen;
         showWhen();
+        if (anon) { const nm = $('#rmsName', f); if (nm) nm.onclick = () => { closeDialog(); quickDetails(qc); }; }
+        else {
         const sent = (via) => fl.call('svc.logReminderSent', { customerId: c.id, via, text: t('rm_sent_' + via) }).then(() => { if (S.current === c.id) reloadDetail(); }).catch(() => {});
         $('#rmsWa', f).onclick = async () => {
           const b = $('#rmsWa', f); b.disabled = true;
@@ -8587,15 +8689,16 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           const shop = S.settings.shop && S.settings.shop.name; if (shop) v = v.split(shop).join('{দোকান}');
           try { await call('svc.saveSettings', { key: 'remind', value: { template: v } }, { quiet: true }); await reloadSettings(); toast(t('rm_tpl_kept')); } catch (e) { toast(e.message, 'bad'); }
         };
+        } // (b100: not for a nameless baki)
         const dn = $('#rmsDone', f);
-        if (dn) dn.onclick = async () => { try { await call('svc.reminderDone', { customerId: c.id }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; } $('#rmsOk', f).classList.add('hidden'); toast(t('rm_dropped')); rmAfter(c.id); }; // (b099: "Remove" in the strip; the sheet stays)
+        if (dn) dn.onclick = async () => { try { await call('svc.reminderDone', rArgs, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; } $('#rmsOk', f).classList.add('hidden'); toast(t('rm_dropped')); res = { removed: true }; rmAfter(c.id); }; // (b099: "Remove" in the strip; the sheet stays)
         $('#rmsGo', f).onclick = async () => {
           const er = $('#rmsErr', f); er.textContent = '';
           const at = whenTs(); if (!(at > Date.now())) { er.textContent = t('rm_past'); return; }
           const a = M.toPaisa($('#rmsAmt', f).value || '0') || 0;
           const go = $('#rmsGo', f); go.disabled = true;
-          try { await call('svc.addReminder', { customerId: c.id, at, amount: a }, { quiet: true }); } catch (e) { er.textContent = e.message; go.disabled = false; return; }
-          go.disabled = false;
+          try { await call('svc.addReminder', { ...rArgs, at, amount: a }, { quiet: true }); } catch (e) { er.textContent = e.message; go.disabled = false; return; }
+          go.disabled = false; res = { at, amount: a };
           // (b099) the sheet stays open: the green strip says what was set
           $('#rmsOkT', f).innerHTML = okText(at, a); $('#rmsOk', f).classList.remove('hidden');
           toast(t('rm_set_ok', { w: rmWhen(at) }));
@@ -8606,6 +8709,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       } });
   }
   async function rmAfter(id, ask) {
+    refreshRemMap(); // (b100: the bells on Home and in History)
     await reloadCustomers(); if (S.current === id) reloadDetail();
     if (S.tab === 'khata') rmTodayCard();
     pushRemindPlan(0);
@@ -8636,7 +8740,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const plan = {
         on: !!p.on, snooze: cfg.snooze,
         labels: { channel: t('rm_channel'), channelHelp: t('rm_channel_help'), call: t('rm_n_call'), got: t('rm_n_got'), later: t('rm_n_later'), list: t('rm_n_list') },
-        items: p.items.map((x) => ({ id: x.id, cid: x.cid, at: x.at, tel: tel(x.phone),
+        items: p.items.map((x) => (x.nameless ? { id: x.id, cid: x.cid, at: x.at, tel: '', // b100: a nameless baki
+          title: t('rm_n_anon_t', { a: fmt(x.due) }),
+          body: [t('cs_nameless_sub'), fmtDate(x.entryAt, { weekday: 'short', day: 'numeric', month: 'short' }), fmtTime(x.entryAt)].join(' · ') + (x.amount ? ' · ' + t('rm_said', { a: fmt(x.amount) }) : '') }
+          : { id: x.id, cid: x.cid, at: x.at, tel: tel(x.phone),
           title: t(x.kind === 'promise' ? 'rm_n_promise_t' : 'rm_n_custom_t', { name: x.name }),
           body: `${rmPg(x)}${t('kp_total_due')} ${fmt(x.due)}${x.amount ? ' · ' + t('rm_said', { a: fmt(x.amount) }) : ''}` })),
         morning: { on: !!p.morning.on, at: p.morning.at,
@@ -8683,6 +8790,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     if (screen === 'today') { setTab('khata'); rmTodayScreen(); return true; }
     const m = /^(pay|cust):(.+)$/.exec(String(screen || ''));
     if (!m) return false;
+    if (/^e:/.test(m[2])) { rmOpenEntry(m[2].slice(2)); return true; } // b100: a nameless baki's reminder → its sheet
     const c = S.byId.get(m[2]); if (!c) return true;
     setTab('khata'); showCustomer(c.id, false, false);
     if (m[1] === 'pay' && can('payment.create')) setTimeout(() => paymentDialog(c, c.due), 400);
