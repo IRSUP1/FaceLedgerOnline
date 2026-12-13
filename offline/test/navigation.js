@@ -160,32 +160,33 @@ async function main() {
   const K = await p.evaluate(() => ({ hero: [...document.querySelectorAll('.kh-hero span, .kh-hero b')].map((x) => x.textContent.trim()).join(' '), n: [...document.querySelector('.kh-hero-n').children].map((x) => x.textContent.trim()).join(' ') }));
   const wh = (s) => ((s.match(/([০-৯]+) জন/) || [])[1] || '') + '+' + ((s.match(/\+ ([০-৯]+)টি/) || [])[1] || ''); // (b090: "২ জনের কাছে বাকি + ১টি নাম ছাড়া")
   must(/^মোট পাওনা ৳[০-৯,]+ · ২ জন \+ ১টি$/.test(homeCount.trim()), `Home: "${homeCount.trim()}"`);
-  must(wh(K.n) === wh(homeCount) && /মোট পাওনা/.test(K.hero), `Khata: "${K.hero}" — the same count`);
+  const whK = (x) => ((x.match(/([০-৯]+) জনের কাছে বাকি/) || [])[1] || '') + '+' + ((x.match(/([০-৯]+)টি নাম ছাড়া/) || [])[1] || ''); // (b101: "৪ জন কাস্টমার" / "২ জনের কাছে বাকি · ১টি নাম ছাড়া")
+  must(whK(K.n) === wh(homeCount) && /মোট পাওনা/.test(K.hero), `Khata: "${K.hero}" — the same count`);
 
   step('Khata: top to bottom');
   const KO = await p.evaluate(() => {
     const top = (s) => { const e = document.querySelector(s); return e ? Math.round(e.getBoundingClientRect().top) : -1; };
-    return { order: ['.kh-hero', '#khQuick', '.kp-jump', '.kh-sort', '#khList'].map(top), ph: document.querySelector('#khSearch').placeholder,
+    return { order: ['.kh-hero', '.kp-find', '.kh-sort', '#khQuick', '#khList'].map(top), ph: document.querySelector('#khSearch').placeholder,
       chips: [...document.querySelectorAll('.kh-sort .kchip')].map((c) => c.textContent + (c.classList.contains('on') ? '*' : '')),
-      rows: [...document.querySelectorAll('#khList .kp-row')].map((r) => ({ n: r.querySelector('.kp-m b').textContent, s: r.querySelector('.kp-m small').textContent, d: r.querySelector('.kp-due').textContent, av: r.querySelector('.av').textContent.trim() })),
+      rows: [...document.querySelectorAll('#khList .kp-row')].map((r) => ({ n: r.querySelector('.kp-l1 b').textContent, s: r.querySelector('.kp-when').textContent, d: r.querySelector('.kp-r').textContent, av: r.querySelector('.av').textContent.trim() })),
       qhead: document.querySelector('#kqToggle').textContent.replace(/\s+/g, ' ').trim(), qopen: document.querySelector('#khQuick').classList.contains('open'),
       oldBtns: !!document.querySelector('#khSmsAll, #khCsv'), menu: !document.querySelector('#hdrMenu').classList.contains('hidden') };
   });
-  must(KO.order.every((v, i, a) => v > 0 && (!i || v > a[i - 1])), '(b090) navy total · নাম ছাড়া বাকি group · পাতা … যান · sort chips · the page list');
-  must(KO.ph === 'নাম / ফোন / পাতা নম্বর' && KO.chips.join(' · ') === 'পাতা ১, ২, ৩…* · বাকি বেশি · অনেক দিন · নাম', `"${KO.ph}", chips ${KO.chips.join(' · ')}`);
-  must(KO.rows.length >= 2 && KO.rows.some((r) => r.n === 'ক্ষিতিশ দাস') && KO.rows.every((r) => /দিয়েছে$|দেয়নি$/.test(r.s)) && KO.rows.every((r) => [...r.av].length <= 3), '(b090) the page list: ' + KO.rows.map((r) => `[${r.av}] ${r.n} ${r.d} (${r.s})`).join(', '));
-  must(/^নাম ছাড়া বাকি · ১টি\s*·?\s*৳৮০/.test(KO.qhead) && KO.qopen, `the group: "${KO.qhead}" (open: 3 or fewer)`);
+  must(KO.order.every((v, i, a) => v > 0 && (!i || v > a[i - 1])), '(b101) navy total · search + নতুন · sort chips · নাম ছাড়া বাকি line · the list');
+  must(KO.ph === 'নাম, ফোন বা পাতা নম্বর' && KO.chips.join(' · ') === 'বাকি বেশি* · সাম্প্রতিক · নাম · পাতা ১, ২, ৩…', `"${KO.ph}", chips ${KO.chips.join(' · ')}`);
+  must(KO.rows.length >= 2 && KO.rows.some((r) => r.n === 'ক্ষিতিশ দাস') && KO.rows.every((r) => /দিয়েছে$|দেয়নি$|নিয়েছে$|আগে$|গতকাল$/.test(r.s)) && KO.rows.every((r) => [...r.av].length <= 3), '(b090) the page list: ' + KO.rows.map((r) => `[${r.av}] ${r.n} ${r.d} (${r.s})`).join(', '));
+  must(/^\? ?নাম ছাড়া বাকি · ১টি ?চাপ দিয়ে নাম যোগ করুন ?৳৮০/.test(KO.qhead) && !KO.qopen, `(b101) the nameless line: "${KO.qhead}" (closed)`);
   must(!KO.oldBtns && KO.menu, 'no big SMS / CSV buttons; the header ⋮ is there');
   await p.click('#kqToggle'); await p.waitForTimeout(200);
-  must(await p.evaluate(() => !document.querySelector('#khQuick').classList.contains('open')), 'the group folds');
-  await p.click('#kqToggle'); await p.click('.kq-row'); await p.waitForSelector('#dlg[open] #csFull');
+  must(await p.evaluate(() => document.querySelector('#khQuick').classList.contains('open')), 'tapping it opens the group');
+  await p.click('.kq-row'); await p.waitForSelector('#dlg[open] #csFull');
   const qs = await p.evaluate(() => [...document.querySelectorAll('#dlg .cs button')].map((b) => b.textContent.trim()));
   must(qs.some((b) => /^✓ পুরো ৳[০-৯,]+ পেলাম$/.test(b)) && qs.includes('কিছু টাকা পেলাম…') && qs.includes('+ নাম'), 'a nameless row opens the আদায় sheet (b073; b088 "+ নাম"): ' + qs.join(' | '));
   await p.evaluate(() => history.back()); await p.waitForTimeout(400);
   must(await p.evaluate(() => !document.querySelector('#dlg').open && !document.querySelector('#v-khata').classList.contains('hidden')), 'Android back closes it (still on খাতা)');
   await p.click('#hdrMenuBtn'); await p.waitForSelector('#hmWrap .hm-row'); // (b065: the অপশন sheet)
   const km = await p.evaluate(() => { const b = document.querySelector('#hdrMenuBtn').getBoundingClientRect(), h = document.querySelector('#lockBtn').getBoundingClientRect(); return { items: [...document.querySelectorAll('#hdrMenuList button')].map((x) => x.textContent.trim()), left: b.right <= h.left + 1, top: b.top < 60 }; });
-  must(km.items.join(' | ') === 'আজ এসেছেন | কমপক্ষে বাকি | যাদের বাকি সবাইকে মেসেজ | বাকির তালিকা ডাউনলোড' && km.left && km.top, '⋮ অপশন (top right, left of তালা): ' + km.items.join(' | '));
+  must(km.items.join(' | ') === 'আজ এসেছেন | কমপক্ষে বাকি | যাদের বাকি সবাইকে মেসেজ | বাকির তালিকা ডাউনলোড | খাতার নিয়ম' && km.left && km.top, '⋮ অপশন (top right, left of তালা): ' + km.items.join(' | '));
   await shot('khata-menu');
   await p.click('#hmClose');
   await p.click('#hdrMenuBtn'); await p.click('#hdrMenuList button:nth-child(3)'); await p.waitForSelector('#dlg[open]');

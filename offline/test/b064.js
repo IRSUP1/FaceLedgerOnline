@@ -166,25 +166,24 @@ async function main() {
   });
   await toTab('khata');
   const K = await p.evaluate(() => ({ chips: [...document.querySelectorAll('.kh-sort .kchip')].map((c) => c.textContent + (c.classList.contains('on') ? '*' : '')), wrap: new Set([...document.querySelectorAll('.kh-sort .kchip')].map((c) => Math.round(c.getBoundingClientRect().top))).size,
-    ph: document.querySelector('#khSearch').placeholder, rows: [...document.querySelectorAll('#khList .kp-row')].map((r) => r.querySelector('.kp-m b').textContent + ' | ' + r.querySelector('.kp-m small').textContent + ' | ' + r.querySelector('.kp-due').textContent.trim()) }));
-  must(K.chips.join(' · ') === 'পাতা ১, ২, ৩…* · বাকি বেশি · অনেক দিন · নাম' && K.wrap === 1 && K.ph === 'নাম / ফোন / পাতা নম্বর', `(b090) chips (one row): ${K.chips.join(' · ')}; "${K.ph}"`);
-  must(K.rows.length === 4 && K.rows.every((r) => /(আজ|গতকাল|[০-৯]+ দিন আগে) দিয়েছে|এখনো কিছু দেয়নি/.test(r)) && K.rows.some((r) => /রহিমা.*আজ দিয়েছে/.test(r)), '(b090) the page list: ' + K.rows.join(' / '));
-  await p.click('[data-kps="long"]'); await p.waitForTimeout(200);
-  const L = await p.evaluate(() => [...document.querySelectorAll('#khList .kp-row .kp-m b')].map((b) => b.textContent));
-  must(L.slice(0, 2).join(',') === 'Sumon Mia,জামাল উদ্দিন', 'অনেক দিন (those who owe, longest unpaid first): ' + L.join(', '));
+    ph: document.querySelector('#khSearch').placeholder, rows: [...document.querySelectorAll('#khList .kp-row')].map((r) => r.querySelector('.kp-l1 b').textContent + ' | ' + r.querySelector('.kp-when').textContent + ' | ' + r.querySelector('.kp-r').textContent.trim()) }));
+  must(K.chips.join(' · ') === 'বাকি বেশি* · সাম্প্রতিক · নাম · পাতা ১, ২, ৩…' && K.wrap === 1 && K.ph === 'নাম, ফোন বা পাতা নম্বর', `(b090) chips (one row): ${K.chips.join(' · ')}; "${K.ph}"`);
+  must(K.rows.length === 4 && K.rows.every((r) => /আজ দিয়েছে|আজ নিয়েছে|গতকাল|[০-৯]+ দিন আগে|কিছু দেয়নি/.test(r)) && K.rows.some((r) => /রহিমা.*আজ দিয়েছে/.test(r)), '(b090) the page list: ' + K.rows.join(' / '));
+  await p.click('[data-kps="recent"]'); await p.waitForTimeout(200);
+  const L = await p.evaluate(() => [...document.querySelectorAll('#khList .kp-row .kp-l1 b')].map((b) => b.textContent));
+  must(L.length === 4, '(b101) সাম্প্রতিক: ' + L.join(', '));
   await p.click('[data-kps="page"]'); await p.waitForTimeout(200);
   const A = await p.evaluate(() => [...document.querySelectorAll('#khList .kp-row')].map((r) => r.textContent));
   must(A.length === 4 && A.some((x) => /করিম শেখ[\s\S]*বাকি নেই/.test(x)), 'সবাই (৪): everyone, "বাকি নেই" in green');
   for (const [q, want] of [['রহিমা', 'রহিমা'], ['Sumon', 'Sumon'], ['jamal', 'জামাল'], ['০১৮১১', 'করিম'], ['01711000004', 'জামাল']]) {
-    if (await p.$eval('.kh-search', (e) => e.classList.contains('hidden'))) await p.click('#khFind'); // (b090: 🔍 opens the search)
     await p.fill('#khSearch', q); await p.waitForTimeout(150);
-    const got = await p.evaluate(() => [...document.querySelectorAll('#khList .kp-row .kp-m b')].map((b) => b.textContent));
+    const got = await p.evaluate(() => [...document.querySelectorAll('#khList .kp-row .kp-l1 b, #khList .kp-hit-m b')].map((b) => b.textContent));
     if (!got.some((x) => x.includes(want))) throw new Error(`FAILED: search "${q}" → ${got.join(', ')}`);
   }
   ok('search: Bangla, English, Banglish ("jamal"), Bangla digits ("০১৮১১"), phone digits');
-  await p.fill('#khSearch', ''); await p.click('#khFind'); await p.click('[data-kps="due"]');
+  await p.fill('#khSearch', ''); await p.click('[data-kps="due"]');
   must(!/NaN/.test(await p.evaluate(() => document.body.innerText)), 'no "NaN"');
-  must(await p.evaluate(() => { const b = document.querySelector('#kpNew'); return b && /নতুন কাস্টমার/.test(b.textContent); }), '(b090) "+ নতুন কাস্টমার" beside পাতা … যান');
+  must(await p.evaluate(() => { const b = document.querySelector('#kpNew'); return b && /^\+ নতুন$/.test(b.textContent); }), '(b101) "+ নতুন" beside the search');
   await p.screenshot({ path: path.join(OUT, 'b64-khata.png') });
 
   step('আরও: no কাস্টমার; every row explained; real red dots; সাহায্য');
@@ -192,7 +191,7 @@ async function main() {
   const M = await p.evaluate(() => ({ heads: [...document.querySelectorAll('.snav-h')].map((h) => h.textContent), rows: [...document.querySelectorAll('.snav [data-st]')].map((b) => ({ k: b.dataset.st, t: b.querySelector('.sl').childNodes[0].textContent.trim(), sub: (b.querySelector('.row-sub, .row-why') || {}).textContent || '', dot: !!b.querySelector('.row-why') })),
     strip: (document.querySelector('#movedStrip') || {}).textContent || '' }));
   must(!M.rows.some((r) => r.k === 'customers') && M.rows.every((r) => r.sub), 'no কাস্টমার row; every row has a one-line explanation');
-  must(M.heads.join(' | ') === 'দোকান | হিসাব | মানুষ | যন্ত্র | ডেটা | অ্যাপ' && M.rows.map((r) => r.k).join(' ') === 'shop voicenotes products suppliers reorder history remind summary sms staff activity account cameras recordings background printer backup privacy look see help about'.split(' ').filter((k) => M.rows.some((r) => r.k === k)).join(' '), `b080 groups: ${M.heads.join(' | ')} — ${M.rows.map((r) => r.t).join(' · ')}`);
+  must(M.heads.join(' | ') === 'দোকান | হিসাব | মানুষ | যন্ত্র | ডেটা | অ্যাপ' && M.rows.map((r) => r.k).join(' ') === 'shop voicenotes products suppliers reorder history remind khrules summary sms staff activity account cameras recordings background printer backup privacy look see help about'.split(' ').filter((k) => M.rows.some((r) => r.k === k)).join(' '), `b080 groups: ${M.heads.join(' | ')} — ${M.rows.map((r) => r.t).join(' · ')}`);
   must(/কাস্টমারের তালিকা এখন শুধু খাতা ট্যাবে/.test(M.strip), 'the info strip: "কাস্টমারের তালিকা এখন শুধু খাতা ট্যাবে"');
   const shopDot = () => p.evaluate(() => { const b = document.querySelector('.snav [data-st="shop"]'); return !!(b && b.querySelector('.row-why')); });
   // the dot and the header read the same name: the account's shop name counts (no dot while the header shows a name)

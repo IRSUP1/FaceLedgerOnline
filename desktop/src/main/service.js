@@ -50,6 +50,9 @@ const DEFAULT_SETTINGS = {
   // Baki limit: the shop's default limit (paisa, '0' = none) for customers without their own, and whether
   // Helpers may still "Give baki anyway" over a limit ('false' = they may; it only warns).
   credit: { defaultLimit: '0', helperBlock: 'false' },
+  // b101: খাতার নিয়ম — showPages: the small পাতা tag in the khata list ('false' hides it; numbers are kept);
+  // autoPage: a new customer gets the smallest free page number unless one is typed.
+  khata: { showPages: 'true', autoPage: 'true' },
   voicenotes: { staff: 'true' }, // b083: may staff keep voice notes (the owner always may)
   // b093: বাকির রিমাইন্ডার. morningAt 'HH:MM'; longDays: no money for this many days; overLimit: baki over this (paisa);
   // snooze: "পরে" on a notification, minutes ('0' = tomorrow morning). template: the মনে করান message
@@ -350,6 +353,19 @@ class Service {
     const o = this.pageOwner(n, exceptId);
     if (o) throw Object.assign(err('This page number is already used', 'page_taken'), { owner: { id: o.id, name: o.name } });
   }
+  /**
+   * b101 "দুজনের নম্বর বদলে দিন": page `n` is taken by another customer — they get `give` (this customer's old
+   * number), or, for a customer who had none, the smallest free page. Runs inside the caller's transaction.
+   */
+  swapPageFrom(n, me, give, myName) {
+    const o = this.pageOwner(n, me); if (!o) return null;
+    const other = this.db.getRow('customers', o.id);
+    let to = give == null ? null : give;
+    if (to == null) { const used = new Set(this.db.all('SELECT page_no FROM customers WHERE deleted = 0 AND page_no IS NOT NULL').map((r) => r.page_no)); to = 1; while (used.has(to) && to < 99999) to++; }
+    this.save('customers', { ...other, page_no: to });
+    this.audit('page.swap', me, { name: myName || '', page: n, other: other.name || '', otherId: other.id, otherPage: to });
+    return { id: other.id, page: to };
+  }
   /** The next free page: the highest page in use + 1 (1 for the first). */
   nextPageNo() {
     this.session.require('customer.view');
@@ -363,7 +379,7 @@ class Service {
     const o = this.pageOwner(n, exceptId);
     return { free: !o, owner: o ? { id: o.id, name: o.name } : null };
   }
-  createCustomer({ name, phone, notes, openingDue, descriptors, sface, photo, consent, pageNo, area }) {
+  createCustomer({ name, phone, notes, openingDue, descriptors, sface, photo, consent, pageNo, area, swapPage }) {
     const staff = this.session.require('customer.create');
     this.requireWritable('register');
     if (!str(name, 120)) throw err('Name is required', 'invalid');
@@ -372,10 +388,13 @@ class Service {
     if (hasFace && !consent) throw err('Customer consent is required to save a face', 'consent');
     const opening = openingDue ? Number(openingDue) : 0;
     if (opening && !money.isValidPaisa(opening)) throw err('Opening due is invalid', 'invalid');
-    const page = this.pageNoOf(pageNo);
-    this.requireFreePage(page, null);
+    let page = this.pageNoOf(pageNo);
+    // b101: খাতার নিয়ম "নতুন কাস্টমারে নিজে নম্বর দিন" (on by default): no number typed → the smallest free page
+    if (page == null && ((this.getSettings().khata || {}).autoPage) !== 'false') { const used = new Set(this.db.all('SELECT page_no FROM customers WHERE deleted = 0 AND page_no IS NOT NULL').map((r) => r.page_no)); page = 1; while (used.has(page) && page < 99999) page++; }
+    if (!swapPage) this.requireFreePage(page, null);
     const id = uid();
     this.db.tx(() => {
+      if (swapPage && page != null) this.swapPageFrom(page, id, null, str(name, 120)); // (b101)
       this.save('customers', {
         id, name: str(name, 120), phone: str(phone, 30), notes: str(notes, 500), page_no: page, area: str(area, 40) || null,
         descriptors: hasClassic ? pruneDescriptors(descriptors, 12) : null,
@@ -502,11 +521,11 @@ class Service {
     this.changed('customers', 'entries');
     return { id: fromId };
   }
-  updateCustomer({ id, name, phone, notes, smsOptOut, creditLimit, tags, pageNo, area }) {
+  updateCustomer({ id, name, phone, notes, smsOptOut, creditLimit, tags, pageNo, area, swapPage }) {
     this.session.require('customer.edit');
     const c = this.customerOrThrow(id);
     const page = pageNo !== undefined ? this.pageNoOf(pageNo) : c.page_no;
-    if (pageNo !== undefined) this.requireFreePage(page, id);
+    if (pageNo !== undefined && !swapPage) this.requireFreePage(page, id);
     const cleanTags = tags !== undefined ? [...new Set(String(tags || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean))].slice(0, 6).join(',') : c.tags;
     const row = {
       ...c, name: name !== undefined ? str(name, 120) : c.name, phone: phone !== undefined ? str(phone, 30) : c.phone, notes: notes !== undefined ? str(notes, 500) : c.notes,
@@ -516,7 +535,8 @@ class Service {
     };
     if (!row.name) throw err('Name is required', 'invalid');
     if (row.name) row.quick = 0; // giving a quick baki a name identifies it
-    this.save('customers', row);
+    if (swapPage && pageNo !== undefined && page != null && page !== c.page_no) this.db.tx(() => { this.swapPageFrom(page, id, c.page_no, row.name); this.save('customers', row); }); // (b101)
+    else this.save('customers', row);
     this.audit('customer.update', id, { name: row.name, phone: row.phone });
     this.changed('customers');
     return { id };

@@ -106,7 +106,7 @@ async function main() {
   step('Khata: total baki, the owing customer, Receive, and dues by age');
   await p.click('#nav [data-tab=khata]');
   await p.waitForSelector('.khata');
-  must(/130/.test(await p.textContent('.kh-hero')) && /1 people/.test(await p.textContent('.kh-hero')), 'Total owed ৳130 · 1 people');
+  must(/130/.test(await p.textContent('.kh-hero')) && /1 owe/.test(await p.textContent('.kh-hero')), 'Total owed ৳130 · 1 owe (b101)');
   must((await p.$$eval('.kp-row', (c) => c.length)) === 1 && /Shirin Akter/.test(await p.textContent('.kp-row')) && /Paid Today/i.test(await p.textContent('.kp-row')), 'the owing customer row: name, (b090) "Paid Today" (৳50 paid at the sale), due');
   must(/0–30 days/.test(await p.textContent('.kh-aging')) && /130/.test(await p.textContent('.kh-aging')), 'Dues by age: ৳130 in 0–30 days');
   await fits('Khata', '.khata .kh-hero *, .khata .kh-search *, .kh-sort *, .kp-row *');

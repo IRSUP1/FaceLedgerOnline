@@ -131,6 +131,7 @@ async function main() {
     const when = async (ts, fn) => { Date.now = () => ts; try { return await fn(); } finally { Date.now = real; } };
     const now = real();
     const c = async (name, page, phone, area) => (await f('svc.createCustomer', { name, phone: phone || '', pageNo: page, area: area || '' })).id;
+    await f('svc.saveSettings', { key: 'khata', value: { autoPage: 'false' } }); // (b101: "নতুন লোক" is added without a number)
     const rahim = await c('রহিম স্টোর', 10, '01811223344'), jamal = await c('জামাল ভাই', 11, '01912556677'), karim = await c('করিম উদ্দিন', 12, '01712345678', 'চরপাড়া'), shuvo = await c('শুভ মিয়া', 13, '01610000111'), monir = await c('মনির চাচা', 16, ''), nopage = await c('নতুন লোক', null, '01511111111');
     await f('svc.setOpeningBalance', { customerId: karim, amount: 95000, at: now - 13 * DAY, paperPage: '12', note: '' });
     const sale = (cid, items, paid, ts) => when(ts, () => f('svc.createSale', { customerId: cid, items, paid, method: 'cash' }));
@@ -143,6 +144,7 @@ async function main() {
     await sale(shuvo, [{ name: 'চাল', qty: 25, price: 12400 }], 0, now - 20 * DAY);
     await sale(monir, [{ name: 'চা', qty: 1, price: 22000 }], 0, now - DAY);
     await f('svc.setPromise', { id: karim, at: now, amount: 50000 }).catch((e) => console.log('promise', e.message));
+    await f('svc.saveSettings', { key: 'khata', value: { autoPage: 'true' } });
     return { rahim, jamal, karim, shuvo, monir, nopage, s1: s1.id };
   });
 
@@ -157,53 +159,45 @@ async function main() {
   const swipe = async (x0, y0, x1, y1) => { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] }); for (let i = 1; i <= 8; i++) { await p.waitForTimeout(14); await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + ((x1 - x0) * i) / 8, y: y0 + ((y1 - y0) * i) / 8 }] }); } await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(900); };
   await p.evaluate(() => { try { localStorage.setItem('fl.vnTipSeen', '1'); } catch (e) { /* */ } });
 
-  step('1 · the খাতা tab is the page list');
+  step('1 · (b101) the খাতা list: names first, the page number a small tag, no gap / go-to rows');
   await boot(); await khata();
+  const RW = () => p.evaluate(() => [...document.querySelectorAll('#khList .kp-hit, #khList .kp-row')].map((r) => r.classList.contains('kp-hit') ? { hit: true, name: (r.querySelector('.kp-hit-m b') || {}).textContent, pg: (r.querySelector('.kp-hit-pg b') || {}).textContent }
+    : { id: r.dataset.open, name: r.querySelector('.kp-l1 b').textContent, tag: (r.querySelector('.kp-tag') || {}).textContent || '', due: r.querySelector('.kp-r').innerText.replace(/\s+/g, ' ').trim(), call: !!r.querySelector('.kp-call') }));
   const hero = await p.$eval('.kh-hero', (e) => e.innerText.replace(/\s+/g, ' '));
-  must(/মোট পাওনা ৳৫,৮৮৫/.test(hero) && /৫টি পাতা/.test(hero) && /৪ জনের কাছে বাকি/.test(hero), `hero: "${hero}"`);
+  must(/মোট পাওনা ৳৫,৮৮৫/.test(hero) && /৬ জন কাস্টমার/.test(hero) && /৪ জনের কাছে বাকি/.test(hero) && !/পাতা/.test(hero), `hero: "${hero}"`);
   const chips = await p.evaluate(() => [...document.querySelectorAll('.kh-sort [data-kps]')].map((b) => (b.classList.contains('on') ? '*' : '') + b.textContent));
-  must(chips.join('|') === '*পাতা ১, ২, ৩…|বাকি বেশি|অনেক দিন|নাম', `sort chips: ${chips.join(' · ')}`);
-  let L = await LIST();
-  must(L[0].gap === 'পাতা ১–৯ খালি' && L.filter((x) => x.pg && x.pg !== '—').map((x) => x.pg).join(',') === '১০,১১,১২,১৩,১৬' && L.some((x) => x.gap === 'পাতা ১৪–১৫ খালি' && x.from === 14), `pages in order with the gaps: ${L.map((x) => x.gap || x.head || x.pg || x.name).join(' · ')}`);
-  const karimRow = L.find((x) => x.id === seed.karim), jamalRow = L.find((x) => x.id === seed.jamal);
-  must(karimRow.due === '৳১,৭০৫' && /আজ দেবে বলেছে/.test(karimRow.rem) && /২ দিন আগে দিয়েছে/.test(karimRow.sub), `করিম: ${karimRow.sub} · ${karimRow.rem} · ${karimRow.due}`);
-  must(jamalRow.due === 'বাকি নেই' && L.filter((x) => x.id).every((x) => x.call), '"বাকি নেই" chip at 0; a call button on every row');
-  must(L.some((x) => x.head === 'পাতা নম্বর নেই (১)') && L[L.length - 1].give && L[L.length - 1].name === 'নতুন লোক', 'no page number: after the list, with "নম্বর দিন"');
-  const look = await p.evaluate(() => { const l = document.querySelector('.kp-list'), c = getComputedStyle(l), pg = getComputedStyle(document.querySelector('.kp-pg')), cb = document.querySelector('.kp-call').getBoundingClientRect(); return { bg: c.backgroundColor, bd: c.borderTopColor, pw: pg.width, ml: pg.borderRightColor, call: Math.round(cb.width) }; });
-  must(look.bg === 'rgb(255, 253, 246)' && look.bd === 'rgb(239, 230, 207)' && look.pw === '52px' && look.ml === 'rgb(231, 179, 174)' && look.call === 38, 'cream paper #FFFDF6 / #EFE6CF, 52dp margin, red margin line, 38dp call button');
-  must(await p.evaluate(() => { const q = document.querySelector('#khQuick'), j = document.querySelector('.kp-jump'); return !q || (q.compareDocumentPosition(j) & Node.DOCUMENT_POSITION_FOLLOWING); }), '(the nameless box, when there is one, sits above)');
+  must(chips.join('|') === '*বাকি বেশি|সাম্প্রতিক|নাম|পাতা ১, ২, ৩…', `sort chips: ${chips.join(' · ')}`);
+  let L = await RW();
+  must(!(await p.$('.kp-gap, .kp-jump, .kp-giveall, .kp-none-h')), 'no gap rows, no পাতা [ ] যান row, no banner');
+  const karimRow = L.find((x) => x.id === seed.karim), jamalRow = L.find((x) => x.id === seed.jamal), noRow = L.find((x) => x.id === seed.nopage);
+  must(karimRow.tag === 'পাতা ১২' && /^৳১,৭০৫/.test(karimRow.due) && noRow.tag === '', `করিম: ${karimRow.tag} · ${karimRow.due}; no number → no tag`);
+  must(/^বাকি নেই/.test(jamalRow.due) && L.every((x) => x.call), '"বাকি নেই" at 0; a call button on every row');
   await p.screenshot({ path: path.join(OUT, 'b090-1-list.png') });
 
-  step('2 · পাতা [ ] যান ›, an empty page, 🔍, sort (remembered), নম্বর দিন');
-  await p.fill('#kpGo', '12'); must((await p.inputValue('#kpGo')) === '১২', 'the box shows Bangla digits');
-  await p.click('#kpGoBtn'); await p.waitForSelector(`#kpg[data-kid="${seed.karim}"]`); await p.waitForTimeout(500);
-  must((await crumb()) === 'পাতা ১২ করিম উদ্দিন', `header: "${await crumb()}"`);
-  await p.click('#crumbBack'); await p.waitForSelector('.kp-list'); await p.waitForTimeout(400);
-  await p.fill('#kpGo', '15'); await p.click('#kpGoBtn'); await p.waitForSelector('#dlg[open] .kp-ask');
-  must(/পাতা ১৫ খালি — নতুন কাস্টমার লিখবেন\?/.test(await p.textContent('.kp-ask')), '"পাতা ১৫ খালি — নতুন কাস্টমার লিখবেন?"');
-  await p.click('#kpEmptyNew'); await p.waitForSelector('.kn [name=pageno]'); await p.waitForTimeout(300);
+  step('2 · (b101) search: a number puts that page on top; an empty page asks; phone; sort (remembered)');
+  await p.fill('#khSearch', '১৩'); await p.waitForTimeout(400);
+  L = await RW(); must(L[0].hit && L[0].name === 'শুভ মিয়া' && L[0].pg === '১৩', '"১৩" → page 13 on top');
+  await p.fill('#khSearch', '15'); await p.waitForTimeout(400);
+  must(/পাতা ১৫ খালি — নতুন কাস্টমার লিখবেন\?/.test(await p.textContent('#khList .kp-hit.empty')), '"পাতা ১৫ খালি — নতুন কাস্টমার লিখবেন?"');
+  await p.click('#khList [data-knew]'); await p.waitForSelector('.kn [name=pageno]'); await p.waitForTimeout(300);
   must((await p.inputValue('.kn [name=pageno]')) === '১৫', '→ the new-customer sheet with page ১৫');
   await p.click('#dlg .sx-x'); await p.waitForTimeout(400);
-  must(await p.$eval('.kh-search', (e) => e.classList.contains('hidden')), 'search is closed until 🔍');
-  await p.click('#khFind'); await p.fill('#khSearch', '১৩'); await p.waitForTimeout(400);
-  L = await LIST(); must(L[0].name === 'শুভ মিয়া', '🔍 "১৩" → page 13 first');
   await p.fill('#khSearch', '0181122'); await p.waitForTimeout(400);
-  L = await LIST(); must(L.length === 1 && L[0].name === 'রহিম স্টোর', '🔍 by phone');
-  await p.click('#khFind'); await p.waitForTimeout(300);
-  await p.click('[data-kps="due"]'); await p.waitForTimeout(300);
-  L = await LIST(); must(L.filter((x) => x.id).map((x) => x.name).slice(0, 3).join(',') === 'শুভ মিয়া,করিম উদ্দিন,রহিম স্টোর' && !L.some((x) => x.gap), 'বাকি বেশি: biggest due first, no gap rows');
+  L = await RW(); must(L.length === 1 && L[0].name === 'রহিম স্টোর', 'by phone');
+  await p.fill('#khSearch', ''); await p.waitForTimeout(300);
+  L = await RW(); must(L.map((x) => x.name).slice(0, 3).join(',') === 'শুভ মিয়া,করিম উদ্দিন,রহিম স্টোর', 'বাকি বেশি: biggest due first');
   await p.click('[data-kps="name"]'); await p.waitForTimeout(300);
-  L = await LIST(); must(L[0].name === 'করিম উদ্দিন' && L[L.length - 1].name === 'শুভ মিয়া', `নাম: ${L.map((x) => x.name).join(', ')}`);
+  L = await RW(); must(L[0].name === 'করিম উদ্দিন' && L[L.length - 1].name === 'শুভ মিয়া', `নাম: ${L.map((x) => x.name).join(', ')}`);
   await boot(); await khata();
   must(await p.$eval('[data-kps="name"]', (b) => b.classList.contains('on')), 'the sort is remembered after a restart');
   await p.click('[data-kps="page"]'); await p.waitForTimeout(300);
-  await p.click(`[data-kgive="${seed.nopage}"]`); await p.waitForTimeout(900);
-  L = await LIST(); must(L.find((x) => x.id === seed.nopage).pg === '১৪' && !L.some((x) => x.head), 'নম্বর দিন: the next free page (১৪)');
+  await p.evaluate((id) => window.fl.call('svc.updateCustomer', { id, pageNo: '14' }), seed.nopage); await boot(); await khata();
+  L = await RW(); must(L.find((x) => x.id === seed.nopage).tag === 'পাতা ১৪', 'a number given later shows as its tag');
 
   step('3 · + নতুন কাস্টমার: the free page fills itself, duplicates are caught, ফোনবুক, the page opens');
   await p.click('#kpNew'); await p.waitForSelector('.kn [name=pageno]'); await p.waitForTimeout(400);
   const N = await p.evaluate(() => ({ pg: document.querySelector('.kn [name=pageno]').value, hint: document.querySelector('#knHint').textContent, hc: getComputedStyle(document.querySelector('#knHint')).color, t: document.querySelector('.kn').innerText.replace(/\s+/g, ' ') }));
-  must(N.pg === '১৫' && N.hint === 'খালি পাতা নিজে বসেছে' && N.hc === 'rgb(26, 138, 74)', `page ${N.pg} · "${N.hint}" (green)`);
+  must(N.pg === '১', `(b101) the smallest free page fills itself: ${N.pg}`);
   must(/নতুন কাস্টমার/.test(N.t) && /পাতা নম্বর/.test(N.t) && /নাম/.test(N.t) && /মোবাইল/.test(N.t) && /ফোনবুক/.test(N.t) && /গ্রাম \/ ঠিকানা/.test(N.t) && /কাগজের খাতায় আগের বাকি আছে\? যোগ করুন ›/.test(N.t) && /পাতা খুলুন ✓/.test(N.t), 'all the fields and the old-baki link');
   await p.screenshot({ path: path.join(OUT, 'b090-2-new.png') });
   await p.fill('.kn [name=pageno]', '12'); await p.waitForTimeout(600);
@@ -303,9 +297,9 @@ async function main() {
     await p.evaluate(async ([th, lg]) => { await window.fl.call('local.set', { theme: th, lang: lg }); }, [theme, lang]); await p.waitForTimeout(1500);
     await boot(); await khata();
     const tag = `${vw}x${vh}-${theme === 'light' ? 'day' : 'night'}-${lang}`;
-    const A = await p.evaluate(() => { const l = document.querySelector('.kp-list'), j = document.querySelector('.kp-jump'); return { bg: getComputedStyle(l).backgroundColor, fit: j.scrollWidth <= j.clientWidth + 1 && [...document.querySelectorAll('.kp-row')].every((r) => r.scrollWidth <= r.clientWidth + 1), nw: document.querySelector('#kpNew').innerText.trim(), call: getComputedStyle(document.querySelector('.kp-call')).backgroundColor, pg: getComputedStyle(document.querySelector('.kp-pg')).borderRightColor, rem: getComputedStyle(document.querySelector('.kp-row.rem')).backgroundColor }; });
-    must(A.fit && A.nw === (lang === 'bn' ? '+ নতুন কাস্টমার' : '+ A new customer'), `${tag}: the list fits; "${A.nw}"`);
-    if (theme === 'dark') must(A.bg === 'rgb(26, 38, 56)' && A.call === 'rgb(23, 58, 40)' && A.pg === 'rgb(107, 58, 58)' && A.rem === 'rgb(42, 36, 16)', `${tag}: night paper #1A2638, call #173A28, margin #6B3A3A, strip #2A2410`);
+    const A = await p.evaluate(() => { const j = document.querySelector('.kp-find'); return { fit: j.scrollWidth <= j.clientWidth + 1 && [...document.querySelectorAll('.kp-row')].every((r) => r.scrollWidth <= r.clientWidth + 1), nw: document.querySelector('#kpNew').innerText.trim(), tag: getComputedStyle(document.querySelector('.kp-tag')).backgroundColor }; });
+    must(A.fit && A.nw === (lang === 'bn' ? '+ নতুন' : '+ New'), `${tag}: (b101) the list fits; "${A.nw}"`);
+    if (theme === 'dark') must(A.tag === 'rgb(36, 52, 74)', `${tag}: night page tag #24344A`);
     await p.screenshot({ path: path.join(OUT, `b090-${tag}-1.png`) });
     await pageOpen(seed.karim);
     const B = await p.evaluate(() => { const k = document.querySelector('#kpg'), tb = k.querySelector('.kpg-tbl'); return { th: [...tb.querySelectorAll('.lr.lh > div')].map((x) => x.textContent).join('|'), fit: tb.getBoundingClientRect().right <= innerWidth && k.scrollWidth <= k.clientWidth + 1 && [...k.querySelectorAll('.kpg-acts3 button, .kpg-main button')].every((b) => b.scrollWidth <= b.clientWidth + 1), paper: getComputedStyle(k.querySelector('.paper')).backgroundColor, band: getComputedStyle(k.querySelector('.kpg-top')).backgroundColor, red: getComputedStyle(tb.querySelector('.lr[data-ke] .c3')).color, green: getComputedStyle(tb.querySelector('.lr[data-ke] .c4')).color, rule: getComputedStyle(tb.querySelector('.lr[data-ke]')).borderBottomColor, last: window.__flKhata.last }; });

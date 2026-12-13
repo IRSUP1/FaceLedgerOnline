@@ -107,7 +107,7 @@ async function main() {
   step('the header অপশন menu on খাতা: a bottom sheet, labels, all 4 items work');
   await toTab('khata'); await p.waitForSelector('.kp-row');
   must((await p.textContent('#hdrMenuBtn small')) === 'অপশন', 'the header button says "অপশন" (not আরও, the tab)');
-  const KHM = ['আজ এসেছেন', 'কমপক্ষে বাকি', 'যাদের বাকি সবাইকে মেসেজ', 'বাকির তালিকা ডাউনলোড'];
+  const KHM = ['আজ এসেছেন', 'কমপক্ষে বাকি', 'যাদের বাকি সবাইকে মেসেজ', 'বাকির তালিকা ডাউনলোড', 'খাতার নিয়ম'];
   const M0 = await hdrMenuCheck('bn', KHM);
   ok(`"${M0.title}" sheet: ${M0.labels.join(' · ')} — rows ${M0.h.join('/')}dp, full width, icons, over the tab bar and ৳`);
   await p.screenshot({ path: path.join(OUT, 'b65-menu.png') });
@@ -174,9 +174,9 @@ async function main() {
   await p.evaluate(() => { window.__failCust = null; });
 
   step('খাতা rows: (b090) "২০ দিন আগে দিয়েছে" on one line');
-  const sub = async () => p.evaluate(() => [...document.querySelectorAll('.kp-row .kp-m small')].map((s) => ({ t: s.textContent, cut: s.scrollWidth > s.clientWidth + 1, lines: Math.round(s.getBoundingClientRect().height / parseFloat(getComputedStyle(s).lineHeight)), fs: getComputedStyle(s).fontSize })));
+  const sub = async () => p.evaluate(() => [...document.querySelectorAll('.kp-row .kp-when')].map((s) => ({ t: s.textContent, cut: s.scrollWidth > s.clientWidth + 1, lines: Math.round(s.getBoundingClientRect().height / parseFloat(getComputedStyle(s).lineHeight)), fs: getComputedStyle(s).fontSize })));
   const S1 = await sub();
-  must(S1.some((x) => x.t === '২০ দিন আগে দিয়েছে') && S1.every((x) => !x.cut && x.lines === 1) && parseFloat(S1[0].fs) <= 13.2, `${S1.length} subtitles, one line each, none cut ("${S1[0].t}", ${S1[0].fs} = 12.5sp × the text size)` + JSON.stringify(S1.filter((x) => x.cut || x.lines !== 1)));
+  must(S1.some((x) => x.t === '২০ দিন আগে' || x.t === 'আজ নিয়েছে') && S1.every((x) => !x.cut && x.lines === 1) && parseFloat(S1[0].fs) <= 13.2, `${S1.length} subtitles, one line each, none cut ("${S1[0].t}", ${S1[0].fs} = 12.5sp × the text size)` + JSON.stringify(S1.filter((x) => x.cut || x.lines !== 1)));
 
   step('আরও: the note, অ্যাপের তথ্য, সাহায্য\'s icon');
   await toTab('settings'); await p.waitForSelector('.snav [data-st]');
@@ -227,7 +227,7 @@ async function main() {
     await toTab('khata'); await p.waitForSelector('.kp-row');
     const lab = await p.textContent('#hdrMenuBtn small');
     if (lab !== (lang === 'bn' ? 'অপশন' : 'Options')) throw new Error(`FAILED: ${tag}: header label "${lab}"`);
-    await hdrMenuCheck(tag, lang === 'bn' ? KHM : ['Came today', 'Minimum baki filter', 'Message everyone who owes', 'Download baki list']);
+    await hdrMenuCheck(tag, lang === 'bn' ? KHM : ['Came today', 'Minimum baki filter', 'Message everyone who owes', 'Download baki list', 'Khata rules']);
     await p.waitForTimeout(350); await p.screenshot({ path: path.join(OUT, `b65-${tag}-menu.png`) });
     await p.click('#hmWrap [data-hm="3"]'); await p.waitForTimeout(400);
     if (await hdrOpen()) throw new Error(`FAILED: ${tag}: the menu stayed open`);

@@ -139,26 +139,26 @@ async function main() {
     return { t: g.textContent, dx: Math.round(gr.left - br.left), dy: Math.round(gr.top - br.top), bg: cs.backgroundColor, c: cs.color, fs: cs.fontSize, fw: cs.fontWeight, pad: cs.padding, r: cs.borderRadius, first: b.firstElementChild === g }; });
   must(badge.t === '২৭' && badge.first && badge.dx <= 8 && badge.dy <= 8 && badge.bg === 'rgb(30, 58, 95)' && badge.c === 'rgb(255, 255, 255)' && badge.fs === '12px' && +badge.fw >= 700 && badge.pad === '1px 6px' && badge.r === '7px', `who-card badge "${badge.t}" at the top-left (${badge.dx},${badge.dy}): navy, white 12px bold, 1px 6px, 7px radius`);
   await p.evaluate(() => { const d = document.querySelector('#dlg'); if (d.open) d.close(); });
-  await toTab('khata'); await p.click('.kh-sort [data-kps="page"]'); await p.waitForTimeout(300); await p.click('#khFind'); // (b090: 🔍 opens the search)
+  await toTab('khata'); await p.click('.kh-sort [data-kps="page"]'); await p.waitForTimeout(300); // (b101: the search box is always there)
   for (const q of ['২৭', '27', '০২৭']) {
     await p.fill('#khSearch', q); await p.waitForTimeout(300);
-    const K = await p.evaluate(() => [...document.querySelectorAll('.kp-row .kp-m b')].map((b) => b.textContent));
+    const K = await p.evaluate(() => [...document.querySelectorAll('#khList .kp-hit-m b, #khList .kp-row .kp-l1 b')].map((b) => b.textContent)); // (b101: the page on top as a card)
     must(K[0] === 'সালমা খাতুন' && (q !== '০২৭' || /জামাল/.test(K[1] || '')), `খাতা "${q}": ${K.join(', ')}`);
   }
-  const kb = await p.evaluate(() => { const r = document.querySelector('.kp-row'), b = r.querySelector('.kp-pg b'); return { first: r.firstElementChild.classList.contains('kp-pg'), t: b.textContent }; });
-  must(kb.first && kb.t === '২৭', 'খাতা row: (b090) the page number in the margin, before the name');
-  await p.fill('#khSearch', ''); await p.click('#khFind'); await p.waitForTimeout(200);
+  const kb = await p.evaluate(() => { const r = document.querySelector('#khList .kp-hit'), b = r.querySelector('.kp-hit-pg b'); return { first: r === document.querySelector('#khList').firstElementChild, t: b.textContent }; });
+  must(kb.first && kb.t === '২৭', 'খাতা: (b101) that page on top, its number in the navy box');
+  await p.fill('#khSearch', ''); await p.waitForTimeout(200);
   await p.evaluate(() => [...document.querySelectorAll('.kp-row')].find((r) => /সালমা/.test(r.textContent)).querySelector('.kp-m').click());
   await p.waitForSelector('#kpg .kpg-badge'); await p.waitForTimeout(500);
   const H = await p.evaluate(() => ({ first: document.querySelector('#kpg .kpg-badge').innerText.replace(/\s+/g, ' ').trim(), all: document.querySelector('#crumbPage').textContent.replace(/\s+/g, ' ').trim() }));
-  must(H.first === 'পাতা ২৭' && H.all === 'পাতা ২৭ · সালমা খাতুন', `(b090) the khata page: badge "${H.first}", header "${H.all}"`);
+  must(H.first === 'পাতা ২৭' && H.all === 'পাতা ২৭ সালমা খাতুন', `(b090) the khata page: badge "${H.first}", header "${H.all}"`);
 
   step('the edit form: পাতা নং, duplicate named inline');
   await p.evaluate(() => { const b = document.querySelector('#detail-customers [data-act="edit"]'); if (b) b.click(); });
   await p.waitForSelector('#dlg[open] input[name=pageno]');
   must((await p.inputValue('#dlg input[name=pageno]')) === '২৭', 'the form shows পাতা নং ২৭');
   await p.fill('#dlg input[name=pageno]', '1'); await p.waitForTimeout(500);
-  must((await p.textContent('#edPErr')) === 'পাতা ১ আগেই করিম শেখ-এর', `"${await p.textContent('#edPErr')}"`);
+  must((await p.innerText('#edPErr')).replace(/\s+/g, ' ').trim() === 'পাতা ১ আগে থেকে “করিম শেখ”-এর। অন্য নম্বর দিন, অথবা দুজনের নম্বর বদলে দিন', `"${await p.textContent('#edPErr')}"`);
   await p.click('#dlg .dlg-foot button.primary'); await p.waitForTimeout(600);
   must(await p.evaluate(() => document.querySelector('#dlg').open), 'saving is blocked');
   await p.fill('#dlg input[name=pageno]', '৩০'); await p.waitForTimeout(300); await p.click('#dlg .dlg-foot button.primary');
@@ -173,7 +173,8 @@ async function main() {
   await p.reload(); await pin();
   await openWhoNew(); await p.waitForTimeout(300);
   await p.screenshot({ path: path.join(OUT, 'b69-newbox-night.png') });
-  B = await box(); must(B.page === '৩১' && B.bc === 'rgb(245, 165, 36)', `night: next free "${B.page}" (after ৩০), amber field border`);
+  const fr = await p.evaluate(async () => window.I18N.digits ? (await window.fl.call('svc.freePage', { from: 1 })).pageNo : 0);
+  B = await box(); must(B.page === fr.toLocaleString('bn-BD', { useGrouping: false }) && B.bc === 'rgb(245, 165, 36)', `night: (b101) the smallest free page "${B.page}", amber field border`);
   await p.evaluate(() => { const d = document.querySelector('#dlg'); if (d.open) d.close(); });
   const errs2 = errs.filter((e) => !e.includes('svc.createCustomer Error: This page number is already used')); // (the test's own refused call above)
   must(!errs2.length, 'no console errors' + (errs2.length ? ': ' + errs2.slice(0, 4).join(' | ') : ''));

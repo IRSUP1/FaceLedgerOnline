@@ -127,6 +127,7 @@ async function main() {
 
   const seed = await p.evaluate(async () => {
     const f = window.fl.call, real = Date.now, DAY = 86400000;
+    await f('svc.saveSettings', { key: 'khata', value: { autoPage: 'false' } }); // (b101: some are added without a number)
     const when = async (ts, fn) => { Date.now = () => ts; try { return await fn(); } finally { Date.now = real; } };
     const now = real();
     const c = async (name, page, phone, area) => (await f('svc.createCustomer', { name, phone: phone || '', pageNo: page, area: area || '' })).id;
@@ -181,12 +182,14 @@ async function main() {
     return { cut: cut.id };
   }, [seed.karim, seed.monir]);
 
-  step('1 · the khata list: one banner "N জন কাস্টমারের পাতা নম্বর নেই · সবাইকে নম্বর দিন ›", a small chip by the name');
+  step('1 · (b101) no banner, no chips in the list: "সবাইকে পাতা নম্বর দিন" is in খাতার নিয়ম');
   await khata();
-  const G0 = await p.evaluate(() => ({ b: (document.querySelector('#kpGiveAll') || {}).innerText, chips: [...document.querySelectorAll('.kp-givechip')].map((c) => { const r = c.querySelector('span').getBoundingClientRect(), n = c.closest('.kp-l1').querySelector('b').getBoundingClientRect(); return { h: r.height, tap: c.getBoundingClientRect().height, next: r.left >= n.right - 1 && r.left - n.right < 20 }; }), margin: document.querySelectorAll('.kp-pg .kp-give').length }));
-  must(/^৪ জন কাস্টমারের পাতা নম্বর নেই\s*সবাইকে নম্বর দিন ›$/.test((G0.b || '').replace(/\s+/g, ' ').trim()) && G0.chips.length === 4 && G0.chips.every((c) => c.next && c.h <= 32 && c.tap >= 44) && G0.margin === 0, `"${(G0.b || '').replace(/\s+/g, ' ')}"; ${G0.chips.length} small chips next to the names (44dp to tap)`);
+  must(!(await p.$('#kpGiveAll, .kp-givechip')), 'the list has no banner and no "নম্বর দিন" chips');
+  await p.evaluate(() => window.fl.call('svc.saveSettings', { key: 'khata', value: { autoPage: 'true' } }));
+  await toTab('settings'); await p.click('[data-st="khrules"]'); await p.waitForSelector('#ksGive'); await p.waitForTimeout(300);
+  must(/^সবাইকে পাতা নম্বর দিন \(৪\)$/.test((await p.$eval('#ksGive', (e) => e.innerText)).replace(/\s+/g, ' ').trim()), '"সবাইকে পাতা নম্বর দিন (৪)"');
   await p.screenshot({ path: path.join(OUT, 'b097-1-list.png') });
-  await p.click('#kpGiveAll'); await p.waitForSelector('#dlg[open] .ga'); await p.waitForTimeout(300);
+  await p.click('#ksGive'); await p.waitForSelector('#dlg[open] .ga'); await p.waitForTimeout(300);
   const GQ = await p.$eval('#gaQ', (e) => e.innerText);
   must(/^নাম অনুযায়ী পাতা ১৪–১৫, ১৭–১৮ দেওয়া হবে\?$/.test(GQ), `the question: "${GQ}" (the free pages: the gap 14–15, then 17 on)`);
   await p.click('[data-ord="added"]'); await p.waitForTimeout(200);
@@ -194,7 +197,7 @@ async function main() {
   await p.click('[data-ord="name"]'); await p.click('#gaGo'); await p.waitForTimeout(1500);
   const pages = await p.evaluate(async () => (await window.fl.call('svc.listCustomers', {})).filter((c) => !c.quick).map((c) => [c.name, c.page_no]));
   const nums = pages.map((x) => x[1]);
-  must(nums.every(Boolean) && new Set(nums).size === nums.length && !(await p.$('#kpGiveAll')), `everyone numbered, no duplicates (${pages.filter((x) => [14, 15, 17, 18].includes(x[1])).map((x) => x[1] + ' ' + x[0]).join(', ')})`);
+  must(nums.every(Boolean) && new Set(nums).size === nums.length && !(await p.$('#ksGive')), `everyone numbered, no duplicates (${pages.filter((x) => [14, 15, 17, 18].includes(x[1])).map((x) => x[1] + ' ' + x[0]).join(', ')})`);
   const byName = pages.filter((x) => [14, 15, 17, 18].includes(x[1])).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
   must(byName.join(',') === ['আরিফ', 'তানিয়া', 'নতুন লোক', 'বাবুল'].join(','), `in name order: ${byName.join(', ')}`);
 
@@ -254,7 +257,7 @@ async function main() {
       let taps = 0;
       await p.click('#kpnOpen'); taps++; await p.waitForTimeout(400);
       const N1 = await p.evaluate(() => { const n = document.querySelector('#kpgNew'); return { open: n.classList.contains('open'), focus: document.activeElement && document.activeElement.id, ph: document.querySelector('#kpnWhat').placeholder, chip: (n.querySelector('.kpn-chip.on') || {}).textContent, d: n.querySelector('.kpn-in .kpn-d').textContent }; });
-      must(N1.open && N1.focus === 'kpnWhat' && N1.ph === (lang === 'bn' ? 'কী নিল?' : 'What did they take?') && /বাকি দিলাম|Baki given/.test(N1.chip) && N1.d === (lang === 'bn' ? '১২' : '12'), `${tag}: tap → today's date, "${N1.ph}" focused, "${N1.chip}" chosen`);
+      must(N1.open && N1.focus === 'kpnWhat' && N1.ph === (lang === 'bn' ? 'কী নিল?' : 'What did they take?') && /বাকি দিলাম|Baki given/.test(N1.chip) && N1.d === (lang === 'bn' ? String(new Date().getDate()).replace(/\d/g, (x) => '০১২৩৪৫৬৭৮৯'[x]) : String(new Date().getDate())), `${tag}: tap → today's date, "${N1.ph}" focused, "${N1.chip}" chosen`);
       await p.keyboard.type('ডাল ১ কেজি');
       await p.click('#kpnAmt'); taps++; await p.keyboard.type('140');
       must(/(বাকি থাকল হবে|Baki left will be): ৳/.test(await p.$eval('#kpnPrev', (e) => e.innerText)), `${tag}: "বাকি থাকল হবে: ৳…"`);

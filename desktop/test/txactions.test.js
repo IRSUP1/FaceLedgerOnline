@@ -299,6 +299,7 @@ test('b093 reminders: one open per customer, promise sets the customer promise, 
 
 test('b097 assignPages: every customer without a page gets the next free one, no duplicates', () => {
   const { svc, db } = shop();
+  svc.saveSettings({ key: 'khata', value: { autoPage: 'false' } }); // (b101: customers added without a number)
   const a = svc.createCustomer({ name: 'A', pageNo: 3 }).id;
   svc.createCustomer({ name: 'B', pageNo: 5 });
   const ids = ['Zed', 'Mia', 'Kai', 'Lu'].map((n) => svc.createCustomer({ name: n }).id);
@@ -309,4 +310,21 @@ test('b097 assignPages: every customer without a page gets the next free one, no
   const pages = db.all('SELECT page_no FROM customers WHERE deleted = 0 AND page_no IS NOT NULL').map((x) => x.page_no);
   assert.equal(new Set(pages).size, pages.length);
   assert.equal(svc.assignPages({ ids }).given.length, 0, 'nothing left to give');
+});
+
+test('b101 auto page numbers and the swap', () => {
+  const { svc, db } = shop();
+  const a = svc.createCustomer({ name: 'A', pageNo: 2 }).id;
+  const b = svc.createCustomer({ name: 'B' }).id; // auto: the smallest free page
+  assert.equal(db.getRow('customers', b).page_no, 1);
+  assert.throws(() => svc.updateCustomer({ id: a, pageNo: 1 }), /already used/);
+  svc.updateCustomer({ id: a, pageNo: 1, swapPage: true });
+  assert.equal(db.getRow('customers', a).page_no, 1);
+  assert.equal(db.getRow('customers', b).page_no, 2);
+  const c = svc.createCustomer({ name: 'C', pageNo: 1, swapPage: true }).id; // A had 1 → A gets the smallest free (3)
+  assert.equal(db.getRow('customers', c).page_no, 1);
+  assert.equal(db.getRow('customers', a).page_no, 3);
+  assert.equal(db.all("SELECT * FROM audit WHERE action = 'page.swap'").length, 2);
+  svc.saveSettings({ key: 'khata', value: { autoPage: 'false' } });
+  assert.equal(db.getRow('customers', svc.createCustomer({ name: 'D' }).id).page_no, null);
 });

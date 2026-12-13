@@ -5308,7 +5308,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       pg.addEventListener('input', () => { clearTimeout(pg._t); pg._t = setTimeout(pageOk, 200); });
       nb.onclick = async () => {
         box.classList.remove('hidden'); nb.classList.add('hidden'); w.querySelector('.who-sheet').scrollTop = 1e6; setTimeout(() => nm.focus(), 30);
-        try { const r = await fl.call('svc.nextPageNo'); if (!pg.value) pg.value = locDigits(r.pageNo); } catch (e) { /* no number: fine */ }
+        if (khCfg().autoPage) { try { const r = await fl.call('svc.freePage', { from: 1 }); if (!pg.value) pg.value = locDigits(r.pageNo); } catch (e) { /* no number: fine */ } } // (b101: খাতার নিয়ম)
       };
       w.querySelector('#whoNewNo').onclick = () => { box.classList.add('hidden'); nb.classList.remove('hidden'); };
       const ok = async () => {
@@ -6180,6 +6180,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     S.remMap = m;
     if ($('#fdList') && S.feed.pages.length) drawFeed();
     if (S.tab === 'history' && $('#hvList') && S.hist.rows && S.hist.rows.length) drawHistory();
+    if (S.tab === 'khata' && $('#khList') && S.khDraw) S.khDraw(); // (b101: the reminder under the amount)
   }
   async function rmListAfter(id, res) {
     await refreshRemMap();
@@ -6531,31 +6532,52 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     });
   }
 
+  /**
+   * b101: the "খাতার পাতা নম্বর" field (edit / new customer). Free or empty → fine. Taken → the red box: "পাতা ১২ আগে থেকে
+   * “রফিক”-এর। অন্য নম্বর দিন, অথবা দুজনের নম্বর বদলে দিন" — the link makes the save swap the two (the other gets this
+   * customer's old number, or the smallest free one). Save stays blocked until it is one or the other.
+   */
+  function pageFieldWire(input, box, { exceptId, myOld } = {}) {
+    const st = { swap: false, n: null };
+    st.check = async () => {
+      const v = input.value.trim(); input.classList.remove('bad'); box.className = 'pg-box hidden'; box.innerHTML = '';
+      if (!v) { st.swap = false; return true; }
+      let r = null; try { r = await fl.call('svc.pageCheck', { pageNo: v, exceptId }); } catch (e) { r = null; }
+      if (r && r.invalid) { box.className = 'pg-box bad'; box.textContent = t('page_bad'); input.classList.add('bad'); st.swap = false; return false; }
+      if (r && !r.free) {
+        const n = pageQ(v), name = r.owner.name || t('quick_baki');
+        if (st.swap && st.n === n) { box.className = 'pg-box swap'; box.innerHTML = t('page_swap_on', { name: esc(name), to: myOld ? `${t('page_word')} ${locDigits(myOld)}` : t('page_swap_next') }); return true; }
+        st.swap = false; st.n = n;
+        box.className = 'pg-box bad'; input.classList.add('bad');
+        box.innerHTML = `${t('page_taken_q', { n: locDigits(n), name: esc(name) })} <button type="button" class="linkish pg-swap">${t('page_swap_link')}</button>`;
+        box.querySelector('.pg-swap').onclick = () => { st.swap = true; st.check(); };
+        return false;
+      }
+      st.swap = false; return true;
+    };
+    input.addEventListener('input', () => { st.swap = false; clearTimeout(st.t); st.t = setTimeout(st.check, 200); });
+    return st;
+  }
   function editDialog(c) {
     openDialog({
       html: `<h2>${t('edit_title')}</h2>
-        <div class="wn-two ed-two"><label class="wn-page"><span>${t('page_no_label')}</span><input name="pageno" inputmode="numeric" autocomplete="off" maxlength="5" value="${c.page_no ? esc(locDigits(c.page_no)) : ''}"></label><label class="wn-name"><span>${t('name')} *</span><input name="name" value="${esc(c.name)}"></label></div>
-        <div class="err wn-perr" id="edPErr"></div>
-        <div class="grid2"><label>${t('phone')}<input name="phone" value="${esc(c.phone || '')}"></label><label>${t('area_label')}<input name="area" maxlength="40" list="flAreasEd" autocomplete="off" value="${esc(c.area || '')}" placeholder="${t('optional')}"><datalist id="flAreasEd">${areaList().map((a) => `<option value="${esc(a)}">`).join('')}</datalist></label></div>
+        <label><span>${t('name')} *</span><input name="name" value="${esc(c.name)}"></label>
+        <label><span>${t('kn_mobile')}</span><input name="phone" inputmode="tel" value="${esc(c.phone || '')}"></label>
+        <label><span>${t('kn_area')}</span><input name="area" maxlength="40" list="flAreasEd" autocomplete="off" value="${esc(c.area || '')}" placeholder="${t('optional')}"><datalist id="flAreasEd">${areaList().map((a) => `<option value="${esc(a)}">`).join('')}</datalist></label>
+        <label class="pg-field"><span>${t('kp_page_field')}</span><input name="pageno" inputmode="numeric" autocomplete="off" maxlength="5" value="${c.page_no ? esc(locDigits(c.page_no)) : ''}"></label>
+        <small class="pg-help">${t('kp_page_help')}</small>
+        <div class="pg-box hidden" id="edPErr" role="alert"></div>
         <label>${t('notes')}<input name="notes" value="${esc(c.notes || '')}"></label>
         <div class="grid2"><label>${t('credit_limit')}<input name="credit" inputmode="decimal" value="${c.credit_limit ? esc(M.toInputString(c.credit_limit)) : ''}" placeholder="0"></label>
         <label>${t('tags_label')}<input name="tags" value="${esc(c.tags || '')}" placeholder="${t('tags_ph')}" autocomplete="off"></label></div>
         <label class="check"><input type="checkbox" name="optout" ${c.sms_opt_out ? 'checked' : ''}> ${t('sms_opt_out')}</label>${foot()}`,
       onOpen(f) {
-        f._pageOk = async () => {
-          const v = f.pageno.value.trim(), er = $('#edPErr', f); er.textContent = ''; f.pageno.classList.remove('bad');
-          if (!v) return true;
-          let r = null; try { r = await fl.call('svc.pageCheck', { pageNo: v, exceptId: c.id }); } catch (e) { r = null; }
-          if (r && r.invalid) { er.textContent = t('page_bad'); f.pageno.classList.add('bad'); return false; }
-          if (r && !r.free) { er.textContent = t('page_taken_by', { n: locDigits(pageQ(v) || v), name: r.owner.name || t('quick_baki') }); f.pageno.classList.add('bad'); return false; }
-          return true;
-        };
-        f.pageno.addEventListener('input', () => { clearTimeout(f._pt); f._pt = setTimeout(f._pageOk, 200); });
+        f._pg = pageFieldWire(f.pageno, $('#edPErr', f), { exceptId: c.id, myOld: c.page_no || null });
       },
       async onSubmit(f) {
         if (!f.name.value.trim()) fail(t('name_needed'));
-        if (!(await f._pageOk())) { f.pageno.focus(); fail(t('page_fix_first')); }
-        await call('svc.updateCustomer', { id: c.id, name: f.name.value, phone: f.phone.value, notes: f.notes.value, smsOptOut: f.optout.checked, creditLimit: f.credit.value.trim() ? M.toPaisa(f.credit.value) : 0, tags: f.tags.value, pageNo: f.pageno.value.trim() || null, area: f.area.value.trim() }, { quiet: true });
+        if (!(await f._pg.check())) { f.pageno.focus(); fail(t('page_fix_first')); }
+        await call('svc.updateCustomer', { id: c.id, name: f.name.value, phone: f.phone.value, notes: f.notes.value, smsOptOut: f.optout.checked, creditLimit: f.credit.value.trim() ? M.toPaisa(f.credit.value) : 0, tags: f.tags.value, pageNo: f.pageno.value.trim() || null, area: f.area.value.trim(), swapPage: !!f._pg.swap }, { quiet: true });
         toast(t('saved'));
       },
     });
@@ -7918,8 +7940,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const nudgeOff = (() => { try { return localStorage.getItem('fl.quickNudgeOff') === toDateInput(Date.now()); } catch (e) { return false; } })();
     const ag = rep.dueAging;
     const aging = [['aging_0', 'd0', 'n0'], ['aging_30', 'd30', 'n30'], ['aging_60', 'd60', 'n60'], ['aging_90', 'd90', 'n90']];
-    if (S.khata.quickOpen === undefined) S.khata.quickOpen = quickList.length <= 3;
-    if (PHONE) { if (!S.khata.kpInit) { S.khata.kpInit = true; S.khata.sort = ''; } if (!KP_SORTS.includes(S.khata.sort)) { let sv = ''; try { sv = localStorage.getItem('fl.khSort') || ''; } catch (e) { sv = ''; } S.khata.sort = KP_SORTS.includes(sv) ? sv : 'page'; } } // (b090: পাতা ১, ২, ৩… first; the choice is remembered)
+    if (S.khata.quickOpen === undefined) S.khata.quickOpen = PHONE ? false : quickList.length <= 3; // (b101: one line on phones until tapped)
+    if (PHONE) { if (!S.khata.kpInit) { S.khata.kpInit = true; S.khata.sort = ''; } if (!KP_SORTS.includes(S.khata.sort)) { let sv = ''; try { sv = localStorage.getItem('fl.khSort2') || ''; } catch (e) { sv = ''; } S.khata.sort = KP_SORTS.includes(sv) ? sv : 'due'; } } // (b101: বাকি বেশি first; the choice is remembered)
+    if (PHONE) { try { S.remMap = (await fl.call('svc.remindMap')) || S.remMap; } catch (e) { /* the rows show no reminder */ } }
     else if (!['due', 'long', 'all'].includes(S.khata.sort)) S.khata.sort = 'due';
     const lastPay = Object.fromEntries(rep.debtors.map((d) => [d.id, d.lastPayment]));
     const sinceText = (ts) => relDays(ts);
@@ -7972,6 +7995,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       $$('[data-kcall]', box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.kcall); if (c) callCustomer(c); }));
     };
     if (PHONE) khPhoneLayout(el, o, drawList);
+    S.khDraw = drawList;
     if (PHONE) rmTodayCard(); // b093: "আজ চাইতে হবে"
     drawList();
     $('#khSearch').addEventListener('input', (e) => { S.khata.q = e.target.value; drawList(); });
@@ -8009,11 +8033,15 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       { label: t('kh_min_menu'), icon: '<path d="M4 6h16M7 12h10M10 18h4"/>', run: minDue },
       ...(can('sms.send') ? [{ label: t('sms_all_menu'), icon: '<path d="M4 5h16v11H8l-4 3.500z"/>', run: smsAll }] : []),
       { label: t('kh_csv_menu'), icon: '<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/>', run: csv },
+      ...(PHONE ? [{ label: t('ks_title'), icon: KP_TAG_IC, run: () => { S.settingsTab = 'khrules'; S.settingsOpen = true; setTab('settings'); } }] : []),
     ]);
     if (S.khRestore != null) { const y = S.khRestore; S.khRestore = null; el.scrollTop = y; requestAnimationFrame(() => { el.scrollTop = y; }); }
   }
   // ================= b090: খাতা = the paper khata (page list · khata page · page turn · send page · new customer) =================
-  const KP_SORTS = ['page', 'due', 'long', 'name'];
+  const KP_SORTS = ['due', 'recent', 'name', 'page']; // (b101: বাকি বেশি first; পাতা last, and only while page numbers are shown)
+  /** b101 খাতার নিয়ম: the small পাতা tag in the list; a new customer's page filled in by itself. */
+  const khCfg = () => { const k = (S.settings && S.settings.khata) || {}; return { showPages: k.showPages !== 'false', autoPage: k.autoPage !== 'false' }; };
+  const KP_TAG_IC = '<rect x="6" y="4" width="12" height="16" rx="1.500"/><path d="M9.500 4v16"/>';
   const KP_BELL = '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>';
   const KP_BOOK = '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/>';
   document.addEventListener('click', (e) => { if (e.target.closest('#khFind') && S.tab === 'khata' && S.khFindRun) S.khFindRun(); });
@@ -8027,87 +8055,83 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     openDialog({ sheet: 'up', html: `<div class="kp-ask"><h2>${t('kp_no_phone')}</h2><p class="muted">${esc(c.name || '')}</p>${can('customer.edit') ? `<button type="button" class="primary big" id="kpAddPhone">${t('kp_add_phone')}</button>` : ''}<button type="button" class="linkish" data-close>${t('cancel')}</button></div>`,
       onOpen() { const b = $('#kpAddPhone'); if (b) b.onclick = () => { closeDialog(); editDialog(S.byId.get(c.id) || c); }; } });
   }
-  /** The খাতা tab on phones: hero text, the nameless box on top, "পাতা [ ] যান ›" + "+ নতুন কাস্টমার", the sort chips, 🔍 in the header. */
+  /** b101: the khata list on phones — the summary, one search box + "+ নতুন", the sort chips, the nameless baki in one line, then the names. */
   function khPhoneLayout(el, o, drawList) {
-    const named = kpNamed(), pages = named.filter((c) => c.page_no).length, owing = named.filter((c) => c.due > 0).length;
+    const named = kpNamed(), owing = named.filter((c) => c.due > 0).length;
     const hn = $('.kh-hero-n', el);
-    if (hn) hn.innerHTML = `<b>${t('kp_n_pages', { n: digits(pages) })}</b><span>${t('kp_n_owing', { n: digits(owing) })}${o.quick ? ` + ${t('n_nameless', { n: digits(o.quick) })}` : ''}</span>`;
+    if (hn) hn.innerHTML = `<b>${t('kp_n_cust', { n: digits(named.length) })}</b><span>${t('kp_n_owe', { n: digits(owing) })}${o.quick ? ` · ${t('kp_n_noname', { n: digits(o.quick) })}` : ''}</span>`;
     const hero = $('.kh-hero', el), quick = $('#khQuick', el), list = $('#khList', el), search = $('.kh-search', el), sort = $('.kh-sort', el);
     el.firstElementChild.classList.add('kp');
-    if (quick && hero) hero.after(quick); // (the nameless-baki box stays at the top)
-    const jump = document.createElement('div'); jump.className = 'kp-jump';
-    jump.innerHTML = `<label class="kp-jl"><span>${t('page_word')}</span><input id="kpGo" inputmode="numeric" autocomplete="off" maxlength="5" aria-label="${t('kp_page_no')}"></label><button type="button" class="kp-go" id="kpGoBtn">${t('kp_go')} ›</button>${can('customer.create') ? `<button type="button" class="kp-new" id="kpNew">+ ${t('new_customer')}</button>` : ''}`;
-    (quick || hero).after(jump);
-    if (search) { jump.after(search); search.classList.toggle('hidden', !(S.khata.find || S.khata.q)); const inp = $('#khSearch', search); if (inp) inp.placeholder = t('kp_search_ph'); }
-    if (sort) { (search || jump).after(sort); sort.innerHTML = KP_SORTS.map((k) => `<button type="button" role="radio" class="kchip${S.khata.sort === k ? ' on' : ''}" data-kps="${k}" aria-checked="${S.khata.sort === k}">${t('kp_sort_' + k)}</button>`).join('');
-      $$('[data-kps]', sort).forEach((b) => (b.onclick = () => { S.khata.sort = b.dataset.kps; try { localStorage.setItem('fl.khSort', S.khata.sort); } catch (e) { /* */ } $$('[data-kps]', sort).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); }); drawList(); })); }
+    const find = document.createElement('div'); find.className = 'kp-find';
+    hero.after(find);
+    if (search) { find.appendChild(search); search.classList.remove('hidden'); const inp = $('#khSearch', search); if (inp) { inp.placeholder = t('kp_find_ph'); inp.setAttribute('aria-label', t('kp_find_ph')); } }
+    if (can('customer.create')) { const nb = document.createElement('button'); nb.type = 'button'; nb.className = 'kp-new2'; nb.id = 'kpNew'; nb.textContent = '+ ' + t('kp_new_short'); nb.onclick = () => newCustomerSheet(); find.appendChild(nb); }
+    const cfg = khCfg();
+    if (!cfg.showPages && S.khata.sort === 'page') S.khata.sort = 'due';
+    if (sort) { find.after(sort); sort.innerHTML = KP_SORTS.filter((k) => k !== 'page' || cfg.showPages).map((k) => `<button type="button" role="radio" class="kchip${S.khata.sort === k ? ' on' : ''}" data-kps="${k}" aria-checked="${S.khata.sort === k}">${t('kp_sort_' + k)}</button>`).join('');
+      $$('[data-kps]', sort).forEach((b) => (b.onclick = () => { S.khata.sort = b.dataset.kps; try { localStorage.setItem('fl.khSort2', S.khata.sort); } catch (e) { /* */ } $$('[data-kps]', sort).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); }); drawList(); })); }
+    // the nameless baki: one dashed line ("নাম ছাড়া বাকি · ২টি — চাপ দিয়ে নাম যোগ করুন — ৳৫৩০ ›"); tap opens the list as before
+    if (quick) {
+      (sort || find).after(quick);
+      const ql = S.customers.filter((c) => c.quick && c.due > 0), qs = ql.reduce((a, c) => a + c.due, 0);
+      const kt = $('#kqToggle', quick), badge = $('.kq-badge', quick);
+      if (kt) kt.innerHTML = `<span class="kq-q" aria-hidden="true">?</span><span class="kq-ttl"><b>${t('cs_nameless_sub')} · ${t('n_nameless_short', { n: digits(ql.length) })}${badge ? badge.outerHTML : ''}</b><small class="kq-sub">${t('kq_tap_name')}</small></span><span class="kq-amt">${amountsHidden() ? '•••' : fmt(qs)} <i>›</i></span>`;
+    }
     if (list) list.classList.add('kp-list');
     const old = $('#khNew', el); if (old) old.remove();
     const lg = $('.kh-legend', el); if (lg) lg.remove();
-    const go = () => {
-      const n = pageQ($('#kpGo').value); if (!n) { $('#kpGo').focus(); return; }
-      const c = kpNamed().find((x) => x.page_no === n);
-      if (c) { showCustomer(c.id, false, false); return; }
-      if (!can('customer.create')) { toast(t('kp_page_empty', { n: digits(n) })); return; }
-      openDialog({ sheet: 'up', html: `<div class="kp-ask"><h2>${t('kp_page_empty_q', { n: digits(n) })}</h2><button type="button" class="primary big" id="kpEmptyNew">+ ${t('new_customer')}</button><button type="button" class="linkish" data-close>${t('cancel')}</button></div>`,
-        onOpen() { $('#kpEmptyNew').onclick = () => { closeDialog(); newCustomerSheet(n); }; } });
-    };
-    $('#kpGoBtn', jump).onclick = go;
-    $('#kpGo', jump).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
-    $('#kpGo', jump).addEventListener('input', (e) => { const v = e.target.value.replace(/[^0-9০-৯]/g, ''); e.target.value = locDigits(String(pageQ(v) || '')) ; });
-    const nb = $('#kpNew', jump); if (nb) nb.onclick = () => newCustomerSheet();
-    // 🔍 in the header (name / phone / page no.)
-    S.khFindRun = () => { S.khata.find = !S.khata.find; const sb = $('.kh-search'); if (!sb) return; if (!S.khata.find) { S.khata.q = ''; $('#khSearch').value = ''; drawList(); } sb.classList.toggle('hidden', !S.khata.find); if (S.khata.find) $('#khSearch').focus(); };
+    S.khFindRun = () => { const i = $('#khSearch'); if (i) i.focus(); };
+  }
+  /** "১২ দিন আগে" · "আজ নিয়েছে" · "আজ দিয়েছে" · "কিছু দেয়নি" */
+  function kpLast(c, pa) {
+    const now = Date.now();
+    if (pa && sameDay(pa, now)) return t('kp_l_paid_today');
+    if (c.last_tx && sameDay(c.last_tx, now)) return t('kp_l_took_today');
+    if (pa) return relDays(pa);
+    return t('kp_l_never');
+  }
+  const kpTag = (c) => (c.page_no && khCfg().showPages ? `<span class="kp-tag">${li(KP_TAG_IC, 11)}<span>${t('page_word')} ${locDigits(c.page_no)}</span></span>` : '');
+  /** One customer in the khata list: avatar · name, (পাতা tag) last activity · amount (+ the reminder) · call. */
+  function kpRowHtml(c, pa) {
+    const v = c.due > 0 && S.remMap && S.remMap.c ? S.remMap.c[c.id] : null;
+    const rem = v ? `<small class="kp-rem${v.missed ? ' miss' : ''}">${li(KP_BELL, 12)}<span>${esc(v.missed ? rmPillText(v) : `${rmShortDay(v.at)} ${rmShortTime(v.at).replace(/^\S+ (?=\S+টা$|\S+:\S+$)/, '')}`)}</span></small>` : ''; // (b101: "সোম ৯টা" — short, so the name side keeps its room)
+    const amt = c.due > 0 ? `<strong class="kp-amt">${fmtDue(c.due)}</strong>` : c.due < 0 ? `<strong class="kp-adv">${t('advance')} ${fmtDue(-c.due)}</strong>` : `<span class="kp-clear2">${t('no_baki')}</span>`;
+    return `<div class="kp-row kr2" data-open="${esc(c.id)}" role="button" tabindex="0"><span class="avw">${avatar(c, 'av')}${faceBadge(c)}</span>
+      <span class="kp-m"><span class="kp-l1"><b>${esc(c.name)}</b></span><span class="kp-sub">${kpTag(c)}<span class="kp-when">${esc(kpLast(c, pa))}</span></span></span>
+      <span class="kp-r">${amt}${rem}</span>
+      <button type="button" class="kp-call" data-kcall="${esc(c.id)}" aria-label="${t('call_word')}">${li(P_PHONE, 18)}</button></div>`;
   }
   function khDrawPages(box, lastPay) {
     const q = (S.khata.q || '').trim(), sort = S.khata.sort;
     const paidAt = (c) => lastPay[c.id] || c.last_paid || 0;
     let list = kpNamed().filter((c) => !S.khata.min || c.due >= S.khata.min);
     if (S.khata.today) list = list.filter((c) => c.last_visit && sameDay(c.last_visit, Date.now()));
-    const pq = q ? pageQ(q) : null;
-    if (q) list = list.filter((c) => (pq && c.page_no === pq) || FLTextMatch.matchPerson(q, c.name, c.phone));
     const coll = new Intl.Collator((S.lang || I18N.getLang()) === 'bn' ? ['bn', 'en'] : ['en', 'bn'], { sensitivity: 'base', numeric: true });
     const byPage = (a, b) => (a.page_no || 1e9) - (b.page_no || 1e9) || coll.compare(a.name || '', b.name || '');
-    if (sort === 'due') list.sort((a, b) => (b.due || 0) - (a.due || 0) || byPage(a, b));
-    else if (sort === 'long') { list = list.filter((c) => c.due > 0 || q); list.sort((a, b) => (paidAt(a) || a.created_at || 0) - (paidAt(b) || b.created_at || 0)); }
+    const lastAct = (c) => Math.max(c.last_tx || 0, c.last_visit || 0, c.created_at || 0);
+    if (sort === 'recent') list.sort((a, b) => lastAct(b) - lastAct(a));
     else if (sort === 'name') list.sort((a, b) => coll.compare(a.name || '', b.name || ''));
-    else list.sort(byPage);
-    if (pq) list = list.filter((c) => c.page_no === pq).concat(list.filter((c) => c.page_no !== pq));
-    const now = Date.now();
-    const plain = sort === 'page' && !q && !S.khata.min && !S.khata.today;
-    const row = (c) => {
-      const pa = paidAt(c), when = relDays(pa);
-      const sub = pa ? t('kp_paid_when', { when }) : t('kp_never_paid');
-      const rem = c.due > 0 && c.promise_at ? (sameDay(c.promise_at, now) ? t('kp_rem_today') : c.promise_at < now ? t('kp_rem_ask') : '') : '';
-      return `<div class="kp-row${rem ? ' rem' : ''}" data-open="${esc(c.id)}" role="button" tabindex="0"><span class="kp-pg">${c.page_no ? `<small>${t('page_word')}</small><b>${locDigits(c.page_no)}</b>` : '<b class="none">—</b>'}</span>
-        <span class="avw">${avatar(c, 'av')}${faceBadge(c)}</span>
-        <span class="kp-m"><span class="kp-l1"><b>${esc(c.name)}</b>${!c.page_no && can('customer.edit') ? `<button type="button" class="kp-give kp-givechip" data-kgive="${esc(c.id)}"><span>${t('kp_give_no')}</span></button>` : ''}<span class="kp-due">${c.due > 0 ? `<strong class="red">${fmtDue(c.due)}</strong>` : c.due < 0 ? `<strong class="green">${t('advance')} ${fmtDue(-c.due)}</strong>` : `<strong class="kp-clear">${t('no_baki')}</strong>`}</span></span><small>${esc(sub)}${c.due > 0 && overLimit(c) ? ` <span class="kh-over">${t('over_limit_tag')}</span>` : ''}</small>${rem ? `<small class="kp-rem">${li(KP_BELL, 14)}${rem}</small>` : ''}</span>
-        <button type="button" class="kp-call" data-kcall="${esc(c.id)}" aria-label="${t('call_word')}">${li(P_PHONE, 18)}</button></div>`;
-    };
+    else if (sort === 'page') list.sort(byPage);
+    else list.sort((a, b) => (b.due || 0) - (a.due || 0) || lastAct(b) - lastAct(a));
+    const row = (c) => kpRowHtml(c, paidAt(c));
     let html = '';
-    const noPage = kpNamed().filter((c) => !c.page_no);
-    if (noPage.length && !q && can('customer.edit')) html += `<button type="button" class="kp-giveall" id="kpGiveAll">${li(KP_BOOK, 20)}<span>${t('kp_nopage_banner', { n: digits(noPage.length) })}</span><b>${t('kp_give_all')} ›</b></button>`; // b097
-    if (plain) {
-      const paged = list.filter((c) => c.page_no), none = list.filter((c) => !c.page_no);
-      let prev = 0;
-      for (const c of paged) {
-        if (c.page_no > prev + 1) html += `<button type="button" class="kp-gap" data-kgap="${prev + 1}">${c.page_no - prev - 1 === 1 ? t('kp_gap_one', { a: digits(prev + 1) }) : t('kp_gap', { a: digits(prev + 1), b: digits(c.page_no - 1) })}</button>`;
-        html += row(c); prev = c.page_no;
-      }
-      if (none.length) html += `<div class="kp-none-h">${t('kp_no_page_n', { n: digits(none.length) })}</div>` + none.map(row).join('');
+    if (q) {
+      // b101: only digits → that page on top (a big card), then the name / phone matches; an unused number → "পাতা ১২ খালি — …"
+      const num = /^[0-9০-৯]+$/.test(q) ? pageQ(q) : null;
+      const hit = num ? kpNamed().find((c) => c.page_no === num) : null;
+      const matches = list.filter((c) => c !== hit && FLTextMatch.matchPerson(q, c.name, c.phone));
+      if (hit) html += `<button type="button" class="kp-hit" data-open="${esc(hit.id)}"><span class="kp-hit-pg"><small>${t('page_word')}</small><b>${locDigits(hit.page_no)}</b></span>
+        <span class="kp-hit-m"><b>${esc(hit.name)}</b><small>${esc([hit.phone ? showPhone(hit.phone) : '', hit.area || ''].filter(Boolean).join(' · '))}</small></span>
+        <span class="kp-hit-r">${hit.due > 0 ? `<strong>${fmtDue(hit.due)}</strong>` : `<span class="kp-clear2">${t('no_baki')}</span>`}<small>${t('kp_open_short')} ›</small></span></button>`;
+      else if (num) html += `<div class="kp-hit empty"><span class="kp-hit-q">${t('kp_page_empty_q', { n: digits(num) })}</span>${can('customer.create') ? `<button type="button" class="kp-new2 sm" data-knew="${num}">+ ${t('kp_new_short')}</button>` : ''}</div>`;
+      if (matches.length) html += (num ? `<div class="kp-mlabel">${t('kp_match_label')}</div>` : '') + matches.map(row).join('');
+      if (!hit && !num && !matches.length) html = `<div class="empty"><span class="ico">${ICON_USER}</span>${t('no_matches')}</div>`;
+      if (num || hit) html += `<p class="kp-snote">${t('kp_search_note')}</p>`;
     } else html = list.map(row).join('');
-    box.innerHTML = html || `<div class="empty"><span class="ico">${ICON_USER}</span>${t(q || S.khata.min || S.khata.today ? 'no_matches' : sort === 'long' ? 'kf_long_none' : 'khata_none')}</div>`;
-    $$('[data-open]', box).forEach((b) => { b.onclick = (e) => { e.stopPropagation(); if (e.target.closest('[data-kcall], [data-kgive]')) return; showCustomer(b.dataset.open, false, false); }; b.onkeydown = (e) => { if (e.key === 'Enter') b.click(); }; });
+    box.innerHTML = html || `<div class="empty"><span class="ico">${ICON_USER}</span>${t(S.khata.min || S.khata.today ? 'no_matches' : 'khata_none')}</div>`;
+    $$('[data-open]', box).forEach((b) => { b.onclick = (e) => { e.stopPropagation(); if (e.target.closest('[data-kcall]')) return; showCustomer(b.dataset.open, false, false); }; if (b.tagName !== 'BUTTON') b.onkeydown = (e) => { if (e.key === 'Enter') b.click(); }; });
     $$('[data-kcall]', box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.kcall); if (c) khCall(c); }));
-    $$('[data-kgap]', box).forEach((b) => (b.onclick = () => { if (can('customer.create')) newCustomerSheet(+b.dataset.kgap); }));
-    const ga = $('#kpGiveAll', box); if (ga) ga.onclick = () => giveAllPages();
-    $$('[data-kgive]', box).forEach((b) => (b.onclick = async (e) => {
-      e.stopPropagation(); const c = S.byId.get(b.dataset.kgive); if (!c) return;
-      const n = kpFreePage();
-      try { await call('svc.updateCustomer', { id: c.id, pageNo: String(n) }, { quiet: true }); }
-      catch (er) { toast(er.message, 'bad'); return; }
-      toast(t('kp_given', { name: c.name, n: digits(n) })); await reloadCustomers(); renderKhata();
-    }));
+    $$('[data-knew]', box).forEach((b) => (b.onclick = () => newCustomerSheet(+b.dataset.knew)));
   }
   /** "২, ৩, ৪, ৭" → "২–৪, ৭" */
   const pageRanges = (ps) => { const out = []; for (let i = 0; i < ps.length; i++) { let j = i; while (j + 1 < ps.length && ps[j + 1] === ps[j] + 1) j++; out.push(j > i ? `${locDigits(ps[i])}–${locDigits(ps[j])}` : locDigits(ps[i])); i = j; } return out.join(', '); };
@@ -8131,36 +8155,30 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         $('#gaGo', f).onclick = async () => {
           const go = $('#gaGo', f); go.disabled = true;
           let r; try { r = await call('svc.assignPages', { ids: orders[ord].map((c) => c.id) }, { quiet: true }); } catch (e) { go.disabled = false; $('#gaErr', f).textContent = e.message; return; }
-          closeDialog(); toast(t('kp_given_all', { n: digits(r.given.length) })); await reloadCustomers(); renderKhata();
+          closeDialog(); toast(t('kp_given_all', { n: digits(r.given.length) })); await reloadCustomers(); renderKhata(); if (S.ksRedraw) S.ksRedraw();
         };
         sheetSwipe(f);
       } });
   }
   /** F) "নতুন কাস্টমার": the next free page fills itself; ফোনবুক picks a number (Android's picker, no permission). */
   function newCustomerSheet(pageNo) {
-    const pre = pageNo || kpFreePage();
+    const pre = pageNo || (khCfg().autoPage ? kpFreePage(1) : ''); // (b101: the smallest free page, if খাতার নিয়ম says so)
     let wantPhoto = false;
     openDialog({ sheet: 'up', html: `<div class="kn"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('new_customer')}</h2></div>${txX()}</div>
-      <div class="kn-top"><label class="kn-pg"><span>${t('kp_page_no')}</span><input name="pageno" inputmode="numeric" autocomplete="off" maxlength="5" value="${locDigits(pre)}"><small class="kn-hint ok" id="knHint">${t('kn_auto')}</small></label>
-        ${CAN_CAM_SCAN && can('customer.face') ? `<button type="button" class="kn-photo" id="knPhoto" aria-pressed="false"><span>${li('<path d="M4 8h3l2-2.500h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.200"/>', 26)}</span><small>${t('kn_photo')}</small></button>` : ''}</div>
+      ${CAN_CAM_SCAN && can('customer.face') ? `<div class="kn-top"><button type="button" class="kn-photo" id="knPhoto" aria-pressed="false"><span>${li('<path d="M4 8h3l2-2.500h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.200"/>', 26)}</span><small>${t('kn_photo')}</small></button></div>` : ''}
       <label><span>${t('name')}</span><input name="name" autocomplete="off" maxlength="120"></label>
       <label><span>${t('kn_mobile')}</span><span class="kn-ph"><input name="phone" inputmode="tel" autocomplete="off" maxlength="20"><button type="button" class="kn-book" id="knBook">${li(KP_BOOK, 18)}<span>${t('kn_phonebook')}</span></button></span></label>
       <label><span>${t('kn_area')}</span><input name="area" maxlength="40" autocomplete="off" placeholder="${t('kn_area_ph')}"></label>
+      <label class="pg-field kn-pg"><span>${t('kp_page_field')}</span><input name="pageno" inputmode="numeric" autocomplete="off" maxlength="5" value="${pre ? locDigits(pre) : ''}"></label>
+      <small class="pg-help">${t('kp_page_help')}</small>
+      <div class="pg-box hidden" id="knHint" role="alert"></div>
       <button type="button" class="kn-old" id="knOld">${li(KP_BOOK, 18)}<span>${t('kn_old_q')}</span><b>${t('kn_old_add')} ›</b></button>
       <div class="err" id="knErr" role="alert"></div>
       <button type="button" class="primary big kn-go" id="knGo">${t('kn_open')} ✓</button></div>`,
       onOpen(f) {
-        const er = $('#knErr', f), hint = $('#knHint', f);
-        const pageOk = async () => {
-          const v = f.pageno.value.trim(); f.pageno.classList.remove('bad');
-          if (!v) { hint.textContent = ''; return true; }
-          let r = null; try { r = await fl.call('svc.pageCheck', { pageNo: v }); } catch (e) { r = null; }
-          if (r && r.invalid) { hint.className = 'kn-hint bad'; hint.textContent = t('page_bad'); f.pageno.classList.add('bad'); return false; }
-          if (r && !r.free) { hint.className = 'kn-hint bad'; hint.textContent = t('page_taken_by', { n: locDigits(pageQ(v) || v), name: r.owner.name || t('quick_baki') }); f.pageno.classList.add('bad'); return false; }
-          hint.className = 'kn-hint ok'; hint.textContent = pageQ(v) === pre ? t('kn_auto') : t('kn_free');
-          return true;
-        };
-        f.pageno.addEventListener('input', () => { clearTimeout(f._pt); f._pt = setTimeout(pageOk, 200); });
+        const er = $('#knErr', f);
+        const pg = pageFieldWire(f.pageno, $('#knHint', f), {}); // (b101)
+        const pageOk = () => pg.check();
         const ph = $('#knPhoto', f); if (ph) ph.onclick = () => { wantPhoto = !wantPhoto; ph.classList.toggle('on', wantPhoto); ph.setAttribute('aria-pressed', String(wantPhoto)); };
         $('#knBook', f).onclick = async () => {
           let r = null;
@@ -8175,7 +8193,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           if (!f.name.value.trim()) { er.textContent = t('name_needed'); f.name.focus(); return null; }
           if (!(await pageOk())) { f.pageno.focus(); return null; }
           if (busy) return null; busy = true;
-          try { const r = await call('svc.createCustomer', { name: f.name.value.trim(), phone: f.phone.value.trim(), pageNo: f.pageno.value.trim() || null, area: f.area.value.trim() }, { quiet: true }); await reloadCustomers(); return S.byId.get(r.id) || { id: r.id, name: f.name.value.trim() }; }
+          try { const r = await call('svc.createCustomer', { name: f.name.value.trim(), phone: f.phone.value.trim(), pageNo: f.pageno.value.trim() || null, area: f.area.value.trim(), swapPage: !!pg.swap }, { quiet: true }); await reloadCustomers(); return S.byId.get(r.id) || { id: r.id, name: f.name.value.trim() }; }
           catch (e) { er.textContent = e.message; return null; } finally { busy = false; }
         };
         const openPage = async (c) => { closeDialog(); await showCustomer(c.id, false, false); if (wantPhoto) addFaceDialog(S.byId.get(c.id) || c); };
@@ -9102,12 +9120,13 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   // ---------- settings ----------
   function settingsTabs() {
     const tabs = [['account', 'set_account', isOnline()], ['see', 'set_see', true], ['look', 'set_look', true], ['about', 'set_about', true], ['help', 'help', true], ['history', 'hs_title', can('customer.view')], ['shop', 'set_shop_info', can('settings.manage')], ['voicenotes', 'vn_title', !!(VN.info && VN.info.allowed)], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('purchase.create') && hasFeature('inventory')], ['reorder', 'reorder_list', can('customer.view') && hasFeature('inventory')], ['cameras', 'set_cam_face', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
-      ['staff', 'set_staff', can('staff.manage')], ['sms', 'set_sms', can('settings.manage')], ['printer', 'set_printer', can('cameras.manage')], ['backup', 'set_backup', can('backup.manage')], ['summary', 'set_summary', true], ['remind', 'rm_set_t', can('customer.view')], ['activity', 'set_activity', can('settings.manage')]];
+      ['staff', 'set_staff', can('staff.manage')], ['sms', 'set_sms', can('settings.manage')], ['printer', 'set_printer', can('cameras.manage')], ['backup', 'set_backup', can('backup.manage')], ['summary', 'set_summary', true], ['remind', 'rm_set_t', can('customer.view')], ['khrules', 'ks_title', PHONE && can('customer.view')], ['activity', 'set_activity', can('settings.manage')]];
     return tabs.filter((x) => x[2]);
   }
   // thin outline icons for the settings menu (drawn in the text colour)
   const sIcon = (d) => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const SET_ICON = {
+    khrules: sIcon('<rect x="6" y="3.500" width="12" height="17" rx="1.500"/><path d="M9.500 3.500v17M12.500 8h3M12.500 12h3"/>'), // b101
     voicenotes: sIcon('<path d="M12 3.500a3 3 0 0 0-3 3V12a3 3 0 0 0 6 0V6.500a3 3 0 0 0-3-3z"/><path d="M6 11a6 6 0 0 0 12 0"/><path d="M12 17v3.500"/><path d="M9 20.500h6"/>'), // b083
     history: sIcon('<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4"/><path d="M12 7.5V12l3 2"/>'),
     customers: sIcon('<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.5-3 2.7-4.6 5.5-4.6S14 16 14.5 19"/><path d="M16 5.2a3.2 3.2 0 0 1 0 6.1M15.5 14.6c2.3.3 3.8 1.8 4.2 4.4"/>'),
@@ -9149,7 +9168,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       : subOf(k) ? `<small class="row-sub">${esc(subOf(k))}</small>` : '');
     const btn = (k) => `<button data-st="${k}" class="${k === S.settingsTab ? 'on' : ''}"><span class="si">${SET_ICON[k] || SET_ICON.about}</span><span class="sl">${t(label[k])}${why(k)}</span>${k === 'reorder' && S.reorderN > 0 ? `<i class="row-count">${digits(S.reorderN)}</i>` : attn.includes(k) ? `<i class="row-dot" aria-label="${t('needs_attention')}"></i>` : ''}</button>`;
     // b080: every row sits in a group by what it is for (no long "আরও সেটিং" list at the end)
-    const GROUPS = [['set_grp_shop', ['shop', 'voicenotes', 'products', 'suppliers', 'reorder']], ['set_grp_records', ['history', 'remind', 'summary', 'sms']],
+    const GROUPS = [['set_grp_shop', ['shop', 'voicenotes', 'products', 'suppliers', 'reorder']], ['set_grp_records', ['history', 'remind', 'khrules', 'summary', 'sms']],
       ['set_grp_people', ['staff', 'activity', 'account']], ['set_grp_devices', ['cameras', 'recordings', 'background', 'printer']],
       ['set_grp_data', ['backup', 'privacy']], ['set_grp_app', ['look', 'see', 'help', 'about']]];
     const grouped = new Set(GROUPS.flatMap(([, ks]) => ks));
@@ -9173,8 +9192,30 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       bar.onclick = () => { S.settingsOpen = false; renderSettings(); };
       body.before(bar);
     }
-    const fn = { remind: setRemind, see: setSee, look: setLook, reorder: setReorder, summary: setSummary, account: setAccount, about: setAbout, shop: setShop, products: setProducts, suppliers: setSuppliers, cameras: setCamFace, background: setBackground, recordings: setRecordings, recognition: setRecognition, privacy: setPrivacy, fingerprint: setFingerprint, staff: setStaff, sms: setSms, printer: setPrinter, backup: setBackup, activity: setActivity }[S.settingsTab];
+    const fn = { remind: setRemind, khrules: setKhRules, see: setSee, look: setLook, reorder: setReorder, summary: setSummary, account: setAccount, about: setAbout, shop: setShop, products: setProducts, suppliers: setSuppliers, cameras: setCamFace, background: setBackground, recordings: setRecordings, recognition: setRecognition, privacy: setPrivacy, fingerprint: setFingerprint, staff: setStaff, sms: setSms, printer: setPrinter, backup: setBackup, activity: setActivity }[S.settingsTab];
     try { await fn(body); } catch (e) { body.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  }
+  // ---------- b101: আরও → খাতার নিয়ম (also the khata list's ⋮) ----------
+  async function setKhRules(body) {
+    const mine = can('settings.manage');
+    const draw = async () => {
+      const cfg = khCfg();
+      let free = 1; try { free = (await fl.call('svc.freePage', { from: 1 })).pageNo; } catch (e) { /* */ }
+      const none = kpNamed().filter((c) => !c.page_no).length;
+      const sample = kpNamed().slice().sort((a, b) => (b.due || 0) - (a.due || 0)).slice(0, 4);
+      const sw = (id, on, ic, title, sub) => `<label class="ks-row"><span class="ks-ic">${li(ic, 20)}</span><span class="ks-t"><b>${title}</b><small>${sub}</small></span><input type="checkbox" role="switch" class="sw" id="${id}" ${on ? 'checked' : ''} ${mine ? '' : 'disabled'}></label>`;
+      body.innerHTML = `<h2>${t('ks_title')}</h2>
+        <div class="ks-card">${sw('ksShow', cfg.showPages, KP_TAG_IC, t('ks_show'), t('ks_show_sub'))}${sw('ksAuto', cfg.autoPage, KP_BOOK, t('ks_auto'), t('ks_auto_sub', { n: digits(free) }))}</div>
+        ${mine ? '' : `<p class="muted">${t('rm_owner_only')}</p>`}
+        ${sample.length ? `<div class="ks-ph">${t(cfg.showPages ? 'ks_prev_on' : 'ks_prev_off')}</div><div class="ks-prev kp-list" aria-hidden="true">${sample.map((c) => kpRowHtml(c, c.last_paid || 0)).join('')}</div>` : ''}
+        ${none && can('customer.edit') ? `<button type="button" class="outline big ks-give" id="ksGive">${li(KP_BOOK, 18)}<span>${t('ks_give_all')} (${digits(none)})</span></button>` : ''}`;
+      const save = async (k, v) => { try { await call('svc.saveSettings', { key: 'khata', value: { [k]: String(v) } }, { quiet: true }); await reloadSettings(); } catch (e) { toast(e.message, 'bad'); } draw(); };
+      $('#ksShow', body).onchange = (e) => save('showPages', e.target.checked);
+      $('#ksAuto', body).onchange = (e) => save('autoPage', e.target.checked);
+      const g = $('#ksGive', body); if (g) g.onclick = async () => { await giveAllPages(); };
+    };
+    S.ksRedraw = () => { if (S.tab === 'settings' && S.settingsTab === 'khrules' && $('#sbody')) draw(); };
+    await draw();
   }
   // ---------- More > দেখতে সুবিধা: text size (with a live preview) and the sound after a save ----------
   function setSee(body) {
@@ -11725,13 +11766,14 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       return `<div class="act act-tx${r.action === 'entry.delete' ? ' del' : ''}"><span class="act-line"><b>${t(TXA[r.action])}:</b> ${bits.join(' · ')}</span><small class="muted">${fmtDate(r.created_at)}${r.staff ? ' · ' + esc(r.staff) : ''}</small></div>`;
     };
     // b091: a line changed / cut / a note written on a khata page — with the old and the new values
-    const LNA = { 'line.edit': 'act_line_edit', 'line.cut': 'act_line_cut', 'line.note': 'act_line_note', 'remind.sent': 'act_rm_sent', 'remind.set': 'act_rm_set', 'remind.done': 'act_rm_done' };
+    const LNA = { 'line.edit': 'act_line_edit', 'line.cut': 'act_line_cut', 'line.note': 'act_line_note', 'remind.sent': 'act_rm_sent', 'remind.set': 'act_rm_set', 'remind.done': 'act_rm_done', 'page.swap': 'act_page_swap' };
     const lnLine = (r) => {
       let o = {}; try { o = JSON.parse(r.detail || '{}'); } catch (e) { o = {}; }
       const bits = [esc(o.name || ((S.byId.get(r.target_id) || {}).name) || '')];
       if (r.action === 'remind.sent') bits.push(t('rm_via_' + (o.via || 'wa')) + (o.due ? ' · ' + t('kp_total_due') + ' ' + fmt(o.due) : ''));
       else if (r.action === 'remind.set') bits.push(rmWhen(o.at) + (o.amount ? ' · ' + t('rm_said', { a: fmt(o.amount) }) : ''));
       else if (r.action === 'remind.done') { /* (the name says it) */ }
+      else if (r.action === 'page.swap') bits.push(t('act_page_swap_d', { n: locDigits(o.page), other: esc(o.other || ''), m: locDigits(o.otherPage) }));
       else if (r.action === 'line.note') bits.push('✎ ' + esc(o.text || ''));
       else {
         bits.push(o.type === 'note' ? '✎ ' + esc(o.what || t('kl_note_tag')) : `${fmt(o.amount || 0)} ${t(o.kind === 'gave' ? 'kp_gave' : 'kp_col_got')} (${esc(fmtDate(o.at, { day: 'numeric', month: 'short' }))})`);
