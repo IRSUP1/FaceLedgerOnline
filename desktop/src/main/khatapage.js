@@ -61,6 +61,14 @@ module.exports = {
     return { id };
   },
   /** The lowest page number nobody has (the new-customer sheet fills it in). from: start looking at this page. */
+  /**
+   * b103: when each customer last paid, exactly as the report's debtors list has it (the খাতা list of an owner;
+   * the screen no longer runs the whole month's report before it can draw the names).
+   */
+  lastPayments() {
+    this.session.require('reports.view');
+    return Object.fromEntries(this.db.all("SELECT customer_id, MAX(created_at) p FROM entries WHERE deleted = 0 AND type = 'payment' GROUP BY customer_id").map((r) => [r.customer_id, r.p]));
+  },
   /** When each customer last paid — for the খাতা list of someone without the reports permission (a cashier). */
   khataLastPay() {
     this.session.require('customer.view');

@@ -37,7 +37,9 @@ function scramble(code) {
   return JavaScriptObfuscator.obfuscate(code, {
     compact: true,
     selfDefending: true, // stops working if someone reformats the code to study it
-    stringArray: true, stringArrayEncoding: ['base64'], stringArrayThreshold: 1, stringArrayRotate: true, stringArrayShuffle: true,
+    // b103: no base64 on the string table — decoding it on every use made the engine about 3× slower (names stay
+    // scrambled, the strings stay in one shuffled, rotated table)
+    stringArray: true, stringArrayEncoding: [], stringArrayThreshold: 1, stringArrayRotate: true, stringArrayShuffle: true,
     identifierNamesGenerator: 'hexadecimal', renameGlobals: false,
     controlFlowFlattening: false, deadCodeInjection: false, debugProtection: false, // keep it fast and CSP-safe (no eval)
     target: 'browser', seed: 0,

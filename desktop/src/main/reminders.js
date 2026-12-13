@@ -42,7 +42,14 @@ module.exports = {
   /** The open reminder of a customer (or null). */
   reminderOf(customerId) {
     const r = this.reminderRows('AND done_at IS NULL AND customer_id = ? ORDER BY at DESC LIMIT 1', customerId)[0];
-    return r ? { id: r.id, at: r.snoozed_to || r.at, setAt: r.at, kind: r.kind || 'custom', amount: r.promised_amount || 0, note: r.note || '', created: r.created_at, entryId: r.entry_id || null } : null;
+    return r ? this.reminderView(r) : null;
+  },
+  reminderView(r) { return { id: r.id, at: r.snoozed_to || r.at, setAt: r.at, kind: r.kind || 'custom', amount: r.promised_amount || 0, note: r.note || '', created: r.created_at, entryId: r.entry_id || null }; },
+  /** b103: every customer's open reminder (as reminderOf has it) from one query — not one query per customer. */
+  openReminders() {
+    const m = new Map();
+    for (const r of this.reminderRows('AND done_at IS NULL ORDER BY at DESC')) if (!m.has(r.customer_id)) m.set(r.customer_id, this.reminderView(r));
+    return m;
   },
   /**
    * b100: whose reminder an entry gets. A named customer's baki → that customer's one reminder (the same as the
@@ -179,8 +186,7 @@ module.exports = {
     const cfg = this.remindCfg();
     const custs = this.remindCustomers();
     this.sweepReminders(custs);
-    const rems = new Map();
-    for (const c of custs) { const r = this.reminderOf(c.id); if (r) rems.set(c.id, r); }
+    const rems = this.openReminders(); // (b103: one query)
     const rows = [];
     for (const c of custs) {
       const why = this.askReasons(c, rems.get(c.id), cfg, now);
@@ -223,7 +229,7 @@ module.exports = {
     }
     items.sort((a, b) => a.at - b.at);
     const morningAt = nextAt(now, cfg.h, cfg.m);
-    const rems = new Map(); for (const c of custs) { const r = this.reminderOf(c.id); if (r) rems.set(c.id, r); }
+    const rems = this.openReminders(); // (b103: one query)
     const list = [];
     for (const c of custs) { const why = this.askReasons(c, rems.get(c.id), cfg, morningAt); if (why.length) list.push({ cid: c.id, name: c.name, phone: c.phone || '', page: c.page_no || null, due: c.due, why }); }
     const w = (x) => ['promise', 'custom', 'over', 'long'].indexOf(x.why[0].k);

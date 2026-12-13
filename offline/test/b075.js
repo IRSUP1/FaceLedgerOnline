@@ -214,7 +214,8 @@ async function main() {
   await toTab(q, 'khata');
   const r0 = Date.now();
   await q.evaluate(() => [...document.querySelectorAll('#nav button')].find((b) => b.dataset.tab === 'counter').click()); await home(q);
-  await q.waitForFunction(() => document.querySelectorAll('#fdList .fd-day').length >= 20, null, { timeout: 60000 });
+  // (b103: Home draws today first and more days as the list is scrolled — not the whole 30-day page at once)
+  await q.waitForFunction(() => document.querySelectorAll('#fdList .fd-day [data-fid]').length >= 40, null, { timeout: 60000 });
   const firstMs = Date.now() - r0;
   console.log(`   drawing the list: ${await q.evaluate(() => window.__flFeedMs)} ms`);
   const nRows = await q.evaluate(() => document.querySelectorAll('#fdList [data-fid]').length);
@@ -234,7 +235,7 @@ async function main() {
   const night = await q.evaluate(() => { const h = document.querySelector('.fd-dh'); return { bg: getComputedStyle(h).backgroundColor, l: getComputedStyle(h.querySelector('.fd-dl')).color, d: getComputedStyle(h.querySelector('.fd-dd') || h.querySelector('.fd-dl')).color, t: h.innerText.replace(/\s+/g, ' ') }; });
   must(night.bg === 'rgb(30, 51, 84)' && night.l === 'rgb(244, 247, 251)' && night.d === 'rgb(180, 194, 211)', `night band #1E3354, label #F4F7FB, date #B4C2D3 ("${night.t}")`);
   await q.screenshot({ path: path.join(OUT, 'b075-4-night-en.png') });
-  await q.click('#fdTop'); await q.waitForTimeout(800);
+  await q.click('#fdTop'); await q.waitForFunction(() => document.querySelector('#v-counter').scrollTop < 2, null, { timeout: 10000 }); await q.waitForTimeout(300); // (b103: back up a longer list — wait for the top, not a fixed time)
   const enHead = await q.evaluate(() => document.querySelector('.fd-title').textContent + ' | ' + [...document.querySelectorAll('.fd-chips .kchip')].map((c) => c.textContent).join(' ') + ' | ' + document.querySelector('.fd-dh1').innerText.replace(/\s+/g, ' '));
   must(/^All transactions \| All Sales Baki Collected \| Today · /.test(enHead), `English: ${enHead}`);
   await q.screenshot({ path: path.join(OUT, 'b075-5-night-en-top.png') });

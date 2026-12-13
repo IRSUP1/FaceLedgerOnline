@@ -5405,3 +5405,9 @@ html[data-ts="l"].phone #kpg .ksub button{font-size:12px!important;padding:0 6px
 /* … and the pop-up's "এই বাকির কথা মনে করান" may take two lines on a small phone */
 .cs .cs-rmt b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3}
 .who-card .who-nm{white-space:normal!important;display:-webkit-box!important;-webkit-box-orient:vertical!important}
+/* b103: long lists — the rows after the first 40 (drawn as the list is scrolled) are not laid out or painted while
+   out of view (their last size is kept); the first rows are drawn as before */
+.kp-row:nth-child(n+41){content-visibility:auto;contain-intrinsic-size:auto 76px}
+.kq-row:nth-child(n+41){content-visibility:auto;contain-intrinsic-size:auto 64px}
+.who-card:not(.just):nth-child(n+41){content-visibility:auto;contain-intrinsic-size:auto 150px}
+.lazy-end{display:block;height:0;margin:0;padding:0;border:0}

@@ -46,19 +46,42 @@ const isSqlite = (u8) => u8 && u8.length > 100 && String.fromCharCode(...u8.suba
 
 /** Make sql.js look like node:sqlite and tell us about every write. */
 class SqlJsDriver {
-  constructor(SQL, bytes, onWrite) { this.SQL = SQL; this.d = new SQL.Database(bytes || undefined); this.onWrite = onWrite; }
+  constructor(SQL, bytes, onWrite) { this.SQL = SQL; this.d = new SQL.Database(bytes || undefined); this.onWrite = onWrite; this.stmts = new Map(); }
   exec(sql) { this.d.exec(sql); if (!/^\s*(SELECT|PRAGMA\s+quick_check)/i.test(sql)) this.onWrite(); }
+  /** b103: a read's compiled statement is kept and used again (sql.js frees them all on export: see export()). */
+  stmt(sql) {
+    let st = this.stmts.get(sql);
+    if (st) { this.stmts.delete(sql); this.stmts.set(sql, st); return st; }
+    st = this.d.prepare(sql);
+    this.stmts.set(sql, st);
+    if (this.stmts.size > 300) { const [k, old] = this.stmts.entries().next().value; this.stmts.delete(k); try { old.free(); } catch (e) { /* */ } }
+    return st;
+  }
+  dropStmts() { for (const st of this.stmts.values()) { try { st.free(); } catch (e) { /* already freed */ } } this.stmts.clear(); }
   prepare(sql) {
     const d = this.d, self = this;
     const bind = (p) => p.map((v) => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v));
     const rows = (p, one) => {
-      const st = d.prepare(sql);
+      const st = self.stmt(sql);
+      let ok = false;
       try {
         if (p.length) st.bind(bind(p));
         const out = [];
-        while (st.step()) { out.push(st.getAsObject()); if (one) break; }
+        // (b103: the column names once per call, not once per row as getAsObject does; the same objects)
+        let names = null;
+        while (st.step()) {
+          if (!names) names = st.getColumnNames();
+          const v = st.get(), o = {};
+          for (let i = 0; i < names.length; i++) o[names[i]] = v[i];
+          out.push(o);
+          if (one) break;
+        }
+        ok = true;
         return out;
-      } finally { st.free(); }
+      } finally {
+        try { st.reset(); } catch (e) { ok = false; }
+        if (!ok) { self.stmts.delete(sql); try { st.free(); } catch (e) { /* */ } }
+      }
     };
     return {
       get: (...p) => rows(p, true)[0],
@@ -66,8 +89,8 @@ class SqlJsDriver {
       run: (...p) => { d.run(sql, p.length ? bind(p) : undefined); self.onWrite(); return { changes: d.getRowsModified() }; },
     };
   }
-  close() { this.d.close(); }
-  export() { return this.d.export(); }
+  close() { this.dropStmts(); this.d.close(); }
+  export() { this.dropStmts(); return this.d.export(); }
 }
 
 // ---------- persistence ----------
@@ -924,11 +947,29 @@ function showFatal(msg) {
   if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
 }
 
+/**
+ * b103: before the big reads the screens make when they draw (and draw again after a change), the call waits for
+ * a task of its own (a MessageChannel hop, in order) — so a refresh made of several such reads is no longer one
+ * long freeze: the screen can draw and answer a tap between them. Writes run on at once, as before.
+ */
+const nextTask = (() => {
+  if (typeof MessageChannel === 'undefined') return () => new Promise((r) => setTimeout(r, 0));
+  const ch = new MessageChannel(), q = [];
+  ch.port1.onmessage = () => { const f = q.shift(); if (f) f(); };
+  return () => new Promise((r) => { q.push(r); ch.port2.postMessage(0); });
+})();
+const OWN_TASK = new Set(['svc.listCustomers', 'svc.homeFeed', 'svc.homeToday', 'svc.history', 'svc.report', 'svc.analytics', 'svc.stockReport',
+  'svc.todayAsk', 'svc.quickInfo', 'svc.quickStatus', 'svc.photos', 'svc.khataStatement', 'svc.getCustomer', 'svc.listProducts', 'svc.products',
+  'svc.stockLevels', 'svc.reorderList', 'svc.remindMap', 'svc.dayCash', 'svc.lastPayments', 'svc.khataLastPay', 'svc.faces', 'svc.todayNumbers',
+  'svc.reminderPlan', 'svc.entryDetail', 'svc.entryTimeline']);
 window.fl = {
   platform: 'offline',
   async call(name, args) {
     try { await ready; } catch (e) { throw { name: 'FaceLedgerError', message: e.message, code: e.code || 'error' }; }
+    if (OWN_TASK.has(name)) await nextTask();
+    const t0 = performance.now();
     const r = await backend.invoke(name, args);
+    if (window.__flCallLog) window.__flCallLog.push([name, Math.round(t0), Math.round(performance.now() - t0)]); // (test/perf.js CALLS=1)
     // (the records engine writes its messages in English; the page shows them in its language)
     if (!r.ok) throw { name: 'FaceLedgerError', message: window.I18N && window.I18N.tErr ? window.I18N.tErr(r.error) : r.error, code: r.code };
     const u = USAGE_HOOK[name]; if (u) { try { const e = u(args || {}, r.data); if (e) usage(e[0], e[1]); } catch (x) { /* never in the way */ } }
