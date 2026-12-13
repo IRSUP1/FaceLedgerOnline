@@ -97,27 +97,124 @@ async function save() {
     const rec = vaultKey ? { enc: await VaultCrypto.encryptBytes(vaultKey, bytes), seq, savedAt: Date.now(), version: VERSION }
       : { bytes, seq, savedAt: Date.now(), version: VERSION };
     await idbPut(store, slot, rec);
+    lastSaveOk = true;
     emit('saved', { at: Date.now(), size: bytes.length });
+    if (!acctKept) { try { const ph = localDb.kvGet('account.phone'); if (ph) { localStorage.setItem('fl.acctPhone', String(ph)); acctKept = true; } } catch (e) { /* */ } }
   } catch (e) {
-    dirty = true;
+    dirty = true; lastSaveOk = false;
     console.error('[save] failed', e);
     emit('save-failed', String(e && e.message || e));
     saveTimer = setTimeout(save, 3000);
   } finally { saving = false; }
 }
+let lastSaveOk = true, acctKept = false;
 /** Wait until every change so far is safely stored (also waits for a save already in progress). */
 async function flushAll() {
+  let fails = 0;
   for (let i = 0; i < 200; i++) {
     if (saving) { await new Promise((r) => setTimeout(r, 25)); continue; }
     if (!dirty) return true;
     clearTimeout(saveTimer); saveTimer = null;
     await save();
+    if (!lastSaveOk && ++fails >= 2) { if (!saveTimer) saveTimer = setTimeout(save, 3000); return false; } // (b102: the storage is full — say so, do not spin)
   }
   return !dirty;
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && dirty) save(); });
 window.addEventListener('pagehide', () => { if (dirty) save(); });
 window.addEventListener('beforeunload', (e) => { if (dirty || saving) { save(); e.preventDefault(); e.returnValue = ''; } });
+
+const DEVICE_KEYS = ['install.id', 'account.created', 'account.phone', 'account.ownerName', 'account.address', 'account.extraPhone', 'device.localId', 'device.id', 'device.token', 'licence', 'shop', 'account.signedOut', 'sync.cursor', 'sync.lastOk'];
+// ---------- b102: reading the saved copies carefully ----------
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** { ok: true, rec } — rec undefined when there is no record; { ok: false, error } when every try threw. */
+async function readSlot(k) {
+  let last = null;
+  for (let i = 0; i < 3; i++) {
+    try { return { ok: true, rec: await idbGet(store, k) }; } catch (e) { last = e; if (i < 2) await sleep(500); }
+  }
+  console.error('[load] reading', k, 'failed 3 times:', last);
+  return { ok: false, error: String(last && last.message || last) };
+}
+/** Before any restore or fresh start: the copies that would not open are kept under A_bad_<time> / B_bad_<time>. */
+async function quarantine({ readA, readB }) {
+  const at = Date.now();
+  for (const [k, r] of [['A', readA], ['B', readB]]) {
+    let rec = r.ok ? r.rec : undefined;
+    if (!r.ok) { const again = await readSlot(k); if (again.ok) rec = again.rec; }
+    if (rec === undefined && r.ok) continue; // nothing there
+    await idbPut(store, `${k}_bad_${at}`, rec !== undefined ? rec : { unreadable: true, error: r.error || '', at });
+  }
+  try { localStorage.setItem('fl.quarantinedAt', String(at)); } catch (e) { /* */ }
+  return at;
+}
+/** The recovery screen: "হিসাব খোলা যাচ্ছে না". Resolves 'fresh' or 'cloud' (then the app starts empty); a file restore reloads. */
+function recoveryScreen(reads) {
+  return new Promise((resolve) => {
+    const show = () => {
+      const o = document.createElement('div');
+      o.id = 'flRecover';
+      o.style.cssText = 'position:fixed;inset:0;background:#F2F4F7;color:#12263F;display:flex;align-items:center;justify-content:center;padding:16px;z-index:99999;font-family:system-ui,Arial;overflow:auto';
+      const btn = 'display:block;width:100%;box-sizing:border-box;margin:8px 0 0;padding:12px;border-radius:12px;font-size:15.5px;font-weight:700;cursor:pointer;text-align:center;white-space:normal;line-height:1.35;';
+      o.innerHTML = `<div style="background:#fff;border-radius:16px;padding:22px;max-width:420px;width:100%;box-shadow:0 6px 24px rgba(0,0,0,.12)">
+        <h2 style="margin:0 0 6px;font-size:21px">হিসাব খোলা যাচ্ছে না</h2>
+        <p style="margin:0 0 4px;color:#5B6879;font-size:14.5px;line-height:1.5">ফোনে রাখা হিসাব পড়া যাচ্ছে না। কিছুই মোছা হয়নি — আগে আবার চেষ্টা করুন, না হলে ব্যাকআপ থেকে ফেরান।</p>
+        <p style="margin:0 0 10px;color:#8A93A0;font-size:13px;line-height:1.45">Your hisab cannot be opened. Nothing has been deleted — try again first, or restore from a backup.</p>
+        <button type="button" id="rvRetry" style="${btn}background:#1E3A5F;color:#fff;border:0">আবার চেষ্টা / Try again</button>
+        <button type="button" id="rvFile" style="${btn}background:#fff;color:#1E3A5F;border:1.5px solid #1E3A5F">ফোনের ব্যাকআপ ফাইল থেকে ফেরান / Restore from a backup file</button>
+        <button type="button" id="rvCloud" style="${btn}background:#fff;color:#1E3A5F;border:1.5px solid #1E3A5F">অনলাইন ব্যাকআপ থেকে ফেরান / Restore from the online backup</button>
+        <div id="rvErr" role="alert" style="color:#B3261E;font-size:14px;min-height:18px;margin-top:8px"></div>
+        <details id="rvFreshD" style="margin-top:14px;border-top:1px solid #E5E9EF;padding-top:10px">
+          <summary style="cursor:pointer;color:#B3261E;font-weight:700;font-size:14.5px">নতুন করে শুরু / Start again</summary>
+          <p style="margin:8px 0;color:#5B6879;font-size:13.5px;line-height:1.45">পুরোনো হিসাব একপাশে রাখা থাকবে, কিন্তু অ্যাপ খালি খুলবে। নিশ্চিত হতে দোকানের মোবাইল নম্বর লিখুন। / The old copies are kept aside, but the app opens empty. Type the shop's mobile number to confirm.</p>
+          <input id="rvPhone" inputmode="tel" autocomplete="off" placeholder="01XXXXXXXXX" style="width:100%;box-sizing:border-box;padding:11px;border:1.5px solid #CFD6DD;border-radius:10px;font-size:16px">
+          <button type="button" id="rvFresh" style="${btn}background:#fff;color:#B3261E;border:1.5px solid #E5534B">নতুন করে শুরু / Start again</button>
+        </details></div>`;
+      document.body.appendChild(o);
+      const er = o.querySelector('#rvErr');
+      const busy = (on) => o.querySelectorAll('button').forEach((b) => { b.disabled = on; });
+      o.querySelector('#rvRetry').onclick = () => location.reload();
+      o.querySelector('#rvFile').onclick = async () => {
+        er.textContent = '';
+        const file = await pickFile('.db,application/octet-stream'); if (!file) return;
+        busy(true);
+        try { await restoreIntoEmpty(new Uint8Array(await file.arrayBuffer()), file.name, reads); }
+        catch (e) { er.textContent = e.message || String(e); busy(false); }
+      };
+      o.querySelector('#rvCloud').onclick = async () => { busy(true); try { await quarantine(reads); o.remove(); resolve('cloud'); } catch (e) { er.textContent = e.message || String(e); busy(false); } };
+      o.querySelector('#rvFresh').onclick = async () => {
+        er.textContent = '';
+        const typed = Phone.accountBD(o.querySelector('#rvPhone').value);
+        let kept = ''; try { kept = Phone.accountBD(localStorage.getItem('fl.acctPhone')) || ''; } catch (e) { kept = ''; }
+        if (!typed || (kept && typed !== kept)) { er.textContent = kept ? 'নম্বর মেলেনি। দোকানের মোবাইল নম্বর লিখুন। / That is not the shop\'s number.' : 'সঠিক মোবাইল নম্বর লিখুন। / Type a valid mobile number.'; return; }
+        busy(true);
+        try { await quarantine(reads); o.remove(); resolve('fresh'); } catch (e) { er.textContent = e.message || String(e); busy(false); }
+      };
+    };
+    if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
+  });
+}
+/** A backup file restored on the recovery screen (no database is open): the same checks and clean-up as restoreBytes. */
+async function restoreIntoEmpty(bytes, fromName, reads) {
+  if (!isSqlite(bytes)) throw err('এটি FaceLedger ব্যাকআপ ফাইল নয়। / This file is not a FaceLedger backup.');
+  let test;
+  try {
+    test = new LocalDB(new SqlJsDriver(SQL, bytes, () => {}));
+    if (test.get("SELECT COUNT(*) n FROM sqlite_master WHERE name IN ('customers','entries','kv')").n !== 3) throw new Error('x');
+  } catch (e) { throw err('এটি FaceLedger ব্যাকআপ ফাইল নয়। / This file is not a FaceLedger backup.'); }
+  // this phone's login and licence cannot be read: the restored shop logs in again (as on a new phone)
+  for (const k of [...DEVICE_KEYS, 'sync.cleared', 'licence.publicKey', 'device.revoked', 'offline.installId', 'offline.keys', 'offline.firstRun', 'clock.maxSeen', 'backup.lastExport', 'usage.consent']) test.kvDel(k);
+  try { const id = localStorage.getItem('fl.installId'); if (id && /^[0-9a-f-]{36}$/i.test(id)) test.kvSet('install.id', id); } catch (e) { /* */ }
+  const vn = createVoiceNotes({ nativeApp, idbGet, idbPut, idbDel, store, svc: () => null, onChange: () => {} });
+  await vn.takeAudio(test).catch(() => 0);
+  const out = test.db.export();
+  await quarantine(reads);
+  const top = Math.max(0, ...[reads.readA, reads.readB].map((r) => (r.ok && r.rec && Number(r.rec.seq)) || 0)) + 1;
+  restoring = true;
+  await idbPut(store, 'A', { bytes: out, seq: top, savedAt: Date.now(), version: VERSION, restoredFrom: fromName });
+  try { await idbDel(store, 'B'); } catch (e) { /* (kept in B_bad_ already) */ }
+  location.reload();
+}
 
 // ---------- start ----------
 let backend = null, SQL = null, lastCheckIn = 0;
@@ -135,11 +232,13 @@ const ready = (async () => {
   SQL = await initSqlJs({ wasmBinary: wasm });
   store = await idb();
   // if the owner turned on at-rest encryption, unlock before anything is read into memory
-  protMeta = ((await idbGet(store, 'prot').catch(() => null)) || null);
+  // b102: a read that throws is tried 3 times, 500 ms apart — and never taken for "nothing there"
+  const readA = await readSlot('A'), readB = await readSlot('B'), readP = await readSlot('prot');
+  protMeta = (readP.ok && readP.rec) || null;
   if (protMeta && protMeta.vault) vaultKey = await promptUnlock(protMeta.vault);
   else protMeta = null;
   // newest good copy wins; a damaged slot falls back to the other one
-  const raw = [await idbGet(store, 'A').catch(() => null), await idbGet(store, 'B').catch(() => null)]
+  const raw = [readA.ok ? readA.rec : null, readB.ok ? readB.rec : null]
     .map((c, i) => c && { ...c, slot: i ? 'B' : 'A' }).filter(Boolean);
   for (const c of raw) { // decrypt an encrypted slot before checking/loading it
     if (c.enc && vaultKey) { try { c.bytes = await VaultCrypto.decryptBytes(vaultKey, c.enc); } catch (e) { c.bytes = null; } }
@@ -153,8 +252,19 @@ const ready = (async () => {
       break;
     } catch (e) { console.warn('[load] slot', c.slot, 'damaged:', e.message); driver = null; localDb = null; }
   }
-  if (!localDb) { driver = new SqlJsDriver(SQL, null, markDirty); localDb = new LocalDB(driver); }
-  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if (!localDb) {
+    // b102: a real first run has no record at all. A record that is there but did not load (damaged, cannot be
+    // decrypted) or a read that kept failing is NOT a new shop: nothing is created or saved — the recovery screen.
+    const there = [readA, readB].some((r) => !r.ok || r.rec);
+    if (there) {
+      const how = await recoveryScreen({ readA, readB });
+      if (how === 'cloud') { try { localStorage.setItem('fl.recoverCloud', '1'); } catch (e) { /* */ } }
+      seq = Math.max(0, ...raw.map((c) => Number(c.seq) || 0)); // the fresh copy is saved after the old ones
+    }
+    driver = new SqlJsDriver(SQL, null, markDirty); localDb = new LocalDB(driver);
+  }
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // (once, at start; the answer does not matter)
+  try { const ph = localDb.kvGet('account.phone'); if (ph) localStorage.setItem('fl.acctPhone', String(ph)); } catch (e) { /* (the recovery screen asks for it) */ }
 
   // The install ID (one free trial per install) lives in the database and, as a second copy, in the
   // browser's own storage, so it stays the same if either is kept. A restored backup never replaces it.
@@ -780,7 +890,7 @@ async function restoreBytes(bytes, fromName) {
       // device, or from the offline app) — everything else comes back from the file, including this-device
       // settings (cameras with their address/user/password, theme, printer, recognition). Only a backup with
       // no settings keeps this device's.
-      const DEVICE_KEYS = ['install.id', 'account.created', 'account.phone', 'account.ownerName', 'account.address', 'account.extraPhone', 'device.localId', 'device.id', 'device.token', 'licence', 'shop', 'account.signedOut', 'sync.cursor', 'sync.lastOk'];
+      // (b102: DEVICE_KEYS is shared with the recovery screen's restore)
       for (const k of [...DEVICE_KEYS, 'sync.cleared', 'licence.publicKey', 'device.revoked', 'offline.installId', 'offline.keys', 'offline.firstRun', 'clock.maxSeen']) test.kvDel(k);
       for (const k of DEVICE_KEYS) { const v = localDb.kvGet(k); if (v != null) test.kvSet(k, v); }
       // (b071) the usage-data answer belongs to this phone, not to the backup

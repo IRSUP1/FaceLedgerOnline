@@ -239,6 +239,8 @@ async function main() {
   await p.click('#seeAllTx'); await p.waitForSelector('#hvList [data-vplay]', { timeout: 20000 }); await p.waitForTimeout(300);
   A = await amber('#hvList button.vp'); must(isAmber(A), `History: ${A.length} amber`);
   await toTab('khata'); await p.waitForTimeout(900);
+  /* since b101 the nameless baki rows (with their players) sit behind the collapsed header */
+  if (await p.$('#kqToggle')) { await p.click('#kqToggle'); await p.waitForTimeout(500); }
   A = await amber('#v-khata button.vp'); must(isAmber(A), `খাতা: ${A.length} amber`);
   await toTab('counter'); await p.waitForTimeout(500);
   if (!(await p.$('#vnCard.open'))) { await p.click('#vnCardH'); await p.waitForTimeout(450); }

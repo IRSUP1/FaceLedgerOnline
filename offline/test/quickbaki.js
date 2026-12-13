@@ -61,7 +61,9 @@ async function main() {
   await toKhata();
   must(await p.$('#khQuick'), 'a Quick Baki section is shown');
   const head = await p.textContent('#kqToggle');
-  must(/Quick baki/i.test(head) && /120/.test(head), 'header has the title and the ৳120 subtotal: ' + head.replace(/\s+/g, ' ').trim());
+  must(/Nameless baki/i.test(head) && /120/.test(head), // (b101: one line — "Nameless baki · 1 … ৳120 ›")
+    'header has the title and the ৳120 subtotal: ' + head.replace(/\s+/g, ' ').trim());
+  await p.click('#kqToggle'); await p.waitForTimeout(300); // (b101: closed until tapped)
   must(await p.$('#khQuick .kq-row .av.anon'), 'the entry has a dashed "?" avatar');
   must(/lal genji/.test(await p.textContent('#khQuick .kq-row')), 'the tag shows on the entry');
   must(/170|120/.test(await p.textContent('.kh-hero')), 'the total baki hero includes the quick baki');
@@ -71,8 +73,8 @@ async function main() {
   step('Home lists it as "Quick baki" with one Baki tag; the setup banner stays on Home');
   must(!(await p.$('#setupOpen')), 'no "finish setting up" banner on Khata');
   await p.evaluate(() => { const b = [...document.querySelectorAll('#nav button')].find((x) => x.dataset.tab === 'counter'); b && b.click(); });
-  await p.waitForFunction(() => document.querySelector('#todayTx .txr'), null, { timeout: 8000 });
-  const row = await p.$eval('#todayTx .txr', (e) => ({ title: e.querySelector('.txr-m b').textContent.trim(), tags: [...e.querySelectorAll('.txr-amt, .bk-due')].map((x) => x.className + ':' + x.textContent.trim()) }));
+  await p.waitForFunction(() => document.querySelector('#fdList [data-fid]'), null, { timeout: 8000 }); // (b102: Home's list today)
+  const row = await p.$eval('#fdList [data-fid]', (e) => ({ title: e.querySelector('.txr-m b').textContent.trim(), tags: [...e.querySelectorAll('.txr-amt, .bk-due')].map((x) => x.className + ':' + x.textContent.trim()) }));
   must(row.title === 'lal genji' && row.tags.length === 1 && /bk-due/.test(row.tags[0]) && /due$/.test(row.tags[0]), 'the entry is titled by its tag, only what is left in red, "… due" (b073): ' + JSON.stringify(row));
   const strip = await p.$eval('#setupOpen .ring', (e) => e.textContent.trim()).catch(() => '0');
   const openSteps = await p.$$eval('#detail-counter .gs-step:not(.done)', (e) => e.length);

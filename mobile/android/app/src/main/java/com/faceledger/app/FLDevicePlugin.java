@@ -105,6 +105,18 @@ public class FLDevicePlugin extends Plugin {
         } catch (Exception ignored) { /* no page */ }
     }
 
+    /** b102: FLAG_KEEP_SCREEN_ON only while the counter phone watches with cameras (battery). */
+    void keepScreenOn(boolean on) {
+        final Activity a = getActivity();
+        if (a == null) return;
+        a.runOnUiThread(() -> {
+            try {
+                if (on) a.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else a.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            } catch (Exception ignored) { /* the window is going away */ }
+        });
+    }
+
     @PluginMethod
     public void watchBeat(PluginCall call) {
         FLWatchService.beat(getContext());
@@ -674,6 +686,7 @@ public class FLDevicePlugin extends Plugin {
     public void keepRunning(PluginCall call) {
         Context c = getContext();
         boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        keepScreenOn(on); // b102: the screen stays on only while camera watching is on
         SharedPreferences.Editor e = FLWatchService.prefs(c).edit().putBoolean("watch", on);
         for (String k : new String[]{"title", "text", "resumeTitle", "resumeText", "chWatch", "chAlert"}) {
             String v = call.getString(k);

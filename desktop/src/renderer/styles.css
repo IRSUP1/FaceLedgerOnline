@@ -5376,3 +5376,32 @@ html[data-theme="dark"] .pg-box.swap{background:#2A2410;color:#FFB938}
 .ks-prev{pointer-events:none}
 .ks-give{margin-top:14px;width:100%;display:flex;align-items:center;justify-content:center;gap:8px}
 html[data-theme="dark"] .ks-ic{background:#24344A;color:#B4C2D3}
+/* =========================================================================================
+   b102: fixes from the full review
+   ========================================================================================= */
+/* "কে বাকি শোধ করছেন?": a long name stays in its card — two lines, then … */
+.who-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.who-card{min-width:0;max-width:100%;overflow:hidden!important}
+.who-card .who-nm{width:100%;max-width:100%;text-align:center;overflow-wrap:anywhere;-webkit-line-clamp:2;line-clamp:2;text-overflow:ellipsis}
+.who-card .who-when{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* A1: the hisab is not being saved — a red bar on every screen until the next save */
+#saveFail{position:fixed;left:0;right:0;top:0;z-index:9000;padding:calc(env(safe-area-inset-top,0px) + 10px) 14px 10px;background:#B3261E;color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+#saveFail p{margin:0 0 8px;font-size:15px;font-weight:700;line-height:1.45}
+#saveFail .sf-b{display:flex;gap:8px}
+#saveFail .sf-b button{flex:1;min-height:42px;border-radius:10px;border:1.5px solid #fff;background:#fff;color:#B3261E;font-weight:800;font-size:15px;padding:0 8px}
+#saveFail .sf-b button + button{background:transparent;color:#fff}
+.sf-dlg h2{color:#B3261E}
+/* 8 · 320dp: titles give way to amounts (one line, …); the amounts never shrink; Home's chips scroll clear of 🔍 */
+.kp-today .kt-m b,.khata.kp .kq-head .kq-ttl b{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kp-today .kt-a,.kq-amt{flex:none;flex-shrink:0}
+.fd-chips{padding-right:12px;scroll-padding-right:12px}
+.fd-chips::after{content:'';flex:none;width:4px}
+/* 12 · large text: the khata page's three buttons put the icon above the label so "মনে করান" / "WhatsApp" fit */
+html[data-ts="l"].phone #kpg .ca{flex-direction:column!important;gap:2px!important;padding:6px 2px!important;font-size:12.5px!important}
+html[data-ts="l"].phone #kpg .ca svg{width:16px!important;height:16px!important}
+html[data-ts="l"].phone #kpg .topfix.mini .ca{flex-direction:row!important;padding:0!important}
+html[data-ts="l"].phone #kpg .kfoot .kb{font-size:15.5px!important;padding:12px 6px!important}
+html[data-ts="l"].phone #kpg .ksub button{font-size:12px!important;padding:0 6px!important}
+/* … and the pop-up's "এই বাকির কথা মনে করান" may take two lines on a small phone */
+.cs .cs-rmt b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3}
+.who-card .who-nm{white-space:normal!important;display:-webkit-box!important;-webkit-box-orient:vertical!important}

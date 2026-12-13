@@ -176,7 +176,7 @@ async function main() {
   const kh = await p.evaluate((id) => window.fl.call('svc.khataStatement', { id, from: new Date().setHours(0, 0, 0, 0), to: Date.now() + 1 }), seed.C[0]);
   must(kh.rows.some((r) => /টাকায় বিক্রি/.test(JSON.stringify(r)) && r.change === 46500 || r.amount === 46500 || /৪৬৫|46500/.test(JSON.stringify(r))), 'on রহিমা বেগম\'s khata');
   const hist = await p.evaluate(() => window.fl.call('svc.history', { type: 'all', limit: 20, offset: 0 }));
-  must(JSON.stringify(hist).includes('টাকায় বিক্রি'), 'in History as "টাকায় বিক্রি"');
+  must(JSON.stringify(hist).includes('Sale by amount'), 'in History as the one stored name (b102: shown as "টাকায় বিক্রি" / "Sale by amount" in the app\'s language)');
   const st = await p.evaluate(() => window.fl.call('svc.stockLevels'));
   must(st[seed.P.Egg] === seed.egg, 'stock unchanged');
   const rep = await p.evaluate(() => window.fl.call('svc.report', { from: new Date().setHours(0, 0, 0, 0), to: Date.now() + 1 }));

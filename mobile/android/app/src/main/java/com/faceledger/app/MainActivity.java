@@ -45,8 +45,8 @@ public class MainActivity extends BridgeActivity {
         });
         // full-quality camera video, laid over the camera tiles of the page
         VideoLayer.attach(this, getBridge().getWebView());
-        // the counter phone watches for customers all day: keep the screen on while the app is open
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // b102: the screen is kept on only while camera watching is on (FLDevicePlugin.keepScreenOn, from keepRunning)
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         // Back button: let the page close what is open (dialog, customer, settings section, other tab);
         // the page keeps one history step while something is open. With nothing open, leave as usual.

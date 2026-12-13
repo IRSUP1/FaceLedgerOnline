@@ -181,7 +181,7 @@
     const dark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     const ts = (S.app && S.app.local && S.app.local.textSize) || 'm';
-    document.documentElement.dataset.ts = ['s', 'm', 'l'].includes(ts) ? ts : 'm'; // text size: everything scales, tap targets too
+    { const nts = ['s', 'm', 'l'].includes(ts) ? ts : 'm'; if (document.documentElement.dataset.ts !== nts) { document.documentElement.dataset.ts = nts; if (typeof vnSettle === 'function') vnSettle(); } } // text size: everything scales, tap targets too (b102: the mic is placed again)
     if (NATIVE) { // Android: paint the window behind the page in the same colour (no black before the page draws)
       try {
         const c = getComputedStyle(document.body || document.documentElement).backgroundColor.match(/\d+/g) || [245, 245, 245];
@@ -242,6 +242,8 @@
       else if (scr === 'setup') renderSetup();
       else if (scr === 'login') renderLogin();
       else buildMain();
+      // b102: "অনলাইন ব্যাকআপ থেকে ফেরান" on the recovery screen — once this phone is signed in again, the restore list
+      if (scr === 'setup' || scr === 'main') { let rc = null; try { rc = localStorage.getItem('fl.recoverCloud'); if (rc) localStorage.removeItem('fl.recoverCloud'); } catch (e) { rc = null; } if (rc) setTimeout(() => cloudRestoreFlow(), 700); }
     } else if (scr === 'main') {
       updateChrome();
     }
@@ -894,7 +896,7 @@
     }));
     const sf = $('#nav [data-sell]'); if (sf) sf.onclick = () => { $('#sidebar').classList.remove('open'); startSell(); };
     const cur = tabs.find((x) => x[0] === S.tab) || tabs[0];
-    setCrumb(t(cur[1]));
+    { const sn = (S.settings && S.settings.shop && S.settings.shop.name) || (S.app && S.app.shop && S.app.shop.name) || ''; setCrumb(PHONE && cur[0] === 'counter' && sn ? sn : t(cur[1])); } // (b102: Home's header is the shop's name, as setTab draws it)
     $('#userBox').innerHTML = `${PHONE ? `<button type="button" id="khFind" class="iconbtn kh-find" aria-label="${t('search')}">${li('<circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.200-4.200"/>', 22)}</button>` : ''}<div class="menu hdr-menu${S.hdrItems ? '' : ' hidden'}" id="hdrMenu"><button type="button" class="iconbtn lbl" id="hdrMenuBtn" aria-label="${t('more_actions')}">${li('<circle cx="12" cy="5" r="1.600" fill="currentColor"/><circle cx="12" cy="12" r="1.600" fill="currentColor"/><circle cx="12" cy="19" r="1.600" fill="currentColor"/>', 20)}<small>${t('hdr_more')}</small></button><div class="menu-list" id="hdrMenuList"></div></div>`
       + (PHONE ? '' : `<button class="helpbtn" id="helpBtn" title="${t('help')}">?</button>`) + (WEB ? '<button id="installTop" class="hidden">' + li('<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/>') + ' ' + t('install_app') + '</button>' : '') + (PHONE ? `<button class="iconbtn lbl" id="lockBtn" title="${t('lock')}" aria-label="${t('lock')}">${ICON.lock}<small>${t('lock_short')}</small></button>`
         : `<span>${esc(a.me.name)} · <small>${t('role_' + a.me.role)}</small></span><button id="lockBtn">${t('lock')}</button><button id="logoutBtn">${t('logout')}</button>`);
@@ -964,7 +966,7 @@
     if (S.tour && tab !== 'counter') endTour();
     if (PHONE && tab === 'customers' && (!S.custOpen || !S.current)) { S.custOpen = false; tab = 'khata'; } // (one list of customers: খাতা — b065: the old list is gone)
     if (tab === 'reports' && !can('reports.view')) tab = 'counter';
-    S.tab = tab;
+    S.tab = tab; vnSettle(); // (b102: the mic is placed again once the new screen has laid out)
     if (tab !== 'customers') kpLayout(false); // (b097: the khata page's fixed layout belongs to that page only)
     document.documentElement.dataset.tab = tab; // CSS keys Home-only pieces (the setup banner) on this
     for (const v of ['counter', 'khata', 'customers', 'reports', 'settings', 'history', 'notes']) $('#v-' + v).classList.toggle('hidden', v !== tab);
@@ -1903,6 +1905,7 @@
     else if (L.state === 'readonly') out.push(['bad', L.reason === 'suspended' ? t('lic_suspended') : L.reason === 'offline_too_long' ? t(isOnline() ? 'lic_offline_now' : 'lic_offline_soon') : L.reason === 'invalid' && isOnline() ? t('lic_invalid') : t('lic_readonly')]);
     else if (L.state === 'grace') out.push(['warn', L.reason === 'offline_soon' ? t('lic_offline_soon') : t('lic_grace', { n: L.daysLeft })]);
     else if (isOnline() && L.state === 'active' && L.daysLeft <= 5) out.push(['sub', t('lic_sub_line', { n: digits(L.daysLeft) })]); // (b097: one line, Home only)
+    if (S.lowSpace) out.push(['warn', `<b>${t('space_low')}</b> ${t('space_low_sub')}`]); // (b102)
     const skew = S.app.sync && S.app.sync.clockSkew;
     if (skew && Math.abs(skew) > 5 * 60000) out.push(['warn', t('clock_wrong', { n: Math.round(Math.abs(skew) / 60000) })]);
     if (OFFLINE && S.backup && can('backup.manage')) {
@@ -2100,7 +2103,9 @@
     try { S.stock = await fl.call('svc.stockLevels'); } catch (e) { S.stock = S.stock || {}; }
     if (S.tab === 'settings' && (S.settingsTab === 'products' || S.settingsTab === 'suppliers')) renderSettings();
   }
-  async function reloadSettings() { try { S.settings = await fl.call('svc.getSettings'); S.settingsOk = true; } catch (e) { S.settingsOk = false; } if (S.app && !S.app.locked) { if (!S.current && !S.detail) renderDetail(); renderBanners(); } }
+  async function reloadSettings() { try { S.settings = await fl.call('svc.getSettings'); S.settingsOk = true; } catch (e) { S.settingsOk = false; }
+    // b102: Home's header is the shop's name — set again once the settings (which carry it) have arrived
+    if (PHONE && S.tab === 'counter' && S.screen === 'main') { const sn = S.settings && S.settings.shop && S.settings.shop.name; const cp = $('#crumbPage'); if (sn && cp && cp.textContent !== sn && !$('#crumbBack:not(.hidden)')) setCrumb(sn); } if (S.app && !S.app.locked) { if (!S.current && !S.detail) renderDetail(); renderBanners(); } }
   async function reloadDetail() {
     if (!S.current) { S.detail = null; renderDetail(); return; }
     if (!S.catalogOk && S.app && !S.app.locked) await reloadProducts(); // the product list (and which products have photos) before the page is drawn
@@ -2111,6 +2116,38 @@
   }
 
   let pendingTables = new Set(), dataTimer = null;
+  // ---------- b102 A1: a save that did not reach the phone's storage is never silent ----------
+  const SF = { n: 0, dlg: false, size: 0 };
+  function saveFailBar(on) {
+    let b = document.getElementById('saveFail');
+    if (!on) { if (b) b.remove(); document.documentElement.classList.remove('save-failing'); return; }
+    if (!b) {
+      b = document.createElement('div'); b.id = 'saveFail'; b.setAttribute('role', 'alert');
+      b.innerHTML = `<p>${t('sf_text')}</p><div class="sf-b"><button type="button" id="sfRetry">${t('sf_retry')}</button><button type="button" id="sfExport">${t('sf_export')}</button></div>`;
+      document.body.appendChild(b);
+      $('#sfRetry', b).onclick = async () => { const x = $('#sfRetry', b); x.disabled = true; try { await fl.flush(); } catch (e) { /* the bar stays */ } x.disabled = false; };
+      $('#sfExport', b).onclick = async () => { try { const n = await fl.call('backup.export'); if (n) toast(t('sf_exported')); } catch (e) { toast(e.message, 'bad'); } };
+    }
+    document.documentElement.classList.add('save-failing');
+  }
+  fl.on('save-failed', () => {
+    SF.n++; saveFailBar(true);
+    if (SF.n >= 3 && !SF.dlg) { SF.dlg = true; openDialog({ html: `<div class="sf-dlg" id="sfDlg"><h2>${t('sf_title')}</h2><p>${t('sf_text')}</p></div><div class="dlg-foot"><button class="primary">${t('close')}</button></div>` }); }
+  });
+  fl.on('saved', (d) => { SF.n = 0; if (d && d.size) SF.size = d.size; saveFailBar(false); });
+  /** b102: at start and once a day — little space left (under 3× the database, or under 50 MB) → an amber line. */
+  async function storageCheck() {
+    if (!navigator.storage || !navigator.storage.estimate) return;
+    let e = null; try { e = await navigator.storage.estimate(); } catch (x) { return; }
+    if (!e || !e.quota) return;
+    const free = e.quota - (e.usage || 0), db = SF.size || 0;
+    const low = free < 50 * 1024 * 1024 || (db > 0 && free < 3 * db);
+    try { localStorage.setItem('fl.spaceCheck', String(Date.now())); } catch (x) { /* */ }
+    if (low !== !!S.lowSpace) { S.lowSpace = low; if (S.app) renderBanners(); }
+  }
+  setTimeout(storageCheck, 4000);
+  setInterval(storageCheck, DAY);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; let last = 0; try { last = +localStorage.getItem('fl.spaceCheck') || 0; } catch (x) { /* */ } if (Date.now() - last > DAY) storageCheck(); });
   fl.on('data-changed', (tables) => {
     tables.forEach((x) => pendingTables.add(x));
     clearTimeout(dataTimer);
@@ -2811,6 +2848,8 @@
     const vv = window.visualViewport; if (PHONE && vv && vv.height < window.innerHeight * 0.72) return true; // the on-screen keyboard
     return false;
   }
+  /** b102: again once the layout has settled (two frames) — after a tab change, a text-size change, a resize. */
+  function vnSettle() { if (!S.app) return; requestAnimationFrame(() => requestAnimationFrame(() => { if (S.app) vnFab(); })); }
   function vnFab() {
     const el = vnFabEl();
     // b086: "এখন লুকান" leaves a slim amber tab on the edge (a recording always shows its red pill)
@@ -2833,10 +2872,16 @@
     vnTip(el);
   }
   /** Where it may sit: under the header, above the bottom nav (and the + button), 16dp from the side. */
+  /**
+   * b102: large / small text zooms the page (body zoom 1.15 / .92): rectangles are in screen pixels, but `top` is
+   * written in the zoomed page's pixels. The scale is read off the button itself (screen height ÷ layout height).
+   */
+  function vnScale(el) { const h = el.offsetHeight, r = h ? el.getBoundingClientRect().height : 0; const k = h && r ? r / h : 1; return k > 0.5 && k < 2 ? k : 1; }
   function vnBounds(el) {
-    const W = el.offsetWidth || 58, H = el.offsetHeight || 58;
+    const k = vnScale(el), er = el.getBoundingClientRect();
+    const W = er.width || 58 * k, H = er.height || 58 * k;
     const top = ($('.topbar') ? $('.topbar').getBoundingClientRect().bottom : 56) + 8;
-    const nav = $('#nav'), nr = nav && nav.offsetParent !== null ? nav.getBoundingClientRect() : null;
+    const nav = $('#nav'), nr = nav && getComputedStyle(nav).display !== 'none' ? nav.getBoundingClientRect() : null; // (b102: #nav is position:fixed — offsetParent is always null)
     const fab = $('#nav .sellfab .ni'), fr = fab ? fab.getBoundingClientRect() : null;
     let bottomEdge = nr && nr.height ? nr.top : window.innerHeight;
     if (fr && fr.height && fr.top < bottomEdge) bottomEdge = Math.min(bottomEdge, fr.top + 4);
@@ -2845,18 +2890,33 @@
       const bar = $('#kpgBar'), hd = $('#kpgHead');
       if (bar && bar.offsetHeight) bottomEdge = Math.min(bottomEdge, bar.getBoundingClientRect().top + 4);
       if (hd && hd.offsetHeight) minY = Math.max(minY, hd.getBoundingClientRect().bottom + 8);
-      const vb = [...el.querySelectorAll('#vnfBtn, #vnfPill')].find((x) => !x.classList.contains('hidden') && x.offsetHeight), BH = vb ? vb.offsetTop + vb.offsetHeight : H; // (the round button itself)
-      return { W, H, minY, maxY: Math.max(minY, bottomEdge - 12 - BH), vw: window.innerWidth, kp: true }; // (bar height + 12dp)
+      const vb = [...el.querySelectorAll('#vnfBtn, #vnfPill')].find((x) => !x.classList.contains('hidden') && x.offsetHeight), BH = vb ? vb.getBoundingClientRect().bottom - er.top : H; // (the round button itself)
+      return { W, H, k, minY, maxY: Math.max(minY, bottomEdge - 12 - BH), vw: window.innerWidth, kp: true }; // (bar height + 12dp)
     }
-    return { W, H, minY, maxY: Math.max(top, bottomEdge - 16 - H), vw: window.innerWidth };
+    // b102: a bar fixed at the bottom of a screen (History's day total) is like the nav: the mic stays above it
+    const sum = $('#v-history .hv-sum'); if (sum && sum.offsetHeight && S.tab === 'history') { const r = sum.getBoundingClientRect(); if (r.top < bottomEdge && r.bottom >= window.innerHeight - 140) bottomEdge = Math.min(bottomEdge, r.top); }
+    return { W, H, k, minY, maxY: Math.max(top, bottomEdge - 16 - H), vw: window.innerWidth };
+  }
+  /** b102: no-go buttons that scroll with the page ("দিন শেষ"): the mic moves above (or below) them. */
+  function vnAvoidNoGo(el, top) {
+    const b = vnBounds(el), er = el.getBoundingClientRect();
+    const L = er.left, R = er.right || L + b.W;
+    const hits = $$('#homeCloseBtn, #repCloseDay, .hv-sum, [data-mic-nogo]').filter((x) => x.offsetHeight && x.closest('.view:not(.hidden), #main, body')).map((x) => x.getBoundingClientRect()).filter((r) => r.height && r.bottom > 0 && r.top < window.innerHeight && r.right > L - 4 && r.left < R + 4);
+    if (!hits.length) return top;
+    const over = () => hits.some((r) => top < r.bottom + 8 && top + b.H > r.top - 8);
+    if (!over()) return top;
+    const above = Math.min(...hits.map((r) => r.top)) - 10 - b.H, below = Math.max(...hits.map((r) => r.bottom)) + 10;
+    if (above >= b.minY) return above;
+    if (below <= b.maxY) return below;
+    return top;
   }
   function vnPlace(el, side, y) {
     const b = vnBounds(el), pos = S.app.local.vnFabPos || {};
     const sd = side || pos.side || 'r';
     let top = y != null ? y : b.kp ? b.maxY : pos.bottom != null ? window.innerHeight - pos.bottom - b.H : b.maxY; // (b097: on the khata page always just above its bottom bar)
     top = Math.max(b.minY, Math.min(b.maxY, top));
-    if (y == null) top = vnAvoidCard(el, top); // (b084: not over the Home card's ▶; a drag still goes anywhere)
-    el.style.top = Math.round(top) + 'px';
+    if (y == null) top = vnAvoidNoGo(el, vnAvoidCard(el, top)); // (b084: not over the Home card's ▶; b102: nor "দিন শেষ"; a drag still goes anywhere)
+    el.style.top = Math.round(top / b.k) + 'px'; // (b102: in the zoomed page's pixels)
     el.style.left = sd === 'l' ? '16px' : 'auto'; el.style.right = sd === 'r' ? '16px' : 'auto';
     el.dataset.side = sd;
     return { side: sd, top };
@@ -2892,7 +2952,7 @@
       el.classList.add('dragging');
       const b = vnBounds(el);
       el.style.left = Math.max(4, Math.min(b.vw - b.W - 4, st.left + dx)) + 'px'; el.style.right = 'auto';
-      el.style.top = Math.max(b.minY, Math.min(b.maxY, st.top + dy)) + 'px';
+      el.style.top = Math.max(b.minY, Math.min(b.maxY, st.top + dy)) / b.k + 'px';
     });
     const end = async () => {
       clearTimeout(holdT);
@@ -2922,6 +2982,9 @@
     let sRaf = 0;
     document.addEventListener('scroll', () => { if (sRaf || el.classList.contains('hidden') || el.classList.contains('dragging') || (S.tab !== 'counter' && !el.classList.contains('tab'))) return; sRaf = requestAnimationFrame(() => { sRaf = 0; if (el.classList.contains('tab')) vnPlaceTab(el); else vnPlace(el); }); }, true);
     if (window.visualViewport) window.visualViewport.addEventListener('resize', () => vnFab());
+    window.addEventListener('resize', () => vnSettle());
+    // b102: a screen that scrolls a no-go button ("দিন শেষ") under the mic moves it
+    let scrollRaf = 0; document.addEventListener('scroll', () => { if (scrollRaf || !$('#homeCloseBtn, #repCloseDay, .hv-sum')) return; scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; vnFab(); }); }, { capture: true, passive: true });
     // sheets, the lock screen and the full-screen card come and go: follow them
     new MutationObserver(() => vnFab()).observe(document.body, { childList: true, subtree: false });
     new MutationObserver(() => { vnFab(); if (VN.refresh && !$('#dlg').open) { VN.refresh = false; if (S.tab === 'notes' && VN.id) renderNote(); } }).observe($('#dlg'), { attributes: true, attributeFilter: ['open'] });
@@ -3201,7 +3264,7 @@
   /** The floating 🎙 never sits on the card's ▶ buttons: it steps up (or down) past them, without moving its saved place. */
   function vnAvoidCard(el, top) {
     const box = $('#vnHome'); if (!box || box.classList.contains('hidden') || S.tab !== 'counter') return top;
-    const H = el.offsetHeight || 58, L = el.getBoundingClientRect().left, R = L + (el.offsetWidth || 58);
+    const er = el.getBoundingClientRect(), H = er.height || 58, L = er.left, R = er.right || L + 58; // (b102: screen pixels, as the rectangles)
     const hits = $$('#vnHome [data-vplay]').map((b) => b.getBoundingClientRect()).filter((r) => r.height && r.right > L - 4 && r.left < R + 4);
     if (!hits.length) return top;
     const b = vnBounds(el);
@@ -4095,7 +4158,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     if (PHONE && S.tab === 'customers' && S.custView !== 'report' && !c.quick) return khPageHtml(d, c); // (b090: the khata page)
     const rows = d.entries.filter((e) => e.type !== 'void').map((e) => {
       let det, bill = '', paid = '', chg = 0;
-      if (e.type === 'sale') { det = e.items.map((i) => `<span class="hitem">${prodPic(prodOf(i), i.name, 'sm')}${esc(i.name)} ×${esc(fmtNum(i.qty))}</span>`).join(', ') + (e.discount > 0 ? ` · ${t('discount')} ${fmt(e.discount, false)}` : ''); bill = fmt(e.total, false); paid = fmt(e.paid, false); chg = e.total - e.paid; }
+      if (e.type === 'sale') { det = e.items.map((i) => `<span class="hitem">${prodPic(prodOf(i), i.name, 'sm')}${esc(itemName(i))} ×${esc(fmtNum(i.qty))}</span>`).join(', ') + (e.discount > 0 ? ` · ${t('discount')} ${fmt(e.discount, false)}` : ''); bill = fmt(e.total, false); paid = fmt(e.paid, false); chg = e.total - e.paid; }
       else if (e.type === 'payment') { det = t('tx_payment'); paid = fmt(e.amount, false); chg = -e.amount; }
       else if (e.type === 'return') { det = t('tx_return') + (e.refunded > 0 ? ` · ${t('refunded')} ${fmt(e.refunded, false)}` : ''); bill = fmt(e.amount, false); chg = -((e.amount || 0) - (e.refunded || 0)); }
       else { det = e.note === '#change-back' ? t('tx_change_back') : t('tx_adjust'); chg = e.amount; }
@@ -4386,7 +4449,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       wide: true,
       html: `<h2>${t('held_bills')}</h2>${!list.length ? `<div class="empty">${t('no_held')}</div>` : `<table class="ledger"><tbody>${list.map((h) => {
         const gross = h.items.reduce((s, i) => s + Math.round(i.qty * i.price), 0);
-        return `<tr><td><b>${esc(h.customer.name)}</b><br><small class="muted">${h.items.map((i) => esc(i.name)).slice(0, 4).join(', ')} · ${ago(h.at)}</small></td><td class="num">${fmt(Math.max(0, gross - (h.discount || 0)), false)}</td>
+        return `<tr><td><b>${esc(h.customer.name)}</b><br><small class="muted">${h.items.map((i) => esc(itemName(i))).slice(0, 4).join(', ')} · ${ago(h.at)}</small></td><td class="num">${fmt(Math.max(0, gross - (h.discount || 0)), false)}</td>
           <td class="rowact"><button data-resume="${esc(h.id)}" class="primary sm">${t('resume')}</button> <button data-drop="${esc(h.id)}" class="ghost sm">${t('discard')}</button></td></tr>`;
       }).join('')}</tbody></table>`}
       <div class="dlg-foot"><button type="button" data-close>${t('close')}</button></div>`,
@@ -4712,7 +4775,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     y += 24; x.fillStyle = '#374151'; x.font = '14px system-ui,Arial';
     x.fillText(`${t('opening')}: ${fmtPlain(st.opening)}`, pad, y); y += lh;
     for (const e of rows) {
-      const det = e.type === 'sale' ? (e.items || []).map((i) => i.name).slice(0, 2).join(', ') || t('tx_sale') : e.type === 'payment' ? t('tx_payment') : e.type === 'return' ? t('tx_return') : t('tx_adjust');
+      const det = e.type === 'sale' ? (e.items || []).map((i) => itemName(i)).slice(0, 2).join(', ') || t('tx_sale') : e.type === 'payment' ? t('tx_payment') : e.type === 'return' ? t('tx_return') : t('tx_adjust');
       const amt = e.type === 'sale' ? e.total : e.type === 'payment' ? -e.amount : dueDeltaUI(e);
       x.fillStyle = '#6b7280'; x.font = '13px system-ui,Arial'; x.fillText(fmtDate(e.created_at, { day: 'numeric', month: 'short' }), pad, y);
       x.fillStyle = '#111827'; x.fillText(String(det).slice(0, 40), pad + 90, y);
@@ -5481,7 +5544,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           reloadCustomers().then(() => { if (S.tab === 'khata') renderKhata(); else updateTodayStrip(); }).catch(() => {});
         };
         let busy = false;
-        const billNote = (a) => [a.items.map((it) => it.name).filter(Boolean).join(', '), (a.note || '').trim()].filter(Boolean).join(' · ').slice(0, 90);
+        const billNote = (a) => [a.items.map((it) => itemName(it)).filter(Boolean).join(', '), (a.note || '').trim()].filter(Boolean).join(' · ').slice(0, 90);
         const saveCash = async () => {
           if (busy) return;
           let a; try { a = billArgs(); } catch (e) { showErr(e); return; }
@@ -7157,7 +7220,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   const shortDate = (ts) => fmtDate(ts, { day: 'numeric', month: 'short', year: new Date(ts).getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined });
   const rangeText = (a, b) => (b - a <= DAY ? shortDate(a) : `${shortDate(a)} – ${shortDate(b - 1)}`);
   /** An item's name in the app's language (the product's Bangla / English name when it is known). */
-  const itemName = (it) => { const p = it.p && (S.catalog || []).find((x) => x.id === it.p); return (p && p.name) || it.n || it.name || ''; };
+  // b102: a sale by amount keeps no language of its own — "Sale by amount" / "টাকায় বিক্রি" read in the app's language
+  const isAmountName = (n) => n === 'Sale by amount' || n === 'টাকায় বিক্রি'; // (the two stored names, compared only)
+  const itemName = (it) => { const p = it.p && (S.catalog || []).find((x) => x.id === it.p); const n = (p && p.name) || it.n || it.name || ''; return isAmountName(n) ? t('amount_sale') : n; };
   const itemsShort = (items, n = 3) => { const l = (items || []).map(itemName).filter(Boolean); return l.slice(0, n).join(', ') + (l.length > n ? '…' : ''); };
   const hTag = (kind, voided) => (voided ? `<span class="htag void">${t('hs_tag_voided')}</span>` : `<span class="htag ${kind}">${t('hs_tag_' + kind)}</span>`);
 
@@ -8064,7 +8129,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     el.firstElementChild.classList.add('kp');
     const find = document.createElement('div'); find.className = 'kp-find';
     hero.after(find);
-    if (search) { find.appendChild(search); search.classList.remove('hidden'); const inp = $('#khSearch', search); if (inp) { inp.placeholder = t('kp_find_ph'); inp.setAttribute('aria-label', t('kp_find_ph')); } }
+    if (search) { find.appendChild(search); search.classList.remove('hidden'); const inp = $('#khSearch', search); if (inp) { inp.placeholder = t(window.innerWidth < 340 ? 'kp_find_ph_s' : 'kp_find_ph'); inp.setAttribute('aria-label', t('kp_find_ph')); } /* (b102: shorter under 340dp) */ }
     if (can('customer.create')) { const nb = document.createElement('button'); nb.type = 'button'; nb.className = 'kp-new2'; nb.id = 'kpNew'; nb.textContent = '+ ' + t('kp_new_short'); nb.onclick = () => newCustomerSheet(); find.appendChild(nb); }
     const cfg = khCfg();
     if (!cfg.showPages && S.khata.sort === 'page') S.khata.sort = 'due';
@@ -8074,8 +8139,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     if (quick) {
       (sort || find).after(quick);
       const ql = S.customers.filter((c) => c.quick && c.due > 0), qs = ql.reduce((a, c) => a + c.due, 0);
-      const kt = $('#kqToggle', quick), badge = $('.kq-badge', quick);
-      if (kt) kt.innerHTML = `<span class="kq-q" aria-hidden="true">?</span><span class="kq-ttl"><b>${t('cs_nameless_sub')} · ${t('n_nameless_short', { n: digits(ql.length) })}${badge ? badge.outerHTML : ''}</b><small class="kq-sub">${t('kq_tap_name')}</small></span><span class="kq-amt">${amountsHidden() ? '•••' : fmt(qs)} <i>›</i></span>`;
+      const kt = $('#kqToggle', quick);
+      if (kt) kt.innerHTML = `<span class="kq-q" aria-hidden="true">?</span><span class="kq-ttl"><b>${t('cs_nameless_sub')} · ${t('n_nameless_short', { n: digits(ql.length) })}</b><small class="kq-sub">${t('kq_tap_name')}</small></span><span class="kq-amt">${amountsHidden() ? '•••' : fmt(qs)} <i>›</i></span>`;
     }
     if (list) list.classList.add('kp-list');
     const old = $('#khNew', el); if (old) old.remove();
@@ -9577,11 +9642,13 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   // ---------- night summary notification (phone) ----------
   async function setSummary(body) {
     const cur = { on: true, time: '22:00', ...(S.app.local.summary || {}) };
+    let n = null; try { n = await fl.call('svc.todayNumbers'); } catch (e) { n = null; } // (b102: today's real numbers in the preview)
+    const nv = (k) => fmt((n && n[k]) || 0);
     body.innerHTML = `<h2>${t('set_summary')}</h2><p class="muted">${t('summary_hint')}</p>
       <form class="form cam-cfg" id="sumForm">
         <label class="check"><input type="checkbox" name="on" ${cur.on ? 'checked' : ''}> ${t('summary_on')}</label>
         <label>${t('summary_time')}<input type="time" name="time" value="${esc(cur.time)}"></label>
-        <div class="ns-preview"><b>${t('ns_title')}</b><span>${t('ns_sales')} ${fmt(0)} · ${t('ns_cash_in')} ${fmt(0)} · ${t('ns_baki_given')} ${fmt(0)} · ${t('ns_baki_collected')} ${fmt(0)}</span></div>
+        <div class="ns-preview"><b>${t('ns_title')}</b><span id="nsPrev">${t('ns_sales')} ${nv('sales')} · ${t('ns_cash_in')} ${nv('cashIn')} · ${t('ns_baki_given')} ${nv('bakiGiven')} · ${t('ns_baki_collected')} ${nv('bakiCollected')}</span></div>
         ${NATIVE ? '' : `<small class="muted">${t('summary_phone_only')}</small>`}
         <div><button class="primary">${t('save')}</button></div></form>`;
     $('#sumForm').onsubmit = async (e) => {
@@ -11741,17 +11808,6 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const rows = await call('svc.auditLog', { limit: 300 });
     // one readable block per entry: money as money, a customer's name instead of an id, long text wrapped
     const MONEY = new Set(['total', 'paid', 'amount', 'due', 'discount', 'roundoff', 'refunded', 'price', 'cost', 'extra', 'limit']);
-    const detail = (raw) => {
-      let o; try { o = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { return esc(String(raw || '')); }
-      if (!o || typeof o !== 'object') return esc(String(raw || ''));
-      return Object.entries(o).map(([k, v]) => {
-        if (v == null || v === '') return '';
-        if (/Id$/.test(k) || k === 'id') { const c = S.byId.get(v); return c ? esc(c.name) : ''; }
-        if (MONEY.has(k) && typeof v === 'number') return `${esc(k)} ${amt(v)}`;
-        if (typeof v === 'object') return '';
-        return `${esc(k)} ${esc(typeof v === 'number' ? digits(v) : String(v).slice(0, 80))}`;
-      }).filter(Boolean).join(' · ');
-    };
     // b087: hide / show again / delete / undo — one readable line each (what, how much, when; for a delete: the items, how it was allowed)
     const TXA = { 'entry.hide': 'act_tx_hide', 'entry.unhide': 'act_tx_unhide', 'entry.delete': 'act_tx_delete', 'entry.restore': 'act_tx_restore' };
     const txLine = (r) => {
@@ -11782,8 +11838,31 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       }
       return `<div class="act act-tx${r.action === 'line.cut' ? ' del' : ''}"><span class="act-line"><b>${t(LNA[r.action])}:</b> ${bits.filter(Boolean).join(' · ')}</span><small class="muted">${fmtDate(r.created_at)}${r.staff ? ' · ' + esc(r.staff) : ''}</small></div>`;
     };
+    // b102: every action and every detail in the shop's language — never a raw key ("sale create", "roundoff")
+    const ACT_PRE = [['recording.', 'act_recording'], ['call.', 'act_call'], ['promise.cleared', 'act_promise_cleared'], ['cloud.', 'act_cloud']];
+    const actName = (a) => { const k = 'act_' + String(a || '').replace(/\./g, '_'); if (I18N.has(k)) return t(k); const pre = ACT_PRE.find(([x]) => String(a || '').startsWith(x)); return t(pre ? pre[1] : 'act_other'); };
+    const DL = { total: 'ad_total', paid: 'ad_paid', due: 'ad_due', discount: 'ad_discount', roundoff: 'ad_roundoff', refunded: 'ad_refunded', price: 'ad_price', cost: 'ad_cost', limit: 'ad_limit', extra: 'ad_extra', openingDue: 'ad_opening', expected: 'ad_expected', counted: 'ad_counted', diff: 'ad_diff', to: 'ad_stock_to', n: 'ad_count', count: 'ad_count' };
+    const detail2 = (raw) => {
+      let o; try { o = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { return ''; }
+      if (!o || typeof o !== 'object') return '';
+      const out = [];
+      for (const [k, v] of Object.entries(o)) {
+        if (v == null || v === '' || typeof v === 'boolean' || typeof v === 'object') continue;
+        if (/Id$/.test(k) || k === 'id') { const c = S.byId.get(v); if (c && c.name) out.push(esc(c.name)); continue; }
+        if (k === 'amount' && typeof v === 'number') { out.push(amt(v)); continue; }
+        if (typeof v === 'number' && !v && k !== 'counted') continue; // (b102: a zero discount / round-off / old baki says nothing)
+        if (MONEY.has(k) && typeof v === 'number') { out.push(`${t(DL[k] || 'ad_amount')} ${amt(v)}`); continue; }
+        if (k === 'name' || k === 'tag' || k === 'category' || k === 'note' || k === 'text') { out.push(esc(String(v).slice(0, 80))); continue; }
+        if (k === 'phone') { out.push(esc(showPhone(String(v)))); continue; }
+        if (k === 'page') { out.push(`${t('page_word')} ${locDigits(v)}`); continue; }
+        if ((k === 'at' || k === 'until') && typeof v === 'number' && I18N.okTs(v)) { out.push(esc(fmtDate(v, { day: 'numeric', month: 'short' }) + ' ' + fmtTime(v))); continue; }
+        if (DL[k] && typeof v === 'number') out.push(`${t(DL[k])} ${digits(v)}`);
+        // (anything else — an internal field — is left out rather than shown in English)
+      }
+      return out.join(' · ');
+    };
     body.innerHTML = `<h2>${t('set_activity')}</h2><div class="actlog">${rows.length ? '' : `<div class="rep-none">${t('rep_nothing')}</div>`}
-      ${rows.map((r) => (TXA[r.action] ? txLine(r) : LNA[r.action] ? lnLine(r) : `<div class="act"><div class="act-h"><b>${esc(String(r.action || '').replace(/[._]/g, ' '))}</b><small class="muted">${fmtDate(r.created_at)}</small></div><small class="muted">${esc(r.staff || '')}${r.detail ? ' · ' : ''}${detail(r.detail)}</small></div>`)).join('')}</div>`;
+      ${rows.map((r) => (TXA[r.action] ? txLine(r) : LNA[r.action] ? lnLine(r) : `<div class="act"><div class="act-h"><b>${esc(actName(r.action))}</b><small class="muted">${fmtDate(r.created_at)}</small></div><small class="muted">${[esc(r.staff || ''), detail2(r.detail)].filter(Boolean).join(' · ')}</small></div>`)).join('')}</div>`;
   }
 
   // ---------- start ----------

@@ -227,7 +227,8 @@ async function main() {
   await p.waitForSelector('#khQuick');
   await p.evaluate(() => { const q = document.querySelector('#khQuick'); if (!q.classList.contains('open')) document.querySelector('#kqToggle').click(); });
   const box = await p.evaluate(() => document.querySelector('#khQuick').innerText.replace(/\s+/g, ' '));
-  must(/চাপ দিয়ে নাম, ছবি যোগ বা টাকা আদায় করুন/.test(box) && /সাদা গেঞ্জি/.test(box) && /৳৩০ আদায় · ৳২০ বাকি/.test(box) && /৳২০ বাকি/.test(box), 'the box: its sub-line, and "৳৩০ আদায় · ৳২০ বাকি" under the part-paid one');
+  must(/চাপ দিয়ে নাম যোগ করুন/.test(box) && // (b101: the one-line nameless card)
+     /সাদা গেঞ্জি/.test(box) && /৳৩০ আদায় · ৳২০ বাকি/.test(box) && /৳২০ বাকি/.test(box), 'the box: its sub-line, and "৳৩০ আদায় · ৳২০ বাকি" under the part-paid one');
   must(/শোধ হয়েছে \(১\)/.test(box) && !/lal genji/.test(box.split('শোধ হয়েছে')[0]), 'lal genji moved into the folded "শোধ হয়েছে (১) ›"');
   await p.evaluate(() => { document.querySelector('#kqPaid').open = true; });
   must(/lal genji/.test(await p.textContent('#kqPaid')) && /আদায় হয়েছে/.test(await p.textContent('#kqPaid')), 'unfolded: lal genji with ✓ আদায় হয়েছে');

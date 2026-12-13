@@ -139,11 +139,11 @@ module.exports = {
         else {
           if ((e.paid || 0) > amt) throw err('The amount cannot be less than what was paid on it', 'invalid');
           const it = itemsOf(e)[0];
-          next.items = [{ ...it, name: text || it.name, price: amt }]; next.total = amt;
+          next.items = [{ ...it, name: (STOCK_NAMES.has(text) ? 'Sale by amount' : text) || it.name, price: amt }]; next.total = amt; // (b102: the default stays one stored name, shown in the app's language)
         }
       } else next.note = text;
     } else if (e.type === 'payment') {
-      if (flip) Object.assign(next, { type: 'sale', items: [{ name: text || 'Sale by amount', qty: 1, price: amt, product_id: '', amount: true }], total: amt, paid: 0, discount: 0, roundoff: 0, amount: null, note: '', ref_id: null });
+      if (flip) Object.assign(next, { type: 'sale', items: [{ name: (STOCK_NAMES.has(text) ? '' : text) || 'Sale by amount', qty: 1, price: amt, product_id: '', amount: true }], total: amt, paid: 0, discount: 0, roundoff: 0, amount: null, note: '', ref_id: null });
       else { next.amount = amt; if (sh.can.what) next.note = text; }
     } else if (e.type === 'return') next.note = text;
     else { // a due adjustment

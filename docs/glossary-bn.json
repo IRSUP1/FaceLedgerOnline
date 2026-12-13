@@ -79,7 +79,11 @@
         "জমা",
         "পরিশোধ"
       ],
-      "note": "জমা meant both a baki payment and cash in; it is not used at all now"
+      "note": "জমা meant both a baki payment and cash in; it is not used at all now",
+      "except": [
+        "sf_text",
+        "sf_title"
+      ]
     },
     {
       "en": "Cash sales",
@@ -279,7 +283,8 @@
         "cloud_not_ready",
         "cloud_restore",
         "cloud_restore_from",
-        "cloud_last", "vn_backup_only",
+        "cloud_last",
+        "vn_backup_only",
         "cloud_never",
         "cloud_need_pw",
         "cloud_set_pw",
@@ -316,7 +321,8 @@
         "cloud_e_not_ready",
         "errBn: Too many online backups today. Try again",
         "errBn: The backup is still being saved. Try aga",
-        "cloud_no_media"
+        "cloud_no_media",
+        "sf_export"
       ]
     },
     {

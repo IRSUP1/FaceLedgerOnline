@@ -970,7 +970,7 @@ class Service {
     const amt = Math.round(Number(amount) || 0);
     if (amt > 0 && !(items || []).length) {
       if (!money.isValidPaisa(amt)) throw err('Amount is invalid', 'invalid');
-      items = [{ name: str(amountName, 120) || 'Sale by amount', qty: 1, price: amt, amountOnly: true }];
+      { const nm = str(amountName, 120); items = [{ name: (nm === 'টাকায় বিক্রি' ? '' : nm) || 'Sale by amount', qty: 1, price: amt, amountOnly: true }]; } // (b102: one stored name for the default; the screen shows it in its language)
     }
     const clean = (items || []).map((it) => {
       const name = str(it.name, 120);
@@ -1502,10 +1502,13 @@ class Service {
     if (!productId || !qtyMilli) return;
     this.save('stock_moves', { id: uid(), product_id: productId, qty: qtyMilli, kind, ref_id: refId || '', at: Date.now(), staff_id: this.session.staff ? this.session.staff.id : '', device_id: this.ctx.deviceId() });
   }
-  stockLevels() { // { product_id: qty } for products that have any movement
+  /** b102: stock is "kept" for a product once it has a count of its own — an opening, a purchase or a correction.
+   *  Sales alone (a product never counted) give no stock number: not "-৮৫ কেজি আছে", not in the order list. */
+  keptStockSql() { return "SELECT DISTINCT product_id FROM stock_moves WHERE deleted = 0 AND kind IN ('purchase', 'adjust', 'opening')"; }
+  stockLevels() { // { product_id: qty } for products whose stock is kept
     this.session.require('customer.view');
     const out = {};
-    for (const r of this.db.all('SELECT product_id, SUM(qty) m FROM stock_moves WHERE deleted = 0 GROUP BY product_id')) out[r.product_id] = fromQtyMilli(r.m);
+    for (const r of this.db.all(`SELECT product_id, SUM(qty) m FROM stock_moves WHERE deleted = 0 AND product_id IN (${this.keptStockSql()}) GROUP BY product_id`)) out[r.product_id] = fromQtyMilli(r.m);
     return out;
   }
   adjustStock({ productId, qty, note }) { // set/correct the on-hand count; qty is the NEW level
@@ -1673,13 +1676,13 @@ class Service {
   reorderList() {
     this.session.require('customer.view');
     const now = Date.now();
-    const kept = new Set(this.db.all("SELECT DISTINCT product_id FROM stock_moves WHERE deleted = 0").map((r) => r.product_id));
+    const kept = new Set(this.db.all(this.keptStockSql()).map((r) => r.product_id)); // (b102: a count of its own, not just sales)
     const level = {}; for (const r of this.db.all('SELECT product_id, SUM(qty) m FROM stock_moves WHERE deleted = 0 GROUP BY product_id')) level[r.product_id] = r.m || 0;
     const sold = {}; for (const r of this.db.all("SELECT product_id, -SUM(qty) m FROM stock_moves WHERE deleted = 0 AND kind IN ('sale') AND at >= ? GROUP BY product_id", now - 14 * DAY_MS)) sold[r.product_id] = Math.max(0, r.m || 0);
     const sups = Object.fromEntries(this.db.all('SELECT id, name, phone FROM suppliers WHERE deleted = 0').map((x) => [x.id, x]));
     const rows = [];
     for (const p of this.db.all("SELECT id, name, name_en, name_bn, unit, reorder, pack, supplier_id, ordered_at FROM products WHERE deleted = 0 AND (active IS NULL OR active = 1)")) {
-      if (!kept.has(p.id) && !(p.reorder > 0)) continue; // stock is not kept for it
+      if (!kept.has(p.id)) continue; // stock is not kept for it (b102: a reorder level alone is not a count)
       const m = level[p.id] || 0;
       if (!(m <= 0 || (p.reorder > 0 && m <= p.reorder))) continue;
       if (p.ordered_at && now - p.ordered_at < 3 * DAY_MS) continue;
