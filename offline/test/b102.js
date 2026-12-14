@@ -309,7 +309,7 @@ async function main() {
 
   step('A1 · storage full: the red bar, the money still in memory, a backup file, the dialog after 3, low space');
   await setTS('m', 360, 780, 'bn'); await toTab('counter');
-  await p.evaluate(() => { window.__realPut = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (v, k) { if (k === 'A' || k === 'B') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); return window.__realPut.call(this, v, k); }; });
+  await p.evaluate(() => { window.__realPut = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (v, k) { if (k === 'A' || k === 'B' || String(k).startsWith('j:')) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); /* (b104: a full phone fails the journal too) */ return window.__realPut.call(this, v, k); }; });
   const sid = await p.evaluate(async () => (await window.fl.call('svc.createSale', { customerId: 'cash-sale', items: [{ name: 'ডিম', qty: 1, price: 1200 }], paid: 1200, method: 'cash' })).id);
   await p.waitForSelector('#saveFail', { timeout: 5000 });
   const SB = await p.evaluate(() => { const b = document.querySelector('#saveFail'), r = b.getBoundingClientRect(); return { t: b.querySelector('p').textContent, bg: getComputedStyle(b).backgroundColor, top: Math.round(r.top), btns: [...b.querySelectorAll('button')].map((x) => x.textContent) }; });

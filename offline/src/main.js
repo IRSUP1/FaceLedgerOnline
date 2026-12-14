@@ -41,13 +41,45 @@ function idb() {
 const idbGet = (db, k) => new Promise((ok, no) => { const r = db.transaction('files').objectStore('files').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const idbPut = (db, k, v) => new Promise((ok, no) => { const t = db.transaction('files', 'readwrite', { durability: 'strict' }); t.objectStore('files').put(v, k); t.oncomplete = ok; t.onerror = () => no(t.error); t.onabort = () => no(t.error); });
 const idbDel = (db, k) => new Promise((ok, no) => { const t = db.transaction('files', 'readwrite'); t.objectStore('files').delete(k); t.oncomplete = ok; t.onerror = () => no(t.error); });
+// b104: the change journal lives in the same store, one record per committed change: key j:<seq, 12 digits>
+// (the same store, so a saved copy and the journal it makes old are written in ONE transaction — and no
+// database upgrade, which an older build could not open)
+/** b104: an error for the log only (never shown to the shop: the recovery screen has its own words). */
+const logErr = (m) => new Error(m);
+const jKey = (n) => 'j:' + String(n).padStart(12, '0');
+const J_ALL = () => IDBKeyRange.bound('j:', 'j:~');
+/** Several records in one transaction, stored ("strict") before it counts as done. dels: keys or key ranges removed first. */
+const idbWrite = (db, puts, dels = []) => new Promise((ok, no) => {
+  const t = db.transaction('files', 'readwrite', { durability: 'strict' }); const st = t.objectStore('files');
+  for (const d of dels) st.delete(d);
+  for (const [k, v] of puts) st.put(v, k);
+  t.oncomplete = ok; t.onerror = () => no(t.error); t.onabort = () => no(t.error || new Error('aborted'));
+});
+/** The journal's records, oldest first: [{ key, rec }]. */
+const idbJournal = (db) => new Promise((ok, no) => {
+  const st = db.transaction('files').objectStore('files'); const kr = st.getAllKeys(J_ALL()), vr = st.getAll(J_ALL());
+  vr.onsuccess = () => ok(kr.result.map((key, i) => ({ key, rec: vr.result[i] })));
+  vr.onerror = () => no(vr.error); kr.onerror = () => no(kr.error);
+});
 
 const isSqlite = (u8) => u8 && u8.length > 100 && String.fromCharCode(...u8.subarray(0, 15)) === 'SQLite format 3';
 
-/** Make sql.js look like node:sqlite and tell us about every write. */
+/**
+ * Make sql.js look like node:sqlite and tell us about every write.
+ * b104: `journal` (the app's own database only): every write that succeeds is handed to it — BEGIN … COMMIT as one
+ * unit, a write outside a transaction as a unit of its own; a rolled-back transaction is dropped.
+ */
+const isReadSql = (sql) => /^\s*(SELECT|PRAGMA\s+(quick_check|integrity_check|table_info))/i.test(sql);
+const txWord = (sql) => { const m = /^\s*(BEGIN|COMMIT|END|ROLLBACK)\b/i.exec(sql); return m ? m[1].toUpperCase() : null; };
 class SqlJsDriver {
-  constructor(SQL, bytes, onWrite) { this.SQL = SQL; this.d = new SQL.Database(bytes || undefined); this.onWrite = onWrite; this.stmts = new Map(); }
-  exec(sql) { this.d.exec(sql); if (!/^\s*(SELECT|PRAGMA\s+quick_check)/i.test(sql)) this.onWrite(); }
+  constructor(SQL, bytes, onWrite, journal) { this.SQL = SQL; this.d = new SQL.Database(bytes || undefined); this.onWrite = onWrite; this.stmts = new Map(); this.journal = journal || null; }
+  exec(sql) {
+    const j = this.journal, w = txWord(sql), read = isReadSql(sql);
+    try { this.d.exec(sql); }
+    catch (e) { if (j && !w && !read) j.unsure(); throw e; } // (a batch that failed part-way: only a full copy is sure)
+    if (j) { if (w === 'BEGIN') j.begin(); else if (w === 'COMMIT' || w === 'END') j.commit(); else if (w === 'ROLLBACK') j.rollback(); else if (!read) j.add(sql, null); }
+    if (!read) this.onWrite();
+  }
   /** b103: a read's compiled statement is kept and used again (sql.js frees them all on export: see export()). */
   stmt(sql) {
     let st = this.stmts.get(sql);
@@ -86,7 +118,7 @@ class SqlJsDriver {
     return {
       get: (...p) => rows(p, true)[0],
       all: (...p) => rows(p, false),
-      run: (...p) => { d.run(sql, p.length ? bind(p) : undefined); self.onWrite(); return { changes: d.getRowsModified() }; },
+      run: (...p) => { const b = p.length ? bind(p) : undefined; d.run(sql, b); if (self.journal) self.journal.add(sql, b || null); self.onWrite(); return { changes: d.getRowsModified() }; },
     };
   }
   close() { this.dropStmts(); this.d.close(); }
@@ -102,26 +134,114 @@ let changesSinceAuto = 0;
 // b079: set once a restore has written its database — no ordinary save may land after it (the old database in
 // memory would otherwise be saved with a newer number and opened again after the reload: the restore lost)
 let restoring = false;
+
+// ---------- b104: the change journal ----------
+// Every committed change goes at once into a small journal record (stored "strict" before the call that made it
+// returns to the screen). The whole database (a "full copy", slots A/B) is written only now and then: idle for
+// 30 s, after 200 changes once the user pauses, when the app is put away or closed, and before a backup, a
+// restore or a log-out. Start-up loads the newest good copy and replays the journal records after it, in order.
+let jHead = 0;            // number of the last committed change (in memory)
+let jQueue = [];          // committed, not yet stored
+let jPumping = null;      // the writer, while it runs
+let jBroken = false;      // a record could not be stored (or a change cannot be journaled): full copies only, until two have been written
+let jBrokenCopies = 0;
+let jSinceFull = 0;       // changes since the last full copy
+let jTx = null;           // the open transaction's statements
+let jUnsure = false;      // a write failed part-way: the next unit cannot be trusted, a full copy must cover it
+let jOn = false;          // off while the database is loaded and the journal replayed
+const slotJ = { A: 0, B: 0 }; // the last change each saved copy contains
+let lastUnitAt = 0, lastInputAt = 0, lastFullSize = 0;
+for (const ev of ['pointerdown', 'keydown', 'input', 'touchstart']) document.addEventListener(ev, () => { lastInputAt = Date.now(); }, { capture: true, passive: true });
+const copyParams = (b) => (b ? b.map((v) => (v instanceof Uint8Array ? v.slice() : v)) : null);
+const journal = {
+  begin() { jTx = []; jUnsure = false; },
+  add(sql, params) { if (!jOn) return; const st = [sql, copyParams(params)]; if (jTx) jTx.push(st); else this.unit([st]); },
+  commit() { const t = jTx, bad = jUnsure; jTx = null; jUnsure = false; if (bad) this.unit(null); else if (t && t.length) this.unit(t); },
+  rollback() { jTx = null; jUnsure = false; }, // (rolled back: whatever failed in it is gone too)
+  /** A batch of statements failed part-way: what it left cannot be replayed — a full copy must cover it. */
+  unsure() { if (!jOn) return; if (jTx) jUnsure = true; else this.unit(null); },
+  unit(statements) {
+    if (!jOn || restoring) return;
+    jHead++; jSinceFull++; lastUnitAt = Date.now();
+    if (!statements) { breakJournal('', true); return; }
+    if (jBroken) return; // (not journaled: the full copy that is coming covers it)
+    jQueue.push({ seq: jHead, st: statements });
+    jPump();
+  },
+};
+/** A unit as stored: JSON (a byte array as {"$u8": base64}); encrypted with the shop's key when at-rest encryption is on. */
+const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+const packJson = (u) => JSON.stringify(u, (k, v) => (v instanceof Uint8Array ? { $u8: b64(v) } : v));
+const unpackJson = (t) => JSON.parse(t, (k, v) => (v && typeof v === 'object' && typeof v.$u8 === 'string' ? unb64(v.$u8) : v));
+async function packUnit(u) {
+  const json = packJson({ seq: u.seq, st: u.st });
+  return vaultKey ? { seq: u.seq, enc: await VaultCrypto.encryptBytes(vaultKey, new TextEncoder().encode(json)) } : { seq: u.seq, json };
+}
+async function unpackUnit(rec) {
+  if (rec && rec.enc) { if (!vaultKey) throw logErr('encrypted change without the key'); return unpackJson(new TextDecoder().decode(await VaultCrypto.decryptBytes(vaultKey, rec.enc))); }
+  if (rec && typeof rec.json === 'string') return unpackJson(rec.json);
+  throw logErr('not a change record');
+}
+/** Stores the queued units, oldest first, several in one transaction. */
+function jPump() {
+  if (jPumping) return jPumping;
+  jPumping = (async () => {
+    while (jQueue.length && !jBroken) {
+      const batch = jQueue.splice(0, jQueue.length);
+      try {
+        const recs = await Promise.all(batch.map(packUnit));
+        await idbWrite(store, batch.map((u, i) => [jKey(u.seq), recs[i]]));
+        lastSaveOk = true;
+        emit('saved', { at: Date.now(), size: lastFullSize, journal: batch[batch.length - 1].seq });
+      } catch (e) {
+        console.error('[journal] could not store', e);
+        jQueue = [];
+        breakJournal(String(e && e.message || e));
+      }
+    }
+  })().finally(() => { jPumping = null; });
+  return jPumping;
+}
+/** Every change made so far is stored (or the journal broke: the red bar is up). */
+async function journalSettled() { for (let i = 0; i < 50 && (jQueue.length || jPumping); i++) await (jPumping || jPump()); }
+/** No more journal records until two full copies are written. quiet: nothing failed to store (no red bar). */
+function breakJournal(why, quiet) {
+  jBroken = true; jBrokenCopies = 0; dirty = true;
+  if (!quiet) { lastSaveOk = false; emit('save-failed', why); }
+  clearTimeout(saveTimer); saveTimer = setTimeout(save, quiet ? 0 : 1000);
+}
+
 function markDirty() {
   if (restoring) return;
   dirty = true; changesSinceAuto++; changesSinceCloud++;
-  if (saveTimer) return;
-  saveTimer = setTimeout(save, 150);
+  // the journal makes each change safe; only without it (broken, or before it starts) is the whole copy written soon
+  if ((jBroken || !jOn) && !saveTimer) saveTimer = setTimeout(save, 150);
 }
+/** A full copy: the whole database to the next slot, with the number of the last change in it; journal records
+ *  that both copies now contain are removed in the same transaction. */
 async function save() {
   saveTimer = null;
   if (restoring || !dirty || !driver) return;
   if (saving || (localDb && localDb.inTx)) { saveTimer = setTimeout(save, 200); return; }
   saving = true; dirty = false;
+  const wasBroken = jBroken;
   try {
     const bytes = driver.export();
+    const upTo = jHead; // (between transactions: every change up to here is in these bytes)
     slot = slot === 'A' ? 'B' : 'A';
     seq++;
-    const rec = vaultKey ? { enc: await VaultCrypto.encryptBytes(vaultKey, bytes), seq, savedAt: Date.now(), version: VERSION }
-      : { bytes, seq, savedAt: Date.now(), version: VERSION };
-    await idbPut(store, slot, rec);
+    const rec = vaultKey ? { enc: await VaultCrypto.encryptBytes(vaultKey, bytes), seq, jseq: upTo, savedAt: Date.now(), version: VERSION }
+      : { bytes, seq, jseq: upTo, savedAt: Date.now(), version: VERSION };
+    const other = slot === 'A' ? 'B' : 'A';
+    const keepAfter = Math.min(upTo, slotJ[other]); // (the other copy may be needed if this one is ever damaged)
+    await idbWrite(store, [[slot, rec]], keepAfter > 0 ? [IDBKeyRange.bound(jKey(0), jKey(keepAfter))] : []);
+    slotJ[slot] = upTo; jSinceFull = jHead - upTo; lastFullSize = bytes.length;
     lastSaveOk = true;
-    emit('saved', { at: Date.now(), size: bytes.length });
+    if (wasBroken) { // the journal is used again once BOTH copies are past the gap the failure left
+      if (++jBrokenCopies >= 2) { jBroken = false; jBrokenCopies = 0; } else { dirty = true; saveTimer = setTimeout(save, 0); }
+    }
+    emit('saved', { at: Date.now(), size: bytes.length, full: true });
     if (!acctKept) { try { const ph = localDb.kvGet('account.phone'); if (ph) { localStorage.setItem('fl.acctPhone', String(ph)); acctKept = true; } } catch (e) { /* */ } }
   } catch (e) {
     dirty = true; lastSaveOk = false;
@@ -131,8 +251,9 @@ async function save() {
   } finally { saving = false; }
 }
 let lastSaveOk = true, acctKept = false;
-/** Wait until every change so far is safely stored (also waits for a save already in progress). */
+/** Wait until every change so far is in a full copy (also waits for a save already in progress). */
 async function flushAll() {
+  await journalSettled();
   let fails = 0;
   for (let i = 0; i < 200; i++) {
     if (saving) { await new Promise((r) => setTimeout(r, 25)); continue; }
@@ -143,9 +264,16 @@ async function flushAll() {
   }
   return !dirty;
 }
+// when a full copy is written: never while the user is typing or selling
+setInterval(() => {
+  if (!jOn || !dirty || saving || restoring || (localDb && localDb.inTx) || document.visibilityState === 'hidden') return;
+  const now = Date.now(), quiet = Math.min(now - lastInputAt, now - lastUnitAt);
+  if ((now - lastUnitAt >= 30000 && now - lastInputAt >= 30000) || (jSinceFull >= 200 && quiet >= 3000)) save();
+}, 1000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && dirty) save(); });
 window.addEventListener('pagehide', () => { if (dirty) save(); });
-window.addEventListener('beforeunload', (e) => { if (dirty || saving) { save(); e.preventDefault(); e.returnValue = ''; } });
+// (with the journal every change is already stored; the page asks to wait only while one is still being written)
+window.addEventListener('beforeunload', (e) => { if (dirty) save(); if (jQueue.length || jPumping || (jBroken && dirty) || (!jOn && dirty)) { e.preventDefault(); e.returnValue = ''; } });
 
 const DEVICE_KEYS = ['install.id', 'account.created', 'account.phone', 'account.ownerName', 'account.address', 'account.extraPhone', 'device.localId', 'device.id', 'device.token', 'licence', 'shop', 'account.signedOut', 'sync.cursor', 'sync.lastOk'];
 // ---------- b102: reading the saved copies carefully ----------
@@ -159,9 +287,36 @@ async function readSlot(k) {
   console.error('[load] reading', k, 'failed 3 times:', last);
   return { ok: false, error: String(last && last.message || last) };
 }
-/** Before any restore or fresh start: the copies that would not open are kept under A_bad_<time> / B_bad_<time>. */
+/** b104: the journal's changes after copy number `from`, replayed in order. Throws at the first that cannot be. */
+async function replayJournal(drv, from, recs) {
+  let expect = from + 1, n = 0;
+  for (const { key, rec } of recs) {
+    const k = Number(String(key).slice(2));
+    if (!(k > from)) continue; // (already in the copy)
+    if (k !== expect) throw logErr(`change ${expect} is missing (the next stored is ${k})`);
+    const u = await unpackUnit(rec);
+    if (!u || u.seq !== k || !Array.isArray(u.st)) throw logErr(`change ${k} is not readable`);
+    const many = u.st.length > 1;
+    try {
+      if (many) drv.d.exec('BEGIN');
+      for (const [sql, params] of u.st) { if (params) drv.d.run(sql, params); else drv.d.exec(sql); }
+      if (many) drv.d.exec('COMMIT');
+    } catch (e) {
+      if (many) { try { drv.d.exec('ROLLBACK'); } catch (x) { /* */ } }
+      throw logErr(`change ${k} could not be replayed: ${e.message}`);
+    }
+    expect++; n++;
+  }
+  return { head: expect - 1, n };
+}
+/** Before any restore or fresh start: the copies that would not open are kept under A_bad_<time> / B_bad_<time>
+ *  (b104: and the journal's records under J_bad_<time>, then removed). */
 async function quarantine({ readA, readB }) {
   const at = Date.now();
+  try {
+    const jr = await idbJournal(store);
+    if (jr.length) await idbWrite(store, [[`J_bad_${at}`, jr]], [J_ALL()]);
+  } catch (e) { console.error('[quarantine] journal', e); }
   for (const [k, r] of [['A', readA], ['B', readB]]) {
     let rec = r.ok ? r.rec : undefined;
     if (!r.ok) { const again = await readSlot(k); if (again.ok) rec = again.rec; }
@@ -234,8 +389,8 @@ async function restoreIntoEmpty(bytes, fromName, reads) {
   await quarantine(reads);
   const top = Math.max(0, ...[reads.readA, reads.readB].map((r) => (r.ok && r.rec && Number(r.rec.seq)) || 0)) + 1;
   restoring = true;
-  await idbPut(store, 'A', { bytes: out, seq: top, savedAt: Date.now(), version: VERSION, restoredFrom: fromName });
-  try { await idbDel(store, 'B'); } catch (e) { /* (kept in B_bad_ already) */ }
+  // (b104: the copy, B gone and an empty journal — in one transaction)
+  await idbWrite(store, [['A', { bytes: out, seq: top, jseq: 0, savedAt: Date.now(), version: VERSION, restoredFrom: fromName }]], ['B', J_ALL()]);
   location.reload();
 }
 
@@ -267,24 +422,46 @@ const ready = (async () => {
     if (c.enc && vaultKey) { try { c.bytes = await VaultCrypto.decryptBytes(vaultKey, c.enc); } catch (e) { c.bytes = null; } }
   }
   const copies = raw.filter((c) => c.bytes && isSqlite(c.bytes)).sort((a, b) => b.seq - a.seq);
+  for (const c of raw) slotJ[c.slot] = Number(c.jseq) || 0;
+  // b104: the journal — the changes stored after the copies
+  let jRecs = null, jErr = '';
+  for (let i = 0; i < 3 && !jRecs; i++) { try { jRecs = await idbJournal(store); } catch (e) { jErr = String(e && e.message || e); if (i < 2) await sleep(500); } }
+  let replayFailed = !jRecs;
+  if (replayFailed) console.error('[load] the journal could not be read:', jErr);
   for (const c of copies) {
+    if (replayFailed) break;
+    let drv;
     try {
-      driver = new SqlJsDriver(SQL, c.bytes, markDirty);
-      localDb = new LocalDB(driver);
+      drv = new SqlJsDriver(SQL, c.bytes, markDirty, journal);
+      const qc = drv.d.exec('PRAGMA quick_check'); // (a damaged copy: the other one)
+      if (!qc.length || qc[0].values[0][0] !== 'ok') throw logErr('quick_check: ' + (qc.length ? qc[0].values[0][0] : '?'));
+    } catch (e) { console.warn('[load] slot', c.slot, 'damaged:', e.message); continue; }
+    // the changes after this copy, in order; one that cannot be replayed stops everything (never skipped)
+    try {
+      const r = await replayJournal(drv, Number(c.jseq) || 0, jRecs);
+      const qc = drv.d.exec('PRAGMA quick_check');
+      if (!qc.length || qc[0].values[0][0] !== 'ok') throw logErr('quick_check after the changes: ' + (qc.length ? qc[0].values[0][0] : '?'));
+      driver = drv;
+      try { localDb = new LocalDB(driver); }
+      catch (e) { if (r.n) throw e; console.warn('[load] slot', c.slot, 'did not open:', e.message); driver = null; localDb = null; continue; } // (nothing replayed: the other copy, as before)
       seq = c.seq; slot = c.slot;
+      jHead = Math.max(r.head, ...raw.map((x) => Number(x.jseq) || 0));
+      if (r.n) { dirty = true; console.log(`[load] ${r.n} change(s) replayed after copy ${c.slot}`); }
       break;
-    } catch (e) { console.warn('[load] slot', c.slot, 'damaged:', e.message); driver = null; localDb = null; }
+    } catch (e) { console.error('[load] the journal could not be replayed:', e); driver = null; localDb = null; replayFailed = true; jErr = e.message; }
   }
   if (!localDb) {
     // b102: a real first run has no record at all. A record that is there but did not load (damaged, cannot be
     // decrypted) or a read that kept failing is NOT a new shop: nothing is created or saved — the recovery screen.
-    const there = [readA, readB].some((r) => !r.ok || r.rec);
+    // (b104: nor are journal records that cannot be read or replayed)
+    const there = replayFailed || [readA, readB].some((r) => !r.ok || r.rec) || (jRecs && jRecs.length);
     if (there) {
       const how = await recoveryScreen({ readA, readB });
       if (how === 'cloud') { try { localStorage.setItem('fl.recoverCloud', '1'); } catch (e) { /* */ } }
       seq = Math.max(0, ...raw.map((c) => Number(c.seq) || 0)); // the fresh copy is saved after the old ones
     }
-    driver = new SqlJsDriver(SQL, null, markDirty); localDb = new LocalDB(driver);
+    jHead = 0; slotJ.A = 0; slotJ.B = 0; // (the journal was set aside with the copies)
+    driver = new SqlJsDriver(SQL, null, markDirty, journal); localDb = new LocalDB(driver);
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // (once, at start; the answer does not matter)
   try { const ph = localDb.kvGet('account.phone'); if (ph) localStorage.setItem('fl.acctPhone', String(ph)); } catch (e) { /* (the recovery screen asks for it) */ }
@@ -315,6 +492,7 @@ const ready = (async () => {
   await bg.start();
   cams.sync();
   await save();
+  jOn = true; // b104: from here every committed change is journaled at once
   // licence check-in: once now (the app was opened), then every 10 minutes while it is open
   backend.sync.start(CHECK_IN_MS);
   // Android pauses timers while the app is put away: coming back after more than 10 minutes checks in at once
@@ -926,7 +1104,9 @@ async function restoreBytes(bytes, fromName) {
       restoring = true; clearTimeout(saveTimer); saveTimer = null;
       for (let i = 0; saving && i < 400; i++) await new Promise((r) => setTimeout(r, 25));
       seq++; slot = slot === 'A' ? 'B' : 'A';
-      try { await idbPut(store, slot, { bytes: merged, seq, savedAt: Date.now(), version: VERSION, restoredFrom: fromName }); }
+      // b104: the restored copy and an empty journal in ONE transaction (no older change can be replayed over it)
+      await journalSettled();
+      try { await idbWrite(store, [[slot, { bytes: merged, seq, jseq: jHead, savedAt: Date.now(), version: VERSION, restoredFrom: fromName }]], [J_ALL()]); }
       catch (e) { restoring = false; throw e; }
       dirty = false;
       location.reload();
@@ -969,6 +1149,9 @@ window.fl = {
     if (OWN_TASK.has(name)) await nextTask();
     const t0 = performance.now();
     const r = await backend.invoke(name, args);
+    // b104: what this call changed is stored before the screen hears back (a sale is safe when the screen says so)
+    if (jQueue.length || jPumping) await journalSettled();
+    if (r.ok && (name === 'auth.logout' || name === 'account.logout')) await flushAll().catch(() => false); // (a full copy at log-out)
     if (window.__flCallLog) window.__flCallLog.push([name, Math.round(t0), Math.round(performance.now() - t0)]); // (test/perf.js CALLS=1)
     // (the records engine writes its messages in English; the page shows them in its language)
     if (!r.ok) throw { name: 'FaceLedgerError', message: window.I18N && window.I18N.tErr ? window.I18N.tErr(r.error) : r.error, code: r.code };

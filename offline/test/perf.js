@@ -5,6 +5,8 @@
  * 4× (Emulation.setCPUThrottlingRate). Fails when a target is missed:
  *   Unlock → Home list < 2 s · Open খাতা < 800 ms, no single block > 300 ms · খাতা page → Home < 1 s
  *   Reports < 1.5 s · after a sale the screen responds within 300 ms · < 5,000 DOM nodes on any screen
+ *   b104: a sale is on storage < 150 ms after it is made (the call returns once its journal record is stored);
+ *   no full copy of the database while the user is typing or selling (one comes once they pause)
  *
  *   node test/perf.js              REPORT=1 prints without failing · PROFILE=1 prints the busiest functions
  *
@@ -16,7 +18,7 @@ const { openShop } = require('./perf-seed');
 
 const REPORT = !!process.env.REPORT, PROFILE = !!process.env.PROFILE, CALLS = !!process.env.CALLS;
 const RATE = Number(process.env.RATE || 4);
-const TARGET = { unlock: 2000, khata: 800, khataBlock: 300, kpHome: 1000, reports: 1500, saleBlock: 300, dom: 5000 };
+const TARGET = { unlock: 2000, khata: 800, khataBlock: 300, kpHome: 1000, reports: 1500, saleBlock: 300, dom: 5000, durable: 150 };
 const fails = [];
 const res = {};
 const line = (k, v, lim, unit = 'ms') => { const bad = v >= lim; if (bad) fails.push(`${k}: ${Math.round(v)} ${unit} (target < ${lim})`); console.log(`  ${bad ? '✗' : '✓'} ${k.padEnd(34)} ${String(Math.round(v)).padStart(6)} ${unit}   (target < ${lim})`); res[k] = Math.round(v); };
@@ -167,7 +169,39 @@ async function main() {
   console.log(`      "কে বাকি শোধ করছেন?" ${Math.round(m.done)} ms (block ${Math.round(m.block)})`);
   dom('কে বাকি শোধ করছেন?', m.dom);
 
+  // ---- b104: a sale is stored at once (its journal record, "strict"), whatever the shop's size ----
+  await p.evaluate(() => [...document.querySelectorAll('#nav button')].find((b) => b.dataset.tab === 'counter').click());
+  await p.waitForTimeout(1500); await settle();
+  const dur = await p.evaluate(async () => {
+    const out = [];
+    for (let i = 0; i < 10; i++) {
+      const t = performance.now();
+      await window.fl.call('svc.createSale', { customerId: 'cash-sale', items: [{ name: 'ডিম', qty: 1, price: 1200 }], paid: null, method: 'cash' });
+      out.push(performance.now() - t);
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    return out.sort((a, b) => a - b);
+  });
+  line('Sale durable on storage (slowest of 10)', dur[9], TARGET.durable);
+  console.log(`      (median ${Math.round(dur[5])} ms)`);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  // ---- b104: typing and selling for a minute (300+ changes): no full copy until they pause ----
+  const busy = await p.evaluate(async () => {
+    const full = []; const off = window.fl.on('saved', (d) => { if (d && d.full) full.push(performance.now()); });
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const typer = setInterval(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true })); }, 150);
+    const t0 = performance.now(); let sales = 0;
+    while (performance.now() - t0 < 60000) {
+      await window.fl.call('svc.createSale', { customerId: 'cash-sale', items: [{ name: 'চাল', qty: 1, price: 6500 }], paid: null, method: 'cash' });
+      sales++; await sleep(120);
+    }
+    clearInterval(typer); const tEnd = performance.now();
+    await sleep(8000);
+    off();
+    return { sales, during: full.filter((t) => t < tEnd).length, after: full.filter((t) => t >= tEnd).map((t) => Math.round(t - tEnd)) };
+  });
+  line(`Full copies while typing and selling (${busy.sales} sales in 60 s)`, busy.during, 1, 'copies');
+  line('Full copy after they pause (ms after the last sale)', busy.after.length ? busy.after[0] : 99999, 8000);
   if (s.errs.length) { fails.push('console errors: ' + s.errs.slice(0, 3).join(' | ')); console.log('errors:', s.errs.slice(0, 5)); }
   await s.close();
   console.log('\n' + JSON.stringify(res));
