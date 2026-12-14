@@ -40,7 +40,8 @@ function scramble(code) {
     // b103: no base64 on the string table — decoding it on every use made the engine about 3× slower (names stay
     // scrambled, the strings stay in one shuffled, rotated table)
     stringArray: true, stringArrayEncoding: [], stringArrayThreshold: 1, stringArrayRotate: true, stringArrayShuffle: true,
-    identifierNamesGenerator: 'hexadecimal', renameGlobals: false,
+    // b104: short meaningless names in place of _0x1a2b3c ones (as unreadable; the page stays under its 3 MB budget)
+    identifierNamesGenerator: 'mangled', renameGlobals: false,
     controlFlowFlattening: false, deadCodeInjection: false, debugProtection: false, // keep it fast and CSP-safe (no eval)
     target: 'browser', seed: 0,
   }).getObfuscatedCode();
