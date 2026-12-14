@@ -52,8 +52,8 @@ async function main() {
     await c('local.set', { lang: 'en' });
     await c('activation.activate', { phone: '01711000001', password: 'start-1234', deviceName: 'T' });
     await c('auth.setupOwner', { name: 'Karim', pin: '1234', shopName: 'Karim Store' });
-    const P = [['Rice 1kg', 6000, 'kg', '8901234500011'], ['Red lentils', 11000, 'kg', ''], ['Sugar 1kg', 13000, 'kg', '8901234500028'], ['Soybean oil 1L', 18500, '', '8901234500035'],
-      ['Lux soap', 6500, '', '8901234500042'], ['চা পাতা', 9000, '', ''], ['Egg', 1300, '', ''], ['Biscuit', 2000, '', ''], ['Noodles', 2500, '', '8901234500059']];
+    const P = [['Rice 1kg', 6000, 'kg', '8901234500019'], ['Red lentils', 11000, 'kg', ''], ['Sugar 1kg', 13000, 'kg', '8901234500026'], ['Soybean oil 1L', 18500, '', '8901234500033'],
+      ['Lux soap', 6500, '', '8901234500040'], ['চা পাতা', 9000, '', ''], ['Egg', 1300, '', ''], ['Biscuit', 2000, '', ''], ['Noodles', 2500, '', '8901234500057']];
     for (const [name, price, unit, barcode] of P) await c('svc.saveProduct', { name, price, unit, barcode });
     const L = await c('svc.listProducts'), id = (n) => L.find((x) => x.name === n).id;
     // stock kept for three of them: plenty, low, none
@@ -177,7 +177,7 @@ async function main() {
   must(!(await p.$('dialog.scan-dlg')) && !(await p.$('dialog.see-dlg')), 'no separate full-screen camera');
   must(await p.evaluate(() => window.__flSell.camOn()) && (await p.$eval('#camBtn', (b) => b.classList.contains('on'))), 'the camera button shows it is on');
   const lux0 = await qtyOf('Lux soap');
-  await p.evaluate(() => { window.__flSellCode = '8901234500042'; }); // a Lux soap held up
+  await p.evaluate(() => { window.__flSellCode = '8901234500040'; }); // a Lux soap held up
   await p.waitForFunction((n) => window.__flSell.cart().find((l) => l.name === 'Lux soap').qty === n + 1, lux0, { timeout: 4000 });
   await p.waitForSelector('#sellBar.ok');
   must(/✓ Added Lux soap ৳\s?65/.test(await p.textContent('#sellBar')) && !!(await p.$('#sellBar .sb-undo')), 'green bar: ✓ Added Lux soap ৳65 · Undo');
@@ -185,11 +185,11 @@ async function main() {
   await shot('sell-05-camera');
   await p.waitForTimeout(1900); // still in view after 1.5 s: no second add
   must((await qtyOf('Lux soap')) === lux0 + 1, 'the same pack still in view is not added again');
-  await p.evaluate(() => { window.__flSellCode = ''; }); await p.waitForTimeout(700);
-  await p.evaluate(() => { window.__flSellCode = '8901234500042'; });
+  await p.evaluate(() => { window.__flSellCode = ''; }); await p.waitForTimeout(1200); // (b106: a pack counts again after the box is empty for 1 s)
+  await p.evaluate(() => { window.__flSellCode = '8901234500040'; });
   await p.waitForFunction((n) => window.__flSell.cart().find((l) => l.name === 'Lux soap').qty === n + 2, lux0, { timeout: 4000 });
   must(true, 'shown again after a moment → +1 more');
-  await p.evaluate(() => { window.__flSellCode = '8901234500028'; }); // then Sugar, straight away
+  await p.evaluate(() => { window.__flSellCode = '8901234500026'; }); // then Sugar, straight away
   await p.waitForFunction(() => window.__flSell.cart().some((l) => l.name === 'Sugar 1kg'), null, { timeout: 4000 });
   must(true, 'another product right after → added (keeps scanning)');
   await p.evaluate(() => { window.__flSellCode = ''; });
@@ -242,16 +242,16 @@ async function main() {
   must(!(await layout()).sugShown, 'after a tap the suggestion row goes away');
 
   step('camera: an unknown barcode → "New product? Add name + price", saved with the code');
-  await p.evaluate(() => { window.__flSellCode = '7770001112223'; });
+  await p.evaluate(() => { window.__flSellCode = '7770001112226'; });
   await p.waitForSelector('#nwBox #nwName', { timeout: 4000 });
-  must(/New product\? Add it/.test(await p.textContent("#nwBox")) && /7770001112223/.test(await p.textContent('#nwBox')), 'asks for name + price, shows the code');
+  must(/New product\? Add it/.test(await p.textContent("#nwBox")) && /7770001112226/.test(await p.textContent('#nwBox')), 'asks for name + price, shows the code');
   await p.fill('#nwName', 'Mango juice'); await p.fill('#nwPrice', '30'); await p.tap('#nwOk');
   await p.waitForFunction(() => window.__flSell.cart().some((l) => l.name === 'Mango juice'));
-  must(await p.evaluate(async () => (await window.fl.call('svc.listProducts')).some((x) => x.name === 'Mango juice' && x.barcode === '7770001112223')), 'saved to Products with that barcode');
+  must(await p.evaluate(async () => (await window.fl.call('svc.listProducts')).some((x) => x.name === 'Mango juice' && x.barcode === '7770001112226')), 'saved to Products with that barcode');
   await p.waitForTimeout(1600);
   must((await qtyOf('Mango juice')) === 1, 'and not added twice while the code is still in view');
-  await p.evaluate(() => { window.__flSellCode = ''; }); await p.waitForTimeout(700);
-  await p.evaluate(() => { window.__flSellCode = '7770001112223'; });
+  await p.evaluate(() => { window.__flSellCode = ''; }); await p.waitForTimeout(1200); // (b106: a pack counts again after the box is empty for 1 s)
+  await p.evaluate(() => { window.__flSellCode = '7770001112226'; });
   await p.waitForFunction(() => window.__flSell.cart().find((l) => l.name === 'Mango juice').qty === 2, null, { timeout: 4000 });
   must(true, 'next time the code is recognised');
   await p.evaluate(() => { window.__flSellCode = ''; });

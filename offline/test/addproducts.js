@@ -135,25 +135,26 @@ async function main() {
   await ctx.setOffline(false);
   // known: two from this shop's barcode memory (deleted products), three from the shared catalog
   await p.evaluate(async () => {
-    for (const [n, c, pr] of [['Fresh Sugar 1 kg', '8941100510001', 13500], ['ACI Pure Salt 1 kg', '8941100510002', 4200]]) { const r = await window.fl.call('svc.saveProduct', { nameEn: n, price: pr, barcode: c }); await window.fl.call('svc.deleteProduct', { id: r.id }); }
+    for (const [n, c, pr] of [['Fresh Sugar 1 kg', '8941100510018', 13500], ['ACI Pure Salt 1 kg', '8941100510025', 4200]]) { const r = await window.fl.call('svc.saveProduct', { nameEn: n, price: pr, barcode: c }); await window.fl.call('svc.deleteProduct', { id: r.id }); }
   });
-  for (const [c, en, bn, mrp] of [['8941100510003', 'Pran Mango Juice', 'প্রাণ ম্যাঙ্গো জুস', 2500], ['8941100510004', 'Dano Milk Powder', 'ডানো গুঁড়া দুধ', 42000], ['8941100510005', 'Wheel Washing Powder', 'হুইল ওয়াশিং পাউডার', 6000]]) srv.catalog.set(c, new Map([['x', { barcode: c, name_en: en, name_bn: bn, size: '1 pcs', mrp }]]));
+  for (const [c, en, bn, mrp] of [['8941100510032', 'Pran Mango Juice', 'প্রাণ ম্যাঙ্গো জুস', 2500], ['8941100510049', 'Dano Milk Powder', 'ডানো গুঁড়া দুধ', 42000], ['8941100510056', 'Wheel Washing Powder', 'হুইল ওয়াশিং পাউডার', 6000]]) srv.catalog.set(c, new Map([['x', { barcode: c, name_en: en, name_bn: bn, size: '1 pcs', mrp }]]));
   await p.evaluate(() => { window.__flAddCode = ''; });
   await toProducts(); await p.click('#addProd'); await dlgOpen(); await p.click('[data-way=scan]'); await dlgOpen();
   await p.waitForSelector('#smCount');
-  const codes = ['8941100510001', '8941100510002', '8941100510003', '8941100510004', '8941100510005'];
-  for (const c of codes) { await p.evaluate((x) => { window.__flAddCode = x; }, c); await p.waitForTimeout(900); await p.evaluate(() => { window.__flAddCode = ''; }); await p.waitForTimeout(250); }
+  const codes = ['8941100510018', '8941100510025', '8941100510032', '8941100510049', '8941100510056'];
+  for (const c of codes) { await p.evaluate((x) => { window.__flAddCode = x; }, c); await p.waitForTimeout(900); await p.evaluate(() => { window.__flAddCode = ''; }); await p.waitForTimeout(1700); } // (b106: 3 equal reads, then it stops on the pack until the box is empty for 1 s)
   await p.waitForFunction(() => window.__flScanMany && window.__flScanMany.added === 5, null, { timeout: 8000 });
   must(true, 'all 5 added, no taps');
   must(/found by barcode/.test(await p.textContent('#smList')), 'green rows "found by barcode"');
   // the same code held in view is not added twice
-  await p.evaluate(() => { window.__flAddCode = '8941100510003'; }); await p.waitForTimeout(1200); await p.evaluate(() => { window.__flAddCode = ''; });
+  await p.evaluate(() => { window.__flAddCode = '8941100510032'; }); await p.waitForTimeout(1200); await p.evaluate(() => { window.__flAddCode = ''; }); await p.waitForTimeout(1700);
   must((await p.evaluate(() => window.__flScanMany.added)) === 5, 'a product already added is not added again');
   // an unknown code, with a pack in view → Needs name (with its photo)
   await p.addScriptTag({ path: path.join(__dirname, 'fixtures', 'packs10.js') });
-  await p.evaluate(() => { window.__flScanFrame = () => window.packSide('teer', 'front', 720); window.__flAddCode = '8941100519999'; });
+  await p.evaluate(() => { window.__flScanFrame = () => window.packSide('teer', 'front', 720); window.__flAddCode = '8941100519998'; });
+  await p.waitForFunction(() => window.__flScanMany.card === 'new', null, { timeout: 8000 }); // (b106: a card "New product" — name now or later)
+  await p.evaluate(() => { window.__flAddCode = ''; }); await p.click('#smLater2');
   await p.waitForFunction(() => window.__flScanMany.needs === 1, null, { timeout: 8000 });
-  await p.evaluate(() => { window.__flAddCode = ''; });
   must(/Added 5/.test(await p.textContent('#smCount')) && /Needs name 1/.test(await p.textContent('#smCount')), 'counters: Added 5 · Needs name 1');
   must(await p.$('#smList .smr.need img'), 'the unknown one keeps its photo');
   await shot('ap-06-scan-many');
@@ -172,7 +173,7 @@ async function main() {
   await p.click('#needsBtn'); await p.waitForSelector('.nf #nfName', { timeout: 8000 });
   await p.fill('#nfName', 'Teer Soybean Oil 2 L'); await p.fill('#nfPrice', '370'); await p.click('#nfSave'); await p.waitForTimeout(600);
   const nn = (await fl('svc.listProducts')).find((x) => x.name_en === 'Teer Soybean Oil 2 L');
-  must(nn && nn.barcode === '8941100519999' && nn.price === 37000 && (await fl('svc.needsList')).length === 0, 'saved with its barcode; the list is empty');
+  must(nn && nn.barcode === '8941100519998' && nn.price === 37000 && (await fl('svc.needsList')).length === 0, 'saved with its barcode; the list is empty');
   await p.evaluate(() => document.querySelector('#dlg').close());
 
   step('Add while selling: "Not in list? Add" saves name + price and puts it on the bill');

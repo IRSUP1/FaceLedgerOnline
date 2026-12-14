@@ -5411,3 +5411,74 @@ html[data-ts="l"].phone #kpg .ksub button{font-size:12px!important;padding:0 6px
 .kq-row:nth-child(n+41){content-visibility:auto;contain-intrinsic-size:auto 64px}
 .who-card:not(.just):nth-child(n+41){content-visibility:auto;contain-intrinsic-size:auto 150px}
 .lazy-end{display:block;height:0;margin:0;padding:0;border:0}
+/* ---------- b106: the barcode reader ---------- */
+.sm-cam .sm-frame.cr-box{left:6%;right:6%;top:32%;bottom:auto;height:36%;border:3px solid rgba(255,255,255,.92);border-radius:14px;box-shadow:0 0 0 999px rgba(0,0,0,.42);overflow:hidden}
+.cr-line{position:absolute;left:4%;right:4%;top:50%;height:2px;background:#FF3B30;box-shadow:0 0 6px rgba(255,59,48,.8);opacity:0;transition:opacity .15s}
+.reading .cr-line{opacity:1;animation:crLine 1.1s ease-in-out infinite alternate}
+@keyframes crLine{from{transform:translateY(-14px)}to{transform:translateY(14px)}}
+@media (prefers-reduced-motion:reduce){.reading .cr-line{animation:none}}
+.cr-dots{position:absolute;left:50%;transform:translateX(-50%);top:calc(68% + 8px);display:flex;gap:7px;pointer-events:none}
+.cr-dots i{width:10px;height:10px;border-radius:50%;background:rgba(255,255,255,.45);display:block;transition:background .15s}
+.cr-dots i.on{background:#22C55E}
+.paused .cr-dots,.paused .cr-line{visibility:hidden}
+.sell-cam .cr-dots{top:calc(50% + 36% + 4px)}
+.cr-torch{position:absolute;top:10px;right:10px;width:40px;height:40px;min-height:0;padding:0;border-radius:50%;border:none;background:rgba(0,0,0,.55);color:#fff;display:flex;align-items:center;justify-content:center;z-index:2}
+.cr-torch.left{right:auto;left:10px}
+.cr-torch svg{width:20px;height:20px}
+.cr-torch.on{background:#FFD54A;color:#1a1a1a}
+.cr-chip{position:absolute;top:12px;left:12px;padding:4px 10px;border-radius:999px;background:rgba(0,0,0,.6);color:#fff;font-size:12.5px;font-weight:700;z-index:2}
+.sm-freeze{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.sm-cam .sm-hint{z-index:1}
+.sm-card{display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;border:1.5px solid #9AD9B4;background:#ECFAF2}
+.sm-card img,.sm-card .pph{width:52px;height:52px;border-radius:10px;object-fit:cover;flex:none;background:#B9352B}
+.sm-card .sm-cm{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.sm-card .sm-cm b{font-size:16px;line-height:1.3;overflow-wrap:anywhere}
+.sm-card .sm-cm small{color:var(--muted);font-size:13px}
+.sm-card .sm-cm .mono{font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.sm-card .sm-cr{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.sm-card .sm-cr b{color:var(--ok);font-size:17px}
+.sm-card .sm-cr .linkish{font-size:13.5px;font-weight:700;padding:0;min-height:0;text-decoration:underline}
+.sm-card.have{border-color:var(--line);background:var(--soft)}
+.sm-card.new{border-color:#F0C46A;background:#FFF7E6}
+[data-theme="dark"] .sm-card{background:#10261A;border-color:#2E6B47}
+[data-theme="dark"] .sm-card.have{background:#1B2230;border-color:#2B3546}
+[data-theme="dark"] .sm-card.new{background:#2A2210;border-color:#7A5A12}
+.sm-res{display:flex;flex-direction:column;gap:10px}
+.sm-res .big{min-height:50px;border-radius:12px;font-size:16px}
+.sm-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sm-two button{min-width:0;white-space:normal;line-height:1.25}
+.sm-or,.sm-note{margin:0;text-align:center;color:var(--muted);font-size:13px}
+.sm-help{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:14px;background:var(--soft);border:1px solid var(--line)}
+.sm-help .sm-bulb{font-size:26px;line-height:1}
+.sm-help b{display:block;font-size:16px;margin-bottom:2px}
+.sm-help small{color:var(--muted);font-size:13.5px;line-height:1.45}
+[data-theme="dark"] .sm-help{background:#1B2230}
+.sm-type{min-height:46px;border-radius:12px}
+
+/* b106 E: the khata row — "দোকান দেবে" in a small blue box; the right side never pushes the call button out; the sub-line wraps */
+.kp-row.kr2 .kp-r{max-width:120px;min-width:0}
+.kp-row.kr2 .kp-call{flex:none}
+.kp-row.kr2 .kp-m{min-width:0;flex:1 1 0}
+.kp-row.kr2 .kp-sub{flex-wrap:wrap;white-space:normal;overflow:visible;row-gap:2px}
+.kp-row.kr2 .kp-when{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word}
+.kp-own{display:inline-flex;flex-direction:column;align-items:flex-end;max-width:100%;padding:3px 8px;border-radius:10px;background:#E5EEFD;color:#1F5FD1;line-height:1.2;white-space:nowrap}
+.kp-own small{font-size:11px;font-weight:600;color:#1F5FD1}
+.kp-own strong{font-size:15px;font-weight:800;color:#1F5FD1}
+.kp-r .kp-rem{max-width:100%;min-width:0}
+.kp-r .kp-rem svg{flex:none}
+.kp-r .kp-rem span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-theme="dark"] .kp-own{background:#1F3459;color:#8CB8FF}
+html[data-theme="dark"] .kp-own small,html[data-theme="dark"] .kp-own strong{color:#8CB8FF}
+/* b106 F: tucked at the screen edge while the page scrolls */
+.vnfab.tucked[data-side="r"] .vnf-b{transform:translateX(calc(60% + 16px));opacity:.85}
+.vnfab.tucked[data-side="l"] .vnf-b{transform:translateX(calc(-60% - 16px));opacity:.85}
+/* b106 G1: the Sell mode tabs share the width equally; a long name shrinks a little, then wraps (never cut) */
+.sell-modes,.sell2 .sell-modes{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}
+.sell-modes button,.sell2 .sell-modes button{min-width:0!important;white-space:normal!important;line-height:1.2;padding-left:8px!important;padding-right:8px!important;text-align:center}
+.sell-modes button>span:last-child{min-width:0;flex:0 1 auto;white-space:normal!important;overflow-wrap:break-word}
+@media (max-width:374px){.sell-modes button,.sell2 .sell-modes button{font-size:14px!important;gap:6px!important}}
+/* b106 G3: long button texts ("Like the phone", "Show the tour again") wrap inside their buttons */
+.lseg button,.lseg button span{white-space:normal;overflow-wrap:anywhere;min-width:0;text-align:center}
+.help-tour{white-space:normal}
+.help-tour span{min-width:0;flex:1 1 auto}
+.help-tour b,.help-tour small{white-space:normal;overflow-wrap:break-word}

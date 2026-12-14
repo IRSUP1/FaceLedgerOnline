@@ -1554,23 +1554,8 @@
       sq.getContext('2d').drawImage(video, (fr.left - box.left - ox) / k, (fr.top - box.top - oy) / k, sw, sh, 0, 0, side, side);
       return { sq, full: video, rel: { x: (fr.left - box.left - ox) / k / video.videoWidth, y: (fr.top - box.top - oy) / k / video.videoHeight, w: sw / video.videoWidth, h: sh / video.videoHeight } };
     };
-    // barcodes: the phone's reader, else ZXing (both on the phone)
-    let det = null, reader = null, zc = null, zx = null;
-    if ('BarcodeDetector' in window) { try { det = new window.BarcodeDetector(); } catch (e) { det = null; } }
-    if (!det && window.ZXing) { const Z = window.ZXing, F = Z.BarcodeFormat, h = new Map(); h.set(Z.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.QR_CODE]); h.set(Z.DecodeHintType.TRY_HARDER, true); reader = new Z.MultiFormatReader(); reader.setHints(h); zc = document.createElement('canvas'); zx = zc.getContext('2d', { willReadFrequently: true }); }
-    const readCode = async (src) => {
-      if (window.__flScanCode !== undefined) return window.__flScanCode || '';
-      try {
-        if (det) { const r = await det.detect(src); return r && r[0] && r[0].rawValue ? String(r[0].rawValue) : ''; }
-        if (reader) {
-          const Z = window.ZXing, sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, k = Math.min(1, 1400 / Math.max(sw, sh));
-          zc.width = Math.round(sw * k); zc.height = Math.round(sh * k); zx.drawImage(src, 0, 0, zc.width, zc.height);
-          const res = reader.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(zc))));
-          return res && res.getText() ? String(res.getText()) : '';
-        }
-      } catch (e) { /* nothing readable in this picture */ }
-      return '';
-    };
+    // barcodes (b106): the shared reader — inside the square, product formats, a code counts after 3 equal reads
+    const codeRd = makeCodeReader(video, $d('.ps-frame'), { fake: () => (window.__flScanCode === undefined ? undefined : window.__flScanCode || ''), qr: true, hard: true });
     // a barcode: this shop's product already? saved before on this phone? known to other shops (if shared)?
     const known = (k, from) => {
       if (!open || R.known || !k || !(k.name_en || k.name_bn || k.name)) return;
@@ -1636,7 +1621,7 @@
     /** Read one still: Latin (ML Kit, else Tesseract eng) and Bangla (Tesseract ben) separately; barcode too. */
     const readStill = async (still) => {
       const c = still.canvas;
-      if (!R.barcode) gotCode(await readCode(c));
+      if (!R.barcode) { const r = await codeRd.readStill(c); if (r.code) gotCode(r.code); } // (one more read: it cannot confirm a code alone)
       if (R.known || !canRead && !still.latin) return [];
       let latin = still.latin;
       if (!latin && canRead) { try { latin = await READ.lines(c, 'eng'); } catch (e) { engNotReady(e); latin = []; } }
@@ -1722,7 +1707,7 @@
       const now = Date.now();
       const g = (phase === 'review' || reading) ? null : grab();
       if (g) {
-        if (!R.barcode && !teachOnly) gotCode(await readCode(g.full));
+        if (!R.barcode && !teachOnly) { const r = fake ? await codeRd.readFrom(g.full) : await codeRd.read(); if (r.code) gotCode(r.code); }
         if (phase === 'front' && !teachOnly) {
           const s = sharpness(g.sq);
           if (!photoLocked && s > bestSharp) { bestSharp = s; best = document.createElement('canvas'); best.width = g.sq.width; best.height = g.sq.height; best.getContext('2d').drawImage(g.sq, 0, 0); if (now - t0 > 1000 && (R.barcode || R.known)) R.photo = productPhoto(best); }
@@ -3045,11 +3030,14 @@
   function vnWireFab(el) {
     const btn = $('#vnfBtn', el);
     let holdT = null, moved = false, sx = 0, sy = 0, st = null, held = false;
+    let tuckT = null, wasTucked = false;
+    const untuck = () => { clearTimeout(tuckT); el.classList.remove('tucked'); };
     btn.addEventListener('pointerdown', (e) => {
       if (e.button) return;
+      wasTucked = el.classList.contains('tucked'); untuck(); // (b106: a tap on the tucked mic only brings it back)
       moved = false; held = false; sx = e.clientX; sy = e.clientY; st = { top: el.getBoundingClientRect().top, left: el.getBoundingClientRect().left };
       try { btn.setPointerCapture(e.pointerId); } catch (x) { /* */ }
-      clearTimeout(holdT); holdT = setTimeout(() => { if (!moved) { held = true; vnMenu(el); } }, 520);
+      clearTimeout(holdT); if (!wasTucked) holdT = setTimeout(() => { if (!moved) { held = true; vnMenu(el); } }, 520);
     });
     btn.addEventListener('pointermove', (e) => {
       if (!st) return;
@@ -3075,12 +3063,19 @@
         return;
       }
       void was;
+      if (wasTucked) { wasTucked = false; return; }
       if (!held) vnTapRecord();
     };
     btn.addEventListener('pointerup', end);
     btn.addEventListener('pointercancel', () => { clearTimeout(holdT); st = null; el.classList.remove('dragging'); if (moved) vnPlace(el); });
     btn.addEventListener('contextmenu', (e) => e.preventDefault());
     btn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); vnTapRecord(); } });
+    // b106: while a list scrolls the mic slides to the edge (~40% shows), and comes back 600 ms after scrolling stops
+    document.addEventListener('scroll', () => {
+      if (el.classList.contains('hidden') || el.classList.contains('tab') || el.classList.contains('rec') || el.classList.contains('dragging') || st) return;
+      if (!el.classList.contains('tucked')) { el.classList.add('tucked'); $$('.vnf-tip:not(.vnf-rtip), .vnf-menu', el).forEach((m) => m.remove()); }
+      clearTimeout(tuckT); tuckT = setTimeout(untuck, 600);
+    }, { capture: true, passive: true });
     vnWireTab(el); // (b086)
     $('#vnfStop', el).onclick = () => vnStop();
     $('#vnfTime', el).onclick = () => vnSheet();
@@ -6154,9 +6149,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           try { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; const ac = S.beepCtx || (S.beepCtx = new A()); const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 1320; g.gain.setValueAtTime(0.0001, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.06, ac.currentTime + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.09); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.1); } catch (e) { /* no sound */ }
         };
         /** The camera saw p (by its code or its look): add 1, unless it is the same thing still in view. */
-        const camAdd = (p, how) => {
+        const camAdd = (p, how, byCodeNow) => {
           const now = Date.now(), last = cam.last;
-          if (last && last.pid === p.id && (now - last.at < 1500 || !last.gone)) { last.seen = now; return; }
+          // (b106: a confirmed barcode decides by itself — the reader holds a pack in view until the square is empty 1 s)
+          if (!byCodeNow && last && last.pid === p.id && (now - last.at < 1500 || !last.gone)) { last.seen = now; return; }
           const l = addProduct(p);
           cam.last = { pid: p.id, at: now, seen: now, gone: false };
           beep(); camSugClear();
@@ -6182,6 +6178,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         const stopCam = () => {
           if (!cam) return; const c0 = cam; cam = null; camOn = false; f.classList.remove("cam-on");
           c0.stop = true; clearTimeout(c0.timer);
+          if (c0.extras) c0.extras.off();
           if (c0.stream) c0.stream.getTracks().forEach((tr) => tr.stop());
           if (bar.parentNode === camBox) { hideBar(); f.appendChild(bar); }
           camBox.classList.add('hidden'); camBox.innerHTML = ''; camSugClear();
@@ -6197,7 +6194,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           if (document.activeElement === scan) scan.blur();
           camBtn.classList.add('on'); camBtn.setAttribute('aria-pressed', 'true');
           camBox.classList.remove('hidden');
-          camBox.innerHTML = `<video playsinline muted poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" disablepictureinpicture></video><div class="sc-frame"></div><div class="sc-busy">${t('see_starting')}</div><div class="sc-hint">${t('cam_hint')}</div><button type="button" class="sc-done">${t('done')}</button>`;
+          camBox.innerHTML = `<video playsinline muted poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" disablepictureinpicture></video><div class="sc-frame"></div><div class="sc-busy">${t('see_starting')}</div>${crDots()}<button type="button" class="cr-torch left hidden" aria-label="${t('ps_torch')}" aria-pressed="false">${TORCH_SVG}</button><div class="sc-hint">${t('cam_hint')}</div><button type="button" class="sc-done">${t('done')}</button>`;
           camBox.querySelector('.sc-done').onclick = stopCam;
           draw();
           S.scanPause = true; applyCameras(); // the Home face camera lets go of the phone camera meanwhile
@@ -6211,10 +6208,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
             }
           } catch (e) { if (cam === c0) { stopCam(); toast(t('scan_no_camera'), 'bad'); } return; }
           if (c0.stop) return;
-          // barcodes: the phone's own reader, else ZXing on a picture of the video
-          let det = null, reader = null, cv = null, cx = null;
-          if ('BarcodeDetector' in window) { try { let fm; try { fm = await window.BarcodeDetector.getSupportedFormats(); } catch (e) { fm = undefined; } det = new window.BarcodeDetector(fm && fm.length ? { formats: fm } : undefined); } catch (e) { det = null; } }
-          if (!det && window.ZXing) { const Z = window.ZXing, F = Z.BarcodeFormat, h = new Map(); h.set(Z.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.CODE_93, F.ITF, F.CODABAR, F.QR_CODE, F.DATA_MATRIX]); reader = new Z.MultiFormatReader(); reader.setHints(h); cv = document.createElement('canvas'); cx = cv.getContext('2d', { willReadFrequently: true }); }
+          // barcodes (b106): the shared reader — inside the square only, product formats, 3 reads to confirm
+          const reader = makeCodeReader(video, camBox.querySelector('.sc-frame'), { fake: () => (window.__flSellCode === undefined ? undefined : window.__flSellCode || ''), dots: camBox.querySelector('.cr-dots') });
+          if (c0.stream) scanCamExtras(c0.stream, camBox).then((x) => { c0.extras = x; });
           // product photos: the shop's own looks (only when some products were shown to the camera)
           let ix = null, m = null;
           if (CAN_SEE() && (S.catalog || []).some((x) => x.lk)) {
@@ -6222,15 +6218,6 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           }
           if (c0.stop) return;
           const busy = camBox.querySelector('.sc-busy'); if (busy) busy.remove();
-          const readCode = async () => {
-            if (window.__flSellCode !== undefined) return window.__flSellCode || '';
-            if (!video.videoWidth) return '';
-            try {
-              if (det) { const r = await det.detect(video); return r && r[0] && r[0].rawValue ? String(r[0].rawValue).trim() : ''; }
-              if (reader) { const Z = window.ZXing, k = Math.min(1, 960 / video.videoWidth); cv.width = Math.round(video.videoWidth * k); cv.height = Math.round(video.videoHeight * k); cx.drawImage(video, 0, 0, cv.width, cv.height); const res = reader.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)))); return res && res.getText() ? String(res.getText()).trim() : ''; }
-            } catch (e) { /* nothing readable in this picture */ }
-            return '';
-          };
           const square = () => { // the part of the picture inside the square, 224 px (what the network looks at)
             const cvs = document.createElement('canvas'); cvs.width = cvs.height = 224;
             const g = cvs.getContext('2d');
@@ -6248,8 +6235,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
             const now = Date.now();
             let seen = null;
             try {
-              const raw = await readCode();
-              const code = raw ? M.bnToAsciiDigits(raw) : '';
+              const rd = await reader.read();
+              if (!rd.seen && rd.emptyMs >= 1000) c0.hold = ''; // the pack was taken away: the same code may be added again
+              const code = rd.code && rd.code !== c0.hold ? rd.code : '';
+              if (rd.code) c0.hold = rd.code; // (held in view: added once)
               if (code) {
                 let p = byCode(code);
                 if (!p && c0.unknown !== code && !pendingCode.has(code)) {
@@ -6262,7 +6251,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
                     if (can('product.manage')) { const box = $('#nwBox'); if (!(newOpen && box && box.dataset.code === code)) openNew('', code); } else showBar(esc(t('no_match_scan_staff')), 'gray', null, 2500);
                   }
                 }
-                if (p) { seen = p.id; camAdd(p, 'code'); } else seen = 'code:' + code;
+                if (p) { seen = p.id; camAdd(p, 'code', true); } else seen = 'code:' + code;
+              } else if (rd.seen || c0.hold) {
+                seen = c0.hold ? (byCode(c0.hold) || {}).id || 'code:' + c0.hold : null; // a barcode in the square: not guessed by its look meanwhile
               } else if (ix && !ix.empty) {
                 const fr = square();
                 if (fr) {
@@ -6711,6 +6702,12 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     try { editSaleFlow(await fl.call('svc.entryDetail', { id: entryId })); } catch (e) { toast(e.message, 'bad'); }
   }
 
+  /** b106: an expense category in the app's language (the suggested ones, any case: "other" → "অন্যান্য" / "Other"); anything else as typed. */
+  const EXP_CATS = { transport: 'exp_c_transport', rent: 'exp_c_rent', electricity: 'exp_c_electricity', 'tea/snacks': 'exp_c_tea', tea: 'exp_c_tea', salary: 'exp_c_salary', supplies: 'exp_c_supplies', other: 'exp_c_other', others: 'exp_c_other' };
+  function expCat(v) {
+    const raw = String(v || '').trim(), k = raw.toLowerCase();
+    return EXP_CATS[k] ? t(EXP_CATS[k]) : raw;
+  }
   function expenseDialog() {
     openDialog({
       html: `<h2>${t('expense_title')}</h2>
@@ -8394,7 +8391,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   function kpRowHtml(c, pa) {
     const v = c.due > 0 && S.remMap && S.remMap.c ? S.remMap.c[c.id] : null;
     const rem = v ? `<small class="kp-rem${v.missed ? ' miss' : ''}">${li(KP_BELL, 12)}<span>${esc(v.missed ? rmPillText(v) : `${rmShortDay(v.at)} ${rmShortTime(v.at).replace(/^\S+ (?=\S+টা$|\S+:\S+$)/, '')}`)}</span></small>` : ''; // (b101: "সোম ৯টা" — short, so the name side keeps its room)
-    const amt = c.due > 0 ? `<strong class="kp-amt">${fmtDue(c.due)}</strong>` : c.due < 0 ? `<strong class="kp-adv">${t('advance')} ${fmtDue(-c.due)}</strong>` : `<span class="kp-clear2">${t('no_baki')}</span>`;
+    const amt = c.due > 0 ? `<strong class="kp-amt">${fmtDue(c.due)}</strong>` : c.due < 0 ? `<span class="kp-own"><small>${t('kp_shop_owes')}</small><strong>${fmtDue(-c.due)}</strong></span>` : `<span class="kp-clear2">${t('no_baki')}</span>`;
     return `<div class="kp-row kr2" data-open="${esc(c.id)}" role="button" tabindex="0"><span class="avw">${avatar(c, 'av')}${faceBadge(c)}</span>
       <span class="kp-m"><span class="kp-l1"><b>${esc(c.name)}</b></span><span class="kp-sub">${kpTag(c)}<span class="kp-when">${esc(kpLast(c, pa))}</span></span></span>
       <span class="kp-r">${amt}${rem}</span>
@@ -9376,7 +9373,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       ${T.voidedCount ? `<p class="muted"><small>${t('rep_voided', { n: T.voidedCount })}</small></p>` : ''}
       <section class="panel"><div class="panel-h"><h3>${t('rep_items')}</h3></div>${!rep.items.length ? none : `<div class="ri-list"><div class="ri ri-head"><span></span><span></span><span class="ri-q">${t('th_qty')}</span><span class="ri-a">${t('th_sales')}</span></div>${rep.items.map((i) => `<div class="ri"><span class="ri-th">${prodPic(prodOf(i), i.name, 'ri-pic')}</span><div class="ri-m"><b>${esc(i.name)}</b><div class="bar"><i style="width:${(i.amount / maxItem) * 100}%"></i></div></div><span class="ri-q">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</span><span class="ri-a">${fmt(i.amount, false)}</span></div>`).join('')}</div>`}</section>
       ${chart}
-      <section class="panel"><div class="panel-h"><h3>${t('rep_expenses')}</h3>${can('payment.create') ? `<button class="exp-add" id="addExp">+ ${t('add_expense')}</button>` : ''}</div>${rep.expenses.length ? `<div class="scroll"><table><tbody>${rep.expenses.map((x) => `<tr><td>${esc(x.category || '—')}<br><small class="muted">${esc([x.note, x.staff].filter(Boolean).join(' · '))}</small></td><td><small class="muted">${fmtDate(x.at)}</small></td><td class="num">${fmt(x.amount, false)}</td>${can('entry.void') ? `<td><button class="x" data-delexp="${esc(x.id)}" title="${t('cancel_entry')}">✕</button></td>` : ''}</tr>`).join('')}</tbody></table></div>` : `<div class="rep-none">${t('no_expenses')}</div>`}</section>
+      <section class="panel"><div class="panel-h"><h3>${t('rep_expenses')}</h3>${can('payment.create') ? `<button class="exp-add" id="addExp">+ ${t('add_expense')}</button>` : ''}</div>${rep.expenses.length ? `<div class="scroll"><table><tbody>${rep.expenses.map((x) => `<tr><td>${esc(expCat(x.category) || '—')}<br><small class="muted">${esc([x.note, x.staff].filter(Boolean).join(' · '))}</small></td><td><small class="muted">${fmtDate(x.at)}</small></td><td class="num">${fmt(x.amount, false)}</td>${can('entry.void') ? `<td><button class="x" data-delexp="${esc(x.id)}" title="${t('cancel_entry')}">✕</button></td>` : ''}</tr>`).join('')}</tbody></table></div>` : `<div class="rep-none">${t('no_expenses')}</div>`}</section>
       <section class="panel rep-cust"><div class="panel-h"><h3>${t('rep_customers_h')}</h3></div><div class="rep-cust-b"><div><b>${fmtNum(rep.visitors)}</b><span>${t('customers_recognised')}</span></div><div><b>${fmtNum(rep.newCustomers)}</b><span>${t('rep_new')}</span></div></div></section>
       <button type="button" class="rep-note" id="goHist"><span>${t('hs_all_tx')}</span><i>›</i></button>
       <button type="button" class="rep-note" id="goKhata"><span>${t('rep_khata_note')}</span><i>›</i></button>
@@ -10605,86 +10602,271 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     });
   }
 
-  // ---- 4) scan many in a row ----
-  function codeReader() {
-    let det = null, reader = null, cv = null, cx = null;
-    if ('BarcodeDetector' in window) { try { det = new window.BarcodeDetector(); } catch (e) { det = null; } }
-    if (!det && window.ZXing) { const Z = window.ZXing, F = Z.BarcodeFormat, h = new Map(); h.set(Z.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.QR_CODE]); reader = new Z.MultiFormatReader(); reader.setHints(h); cv = document.createElement('canvas'); cx = cv.getContext('2d', { willReadFrequently: true }); }
-    return async (video) => {
-      if (window.__flAddCode !== undefined) { const v = typeof window.__flAddCode === 'function' ? window.__flAddCode() : window.__flAddCode; return v || ''; }
-      if (!video.videoWidth) return '';
+  // ---- b106: one barcode reader for every camera scanner ----
+  const CODE_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'];
+  function codeBeep() {
+    try { if (navigator.vibrate) navigator.vibrate(35); } catch (e) { /* no vibration */ }
+    try { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; const ac = S.beepCtx || (S.beepCtx = new A()); const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 1320; g.gain.setValueAtTime(0.0001, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.06, ac.currentTime + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.09); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.1); } catch (e) { /* no sound */ }
+  }
+  /**
+   * The shared barcode reader (scan many, the Sell camera, the single product scan). It reads only what is inside
+   * the on-screen box (the video cropped to the box, in video pixels), only product formats, and every value must
+   * pass PS.productCode() (check digit…). A code is CONFIRMED only after the same value was read 3 times within
+   * 1.2 s with no different value in between (a different value starts the count again) — a single misread, even
+   * one with a right check digit, never gets in.
+   *   read()  → { code (confirmed, else ''), value (being read), seen (a barcode in the box), dots (0–3), emptyMs }
+   *   feed(raw) the same for a value read elsewhere (a still photo, a test)
+   * o: fake() → the value of this frame (tests), qr (also QR codes), dots (an element for the three dots)
+   */
+  function makeCodeReader(video, boxEl, o = {}) {
+    const PS = window.FLProductScan;
+    const fmts = CODE_FORMATS.concat(o.qr ? ['qr_code'] : []);
+    let det = null, zx = null;
+    const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+    const ready = (async () => {
+      if (o.fake && o.fake() !== undefined) return;
+      if ('BarcodeDetector' in window) {
+        try { let sup = null; try { sup = await window.BarcodeDetector.getSupportedFormats(); } catch (e) { sup = null; } const f = sup ? fmts.filter((x) => sup.includes(x)) : fmts; if (f.length) det = new window.BarcodeDetector({ formats: f }); } catch (e) { det = null; }
+      }
+      if (!det && window.ZXing) {
+        const Z = window.ZXing, F = Z.BarcodeFormat, h = new Map();
+        h.set(Z.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128].concat(o.qr ? [F.QR_CODE] : []));
+        if (o.hard) h.set(Z.DecodeHintType.TRY_HARDER, true); // (the product scan, as before)
+        zx = new Z.MultiFormatReader(); zx.setHints(h);
+      }
+    })();
+    /** The picture inside the box (object-fit: cover), at most 1280 px wide. */
+    const crop = () => {
+      const vw = video.videoWidth, vh = video.videoHeight; if (!vw || !vh) return null;
+      const b = video.getBoundingClientRect(), r = (boxEl || video).getBoundingClientRect();
+      if (!b.width || !b.height) return null;
+      const k = Math.max(b.width / vw, b.height / vh), ox = (b.width - vw * k) / 2, oy = (b.height - vh * k) / 2;
+      let x = (r.left - b.left - ox) / k, y = (r.top - b.top - oy) / k, w = r.width / k, h = r.height / k;
+      x = Math.max(0, x); y = Math.max(0, y); w = Math.min(vw - x, w); h = Math.min(vh - y, h);
+      if (w < 8 || h < 8) return null;
+      const s = Math.min(1, 1280 / w);
+      cv.width = Math.round(w * s); cv.height = Math.round(h * s);
+      cx.drawImage(video, x, y, w, h, 0, 0, cv.width, cv.height);
+      return cv;
+    };
+    const readOn = async (src) => {
       try {
-        if (det) { const r = await det.detect(video); return r && r[0] && r[0].rawValue ? String(r[0].rawValue).trim() : ''; }
-        if (reader) { const Z = window.ZXing, k = Math.min(1, 960 / video.videoWidth); cv.width = Math.round(video.videoWidth * k); cv.height = Math.round(video.videoHeight * k); cx.drawImage(video, 0, 0, cv.width, cv.height); const res = reader.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)))); return res && res.getText() ? String(res.getText()).trim() : ''; }
-      } catch (e) { /* nothing readable */ }
+        if (det) { const r = await det.detect(src); const hit = (r || []).find((x) => x && x.rawValue); return hit ? String(hit.rawValue).trim() : ''; }
+        if (zx) { const Z = window.ZXing; const res = zx.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(src)))); return res && res.getText() ? String(res.getText()).trim() : ''; }
+      } catch (e) { /* nothing readable in this picture */ }
       return '';
     };
+    let cur = '', hits = [], emptySince = Date.now();
+    const dots = (n) => { if (o.dots) o.dots.querySelectorAll('i').forEach((d, i) => d.classList.toggle('on', i < n)); };
+    const feed = (v, now = Date.now()) => {
+      const raw = String(v || '').trim();
+      if (!raw) {
+        if (!emptySince) emptySince = now;
+        hits = hits.filter((t) => now - t <= 1200); if (!hits.length) cur = '';
+        dots(hits.length);
+        return { code: '', value: '', seen: false, dots: hits.length, emptyMs: now - emptySince };
+      }
+      emptySince = 0;
+      const code = PS ? PS.productCode(M.bnToAsciiDigits(raw)) : '';
+      if (!code) { cur = ''; hits = []; dots(0); return { code: '', value: '', seen: true, dots: 0, emptyMs: 0 }; } // a misread starts again
+      if (code !== cur) { cur = code; hits = []; }
+      hits = hits.filter((t) => now - t <= 1200); hits.push(now);
+      if (hits.length >= 3) { cur = ''; hits = []; dots(3); return { code, value: code, seen: true, dots: 3, emptyMs: 0 }; }
+      dots(hits.length);
+      return { code: '', value: code, seen: true, dots: hits.length, emptyMs: 0 };
+    };
+    return {
+      read: async () => {
+        if (o.fake) { const v = o.fake(); if (v !== undefined) return feed(v); }
+        await ready;
+        const c = crop();
+        return feed(c ? await readOn(c) : '');
+      },
+      feed,
+      /** a still picture's code, as one more read (it cannot confirm a code by itself) */
+      readStill: async (src) => { await ready; return feed(await readOn(src)); },
+      /** (tests) a drawn live picture in place of the camera: read like a frame */
+      readFrom: async (src) => { if (o.fake) { const v = o.fake(); if (v !== undefined) return feed(v); } await ready; return feed(src ? await readOn(src) : ''); },
+      reset: () => { cur = ''; hits = []; emptySince = Date.now(); dots(0); },
+    };
   }
+  /** The camera for scanning: continuous focus when offered; a torch button (top right) when the camera has one. */
+  async function scanCamExtras(stream, host) {
+    const tr = stream && stream.getVideoTracks && stream.getVideoTracks()[0];
+    let cap = {};
+    try { cap = tr && tr.getCapabilities ? tr.getCapabilities() : {}; } catch (e) { cap = {}; }
+    try { if (cap.focusMode && cap.focusMode.includes('continuous')) await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) { /* not offered */ }
+    let on = false;
+    const btn = host && host.querySelector('.cr-torch');
+    if (btn) {
+      btn.classList.toggle('hidden', !cap.torch);
+      btn.onclick = async () => { on = !on; try { await tr.applyConstraints({ advanced: [{ torch: on }] }); } catch (e) { on = false; } btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', String(on)); };
+    }
+    return { off: async () => { if (on && tr) { try { await tr.applyConstraints({ advanced: [{ torch: false }] }); } catch (e) { /* */ } on = false; } } };
+  }
+  const TORCH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2h8l-1 6H9z"/><path d="M9 8l1 14h4l1-14"/><path d="M12 13v3"/></svg>';
+  const crDots = () => '<div class="cr-dots" aria-hidden="true"><i></i><i></i><i></i></div>';
+
+  // ---- 4) scan many in a row ----
   async function scanManyDialog(o = {}) {
     if (!o.noCamera && !(await cameraReason())) return;
-    let stream = null, stop = false, timer = null, last = { code: '', at: 0 };
+    let stream = null, stop = false, timer = null, extras = null;
     const added = [];
     let needs = []; try { needs = await fl.call('svc.needsList'); } catch (e) { needs = []; }
     const frames = new Map(); // needs-name id -> the full picture (read only when tapped)
+    // b106: after each confirmed code the camera stops on it (a result card) until "next" or the pack is taken away
+    let paused = false, pausedAt = 0, pend = null, lastCode = '', resumeAt = Date.now(), lastHitAt = Date.now(), helpOn = false, formOpen = false;
     openDialog({
       sheet: 'up', noFocus: true,
       html: `<div class="sheet-body sm-body"><div class="smh"><h2>${t('sm_title')}</h2><button type="button" class="primary sm-done" id="smDone">${t('done')}</button></div>
-        <div class="sm-cam${o.noCamera ? ' hidden' : ''}"><video playsinline muted poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" disablepictureinpicture></video><div class="sm-frame"></div><div class="sm-hint">${t('sm_hint')}</div></div>
+        <div class="sm-cam${o.noCamera ? ' hidden' : ''}" id="smCam"><video playsinline muted poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" disablepictureinpicture></video><canvas class="sm-freeze hidden" aria-hidden="true"></canvas><div class="sm-frame cr-box"><span class="cr-line"></span></div>${crDots()}<span class="cr-chip hidden" id="smChip">${t('sm_paused')}</span><button type="button" class="cr-torch hidden" aria-label="${t('ps_torch')}" aria-pressed="false">${TORCH_SVG}</button><div class="sm-hint" id="smHint">${t('sm_hint')}</div></div>
+        <div class="sm-res hidden" id="smRes" aria-live="polite"></div>
+        <div class="sm-help hidden" id="smHelp"><span class="sm-bulb" aria-hidden="true">💡</span><span><b>${t('sm_help_t')}</b><small>${t('sm_help_s')}</small></span></div>
         <div class="sell-bar hidden" id="smBar"></div>
         <div class="sm-count" id="smCount"></div>
         <button type="button" class="outline sm-shot${o.noCamera ? ' hidden' : ''}" id="smShot">${ICON.camera}<span>${t('sm_no_code')}</span></button>
+        <button type="button" class="outline sm-type hidden" id="smType">${t('sm_type')}</button>
+        <p class="sm-note${o.noCamera ? ' hidden' : ''}" id="smNote">${t('sm_three')}</p>
         <div class="sm-list" id="smList"></div></div>`,
       onOpen(f) {
-        const video = f.querySelector('video'), bar = $('#smBar'), read = codeReader();
+        const video = f.querySelector('video'), bar = $('#smBar'), cam = $('#smCam'), res = $('#smRes');
+        const fakeCode = () => (window.__flAddCode === undefined ? undefined : typeof window.__flAddCode === 'function' ? window.__flAddCode() : window.__flAddCode);
+        const reader = makeCodeReader(video, cam.querySelector('.cr-box'), { fake: fakeCode, dots: cam.querySelector('.cr-dots') });
         let barT = null;
         const showBar = (html, kind, undo) => { clearTimeout(barT); bar.className = 'sell-bar ' + kind; bar.innerHTML = `<span class="sb-msg">${html}</span>${undo ? `<button type="button" class="sb-undo">${t('undo')}</button>` : ''}`; if (undo) bar.querySelector('.sb-undo').onclick = () => { bar.classList.add('hidden'); undo(); }; barT = setTimeout(() => bar.classList.add('hidden'), 3000); };
         const draw = () => {
           $('#smCount').innerHTML = `<span class="ok">${t('sm_added', { n: digits(added.length) })}</span> · <span class="need">${t('sm_needs', { n: digits(needs.length) })}</span>`;
           $('#smList').innerHTML = needs.map((x) => `<button type="button" class="smr need" data-n="${esc(x.id)}">${x.photo ? `<img src="${x.photo}" alt="">` : '<span class="pph">?</span>'}<span><b>${esc(x.nameEn || x.nameBn || t('sm_needs_name'))}</b><small class="mono">${esc(x.barcode || t('sm_no_code_short'))}</small></span><i>›</i></button>`).join('')
             + added.slice().reverse().map((x) => `<div class="smr ok"><span class="pph">✓</span><span><b>${esc(x.name)}</b><small>${fmt(x.price)} · ${t('sm_found')}</small></span></div>`).join('');
-          window.__flScanMany = { added: added.length, needs: needs.length }; // (tests)
+          window.__flScanMany = { added: added.length, needs: needs.length, paused, card: pend ? pend.kind : '' }; // (tests)
         };
         const grab = () => { if (window.__flScanFrame) { const c = window.__flScanFrame(); if (c) return c; } if (!video.videoWidth) return null; const c = document.createElement('canvas'); const side = Math.min(video.videoWidth, video.videoHeight); c.width = c.height = Math.min(720, side); c.getContext('2d').drawImage(video, (video.videoWidth - side) / 2, (video.videoHeight - side) / 2, side, side, 0, 0, c.width, c.height); return c; };
-        const buzz = () => { try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) { /* none */ } };
-        const toNeeds = async (code, extra = {}) => {
-          const pic = grab(), ok = pic && isPackPicture(pic); // never a photo with no product in it
+        const toNeeds = async (code, extra = {}, pic) => {
+          const ok = pic && isPackPicture(pic); // never a photo with no product in it
           const r = await fl.call('svc.needsAdd', { barcode: code, photo: ok ? productPhoto(pic) : '', ...extra });
           if (!r.dup) { needs = await fl.call('svc.needsList'); if (ok) frames.set(r.id, pic); }
-          showBar(esc(t('sm_need_bar', { code: code || '—' })), 'gray'); draw();
+          if (!code) showBar(esc(t('sm_need_bar', { code: '—' })), 'gray');
+          draw();
+          return r.id;
         };
-        const onCode = async (raw) => {
-          const code = M.bnToAsciiDigits(raw);
-          if (code === last.code && Date.now() - last.at < 2000) return; // the same pack still in view
-          last = { code, at: Date.now() };
+        const hint = (k) => { const h = $('#smHint'); if (h) h.textContent = t(k); };
+        const helpShow = (on) => {
+          helpOn = on;
+          $('#smHelp').classList.toggle('hidden', !on); $('#smType').classList.toggle('hidden', !on);
+          if (on) hint('sm_cant_read');
+        };
+        const freeze = (on) => {
+          const fz = cam.querySelector('.sm-freeze');
+          if (on && video.videoWidth) { fz.width = video.videoWidth; fz.height = video.videoHeight; fz.getContext('2d').drawImage(video, 0, 0); fz.classList.remove('hidden'); } else fz.classList.add('hidden');
+          cam.classList.toggle('paused', on); $('#smChip').classList.toggle('hidden', !on);
+        };
+        const card = () => {
+          if (!pend) { res.classList.add('hidden'); res.innerHTML = ''; ['#smShot', '#smNote'].forEach((x) => $(x).classList.toggle('hidden', !!o.noCamera)); return; }
+          const pic = pend.photo ? `<img src="${pend.photo}" alt="">` : '<span class="pph"></span>';
+          const code = `<small class="mono">${esc(pend.code)}</small>`;
+          if (pend.kind === 'new') {
+            res.innerHTML = `<div class="sm-card new">${pic}<span class="sm-cm"><b>${t('sm_new')}</b>${code}<small>${t('sm_not_in_shop')}</small></span></div>
+              <div class="sm-two"><button type="button" class="primary amber big" id="smName">${t('sm_give_name')}</button><button type="button" class="outline big" id="smLater2">${t('sm_later_btn')}</button></div>
+              <p class="sm-or">${t('sm_later_note')}</p>`;
+            $('#smName').onclick = async () => { const p0 = pend; if (!p0) return; p0.done = true; formOpen = true; const id = await toNeeds(p0.code, p0.extra, p0.pic); needsForm(id, () => { formOpen = false; resume(); }); };
+            $('#smLater2').onclick = () => resume();
+          } else {
+            const undone = pend.kind === 'known' && pend.undone;
+            res.innerHTML = `<div class="sm-card ${pend.kind === 'known' && !undone ? 'ok' : 'have'}">${pic}<span class="sm-cm"><b>${esc(pend.name)}</b>${code}<small>${pend.kind === 'have' ? esc(t('sm_have', { name: pend.name })) : undone ? t('sm_undone') : '✓ ' + t('sm_in_list')}</small></span>${pend.kind === 'known' ? `<span class="sm-cr"><b>${fmt(pend.price)}</b>${undone ? '' : `<button type="button" class="linkish" id="smUndo">${t('sm_undo')}</button>`}</span>` : ''}</div>
+              <button type="button" class="navy big" id="smNext">${t('sm_next')}</button>
+              <p class="sm-or">${t('sm_or_away')}</p>`;
+            $('#smNext').onclick = () => resume();
+            const u = $('#smUndo');
+            if (u) u.onclick = async () => { const it = pend && pend.item; if (!it) return; try { await fl.call('svc.deleteProduct', { id: it.id }); } catch (e) { return; } const k = added.indexOf(it); if (k >= 0) added.splice(k, 1); pend.undone = true; draw(); card(); };
+          }
+          res.classList.remove('hidden');
+          ['#smShot', '#smNote'].forEach((x) => $(x).classList.add('hidden'));
+        };
+        /** A confirmed code (read 3 times, or typed): the camera stops on it and says what it is. */
+        const onCode = async (code) => {
+          paused = true; pausedAt = Date.now(); lastHitAt = pausedAt; lastCode = code;
+          freeze(true); helpShow(false); codeBeep();
+          const pic = grab();
+          pend = { kind: 'wait', code, pic, photo: pic && isPackPicture(pic) ? productPhoto(pic) : '' };
+          draw();
           let info = null; try { info = await fl.call('svc.barcodeInfo', { code }); } catch (e) { info = null; }
-          if (info && info.product) { const p = localizeProducts([{ ...info.product }])[0]; showBar(esc(t('already_have', { name: p.name })), 'gray'); return; }
+          if (!pend || pend.code !== code) return;
+          if (info && info.product) { const p = localizeProducts([{ ...info.product }])[0]; Object.assign(pend, { kind: 'have', name: p.name, photo: p.photo || pend.photo }); hint('sm_got'); card(); draw(); return; }
           let k = info && info.memory;
           if (!k || !(k.name_en || k.name_bn || k.name)) { try { k = await fl.call('catalog.lookup', { code }); } catch (e) { k = null; } }
+          if (!pend || pend.code !== code) return;
           if (k && (k.name_en || k.name_bn || k.name) && k.price > 0) {
             const en = k.name_en || (!isBn(k.name) ? k.name : ''), bn = k.name_bn || (isBn(k.name) ? k.name : '');
-            const pic = grab(), ph = pic && isPackPicture(pic) ? productPhoto(pic) : undefined;
-            const res = await call('svc.addProducts', { items: [{ nameEn: en, nameBn: bn, price: k.price, unit: k.unit || 'pcs', category: k.category, barcode: code, photo: ph }] }, { quiet: true });
-            if (!res.added.length) { showBar(esc(t('already_have', { name: en || bn })), 'gray'); return; }
-            const item = { id: res.added[0], name: I18N.getLang() === 'bn' ? bn || en : en || bn, price: k.price };
-            added.push(item); buzz(); draw();
-            showBar(`✓ ${esc(t('sm_found_bar', { name: item.name, price: fmt(k.price) }))}`, 'ok', async () => { await fl.call('svc.deleteProduct', { id: item.id }); added.splice(added.indexOf(item), 1); draw(); });
-          } else await toNeeds(code, k ? { nameEn: k.name_en || '', nameBn: k.name_bn || '', unit: k.unit || '', category: k.category || '' } : {});
+            const r = await call('svc.addProducts', { items: [{ nameEn: en, nameBn: bn, price: k.price, unit: k.unit || 'pcs', category: k.category, barcode: code, photo: pend.photo || undefined }] }, { quiet: true });
+            const name = I18N.getLang() === 'bn' ? bn || en : en || bn;
+            if (!r.added.length) { Object.assign(pend, { kind: 'have', name }); hint('sm_got'); card(); draw(); return; }
+            const item = { id: r.added[0], name, price: k.price };
+            added.push(item);
+            Object.assign(pend, { kind: 'known', name, price: k.price, item });
+            hint('sm_got'); card(); draw();
+          } else {
+            Object.assign(pend, { kind: 'new', extra: k ? { nameEn: k.name_en || '', nameBn: k.name_bn || '', unit: k.unit || '', category: k.category || '' } : {} });
+            hint('sm_new_code'); card(); draw();
+          }
+        };
+        /** Scanning again: "next", "later", the name saved — or the box empty for 1 s (at least 1.5 s after the stop). */
+        const resume = async () => {
+          const p0 = pend;
+          if (p0 && p0.kind === 'new' && !p0.done) { p0.done = true; await toNeeds(p0.code, p0.extra, p0.pic); } // ("later": kept in "Needs name")
+          pend = null; paused = false; resumeAt = Date.now(); lastHitAt = resumeAt;
+          freeze(false); card(); reader.reset(); hint('sm_hint'); draw();
         };
         const tick = async () => {
           if (stop) return;
-          try { const c = await read(video); if (c && !stop) await onCode(c); } catch (e) { /* keep going */ }
-          timer = setTimeout(tick, 150);
+          try {
+            const r = await reader.read();
+            if (stop) return;
+            const now = Date.now();
+            cam.classList.toggle('reading', !paused && r.dots > 0);
+            if (paused) {
+              if (!formOpen && pend && pend.kind !== 'wait' && now - pausedAt >= 1500 && !r.seen && r.emptyMs >= 1000) await resume();
+            } else if (r.code) {
+              if (r.code === lastCode && now - resumeAt < 10000) reader.reset(); // the same pack again just after: quietly ignored
+              else await onCode(r.code);
+            } else {
+              if (r.dots > 0) hint('sm_reading'); else if (!helpOn) hint('sm_hint');
+              if (!helpOn && now - lastHitAt >= 8000) helpShow(true);
+            }
+          } catch (e) { /* keep going */ }
+          timer = setTimeout(tick, 100);
         };
         if (!o.noCamera) (async () => {
           try {
-            if (!window.__flScanFrame && window.__flAddCode === undefined) { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); if (stop) { stream.getTracks().forEach((x) => x.stop()); return; } video.srcObject = stream; await video.play(); }
+            if (!window.__flScanFrame && window.__flAddCode === undefined) {
+              stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+              if (stop) { stream.getTracks().forEach((x) => x.stop()); return; }
+              video.srcObject = stream; await video.play();
+              extras = await scanCamExtras(stream, cam);
+            }
           } catch (e) { toast(t('scan_no_camera'), 'bad'); }
-          S.scanPause = true; applyCameras(); tick();
+          S.scanPause = true; applyCameras(); lastHitAt = Date.now(); tick();
         })();
-        $('#smShot').onclick = async () => { const pic = grab(); if (!pic || !isPackPicture(pic)) { showBar(esc(t('ps_no_pack')), 'gray'); return; } await toNeeds(''); };
+        $('#smShot').onclick = async () => { const pic = grab(); if (!pic || !isPackPicture(pic)) { showBar(esc(t('ps_no_pack')), 'gray'); return; } await toNeeds('', {}, pic); };
+        $('#smType').onclick = () => {
+          const host = document.createElement('div'); host.className = 'lim-wrap';
+          host.innerHTML = `<div class="lim-sheet"><h3>${t('sm_type')}</h3><label><span class="lab-t">${t('sm_type_lab')}</span><input id="smCode" inputmode="numeric" autocomplete="off" class="mono"></label><div class="err" id="smCodeErr"></div><button type="button" class="primary big" id="smCodeOk">${t('sm_type_go')}</button><button type="button" class="linkish" id="smCodeNo">${t('cancel')}</button></div>`;
+          f.appendChild(host); formOpen = true;
+          const close = () => { host.remove(); formOpen = false; };
+          host.querySelector('#smCodeNo').onclick = close;
+          host.addEventListener('click', (e) => { if (e.target === host) close(); });
+          const go = () => {
+            const PS = window.FLProductScan, v = host.querySelector('#smCode').value;
+            const code = PS ? PS.productCode(M.bnToAsciiDigits(v)) : '';
+            if (!/^[0-9A-Za-z-]{6,}$/.test(code)) { host.querySelector('#smCodeErr').textContent = t('sm_type_bad'); return; }
+            close(); onCode(code);
+          };
+          host.querySelector('#smCodeOk').onclick = go;
+          host.querySelector('#smCode').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+          setTimeout(() => host.querySelector('#smCode').focus(), 50);
+        };
         $('#smList').addEventListener('click', (e) => { const b = e.target.closest('[data-n]'); if (b) needsForm(b.dataset.n); });
-        const needsForm = (id) => {
-          const x = needs.find((n) => n.id === id); if (!x) return;
+        const needsForm = (id, after) => {
+          const x = needs.find((n) => n.id === id); if (!x) { if (after) after(); return; }
           const host = document.createElement('div'); host.className = 'lim-wrap';
           host.innerHTML = `<div class="lim-sheet nf"><h3>${t('nf_title')}</h3><div class="nf-top">${x.photo ? `<img src="${x.photo}" alt="">` : ''}<small class="mono">${esc(x.barcode || '')}</small></div>
             <div class="nf-chips" id="nfChips">${frames.get(id) || x.photo ? `<span class="muted">${t('nf_reading')}</span>` : ''}</div>
@@ -10693,7 +10875,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
             <div class="err" id="nfErr"></div>
             <button type="button" class="primary big" id="nfSave">${t('nf_save_next')}</button><button type="button" class="linkish" id="nfLater">${t('nf_later')}</button></div>`;
           f.appendChild(host);
-          const close = () => host.remove();
+          const close = () => { host.remove(); if (after) after(); };
           host.querySelector('#nfLater').onclick = close;
           host.addEventListener('click', (e) => { if (e.target === host) close(); });
           // the pack reader runs now (only for the item tapped), so scanning stays fast
@@ -10726,7 +10908,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
               if (x.barcode) fl.call('catalog.share', { barcode: x.barcode, nameEn: en, nameBn: bn, size: x.unit, mrp: pr, category: x.category }).catch(() => {});
               await fl.call('svc.needsRemove', { id }); frames.delete(id);
               needs = await fl.call('svc.needsList'); added.push({ id: res.added[0], name, price: pr }); draw(); close();
-              if (needs.length) needsForm(needs[0].id); // next one
+              if (!after && needs.length) needsForm(needs[0].id); // next one (b106: from a scan: back to scanning)
             } catch (e) { host.querySelector('#nfErr').textContent = e.message; }
           };
           setTimeout(() => host.querySelector(x.nameEn || x.nameBn ? '#nfPrice' : '#nfName').focus(), 50);
@@ -10743,7 +10925,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         draw();
         window.__flScanManyNeeds = (id) => needsForm(id || (needs[0] && needs[0].id)); // (tests)
       },
-      onClose() { stop = true; clearTimeout(timer); if (stream) stream.getTracks().forEach((x) => x.stop()); S.scanPause = false; applyCameras(); refreshProductsPage(); },
+      onClose() { stop = true; clearTimeout(timer); if (extras) extras.off(); if (stream) stream.getTracks().forEach((x) => x.stop()); S.scanPause = false; applyCameras(); refreshProductsPage(); },
     });
   }
   /** Products → "Needs name": the packs scanned with an unknown barcode, named one by one. */
@@ -12116,7 +12298,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         if (k === 'amount' && typeof v === 'number') { out.push(amt(v)); continue; }
         if (typeof v === 'number' && !v && k !== 'counted') continue; // (b102: a zero discount / round-off / old baki says nothing)
         if (MONEY.has(k) && typeof v === 'number') { out.push(`${t(DL[k] || 'ad_amount')} ${amt(v)}`); continue; }
-        if (k === 'name' || k === 'tag' || k === 'category' || k === 'note' || k === 'text') { out.push(esc(String(v).slice(0, 80))); continue; }
+        if (k === 'category') { out.push(esc(expCat(v).slice(0, 80))); continue; } // (b106: "other" → "অন্যান্য" / "Other")
+        if (k === 'name' || k === 'tag' || k === 'note' || k === 'text') { out.push(esc(String(v).slice(0, 80))); continue; }
         if (k === 'phone') { out.push(esc(showPhone(String(v)))); continue; }
         if (k === 'page') { out.push(`${t('page_word')} ${locDigits(v)}`); continue; }
         if ((k === 'at' || k === 'until') && typeof v === 'number' && I18N.okTs(v)) { out.push(esc(fmtDate(v, { day: 'numeric', month: 'short' }) + ' ' + fmtTime(v))); continue; }
