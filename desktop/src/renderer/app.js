@@ -6,7 +6,9 @@
   const esc = Receipts.esc;
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-  const fmt = (p, sym = true) => M.format(p || 0, { lang: I18N.getLang(), symbol: sym ? '৳' : '' });
+  /** b108: money is shown as whole taka everywhere, half up (৳১০৭.৮৮ → ৳১০৮, −৳২.৫০ → −৳৩) */
+  const wholeTk = (p) => { const v = Math.round(Number(p) || 0); const a = Math.floor((Math.abs(v) + 50) / 100) * 100; return v < 0 ? -a : a; };
+  const fmt = (p, sym = true) => M.format(wholeTk(p), { lang: I18N.getLang(), symbol: sym ? '৳' : '' });
   /** A big amount in words under the figure (reports, statements): "১ লাখ ২৫ হাজার" */
   const bigW = (p) => { const w = I18N.bigWords(p); return w && !amountsHidden() ? `<small class="bigw">${w}</small>` : ''; };
   // feather-style line icons for the ERPNext-style sidebar
@@ -2953,6 +2955,11 @@
     if (tab !== el.classList.contains('tab') && !el.classList.contains('going')) { el.classList.toggle('tab', tab); $('#vnfTab').classList.toggle('hidden', !tab); }
     if (tab) { $('#vnfBtn').classList.add('hidden'); $('#vnfPill').classList.add('hidden'); $$('.vnf-menu', el).forEach((m) => m.remove()); document.documentElement.classList.remove('vnfab-low', 'vnfab-low-r'); vnPlaceTab(el); return; }
     el.classList.toggle('rec', rec);
+    // b108: on the list screens it rests tucked at its edge; a tap brings it out, after recording or 4 s untouched it tucks again
+    if (rec) VN.outUntil = 0;
+    let tipSeen = true; try { tipSeen = localStorage.getItem('fl.vnTip') === '1'; } catch (e) { /* */ } // (the one-time tip is shown with the button out)
+    const rest = tipSeen && vnRestScreen() && !rec && !el.classList.contains('dragging') && !(VN.outUntil > Date.now());
+    if (rest !== el.classList.contains('rested')) { el.classList.toggle('rested', rest); if (rest) $$('.vnf-tip:not(.vnf-rtip), .vnf-menu', el).forEach((m) => m.remove()); }
     $('#vnfBtn').classList.toggle('hidden', rec); $('#vnfPill').classList.toggle('hidden', !rec);
     el.classList.toggle('paused', VN.st.state === 'paused');
     const n = VN.info.unheard || 0, bd = $('#vnfBadge');
@@ -2961,7 +2968,14 @@
     const pl = vnPlace(el);
     document.documentElement.classList.toggle('vnfab-low', pl.top > window.innerHeight - 220);
     document.documentElement.classList.toggle('vnfab-low-r', pl.top > window.innerHeight - 220 && pl.side === 'r'); // ("↑ আজ" moves to the other side)
-    vnTip(el);
+    if (!el.classList.contains('rested')) vnTip(el);
+  }
+  /** b108: Home, the khata list, "See all" (the list of entries) and Reports: the button rests tucked there */
+  const vnRestScreen = () => PHONE && ['counter', 'khata', 'history', 'reports'].includes(S.tab) && !document.documentElement.classList.contains('kp-open');
+  /** bring it out of its resting place for 4 s (each touch on it starts the 4 s again) */
+  function vnOut(el) {
+    VN.outUntil = Date.now() + 4000; el.classList.remove('rested');
+    clearTimeout(VN.outT); VN.outT = setTimeout(() => { if (S.app) vnFab(); }, 4050);
   }
   /** Where it may sit: under the header, above the bottom nav (and the + button), 16dp from the side. */
   /**
@@ -3024,7 +3038,7 @@
     if (seen || el.querySelector('.vnf-tip') || vnRec()) return;
     const tip = document.createElement('div'); tip.className = 'vnf-tip'; tip.textContent = t('vn_tip');
     el.appendChild(tip);
-    const done = () => { tip.remove(); try { localStorage.setItem('fl.vnTip', '1'); } catch (e) { /* */ } };
+    const done = () => { const was = tip.isConnected; tip.remove(); try { localStorage.setItem('fl.vnTip', '1'); } catch (e) { /* */ } if (was && S.app) setTimeout(() => vnFab(), 0); }; // (b108: then it goes to rest)
     setTimeout(done, 7000); document.addEventListener('pointerdown', done, { once: true, capture: true }); // (any tap dismisses it; it never blocks one)
   }
   function vnWireFab(el) {
@@ -3034,7 +3048,8 @@
     const untuck = () => { clearTimeout(tuckT); el.classList.remove('tucked'); };
     btn.addEventListener('pointerdown', (e) => {
       if (e.button) return;
-      wasTucked = el.classList.contains('tucked'); untuck(); // (b106: a tap on the tucked mic only brings it back)
+      wasTucked = el.classList.contains('tucked') || el.classList.contains('rested'); untuck(); // (b106: a tap on the tucked mic only brings it back)
+      if (vnRestScreen()) vnOut(el); // (b108)
       moved = false; held = false; sx = e.clientX; sy = e.clientY; st = { top: el.getBoundingClientRect().top, left: el.getBoundingClientRect().left };
       try { btn.setPointerCapture(e.pointerId); } catch (x) { /* */ }
       clearTimeout(holdT); if (!wasTucked) holdT = setTimeout(() => { if (!moved) { held = true; vnMenu(el); } }, 520);
@@ -4928,7 +4943,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     return new Promise((res) => cv.toBlob((b) => res(b), 'image/png'));
   }
   const dueDeltaUI = (e) => e.type === 'sale' ? e.total - e.paid : e.type === 'payment' ? -e.amount : e.type === 'return' ? -((e.amount || 0) - (e.refunded || 0)) : (e.amount || 0);
-  const fmtPlain = (p) => M.format(p, { lang: I18N.getLang() });
+  const fmtPlain = (p) => M.format(wholeTk(p), { lang: I18N.getLang() });
 
   function statementDialog(c, d) {
     const now = new Date(); const monthVal = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
@@ -8390,7 +8405,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   /** One customer in the khata list: avatar · name, (পাতা tag) last activity · amount (+ the reminder) · call. */
   function kpRowHtml(c, pa) {
     const v = c.due > 0 && S.remMap && S.remMap.c ? S.remMap.c[c.id] : null;
-    const rem = v ? `<small class="kp-rem${v.missed ? ' miss' : ''}">${li(KP_BELL, 12)}<span>${esc(v.missed ? rmPillText(v) : `${rmShortDay(v.at)} ${rmShortTime(v.at).replace(/^\S+ (?=\S+টা$|\S+:\S+$)/, '')}`)}</span></small>` : ''; // (b101: "সোম ৯টা" — short, so the name side keeps its room)
+    const rem = v ? `<small class="kp-rem${v.missed ? ' miss' : ''}">${li(KP_BELL, 12)}<span>${esc(v.missed ? rmPillText(v) : `${rmShortDay(v.at).replace(t('rm_p_tomorrow'), t('rm_p_tmrw'))} ${rmShortTime(v.at).replace(/^\S+ (?=\S+টা$|\S+:\S+$)/, '')}`)}</span></small>` : ''; // (b101: "সোম ৯টা" — short, so the name side keeps its room)
     const amt = c.due > 0 ? `<strong class="kp-amt">${fmtDue(c.due)}</strong>` : c.due < 0 ? `<span class="kp-own"><small>${t('kp_shop_owes')}</small><strong>${fmtDue(-c.due)}</strong></span>` : `<span class="kp-clear2">${t('no_baki')}</span>`;
     return `<div class="kp-row kr2" data-open="${esc(c.id)}" role="button" tabindex="0"><span class="avw">${avatar(c, 'av')}${faceBadge(c)}</span>
       <span class="kp-m"><span class="kp-l1"><b>${esc(c.name)}</b></span><span class="kp-sub">${kpTag(c)}<span class="kp-when">${esc(kpLast(c, pa))}</span></span></span>
@@ -9104,7 +9119,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     if (!r.rows.length) { if (card) card.remove(); return; }
     if (!card) { card = document.createElement('button'); card.type = 'button'; card.id = 'kpToday'; card.className = 'kp-today'; const q = $('#khQuick', el), h = $('.kh-hero', el); (h || q).after(card); }
     const names = r.rows.slice(0, 3).map((x) => esc(x.name)).join(', ') + (r.rows.length > 3 ? ` +${digits(r.rows.length - 3)}` : '');
-    card.innerHTML = `<span class="kt-ic">${li(KP_BELL, 22)}</span><span class="kt-m"><b>${t('rm_today_t')} · ${t('rm_n_people', { n: digits(r.rows.length) })}</b><small>${names}</small></span><span class="kt-a">${fmtDue(r.total)}<i>›</i></span>`;
+    card.innerHTML = `<span class="kt-ic">${li(KP_BELL, 22)}</span><span class="kt-m"><b class="kt-t"><span>${t('rm_today_t')}</span><i class="kt-n">${t('rm_n_people', { n: digits(r.rows.length) })}</i></b><small>${names}</small></span><span class="kt-a">${fmtDue(r.total)}<i>›</i></span>`;
     card.onclick = () => rmTodayScreen();
   }
   async function rmTodayScreen() {

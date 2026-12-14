@@ -5482,3 +5482,29 @@ html[data-theme="dark"] .kp-own small,html[data-theme="dark"] .kp-own strong{col
 .help-tour{white-space:normal}
 .help-tour span{min-width:0;flex:1 1 auto}
 .help-tour b,.help-tour small{white-space:normal;overflow-wrap:break-word}
+/* ===== b108 polish ===== */
+/* 1: the voice-note button rests tucked at its edge on the list screens (same look as the scroll tuck) */
+.vnfab.rested[data-side="r"] .vnf-b{transform:translateX(calc(60% + 16px));opacity:.85}
+.vnfab.rested[data-side="l"] .vnf-b{transform:translateX(calc(-60% - 16px));opacity:.85}
+.vnfab.rested .vnf-b{transition:transform .22s ease-out,opacity .22s ease-out}
+/* 2: under 340dp no date in the header; the shop name ends with "…", never cut mid-letter */
+@media (max-width:339.98px){html.phone .topbar .crumb-date{display:none!important}}
+html.phone .topbar #crumbPage{min-width:0;flex:0 1 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 4: night — links and headings on navy in a light blue (≥ 4.5:1) */
+html[data-theme="dark"] .kn-old b,html[data-theme="dark"] .help h3,html[data-theme="dark"] .help-tour b,html[data-theme="dark"] .help-call b,
+html[data-theme="dark"] .linkish{color:#8CB8FF}
+/* 5: "আজ চাইতে হবে" with the count in a small badge that moves to its own line rather than being cut */
+.kp-today .kt-m b.kt-t{display:flex!important;flex-wrap:wrap;align-items:center;gap:2px 6px;white-space:normal!important;overflow:visible!important;text-overflow:clip!important}
+.kp-today .kt-t>span{min-width:0}
+.kp-today .kt-n{flex:none;font-style:normal;font-size:12.5px;font-weight:700;line-height:1.5;padding:0 8px;border-radius:999px;background:#F5A524;color:#2A1A00;white-space:nowrap}
+html[data-theme="dark"] .kp-today .kt-n{background:#FFB938;color:#2A1A00}
+/* 7: the camera card title wraps to 2 lines; its button never shrinks */
+.cam-drawer .cd-status{min-width:0}
+.cam-drawer.cd81 .cd-title,.cam-drawer .cd-title{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:break-word;line-height:1.25}
+.cam-drawer .cd-btn,.cam-drawer .cd-btn.add,.cam-drawer .cd-sw{flex:none!important;flex-shrink:0!important}
+/* 8: the green "ক্যাশ"/"Cash" tags: darker text on the light green (≥ 4.5:1) */
+html:not([data-theme="dark"]) .ts-pill.cash,html:not([data-theme="dark"]) .fd-pill.cash,html:not([data-theme="dark"]) .htag.cash,html:not([data-theme="dark"]) .txtag.cash,html:not([data-theme="dark"]) .tag.cash,html:not([data-theme="dark"]) .hv-tag.cash,html:not([data-theme="dark"]) .tg-cash{color:#13703F}
+/* 9: reminder pills keep their 26px look; the tap area is at least 40×36 */
+.rm-pill{position:relative}
+.rm-pill::after{left:min(-3px,calc((100% - 40px) / 2))!important;right:min(-3px,calc((100% - 40px) / 2))!important;top:min(-5px,calc((100% - 36px) / 2))!important;bottom:min(-5px,calc((100% - 36px) / 2))!important}
+@media (max-width:374px){html.phone .cam-drawer.cd81 .cd-handle{gap:8px;padding:0 10px}html.phone .cam-drawer.cd81 .cd-ic{width:32px;height:32px}html.phone .cam-drawer.cd81 .cd-title{font-size:15px}html.phone .cam-drawer.cd81 .cd-btn.add{padding:4px 12px}}

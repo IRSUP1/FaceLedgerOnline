@@ -237,7 +237,7 @@ async function main() {
           const hid = (v) => v === 'hidden' || v === 'clip';
           if ((hid(cs.overflowY) || hid(cs.overflow)) && cs.webkitLineClamp === 'none' && el.scrollHeight > el.clientHeight + 2 && el.clientHeight > 0 && /[ঀ-৿]/.test(el.textContent)) out.push(`cut: ${el.className || el.tagName} “${el.textContent.trim().slice(0, 24)}”`);
           const inScroller = (() => { for (let a = el.parentElement; a; a = a.parentElement) { const o = getComputedStyle(a).overflowX; if (o === 'auto' || o === 'scroll') return true; } return false; })();
-          if (r.right > innerWidth + 1 && cs.position !== 'fixed' && !inScroller) out.push(`off the side: ${el.className || el.tagName} “${el.textContent.trim().slice(0, 20)}”`);
+          if (r.right > innerWidth + 1 && cs.position !== 'fixed' && !inScroller && !el.closest('#vnFab.rested, #vnFab.tucked')) out.push(`off the side: ${el.className || el.tagName} “${el.textContent.trim().slice(0, 20)}”`);
           // (b100: the reminder bell is 26dp by the spec, with a 36×32 tap area from its ::after — it is not checked here)
           if (el.tagName === 'BUTTON' && r.height < 40 && r.width > 20 && /[ঀ-৿\w]/.test(el.textContent) && !el.closest('.menu-list, .tip1, .kh-tools, .hv-chips, .ci, .qp, .cs-chips, .ob-link, .linkish') && !el.classList.contains('linkish') && !el.classList.contains('rm-pill')) out.push(`small target ${Math.round(r.height)}px: ${el.className || el.id} “${el.textContent.trim().slice(0, 20)}”`);
         }

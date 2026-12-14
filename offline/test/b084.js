@@ -83,7 +83,9 @@ async function main() {
       gap: Math.round(r.top - j.bottom), border: cs.boxShadow, radius: cs.borderTopLeftRadius, bg: cs.backgroundColor, h: Math.round(r.height), afterJoma: r.top > j.bottom, beforeFeed: !feed || r.bottom <= feed.getBoundingClientRect().top,
       fab: (document.querySelector('#vnfBadge:not(.hidden)') || {}).textContent || '', ic: getComputedStyle(c.querySelector('.vnc-ic')).backgroundColor + ' ' + getComputedStyle(c.querySelector('.vnc-ic')).color };
   });
-  const record = async (sec) => { await p.click('#vnfBtn'); await p.waitForTimeout(400); if (await p.$('#vnMicGo')) await p.click('#vnMicGo'); await p.waitForSelector('#vnfPill:not(.hidden)', { timeout: 10000 }); await p.waitForTimeout(sec * 1000); await p.click('#vnfStop'); await p.waitForSelector('.toast.vn-toast', { timeout: 8000 }); await p.waitForTimeout(800); await p.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove())); };
+  // (b108: on the list screens the mic rests tucked at its edge; a first tap brings it out)
+  const micOut = async () => { if (await p.$('#vnFab.rested')) { await p.evaluate(() => { const b = document.querySelector('#vnfBtn'), r = b.getBoundingClientRect(), x = Math.min(innerWidth - 4, r.right - 6), y = r.top + r.height / 2; for (const ty of ['pointerdown', 'pointerup']) b.dispatchEvent(new PointerEvent(ty, { bubbles: true, clientX: x, clientY: y, pointerId: 31, isPrimary: true, button: 0 })); }); await p.waitForTimeout(350); } };
+  const record = async (sec) => { await micOut(); await p.click('#vnfBtn'); await p.waitForTimeout(400); if (await p.$('#vnMicGo')) await p.click('#vnMicGo'); await p.waitForSelector('#vnfPill:not(.hidden)', { timeout: 10000 }); await p.waitForTimeout(sec * 1000); await p.click('#vnfStop'); await p.waitForSelector('.toast.vn-toast', { timeout: 8000 }); await p.waitForTimeout(800); await p.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove())); };
 
   step('1 · no notes: no card; record one: the card appears with it');
   await p.waitForSelector('#vnFab:not(.hidden)', { timeout: 15000 });
@@ -158,6 +160,7 @@ async function main() {
   must((await cardOf()).sub === 'সব শোনা হয়েছে · মোট ৪টি', 'a note deleted: মোট ৪টি');
   // drag the bubble to the left, level with the card's play buttons
   const pb = await p.$eval('#vnCardMore [data-vplay]', (b) => { const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await micOut();
   const fb = await p.$eval('#vnfBtn', (b) => { const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   await p.mouse.move(fb.x, fb.y); await p.mouse.down(); for (let i = 1; i <= 10; i++) { await p.mouse.move(fb.x + ((pb.x - fb.x) * i) / 10, fb.y + ((pb.y - fb.y) * i) / 10); await p.waitForTimeout(16); } await p.mouse.up(); await p.waitForTimeout(500);
   await p.evaluate(() => { const v = document.querySelector('#v-counter'); v.scrollTop += 1; v.scrollTop -= 1; }); await p.waitForTimeout(400);

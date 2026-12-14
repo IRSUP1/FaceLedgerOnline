@@ -236,7 +236,8 @@ async function main() {
   await shot('05-khata-night');
 
   step('F · the mic tucks to the edge while a list scrolls, and comes back');
-  await setTS('m', 360, 780, 'bn'); await toTab('khata'); await p.waitForSelector('.kp-list'); await p.waitForTimeout(800);
+  // (b108: on the list screens it now rests tucked; the scroll tuck is checked on Settings, where it rests fully shown)
+  await setTS('m', 360, 780, 'bn'); await toTab('settings'); await p.waitForTimeout(800);
   const mic = () => p.evaluate(() => { const f = document.querySelector('#vnFab'), b = f && f.querySelector('.vnf-b'); if (!f || f.classList.contains('hidden') || !b) return null; const r = b.getBoundingClientRect(); return { tucked: f.classList.contains('tucked'), shown: Math.max(0, Math.min(innerWidth, r.right) - Math.max(0, r.left)) / r.width, op: +getComputedStyle(b).opacity, right: innerWidth - r.right, rec: f.classList.contains('rec') }; });
   let m0 = await mic();
   must(m0 && !m0.tucked && m0.shown > 0.99, 'the mic is on the screen');

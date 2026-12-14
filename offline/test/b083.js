@@ -93,7 +93,9 @@ async function main() {
 
   // ================================================================================================
   step('2 · tap → it records at once (red pill · time · ■), keeps going on other screens; ■ saves it');
-  await p.click('#vnfBtn'); await p.waitForTimeout(500);
+  // (b108: on the list screens the mic rests tucked at its edge; a first tap brings it out)
+  const micOut = async () => { if (await p.$('#vnFab.rested')) { await p.evaluate(() => { const b = document.querySelector('#vnfBtn'), r = b.getBoundingClientRect(), x = Math.min(innerWidth - 4, r.right - 6), y = r.top + r.height / 2; for (const ty of ['pointerdown', 'pointerup']) b.dispatchEvent(new PointerEvent(ty, { bubbles: true, clientX: x, clientY: y, pointerId: 31, isPrimary: true, button: 0 })); }); await p.waitForTimeout(350); } };
+  await micOut(); await p.click('#vnfBtn'); await p.waitForTimeout(500);
   if (await p.$('#vnMicGo')) { must(/মাইক্রোফোন/.test(await p.textContent('#dlg')), 'first tap: the microphone, explained in Bangla'); await p.click('#vnMicGo'); }
   await p.waitForSelector('#vnfPill:not(.hidden)', { timeout: 10000 });
   await p.waitForTimeout(1300);
@@ -113,7 +115,7 @@ async function main() {
 
   // ================================================================================================
   step('3 · hold → a menu; the big recording sheet: timer, live waveform, pause / resume, discard, ■');
-  const hold = async () => { const r = await p.$eval('#vnfBtn', (b) => { const x = b.getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; }); await p.mouse.move(r.x, r.y); await p.mouse.down(); await p.waitForTimeout(800); await p.mouse.up(); await p.waitForTimeout(200); };
+  const hold = async () => { await micOut(); const r = await p.$eval('#vnfBtn', (b) => { const x = b.getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; }); await p.mouse.move(r.x, r.y); await p.mouse.down(); await p.waitForTimeout(800); await p.mouse.up(); await p.waitForTimeout(200); };
   await toTab('counter'); await home();
   await hold();
   const menu = await p.evaluate(() => [...document.querySelectorAll('.vnf-menu button')].map((b) => b.textContent.trim()));
@@ -147,7 +149,7 @@ async function main() {
 
   // ================================================================================================
   step('4 · drag: snaps to the nearer side, remembered after a restart; never under the header or the nav');
-  const drag = async (dx, dy) => { const r = await p.$eval('#vnfBtn', (b) => { const x = b.getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; }); await p.mouse.move(r.x, r.y); await p.mouse.down(); for (let i = 1; i <= 8; i++) { await p.mouse.move(r.x + (dx * i) / 8, r.y + (dy * i) / 8); await p.waitForTimeout(16); } await p.mouse.up(); await p.waitForTimeout(500); };
+  const drag = async (dx, dy) => { await micOut(); const r = await p.$eval('#vnfBtn', (b) => { const x = b.getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; }); await p.mouse.move(r.x, r.y); await p.mouse.down(); for (let i = 1; i <= 8; i++) { await p.mouse.move(r.x + (dx * i) / 8, r.y + (dy * i) / 8); await p.waitForTimeout(16); } await p.mouse.up(); await p.waitForTimeout(500); };
   await drag(-200, -220);
   F = await fab();
   must(F.side === 'l' && F.l === 16 && !F.rec, `dropped left of centre → snaps to the left edge (left ${F.l}, top ${F.t})`);

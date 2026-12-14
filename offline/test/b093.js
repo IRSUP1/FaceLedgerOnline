@@ -198,7 +198,8 @@ async function main() {
   await khata();
   await p.waitForSelector('#kpToday');
   const C0 = await p.evaluate(() => { const c = document.querySelector('#kpToday'), cs = getComputedStyle(c), h = document.querySelector('.kh-hero'); return { t: c.innerText.replace(/\s+/g, ' ').trim(), bg: cs.backgroundColor, after: !!(h.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING), h: c.getBoundingClientRect().height }; });
-  must(/^আজ চাইতে হবে · ২ জন করিম উদ্দিন, শুভ মিয়া ৳৪,৮০৫ ›$/.test(C0.t) && C0.bg === 'rgb(255, 244, 217)' && C0.after && C0.h >= 56, `the amber card at the top: "${C0.t}"`);
+  // (b108: the count is a small badge after the title, no " · ")
+  must(/^আজ চাইতে হবে ২ জন করিম উদ্দিন, শুভ মিয়া ৳৪,৮০৫ ›$/.test(C0.t) && C0.bg === 'rgb(255, 244, 217)' && C0.after && C0.h >= 56, `the amber card at the top: "${C0.t}"`);
   await p.screenshot({ path: path.join(OUT, 'b093-1-card.png') });
   await p.click('#kpToday'); await p.waitForSelector('#dlg[open] .rts'); await p.waitForTimeout(400);
   const T0 = await p.$$eval('.rt-row', (r) => r.map((e) => e.querySelector('.rt-open').innerText.replace(/\s+/g, ' ').trim()));
@@ -321,7 +322,7 @@ async function main() {
     const tag = `${vw}x${vh}-${theme === 'light' ? 'day' : 'night'}-${lang}`;
     const fits = (sel) => p.evaluate((s) => { const root = document.querySelector(s); if (!root) return 'missing ' + s; const bad = [...root.querySelectorAll('button, input, textarea, b, small, span')].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && (r.right > innerWidth + 1 || r.left < -1 || (b.tagName === 'SPAN' && b.scrollWidth > b.clientWidth + 1 && getComputedStyle(b).overflow === 'hidden')); }).map((b) => b.className || b.tagName); const tooSmall = [...root.querySelectorAll('button')].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height < 40 && !b.classList.contains('linkish') && !b.classList.contains('sx-x'); }).map((b) => (b.className || b.id) + ':' + Math.round(b.getBoundingClientRect().height)); return bad.length || tooSmall.length ? JSON.stringify({ bad: bad.slice(0, 4), tooSmall: tooSmall.slice(0, 4) }) : 'ok'; }, sel);
     const card = await p.evaluate(() => { const c = document.querySelector('#kpToday'); return { t: c.innerText.replace(/\s+/g, ' '), bg: getComputedStyle(c).backgroundColor, fit: c.scrollWidth <= c.clientWidth + 1 && c.getBoundingClientRect().right <= innerWidth }; });
-    must(card.fit && (lang === 'bn' ? /^আজ চাইতে হবে · / : /^Ask today · /).test(card.t), `${tag}: the card "${card.t}"`);
+    must(card.fit && (lang === 'bn' ? /^আজ চাইতে হবে [০-৯]+ জন/ : /^Ask today [0-9]+ (people|person)/).test(card.t), `${tag}: the card "${card.t}"`);
     if (theme === 'dark') must(card.bg === 'rgb(42, 36, 16)', `${tag}: night amber card #2A2410 (${card.bg})`);
     await p.screenshot({ path: path.join(OUT, `b093-${tag}-1.png`) });
     await p.click('#kpToday'); await p.waitForSelector('#dlg[open] .rts'); await p.waitForTimeout(300);

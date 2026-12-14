@@ -1704,6 +1704,7 @@
     exp_c_salary: "Salary",
     exp_c_supplies: "Supplies",
     exp_c_other: "Other",
+    rm_p_tmrw: "Tmrw",
     // b055 (en) end
   };
 
@@ -3404,6 +3405,7 @@
     exp_c_salary: "বেতন",
     exp_c_supplies: "দোকানের জিনিস",
     exp_c_other: "অন্যান্য",
+    rm_p_tmrw: "কাল",
     // b055 (bn) end
   };
 
