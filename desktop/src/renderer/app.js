@@ -1555,7 +1555,7 @@
       return { sq, full: video, rel: { x: (fr.left - box.left - ox) / k / video.videoWidth, y: (fr.top - box.top - oy) / k / video.videoHeight, w: sw / video.videoWidth, h: sh / video.videoHeight } };
     };
     // barcodes (b106): the shared reader — inside the square, product formats, a code counts after 3 equal reads
-    const codeRd = makeCodeReader(video, $d('.ps-frame'), { fake: () => (window.__flScanCode === undefined ? undefined : window.__flScanCode || ''), qr: true, hard: true });
+    const codeRd = makeCodeReader(video, $d('.ps-frame'), { fake: () => (window.__flScanCode === undefined ? undefined : window.__flScanCode || ''), qr: true });
     // a barcode: this shop's product already? saved before on this phone? known to other shops (if shared)?
     const known = (k, from) => {
       if (!open || R.known || !k || !(k.name_en || k.name_bn || k.name)) return;
@@ -10631,7 +10631,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       if (!det && window.ZXing) {
         const Z = window.ZXing, F = Z.BarcodeFormat, h = new Map();
         h.set(Z.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128].concat(o.qr ? [F.QR_CODE] : []));
-        if (o.hard) h.set(Z.DecodeHintType.TRY_HARDER, true); // (the product scan, as before)
+        h.set(Z.DecodeHintType.TRY_HARDER, true); // (b107: the box picture is small; without this ZXing reads nothing from it)
         zx = new Z.MultiFormatReader(); zx.setHints(h);
       }
     })();
@@ -10657,7 +10657,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       return '';
     };
     let cur = '', hits = [], emptySince = Date.now();
-    const dots = (n) => { if (o.dots) o.dots.querySelectorAll('i').forEach((d, i) => d.classList.toggle('on', i < n)); };
+    let full = false; // (b107: stopped on a result: the dots stay full and green, they don't count again)
+    let skip = '', skipUntil = 0; // (b107: the pack just handled, ignored for a while: it doesn't move the dots either)
+    const dots = (n) => { if (o.dots) o.dots.querySelectorAll('i').forEach((d, i) => d.classList.toggle('on', full || i < n)); };
     const feed = (v, now = Date.now()) => {
       const raw = String(v || '').trim();
       if (!raw) {
@@ -10669,6 +10671,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       emptySince = 0;
       const code = PS ? PS.productCode(M.bnToAsciiDigits(raw)) : '';
       if (!code) { cur = ''; hits = []; dots(0); return { code: '', value: '', seen: true, dots: 0, emptyMs: 0 }; } // a misread starts again
+      if (code === skip && now < skipUntil) { cur = ''; hits = []; dots(0); return { code: '', value: code, seen: true, dots: 0, emptyMs: 0, skipped: true }; }
       if (code !== cur) { cur = code; hits = []; }
       hits = hits.filter((t) => now - t <= 1200); hits.push(now);
       if (hits.length >= 3) { cur = ''; hits = []; dots(3); return { code, value: code, seen: true, dots: 3, emptyMs: 0 }; }
@@ -10688,6 +10691,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       /** (tests) a drawn live picture in place of the camera: read like a frame */
       readFrom: async (src) => { if (o.fake) { const v = o.fake(); if (v !== undefined) return feed(v); } await ready; return feed(src ? await readOn(src) : ''); },
       reset: () => { cur = ''; hits = []; emptySince = Date.now(); dots(0); },
+      /** keep the dots full (stopped on a result) or let them count again */
+      hold: (on) => { full = !!on; dots(on ? 3 : hits.length); },
+      /** ignore this code until `until` (quietly: no dots, never confirmed) */
+      skip: (code, until) => { skip = code || ''; skipUntil = until || 0; },
     };
   }
   /** The camera for scanning: continuous focus when offered; a torch button (top right) when the camera has one. */
@@ -10758,7 +10765,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         const freeze = (on) => {
           const fz = cam.querySelector('.sm-freeze');
           if (on && video.videoWidth) { fz.width = video.videoWidth; fz.height = video.videoHeight; fz.getContext('2d').drawImage(video, 0, 0); fz.classList.remove('hidden'); } else fz.classList.add('hidden');
-          cam.classList.toggle('paused', on); $('#smChip').classList.toggle('hidden', !on);
+          cam.classList.toggle('paused', on); $('#smChip').classList.toggle('hidden', !on); reader.hold(on);
         };
         const card = () => {
           if (!pend) { res.classList.add('hidden'); res.innerHTML = ''; ['#smShot', '#smNote'].forEach((x) => $(x).classList.toggle('hidden', !!o.noCamera)); return; }
@@ -10814,7 +10821,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           const p0 = pend;
           if (p0 && p0.kind === 'new' && !p0.done) { p0.done = true; await toNeeds(p0.code, p0.extra, p0.pic); } // ("later": kept in "Needs name")
           pend = null; paused = false; resumeAt = Date.now(); lastHitAt = resumeAt;
-          freeze(false); card(); reader.reset(); hint('sm_hint'); draw();
+          freeze(false); card(); reader.reset(); reader.skip(lastCode, resumeAt + 10000); hint('sm_hint'); draw();
         };
         const tick = async () => {
           if (stop) return;
