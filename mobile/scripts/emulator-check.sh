@@ -71,6 +71,9 @@ print("main colours:", ", ".join(f"#{c[0]:02X}{c[1]:02X}{c[2]:02X} {round(100 * 
 band = [rows[y] for y in range(4, max(8, int(h * 0.018)))]
 navy_top = sum(near(r[x * bpp:x * bpp + 3], (30, 58, 95)) for r in band for x in range(0, w, 3)) / max(1, len(band) * len(range(0, w, 3)))
 print(f"status bar band: {round(100 * navy_top)}% navy")
+for y in range(0, min(h, 48), 4):  # what the top rows show (for the log)
+    rc = Counter(tuple(v // 16 * 16 for v in rows[y][x * bpp:x * bpp + 3]) for x in range(0, w, 2))
+    print(f"  row {y}: " + ", ".join(f"#{c[0]:02X}{c[1]:02X}{c[2]:02X} {round(100 * n / sum(rc.values()))}%" for c, n in rc.most_common(3)))
 # a new install opens on "ভাষা বেছে নিন" (light page, amber choice and button); never a black screen
 sys.exit(0 if amber > 200 and black < 0.2 * total and navy_top > 0.5 else 1)
 PY
