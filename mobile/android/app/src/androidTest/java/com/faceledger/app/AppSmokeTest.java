@@ -52,6 +52,23 @@ public class AppSmokeTest {
             Log.i("FLTEST", "SMOKE page ready: " + ready + " · WebView " + js(w, "navigator.userAgent.match(/Chrome\\/[\\d.]+/)[0]"));
             Log.i("FLTEST", "SMOKE page errors: " + js(w, "JSON.stringify(window.__flErrors||null)"));
             assertTrue("the page loads", "true".equals(ready));
+            // b109 (edge to edge, target 36): the page has the phone layout; when the window does not keep the page out of
+            // the status bar (WebView 140+ with viewport-fit=cover), the page's own strip is as tall as the status bar
+            AtomicReference<String> win = new AtomicReference<>();
+            sc.onActivity(a -> {
+                android.view.View d = a.getWindow().getDecorView();
+                androidx.core.view.WindowInsetsCompat ins = androidx.core.view.ViewCompat.getRootWindowInsets(d);
+                int sb = ins != null ? ins.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).top : -1;
+                win.set(d.getPaddingTop() + "," + sb + "," + a.getResources().getDisplayMetrics().density);
+            });
+            String e2e = js(w, "(()=>{const t=document.getElementById('sbTop'),cs=getComputedStyle(document.documentElement),p=document.createElement('div');p.style.cssText='position:fixed;top:0;width:1px;height:env(safe-area-inset-top,0px)';document.body.appendChild(p);const env=p.getBoundingClientRect().height;p.remove();"
+                + "return JSON.stringify({phone:document.documentElement.classList.contains('phone'),cap:!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()),inj:cs.getPropertyValue('--safe-area-inset-top'),sa:cs.getPropertyValue('--sa-top'),env:env,strip:t?t.getBoundingClientRect().height:-1,bg:t?getComputedStyle(t).backgroundColor:'',vp:(document.querySelector('meta[name=viewport]')||{}).content,ih:innerHeight});})()");
+            Log.i("FLTEST", "SMOKE edge-to-edge window padTop,statusBar,density=" + win.get() + " page=" + e2e);
+            JSONObject E = new JSONObject(new JSONObject("{\"v\":" + e2e + "}").getString("v"));
+            String[] wp = win.get().split(",");
+            assertTrue("the page has the phone layout: " + e2e, E.optBoolean("phone"));
+            if (Integer.parseInt(wp[0]) == 0 && Integer.parseInt(wp[1]) > 0)
+                assertTrue("drawn under the status bar: the page's navy strip is as tall as it: " + e2e, E.optDouble("strip", 0) > 0.5 * Integer.parseInt(wp[1]) / Float.parseFloat(wp[2]));
             String code = "window.__smoke=null;(async()=>{const r={};const t=async(k,f)=>{const t0=performance.now();try{r[k]=await f();}catch(e){r[k]='ERROR '+(e&&e.message||e);}r[k+'Ms']=Math.round(performance.now()-t0);};"
                 + "await t('engine',async()=>{let s;for(let i=0;i<120;i++){s=await fl.faceNative('faceEngine',{});if(s&&(s.ready||s.error))break;await new Promise(z=>setTimeout(z,500));}return s&&s.ready?'ready':JSON.stringify(s);});"
                 + "await t('faces',async()=>{const x=await fl.faceNative('faces',{jpeg:'" + faceJpeg + "',width:640,score:0.6,features:true});return (x.faces||[]).map(f=>Math.round(f.w)+'px code '+(f.d||[]).length).join(',');});"

@@ -76,9 +76,14 @@ sys.exit(0 if amber > 200 and black < 0.2 * total and navy_top > 0.5 else 1)
 PY
   # b109 (predictive back, enableOnBackInvokedCallback): Back on the first screen goes to the home screen and keeps the app
   # running (MainActivity's OnBackPressedDispatcher callback), never a crash
-  adb shell input keyevent 4; sleep 3
-  adb shell pidof com.faceledger.online > /dev/null && echo "back: the app went to the background, still running" || fail "$ABI: Back stopped the app"
-  adb logcat -d | grep -E "FATAL EXCEPTION" -A3 | grep -i faceledger && fail "$ABI: the app crashed on Back"
+  adb logcat -c; adb shell input keyevent 4; sleep 3
+  if adb shell pidof com.faceledger.online > /dev/null; then echo "back: the app went to the background, still running"
+  else
+    echo "back: the app's process is gone — what Android says:"; adb shell dumpsys activity activities | grep -iE "faceledger" | head -4
+    adb logcat -d | grep -iE "faceledger|Fatal signal|ActivityManager: (Kill|Process)" | tail -15 | cut -c1-300
+    fail "$ABI: Back stopped the app"
+  fi
+  adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal" -A3 | grep -i faceledger && fail "$ABI: the app crashed on Back"
   adb shell am force-stop com.faceledger.online
   # 2. the face engine (same codes as b042's engine) and the native features through the page (R8 build)
   adb logcat -c
