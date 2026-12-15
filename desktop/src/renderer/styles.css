@@ -6,6 +6,20 @@
 html{--vh:1vh;--dvh:1dvh;--vw:1vw}
 html[data-ts="l"]{--vh:calc(1vh / 1.15);--dvh:calc(1dvh / 1.15);--vw:calc(1vw / 1.15)}
 html[data-ts="s"]{--vh:calc(1vh / .92);--dvh:calc(1dvh / .92);--vw:calc(1vw / .92)}
+/* b109 (Android 15/16 edge to edge): the page is drawn under the status bar and the gesture / 3-button bar.
+   --sa-* are those insets: Capacitor's SystemBars plugin puts the real values in --safe-area-inset-* (old WebViews
+   give env() as 0), otherwise env(). Registered lengths are worked out on <html>, outside the text-size zoom
+   (like --vh above), so the same inset holds at every text size. */
+@property --sa-top{syntax:'<length>';inherits:true;initial-value:0px}
+@property --sa-right{syntax:'<length>';inherits:true;initial-value:0px}
+@property --sa-bottom{syntax:'<length>';inherits:true;initial-value:0px}
+@property --sa-left{syntax:'<length>';inherits:true;initial-value:0px}
+html{--sa-top:var(--safe-area-inset-top,env(safe-area-inset-top,0px));--sa-right:var(--safe-area-inset-right,env(safe-area-inset-right,0px));
+  --sa-bottom:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px));--sa-left:var(--safe-area-inset-left,env(safe-area-inset-left,0px))}
+html[data-ts="l"]{--sa-top:calc(var(--safe-area-inset-top,env(safe-area-inset-top,0px)) / 1.15);--sa-right:calc(var(--safe-area-inset-right,env(safe-area-inset-right,0px)) / 1.15);
+  --sa-bottom:calc(var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)) / 1.15);--sa-left:calc(var(--safe-area-inset-left,env(safe-area-inset-left,0px)) / 1.15)}
+html[data-ts="s"]{--sa-top:calc(var(--safe-area-inset-top,env(safe-area-inset-top,0px)) / .92);--sa-right:calc(var(--safe-area-inset-right,env(safe-area-inset-right,0px)) / .92);
+  --sa-bottom:calc(var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)) / .92);--sa-left:calc(var(--safe-area-inset-left,env(safe-area-inset-left,0px)) / .92)}
 :root{
   /* Navy + amber. Navy = structure and "selected"; amber = the main action; red only for money owed
      and warnings; green only for paid / no dues. */
@@ -508,9 +522,9 @@ td{border-bottom:1px solid var(--line2)}
 
 /* ---------- mobile safe areas (notch / status bar / gesture bar) ---------- */
 @supports (padding: max(0px)) {
-  .topbar { padding-top: max(8px, env(safe-area-inset-top)); padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
-  .view { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
-  dialog, dialog.wide { padding-bottom: env(safe-area-inset-bottom); }
+  .topbar { padding-top: max(8px, var(--sa-top)); padding-left: max(10px, var(--sa-left)); padding-right: max(10px, var(--sa-right)); }
+  .view { padding-bottom: max(8px, var(--sa-bottom)); }
+  dialog, dialog.wide { padding-bottom: var(--sa-bottom); }
 }
 
 .helper-box{border:1px solid var(--warn,#c98a1b);border-radius:12px;padding:12px;margin-bottom:12px;border-color:var(--warn,#c98a1b);background:color-mix(in srgb,var(--warn,#c98a1b) 8%,transparent)}
@@ -535,7 +549,7 @@ html.phone label.check{min-height:40px;align-items:center}
 
 /* header: page title · status · help · lock · log out */
 html.phone .topbar{height:auto;min-height:var(--hdr);flex:none;flex-wrap:nowrap;gap:6px;background:var(--panel);border-bottom:1px solid var(--line);
-  padding:max(5px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 5px max(14px,env(safe-area-inset-left))}
+  padding:max(5px,var(--sa-top)) max(10px,var(--sa-right)) 5px max(14px,var(--sa-left))}
 html.phone .menu-toggle{display:none}
 html.phone .crumbs{flex:0 1 auto;font-size:19px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 html.phone .topbar .spacer{flex:1;min-width:4px}
@@ -550,7 +564,7 @@ html.phone .helpbtn{font-size:17px}
 /* bottom tab bar */
 html.phone .sidebar{order:2;position:static;width:100%;height:auto;flex:none;flex-direction:row;align-items:stretch;overflow:visible;z-index:30;
   background:var(--panel);border:none;border-top:1px solid var(--line);box-shadow:0 -2px 12px rgba(0,0,0,.05);
-  padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  padding:0 var(--sa-right) var(--sa-bottom) var(--sa-left)}
 html.phone .side-brand,html.phone .side-foot,html.phone .sidebar-scrim{display:none}
 html.phone .nav{order:0;flex:1;width:auto;margin:0;display:flex;flex-direction:row;gap:4px;padding:5px 6px;overflow:visible}
 html.phone .nav button{flex:1 1 0;min-width:0;height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:4px 2px;
@@ -562,7 +576,7 @@ html.phone .nav button:hover{background:none}
 html.phone .nav button.on:hover{background:color-mix(in srgb,var(--accent) 13%,transparent)}
 
 /* toasts under the header, never over the action buttons */
-html.phone #toasts{top:calc(var(--hdr) + env(safe-area-inset-top) + 8px);bottom:auto;width:calc(calc(100 * var(--vw)) - 24px);align-items:center}
+html.phone #toasts{top:calc(var(--hdr) + var(--sa-top) + 8px);bottom:auto;width:calc(calc(100 * var(--vw)) - 24px);align-items:center}
 html.phone .toast{max-width:100%;text-align:center;font-size:15px;padding:11px 16px}
 
 /* back links (customer, settings section) */
@@ -671,13 +685,13 @@ html.phone .paidrow button{flex:none}
 html.phone dialog,html.phone dialog.wide{width:calc(100 * var(--vw));max-width:calc(100 * var(--vw));max-height:calc(94 * var(--vh));max-height:calc(94 * var(--dvh));margin:auto 0 0;border-radius:18px 18px 0 0;padding:0}
 html.phone dialog form{padding:16px 16px 0;gap:12px}
 html.phone dialog h2{font-size:19px;padding-right:8px}
-html.phone .dlg-foot{position:sticky;bottom:0;z-index:2;background:var(--panel);margin:4px -16px 0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line2);flex-wrap:wrap}
+html.phone .dlg-foot{position:sticky;bottom:0;z-index:2;background:var(--panel);margin:4px -16px 0;padding:10px 16px calc(10px + var(--sa-bottom));border-top:1px solid var(--line2);flex-wrap:wrap}
 html.phone .dlg-foot button{min-height:48px;flex:1 1 0;min-width:0;white-space:nowrap}
 html.phone .dlg-foot button.ghost{border:1px solid var(--line)}
 html.phone .dlg-foot .left{flex:0 1 auto}
 
 /* ---------- sign-in, setup and lock screens ---------- */
-html.phone .center{height:calc(100 * var(--vh));height:calc(100 * var(--dvh));align-items:flex-start;padding:max(14px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom))}
+html.phone .center{height:calc(100 * var(--vh));height:calc(100 * var(--dvh));align-items:flex-start;padding:max(14px,var(--sa-top)) 14px max(14px,var(--sa-bottom))}
 html.phone .center>*{margin:auto}
 html.phone .card{padding:22px 18px}
 html.phone .lockscreen{overflow:auto;align-items:flex-start;padding:14px}
@@ -687,14 +701,16 @@ html.phone .banner{padding:8px 12px;font-size:13.5px;line-height:1.35;flex-wrap:
 html.phone .banner button{min-height:38px;padding:4px 12px}
 
 /* ================= landscape ================= */
-@media (orientation:landscape){
+/* (b109: phones turned sideways — short screens. A tablet or an unfolded phone in landscape keeps the portrait
+   layout in a centred column, see "large screens" below.) */
+@media (orientation:landscape) and (max-height:599px){
   html.phone{--hdr:48px}
   html.phone .erp{flex-direction:row}
   html.phone .sidebar{order:0;width:auto;height:100%;flex-direction:column;justify-content:center;border-top:none;border-right:1px solid var(--line);box-shadow:none;
-    padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left)}
+    padding:var(--sa-top) 0 var(--sa-bottom) var(--sa-left)}
   html.phone .nav{flex:none;flex-direction:column;padding:6px;gap:6px}
   html.phone .nav button{flex:none;width:76px;height:58px}
-  html.phone .topbar{padding-left:14px;padding-top:max(3px,env(safe-area-inset-top));padding-bottom:3px}
+  html.phone .topbar{padding-left:14px;padding-top:max(3px,var(--sa-top));padding-bottom:3px}
   html.phone .crumbs{font-size:17px}
   html.phone .view{padding:8px 10px 10px}
 
@@ -763,12 +779,12 @@ html.phone .banner button{min-height:38px;padding:4px 12px}
    screen edge, the panel it sits in, or the tab bar); tap outside or Cancel to close */
 html.phone .menu.open::before{content:'';position:fixed;inset:0;background:rgba(0,0,0,.38);z-index:1000}
 html.phone .menu.open .menu-list{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:1001;min-width:0;width:auto;max-height:calc(75 * var(--vh));max-height:calc(75 * var(--dvh));overflow-y:auto;
-  border-radius:18px 18px 0 0;border:none;padding:6px 10px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -10px 30px rgba(0,0,0,.22);animation:sheet-up .16s ease-out}
+  border-radius:18px 18px 0 0;border:none;padding:6px 10px calc(10px + var(--sa-bottom));box-shadow:0 -10px 30px rgba(0,0,0,.22);animation:sheet-up .16s ease-out}
 html.phone .menu-list .menu-title{font-weight:700;font-size:15px;color:var(--muted);padding:10px 12px 6px;border-bottom:1px solid var(--line2);margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html.phone .menu-list button{min-height:50px;font-size:16px;border-radius:10px;padding:0 12px}
 html.phone .menu-list .menu-cancel{margin-top:6px;border-top:1px solid var(--line2);border-radius:0 0 10px 10px;text-align:center;font-weight:600;color:var(--muted)}
 @keyframes sheet-up{from{transform:translateY(30%);opacity:.4}to{transform:none;opacity:1}}
-@media (orientation:landscape){
+@media (orientation:landscape) and (max-height:599px){
   html.phone .menu.open .menu-list{left:50%;right:auto;width:min(460px,calc(calc(100 * var(--vw)) - 24px));transform:translateX(-50%);animation:none}
   html.phone .menu.open .menu-list{max-height:calc(94 * var(--vh));max-height:calc(94 * var(--dvh));padding-top:2px}
   html.phone .menu-list button{min-height:42px}
@@ -804,7 +820,7 @@ html.phone .dlg-foot a.btnlink{flex:1 1 auto;min-width:max-content;max-width:100
 .scan-box video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .scan-frame{position:absolute;left:12%;right:12%;top:32%;bottom:32%;border:3px solid rgba(255,255,255,.9);border-radius:16px;box-shadow:0 0 0 100vmax rgba(0,0,0,.45)}
 .scan-hint{margin:0;padding:14px 18px;text-align:center;font-size:15px}
-.scan-foot{padding:0 16px calc(16px + env(safe-area-inset-bottom))}
+.scan-foot{padding:0 16px calc(16px + var(--sa-bottom))}
 .scan-foot button{width:100%;min-height:50px;font-size:16px;background:#fff;color:#111;border-radius:12px;border:none;font-weight:600}
 html.phone dialog.scan-dlg{width:calc(100 * var(--vw));max-width:calc(100 * var(--vw));max-height:calc(100 * var(--dvh));margin:0;border-radius:0;padding:0}
 
@@ -1407,7 +1423,7 @@ html[lang=bn] .debt-row .da button{font-size:14px}
 .off,button.off:disabled,a.btnlink.off{opacity:.35;pointer-events:none}
 /* after a call: one sheet at the bottom */
 .sheet-back{position:fixed;inset:0;z-index:1200;background:rgba(13,21,32,.5);display:flex;align-items:flex-end;justify-content:center}
-.sheet{width:100%;max-width:520px;max-height:calc(92 * var(--vh));overflow:auto;background:var(--panel);color:var(--ink);border-radius:20px 20px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px rgba(0,0,0,.25)}
+.sheet{width:100%;max-width:520px;max-height:calc(92 * var(--vh));overflow:auto;background:var(--panel);color:var(--ink);border-radius:20px 20px 0 0;padding:18px 16px calc(16px + var(--sa-bottom));box-shadow:0 -6px 24px rgba(0,0,0,.25)}
 .sheet h2{margin:0 0 2px;font-size:19px;font-weight:600}
 .sheet>p{margin:0 0 12px}
 .call-opt,html.phone .call-opt,[data-theme="dark"] .call-opt{display:flex;align-items:center;gap:12px;width:100%;min-height:66px;padding:10px 12px;margin-bottom:8px;border:none;border-radius:14px;background:var(--soft);color:var(--ink);text-align:left;font-weight:400;box-shadow:none}
@@ -1509,7 +1525,7 @@ html.kb .fab,body:has(dialog[open]) .fab,body:has(#callSheet) .fab{display:none!
 [data-theme="dark"]{--ob-navy:#B4CFF0;--ob-tint:#1A2D47;--ob-sel:#F5A524;--ob-sel-ink:#141414;--ob-card:#16202D;--ob-ring:rgba(245,165,36,.22)}
 #root .ob{height:calc(100 * var(--vh));height:calc(100 * var(--dvh));overflow-y:auto;-webkit-overflow-scrolling:touch;background:var(--bg);color:var(--ink)}
 #root .ob-in{box-sizing:border-box;max-width:440px;min-height:100%;margin:0 auto;display:flex;flex-direction:column;
-  padding:max(16px,env(safe-area-inset-top)) 20px max(16px,env(safe-area-inset-bottom))}
+  padding:max(16px,var(--sa-top)) 20px max(16px,var(--sa-bottom))}
 #root .ob *{box-sizing:border-box}
 #root .ob svg{display:block;flex:none}
 #root .ob-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:22px;min-height:40px}
@@ -1921,7 +1937,7 @@ dialog#dlg.sheet.closing .sheet-x{animation:xTo .26s cubic-bezier(.22,1,.36,1) r
 /* ============ b028: UI tidy-ups ============ */
 /* every scrollable screen clears the nav bar + the raised Sell FAB (and the safe-area) */
 /* b066: every tab's list ends well above the bar and its + button (bar height + 40px + the phone's safe area) */
-html.phone .view{padding-bottom:calc(var(--nav-h,90px) + 40px + env(safe-area-inset-bottom))!important}
+html.phone .view{padding-bottom:calc(var(--nav-h,90px) + 40px + var(--sa-bottom))!important}
 /* grouped More menu: small section headers */
 html.phone .snav .snav-h{padding:14px 16px 5px;font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 html.phone .snav .snav-h:first-child{padding-top:6px}
@@ -2013,7 +2029,7 @@ html[data-tab]:not([data-tab="counter"]) #setupOpen{display:none!important}
 /* bottom nav: every label sits on one baseline and the bar grows with the phone's text size,
    so "Sell" is never cut off. The amber + is drawn above its label slot. */
 @media (orientation:portrait){
-  html.phone .sidebar{padding-bottom:max(env(safe-area-inset-bottom),4px)}
+  html.phone .sidebar{padding-bottom:max(var(--sa-bottom),4px)}
   html.phone .nav{padding:6px 6px 5px;align-items:stretch}
   html.phone .nav button{height:auto;min-height:58px;justify-content:flex-start;padding:7px 2px 5px;gap:3px}
   html.phone .nav button .nl{line-height:1.35;padding-bottom:1px}
@@ -2156,8 +2172,8 @@ dialog#dlg.sheet.morph .sell-dock::before{content:'';position:absolute;left:0;ri
 html.kb-open dialog#dlg.sheet.morph .sell-dock{display:none}
 html.kb-open dialog#dlg.sheet.morph .sell-body{padding-bottom:20px;scroll-padding-bottom:20px}
 /* the other sheets (Quick baki, Add details): content-sized, inside the safe area, 16px sides, scrolls */
-dialog#dlg.sheet:not(.morph){height:auto;max-height:calc(calc(100 * var(--vh)) - env(safe-area-inset-top) - 10px);max-height:calc(calc(100 * var(--dvh)) - env(safe-area-inset-top) - 10px)}
-dialog#dlg.sheet:not(.morph) form{display:block;height:auto;max-height:inherit;overflow-y:auto;overscroll-behavior:contain;padding:18px 16px calc(16px + env(safe-area-inset-bottom))}
+dialog#dlg.sheet:not(.morph){height:auto;max-height:calc(calc(100 * var(--vh)) - var(--sa-top) - 10px);max-height:calc(calc(100 * var(--dvh)) - var(--sa-top) - 10px)}
+dialog#dlg.sheet:not(.morph) form{display:block;height:auto;max-height:inherit;overflow-y:auto;overscroll-behavior:contain;padding:18px 16px calc(16px + var(--sa-bottom))}
 .focus-sink{position:absolute;width:1px;height:1px;overflow:hidden;outline:none}
 /* phone sub-pages: the trial chip steps aside; elsewhere it never shrinks below its own text */
 html.phone .topbar.sub #syncPill{display:none}
@@ -2392,7 +2408,7 @@ dialog.pscan-dlg::backdrop{background:#000}
 .ps-dup button{min-height:40px;padding:0 14px;border-radius:10px;border:none;font-weight:800}
 .ps-dup .ghost{background:rgba(255,255,255,.4);color:var(--on-amber)}
 .ps-dup .primary{background:var(--navy);color:#fff}
-.ps-foot{flex:none;padding:10px 16px calc(14px + env(safe-area-inset-bottom));background:#121821}
+.ps-foot{flex:none;padding:10px 16px calc(14px + var(--sa-bottom));background:#121821}
 .ps-stop{width:100%;min-height:50px;border-radius:12px;border:1.5px solid rgba(255,255,255,.35);background:transparent;color:#fff;font-weight:700;font-size:15px}
 /* the one-time camera reason */
 dialog.camwhy-dlg{max-width:340px;border:none;border-radius:18px;padding:22px 20px 16px;background:var(--panel);color:var(--ink);text-align:center}
@@ -2588,7 +2604,7 @@ button.wa-btn .wa-logo{width:22px;height:22px}
 .dtag.overlim{background:#FFF1D6;color:#8A5A00}
 [data-theme="dark"] .dtag.overlim{background:#2A2210;color:#F5A524}
 .lim-wrap{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.42);display:flex;align-items:flex-end;justify-content:center}
-.lim-sheet{background:var(--panel);color:var(--ink);width:min(560px,100%);border-radius:20px 20px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px;box-shadow:0 -8px 30px rgba(0,0,0,.2);animation:limUp .22s cubic-bezier(.22,1,.36,1)}
+.lim-sheet{background:var(--panel);color:var(--ink);width:min(560px,100%);border-radius:20px 20px 0 0;padding:18px 18px calc(18px + var(--sa-bottom));display:flex;flex-direction:column;gap:10px;box-shadow:0 -8px 30px rgba(0,0,0,.2);animation:limUp .22s cubic-bezier(.22,1,.36,1)}
 @keyframes limUp{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
 .lim-sheet h3{margin:0;font-size:18px}
 .lim-rows{background:var(--soft);border-radius:12px;padding:4px 12px}
@@ -3605,7 +3621,7 @@ html[data-theme="dark"] #root .ob-choice.primary small,html[data-theme="dark"] #
 .sell2 .sheet-head h2{flex:1}
 .sell2 .sh-x{flex:none;width:44px;height:44px;min-height:44px;padding:0;border:none;border-radius:12px;background:#EEF2F6;color:#1E3A5F;display:flex;align-items:center;justify-content:center}
 html[data-theme="dark"] .sell2 .sh-x{background:#243246;color:#E6ECF3}
-.sell-dock.dock2{padding:10px 14px calc(12px + env(safe-area-inset-bottom,0px))!important}
+.sell-dock.dock2{padding:10px 14px calc(12px + var(--sa-bottom))!important}
 .dock2 .sheet-x{display:none!important}
 .dock2 .d2-hint{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:#FFF4DB;border:1.5px solid #F5A524;color:#5A3A00;font-weight:700;font-size:14px;line-height:1.35}
 .dock2 .d2-hint svg{flex:none;color:#B86E00}
@@ -3622,7 +3638,7 @@ html[data-theme="dark"] .dock2 .d2-hint svg{color:#F5A524}
 .sell2 .qc-nm{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;line-height:1.25;font-size:13.5px}
 .sell2 .ci-nm{-webkit-line-clamp:unset!important;display:block!important;overflow:visible!important;word-break:break-word}
 .dc-wrap{position:absolute;inset:0;z-index:50;background:rgba(5,12,24,.5);display:flex;align-items:flex-end}
-.dc-sheet{width:100%;background:var(--panel);border-radius:20px 20px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:10px}
+.dc-sheet{width:100%;background:var(--panel);border-radius:20px 20px 0 0;padding:18px 16px calc(16px + var(--sa-bottom));display:flex;flex-direction:column;gap:10px}
 .dc-sheet h3{margin:0;font-size:19px}
 .dc-sheet .big{min-height:52px;font-size:16px;font-weight:700}
 .dc-sheet .linkish{align-self:center;min-height:44px}
@@ -3652,7 +3668,7 @@ html[data-theme="dark"] #userBox .iconbtn.lbl,html[data-theme="dark"] #userBox .
 /* ===== b065 ===== */
 /* header অপশন menu: a bottom sheet on its own layer, above the tab bar and the ৳ button */
 .hm-wrap{position:fixed;inset:0;z-index:3000;background:rgba(5,12,24,.5);display:flex;align-items:flex-end;justify-content:center}
-.hm-sheet{width:100%;max-width:520px;background:var(--panel);color:var(--ink);border-radius:18px 18px 0 0;padding:6px 10px calc(12px + env(safe-area-inset-bottom));box-shadow:0 -10px 30px rgba(0,0,0,.25);animation:sheet-up .16s ease-out;max-height:80vh;overflow-y:auto}
+.hm-sheet{width:100%;max-width:520px;background:var(--panel);color:var(--ink);border-radius:18px 18px 0 0;padding:6px 10px calc(12px + var(--sa-bottom));box-shadow:0 -10px 30px rgba(0,0,0,.25);animation:sheet-up .16s ease-out;max-height:80vh;overflow-y:auto}
 .hm-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 4px 8px 12px;border-bottom:1px solid var(--line2);margin-bottom:4px}
 .hm-head b{font-size:17px;font-weight:700}
 .hm-x{width:44px;height:44px;min-height:44px;border-radius:12px;border:none;background:#EEF2F6;color:#1E3A5F;display:inline-flex;align-items:center;justify-content:center;padding:0}
@@ -3732,7 +3748,7 @@ dialog#dlg .morph-fab svg{width:28px;height:28px}
 /* ===== b069 Phase 2 — after a baki or a payment: show (and say) it to the customer ===== */
 dialog.sc-dlg,html.phone dialog.sc-dlg{position:fixed!important;inset:0!important;width:100vw!important;height:100%!important;max-width:none!important;max-height:none!important;margin:0!important;border:none!important;padding:0!important;border-radius:0!important;background:#1E3A5F;color:#fff;z-index:4000}
 dialog.sc-dlg::backdrop{background:#1E3A5F}
-.sc-in{box-sizing:border-box;min-height:100%;display:flex;flex-direction:column;gap:14px;padding:24px 16px calc(16px + env(safe-area-inset-bottom));font-family:'Noto Sans Bengali',Inter,sans-serif;overflow-y:auto;height:100%}
+.sc-in{box-sizing:border-box;min-height:100%;display:flex;flex-direction:column;gap:14px;padding:24px 16px calc(16px + var(--sa-bottom));font-family:'Noto Sans Bengali',Inter,sans-serif;overflow-y:auto;height:100%}
 .sc-say{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font-size:13.5px;font-weight:600}
 .sc-say svg{color:#F5A524}
 .sc-say.hidden{display:none}
@@ -3861,7 +3877,7 @@ html[data-theme="dark"] .cdq-pick>small{color:#AEB8C4}
 .wq-row{align-items:stretch}
 html[data-ts="s"] .wq-chip,html[data-ts="s"] .cdq-chip,html[data-ts="s"] .wq-newarea input,html[data-ts="s"] .wq-newarea button{height:44px!important;min-height:44px!important;max-height:44px} /* (the small text size zooms the page to .92: still 40px on screen) */
 /* b070: an undo toast shown inside an open sheet (the day close's ফেরত নিন) */
-.toasts-in{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:8px;z-index:60;pointer-events:none}
+.toasts-in{position:fixed;left:12px;right:12px;bottom:calc(84px + var(--sa-bottom));display:flex;flex-direction:column;align-items:center;gap:8px;z-index:60;pointer-events:none}
 .toasts-in .toast{pointer-events:auto;max-width:100%}
 .toasts-in .toast{animation:tin .2s var(--ease),tout .25s ease-in 5.75s forwards} /* (visible the whole 6 s) */
 
@@ -3872,7 +3888,7 @@ html[data-ts="s"] .wq-chip,html[data-ts="s"] .cdq-chip,html[data-ts="s"] .wq-new
 .cl-more{margin-top:6px}
 .cl-more summary{cursor:pointer;color:var(--muted);font-size:14px;min-height:44px;display:flex;align-items:center}
 .bk-file-h{font-size:16px;margin:18px 0 4px}
-.usage-card{position:fixed;left:12px;right:12px;bottom:calc(var(--nav-h,90px) + 14px + env(safe-area-inset-bottom));z-index:120;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.2);padding:14px;display:flex;flex-direction:column;gap:10px;max-width:520px;margin:0 auto}
+.usage-card{position:fixed;left:12px;right:12px;bottom:calc(var(--nav-h,90px) + 14px + var(--sa-bottom));z-index:120;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.2);padding:14px;display:flex;flex-direction:column;gap:10px;max-width:520px;margin:0 auto}
 .usage-card p{margin:0;font-size:15px;line-height:1.5}
 .usage-card .uc-btns{display:flex;gap:8px}
 .usage-card .uc-btns button{flex:1;min-height:48px;border-radius:12px;font-weight:700;font-size:16px}
@@ -3980,7 +3996,7 @@ html[data-theme="dark"] .fd-q{background:#3A2E14!important;color:#F5C56A!importa
 .fd-loader{width:22px;height:22px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--navy);animation:fdSpin .8s linear infinite}
 @keyframes fdSpin{to{transform:rotate(360deg)}}
 /* "↑ আজ": bottom-right, above the nav, clear of the + button */
-.fd-top{position:fixed;right:14px;bottom:calc(var(--nav-h,78px) + 18px + env(safe-area-inset-bottom));z-index:30;min-height:44px;padding:0 18px;border-radius:999px;background:var(--navy)!important;color:#fff!important;border:none!important;font-weight:800;font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+.fd-top{position:fixed;right:14px;bottom:calc(var(--nav-h,78px) + 18px + var(--sa-bottom));z-index:30;min-height:44px;padding:0 18px;border-radius:999px;background:var(--navy)!important;color:#fff!important;border:none!important;font-weight:800;font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.22)}
 html[data-theme="dark"] .fd-top{background:#2B4A78!important}
 .fd-rows .cash-av{background:#1F9D57!important;color:#fff!important;font-weight:800}
 html[data-theme="dark"] .fd-rows .cash-av{background:#2E8B57!important}
@@ -4495,7 +4511,7 @@ html[data-theme="dark"] .act-tx.del .act-line b{color:#FF8178}
 .htag.st-due{background:#FDECEC;color:#C9342B}.htag.st-part{background:#FFF1DA;color:#8A5A00}.htag.st-paid{background:#E6F6EC;color:#1A8A4A}.htag.st-hid{background:#EEF1F5;color:#5B6879}
 /* C */
 .txf-wrap{position:fixed;inset:0;z-index:90;display:flex;flex-direction:column;background:#EEF2F6}
-.txf-h{flex:none;display:flex;align-items:center;gap:6px;min-height:60px;padding:calc(env(safe-area-inset-top, 0px) + 6px) 12px 6px 6px;background:#1E3A5F;color:#fff}
+.txf-h{flex:none;display:flex;align-items:center;gap:6px;min-height:60px;padding:calc(var(--sa-top) + 6px) 12px 6px 6px;background:#1E3A5F;color:#fff}
 .txf-back{display:grid;place-items:center;width:44px;height:44px;min-height:44px!important;padding:0!important;border:none!important;background:transparent!important;color:#fff!important;box-shadow:none!important}
 .txf-h h1{margin:0;font-size:20px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .txf-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 12px 16px;display:flex;flex-direction:column;gap:8px}
@@ -4528,7 +4544,7 @@ html[data-theme="dark"] .act-tx.del .act-line b{color:#FF8178}
 .txf-ev.red .txf-er{color:#C9342B}.txf-ev.blue .txf-er{color:#1F5FD1}.txf-ev.green .txf-er{color:#1A8A4A}
 .txf-info{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line);font-size:15.5px}
 .txf-card h3 + .txf-info{border-top:none}
-.txf-bar{flex:none;display:flex;flex-direction:column;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom, 0px));background:#fff;border-top:1px solid var(--line)}
+.txf-bar{flex:none;display:flex;flex-direction:column;gap:8px;padding:10px 12px calc(10px + var(--sa-bottom));background:#fff;border-top:1px solid var(--line)}
 .txf-main{margin:0!important}
 .txf-btns{display:grid;gap:8px}
 .txf-btns.n1{grid-template-columns:1fr}.txf-btns.n2{grid-template-columns:1fr 1fr}.txf-btns.n3{grid-template-columns:repeat(3,1fr)}.txf-btns.n4{grid-template-columns:repeat(4,1fr)}
@@ -5385,7 +5401,7 @@ html[data-theme="dark"] .ks-ic{background:#24344A;color:#B4C2D3}
 .who-card .who-nm{width:100%;max-width:100%;text-align:center;overflow-wrap:anywhere;-webkit-line-clamp:2;line-clamp:2;text-overflow:ellipsis}
 .who-card .who-when{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* A1: the hisab is not being saved — a red bar on every screen until the next save */
-#saveFail{position:fixed;left:0;right:0;top:0;z-index:9000;padding:calc(env(safe-area-inset-top,0px) + 10px) 14px 10px;background:#B3261E;color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+#saveFail{position:fixed;left:0;right:0;top:0;z-index:9000;padding:calc(var(--sa-top) + 10px) 14px 10px;background:#B3261E;color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 #saveFail p{margin:0 0 8px;font-size:15px;font-weight:700;line-height:1.45}
 #saveFail .sf-b{display:flex;gap:8px}
 #saveFail .sf-b button{flex:1;min-height:42px;border-radius:10px;border:1.5px solid #fff;background:#fff;color:#B3261E;font-weight:800;font-size:15px;padding:0 8px}
@@ -5508,3 +5524,35 @@ html:not([data-theme="dark"]) .ts-pill.cash,html:not([data-theme="dark"]) .fd-pi
 .rm-pill{position:relative}
 .rm-pill::after{left:min(-3px,calc((100% - 40px) / 2))!important;right:min(-3px,calc((100% - 40px) / 2))!important;top:min(-5px,calc((100% - 36px) / 2))!important;bottom:min(-5px,calc((100% - 36px) / 2))!important}
 @media (max-width:374px){html.phone .cam-drawer.cd81 .cd-handle{gap:8px;padding:0 10px}html.phone .cam-drawer.cd81 .cd-ic{width:32px;height:32px}html.phone .cam-drawer.cd81 .cd-title{font-size:15px}html.phone .cam-drawer.cd81 .cd-btn.add{padding:4px 12px}}
+/* ===== b109: edge to edge (Android 15/16, target 36) ===== */
+/* the status bar shows the header's navy, the gesture / 3-button bar the nav's surface (light) or night surface — on every
+   screen, so the system icons (light on top; dark below, light at night) are always readable */
+#sbTop,#sbBot{position:fixed;left:0;right:0;z-index:2147483000;pointer-events:none;display:block}
+#sbTop{top:0;height:var(--sa-top);background:var(--bar)}
+#sbBot{bottom:0;height:var(--sa-bottom);background:var(--panel)}
+/* left / right: landscape and display cut-outs */
+html.phone .view{padding-left:calc(10px + var(--sa-left));padding-right:calc(10px + var(--sa-right))}
+@media (orientation:landscape) and (max-height:599px){html.phone .view{padding-left:10px}}
+html.phone #kpg{left:var(--sa-left);right:var(--sa-right)}
+/* the khata page's bottom bar when no nav is under it: clear of the gesture bar */
+html.phone.kp-flush #kpg .kpg-bar{padding-bottom:var(--sa-bottom)}
+/* b109 (b108 leftovers, large text / 320dp): the "বাকি আদায়" card's sub-line may take 2 lines (never clipped) */
+#hbOwe{white-space:normal!important;overflow:hidden;text-overflow:clip;display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+/* See all rows: the time keeps its place on the right; the item names end with "…" */
+.hrow .hr-sub{display:flex!important;align-items:baseline;min-width:0;max-width:100%;white-space:nowrap}
+.hrow .hr-sub .hr-x{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hrow .hr-sub .hr-tm{flex:none;margin-left:auto;padding-left:8px;white-space:nowrap}
+.hrow .hr-sub .hr-dot{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);font-style:normal;white-space:nowrap} /* (read out, not drawn) */
+.hrow .hr-m{position:relative}
+/* b109 large screens (tablets, unfolded phones — Android 16 ignores orientation and resize limits there): the phone
+   layout in a centred column of at most 600dp; things fixed to the screen keep to the column (--colx: the margin
+   beside it, in the page's own pixels at every text size) */
+@property --colx{syntax:'<length>';inherits:true;initial-value:0px}
+html{--colx:0px}
+@media (min-width:640px){
+  html.phone{--colx:max(0px,calc((100vw - 600px) / 2))}
+  html.phone[data-ts="l"]{--colx:max(0px,calc((100vw - 690px) / 2.3))}
+  html.phone[data-ts="s"]{--colx:max(0px,calc((100vw - 552px) / 1.84))}
+  html.phone .erp{max-width:600px;margin:0 auto;box-shadow:0 0 0 1px var(--line)}
+  html.phone #kpg{left:calc(var(--colx) + var(--sa-left));right:calc(var(--colx) + var(--sa-right))}
+}

@@ -9,11 +9,18 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:enableOnBackInvokedCallback="true"
         android:theme="@style/AppTheme">
+        <!-- b109: predictive back (Android 13+; required behaviour at target 36): MainActivity's OnBackPressedDispatcher
+             callback closes what the page has open first. Plain http/rtsp to the shop's Wi-Fi cameras: see
+             res/xml/network_security_config.xml (was usesCleartextTraffic). -->
+        <!-- b109 NOTE for a later targetSdk 37 (Android 17): finding and reading Wi-Fi cameras on the shop's network will
+             need Android 17's local-network permission (ACCESS_LOCAL_NETWORK, asked at run time) — add it with the
+             target bump, together with a prompt before the Wi-Fi camera scan. Not needed while the target is 36. -->
 
         <activity
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:name=".MainActivity"
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
@@ -111,7 +118,7 @@
          user confirms on Android's own screen. Without this permission the app could never update itself. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Wi-Fi cameras: read the shop network to find cameras; cameras and phone-webcam apps
-         speak plain http/rtsp on the local network, hence usesCleartextTraffic above. -->
+         speak plain http/rtsp on the local network, hence the network security config above. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 

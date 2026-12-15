@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.view.WindowManager;
 import android.webkit.WebView;
 
+import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 
 import android.webkit.WebResourceRequest;
@@ -17,11 +18,15 @@ public class MainActivity extends BridgeActivity {
     static final String UI_PREFS = "fl_ui";
     static final String BG_KEY = "bg";
     static final int DEFAULT_BG = 0xFFF5F5F5; // the app's light background
+    // b109: the colours behind the status bar (the navy header) and the gesture / 3-button bar (the nav colour)
+    static final String TOP_KEY = "barTop", BOTTOM_KEY = "barBottom";
+    static final int DEFAULT_TOP = 0xFF1E3A5F, DEFAULT_BOTTOM = 0xFFFFFFFF;
 
-    /** The window behind the page and the WebView itself in the app's background colour (never black). */
-    static void paintBackground(android.app.Activity a, WebView w, int col) {
+    /** The window behind the page and the WebView itself in the app's background colour (never black);
+     *  b109: with the bar colours at the top and bottom edges (see BarsBackground). */
+    static void paintBackground(android.app.Activity a, WebView w, int col, int top, int bottom) {
         try {
-            a.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(col));
+            a.getWindow().setBackgroundDrawable(new BarsBackground(a.getWindow().getDecorView(), col, top, bottom));
             if (w != null) w.setBackgroundColor(col);
         } catch (Exception e) { /* keep going */ }
     }
@@ -31,10 +36,14 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(FLCameraPlugin.class); // Wi-Fi / IP cameras (RTSP, MJPEG) and the Wi-Fi camera scan
         registerPlugin(FLDevicePlugin.class); // save/share files and print through Android
         registerPlugin(FLBioPlugin.class); // fingerprint unlock (Android's BiometricPrompt)
+        // b109: Android 15/16 draw every app edge to edge (target 36: no opt-out). The page pads its header, nav and
+        // sheets with the insets (Capacitor's SystemBars plugin, insetsHandling "css": --safe-area-inset-* in the page).
+        EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         // the last theme the page used (light or dark), so the first moments are never black
+        android.content.SharedPreferences ui = getSharedPreferences(UI_PREFS, MODE_PRIVATE);
         paintBackground(this, getBridge() != null ? getBridge().getWebView() : null,
-                getSharedPreferences(UI_PREFS, MODE_PRIVATE).getInt(BG_KEY, DEFAULT_BG));
+                ui.getInt(BG_KEY, DEFAULT_BG), ui.getInt(TOP_KEY, DEFAULT_TOP), ui.getInt(BOTTOM_KEY, DEFAULT_BOTTOM));
         // camera pictures are served to the page as image files (FrameStore), not as text over the bridge
         getBridge().setWebViewClient(new BridgeWebViewClient(getBridge()) {
             @Override

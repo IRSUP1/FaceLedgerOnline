@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- b109: replaces android:usesCleartextTraffic="true" with the same behaviour.
+     Plain (unencrypted) http and rtsp are allowed only because the shop's own Wi-Fi cameras and phone-webcam apps
+     speak them on the local network, at addresses the app cannot know in advance (any 192.168.x.x / 10.x.x.x camera),
+     so a per-domain list is not possible. Everything FaceLedger itself talks to (the licence and backup server,
+     updates) is https. Only the system's certificate authorities are trusted. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

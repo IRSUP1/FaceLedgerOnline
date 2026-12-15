@@ -198,12 +198,17 @@ public class FLDevicePlugin extends Plugin {
      */
     @PluginMethod
     public void setBackground(PluginCall call) {
-        final int col;
-        try { col = android.graphics.Color.parseColor(call.getString("color", "#F5F5F5")); }
-        catch (Exception e) { call.reject("bad colour"); return; }
-        getContext().getSharedPreferences(MainActivity.UI_PREFS, Context.MODE_PRIVATE).edit().putInt(MainActivity.BG_KEY, col).apply();
+        final int col, top, bottom;
+        try {
+            col = android.graphics.Color.parseColor(call.getString("color", "#F5F5F5"));
+            // b109: the colours behind the status bar and the navigation bar (edge-to-edge; see BarsBackground)
+            top = android.graphics.Color.parseColor(call.getString("top", "#1E3A5F"));
+            bottom = android.graphics.Color.parseColor(call.getString("bottom", "#FFFFFF"));
+        } catch (Exception e) { call.reject("bad colour"); return; }
+        getContext().getSharedPreferences(MainActivity.UI_PREFS, Context.MODE_PRIVATE).edit()
+                .putInt(MainActivity.BG_KEY, col).putInt(MainActivity.TOP_KEY, top).putInt(MainActivity.BOTTOM_KEY, bottom).apply();
         getActivity().runOnUiThread(() -> {
-            MainActivity.paintBackground(getActivity(), getBridge() != null ? getBridge().getWebView() : null, col);
+            MainActivity.paintBackground(getActivity(), getBridge() != null ? getBridge().getWebView() : null, col, top, bottom);
             call.resolve();
         });
     }

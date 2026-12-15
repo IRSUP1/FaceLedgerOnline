@@ -177,7 +177,7 @@ async function main() {
     '<head>',
     '<meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="${csp}">`,
-    '<meta name="viewport" content="width=device-width,initial-scale=1">',
+    '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">', // b109: drawn edge to edge (Android 15/16); the page pads with the insets
     '<title>FaceLedger Online</title>',
     `<style>\n${css}\n</style>`,
     '</head>',

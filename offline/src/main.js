@@ -954,7 +954,13 @@ function platformHandlers() {
     'device.mediaVolume': () => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'mediaVolume', {}).catch(() => ({ cur: -1, max: -1 })) : window.__flVolumeStub ? window.__flVolumeStub() : { cur: -1, max: -1 }; },
     'device.speechAvailable': () => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'speechAvailable', {}) : window.__flSpeechStub ? window.__flSpeechStub.available() : { available: false }; },
     'device.listen': (opts) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'listen', opts || {}) : window.__flSpeechStub ? window.__flSpeechStub.listen(opts) : { cancelled: true }; },
-    'device.setBackground': ({ color }) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'setBackground', { color: String(color || '#F5F5F5') }).then(() => true) : false; },
+    'device.setBackground': ({ color, top, bottom, dark }) => {
+      const cap = nativeApp(); if (!cap) return false;
+      // b109 (edge to edge, target 36): the system-bar icons through Capacitor's SystemBars — light on the navy status bar;
+      // on the navigation bar dark on the white nav, light at night. (A phone without the plugin simply keeps its own.)
+      for (const [bar, style] of [['StatusBar', 'DARK'], ['NavigationBar', dark ? 'DARK' : 'LIGHT']]) { try { cap.nativePromise('SystemBars', 'setStyle', { bar, style }).catch(() => {}); } catch (e) { /* */ } }
+      return cap.nativePromise('FLDevice', 'setBackground', { color: String(color || '#F5F5F5'), top: String(top || '#1E3A5F'), bottom: String(bottom || '#FFFFFF') }).then(() => true);
+    },
     'device.status': () => bg.status(),
     'device.openSettings': ({ what }) => bg.openSettings(String(what || 'app')),
     'device.notify': (o) => bg.notify(o || {}),

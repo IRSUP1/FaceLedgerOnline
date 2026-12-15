@@ -43,6 +43,9 @@ import androidx.camera.core.resolutionselector.ResolutionSelector;
 import androidx.camera.core.resolutionselector.ResolutionStrategy;
 import androidx.camera.lifecycle.ProcessCameraProvider;
 import androidx.camera.view.PreviewView;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.content.ContextCompat;
 import androidx.lifecycle.LifecycleOwner;
 
@@ -152,6 +155,14 @@ final class StillCapture {
         });
 
         dlg.setContentView(root);
+        // b109 (edge-to-edge): the tip stays below the status bar / camera cut-out, the buttons above the gesture bar
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, ins) -> {
+            Insets e = ins.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            tlp.setMargins(dp(14) + e.left, dp(18) + e.top, dp(14) + e.right, 0);
+            tv.setLayoutParams(tlp);
+            bar.setPadding(dp(14) + e.left, dp(10), dp(14) + e.right, dp(22) + e.bottom);
+            return ins;
+        });
         dlg.setOnCancelListener(d -> finish(result("cancelled")));
         Window w = dlg.getWindow();
         if (w != null) { w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT); }

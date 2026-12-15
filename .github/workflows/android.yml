@@ -157,6 +157,10 @@ jobs:
           echo "Drive check: OK (any library strings above are listed for the record)"
           ls -l "$APK_NAME"
 
+      # b109: 16 KB memory pages (Google Play, from 1 Feb 2027): every native library 16 KB aligned, inside the APK too
+      - name: Check 16 KB pages
+        run: bash mobile/scripts/check-16k.sh "$APK_NAME"
+
       # for the ARM phone check (next job): the face engine test and the APK under test
       - name: Build the phone-check files
         run: |
@@ -207,7 +211,14 @@ jobs:
         # are x86 and run this ARM-only app through Google's ARM translation, which only these images have.
         # Android 8 and 13 cannot be checked here: their x86 images have no ARM translation (tried: build 93), and
         # GitHub's ARM machines have no KVM, so no emulator starts there (tried: build 95).
-        api: [30, 34, 35]
+        # b109 (target 36): Android 16, Android 16 with 16 KB memory pages, and Android 17.
+        include:
+          - { api: 30, target: google_apis }
+          - { api: 34, target: google_apis }
+          - { api: 35, target: google_apis }
+          - { api: 36, target: google_apis }
+          - { api: 36, target: google_apis_ps16k }
+          - { api: 37, target: google_apis }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -221,7 +232,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
-          target: google_apis
+          target: ${{ matrix.target }}
           arch: x86_64
           ram-size: 3072M
           disable-animations: true
@@ -229,7 +240,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: phonecheck-results-${{ matrix.api }}
+          name: phonecheck-results-${{ matrix.api }}-${{ matrix.target }}
           path: |
             phonecheck/*.txt
             phonecheck/*.png

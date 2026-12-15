@@ -67,6 +67,15 @@
   const PHONE = !!((window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())
     || (/Android|iPhone|iPod/i.test(navigator.userAgent) && Math.min(screen.width, screen.height) < 600));
   document.documentElement.classList.toggle('phone', PHONE);
+  // b109 (edge to edge): two strips the size of the system bars — the header's navy behind the status bar, the
+  // nav's surface behind the gesture / 3-button bar — so their icons are readable on every screen (0 tall in a browser)
+  if (PHONE) for (const id of ['sbTop', 'sbBot']) { if (!document.getElementById(id)) { const d = document.createElement('div'); d.id = id; d.setAttribute('aria-hidden', 'true'); (document.body || document.documentElement).appendChild(d); } }
+  /** b109: the system-bar insets in screen pixels (0 outside the Android app). */
+  function saPx() {
+    const t = document.getElementById('sbTop'), b = document.getElementById('sbBot'), cs = getComputedStyle(document.documentElement);
+    const v = (n) => parseFloat(cs.getPropertyValue('--safe-area-inset-' + n)) || 0;
+    return { top: t ? t.getBoundingClientRect().height : v('top'), bottom: b ? b.getBoundingClientRect().height : v('bottom'), left: v('left'), right: v('right') };
+  }
   const ICON = {
     eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M12 7.500 16.500 10v5L12 17.500 7.500 15v-5z" stroke-width="1.600"/><path d="M7.500 10 12 12.500l4.500-2.500M12 12.500v5" stroke-width="1.600"/></svg>',
     lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
@@ -186,9 +195,13 @@
     { const nts = ['s', 'm', 'l'].includes(ts) ? ts : 'm'; if (document.documentElement.dataset.ts !== nts) { document.documentElement.dataset.ts = nts; if (typeof vnSettle === 'function') vnSettle(); } } // text size: everything scales, tap targets too (b102: the mic is placed again)
     if (NATIVE) { // Android: paint the window behind the page in the same colour (no black before the page draws)
       try {
-        const c = getComputedStyle(document.body || document.documentElement).backgroundColor.match(/\d+/g) || [245, 245, 245];
-        const hex = '#' + c.slice(0, 3).map((v) => (+v).toString(16).padStart(2, '0')).join('');
-        if (hex !== S.nativeBg) { S.nativeBg = hex; fl.call('device.setBackground', { color: hex }).catch(() => {}); }
+        const toHex = (el, fb) => { const c = (el ? getComputedStyle(el).backgroundColor.match(/\d+/g) : null) || fb; return '#' + c.slice(0, 3).map((v) => (+v).toString(16).padStart(2, '0')).join(''); };
+        const hex = toHex(document.body || document.documentElement, [245, 245, 245]);
+        // b109: and the colours behind the status bar / the gesture bar, with their icon style (light icons on navy;
+        // dark icons on the white nav, light at night) — Capacitor's SystemBars, and the window behind the page
+        const top = toHex($('#sbTop'), [30, 58, 95]), bottom = toHex($('#sbBot'), [255, 255, 255]);
+        const key = [hex, top, bottom, dark].join(' ');
+        if (key !== S.nativeBg) { S.nativeBg = key; fl.call('device.setBackground', { color: hex, top, bottom, dark }).catch(() => {}); }
       } catch (e) { /* not the Android app */ }
     }
   }
@@ -1029,7 +1042,7 @@
     else if (S.tab === 'customers' && S.custOpen) custBack();
     else if (S.tab === 'history') histBack();
     else if (S.tab === 'notes') notesBack();
-    else if (S.tab === 'settings' && S.settingsOpen && matchMedia('(orientation: portrait)').matches) { S.settingsOpen = false; renderSettings(); }
+    else if (S.tab === 'settings' && S.settingsOpen && !matchMedia('(orientation: landscape) and (max-height: 599px)').matches) { S.settingsOpen = false; renderSettings(); }
     else if (S.tab !== 'counter') setTab('counter');
     backGuard();
   });
@@ -2889,7 +2902,10 @@
   }
   function vpBack(sec) { if (VP.a) { try { VP.a.currentTime = Math.max(0, VP.a.currentTime - sec); } catch (e) { /* */ } vpPaint(VP.vid, true); } }
   function vpRate(r) { VP.rate = r; if (VP.a && VP.kind === 'note') VP.a.playbackRate = r; }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') vpStop(); });
+  // (b109, Android 16/17: playback stops cleanly when the app goes to the background — the quick voice of a baki too)
+  const vpAway = () => { vpStop(); const q = window.__flQuickA; if (q) { try { q.pause(); } catch (e) { /* */ } window.__flQuickA = null; } };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') vpAway(); });
+  window.addEventListener('pagehide', vpAway);
   // (rows that hold a ▶ are <div role="button">: Enter / Space open them, as a button would)
   document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('div[role="button"][tabindex]')) { e.preventDefault(); e.target.click(); } });
   /** ভয়েস মুছুন (asks first): the baki stays, its voice goes. */
@@ -2989,7 +3005,7 @@
     const top = ($('.topbar') ? $('.topbar').getBoundingClientRect().bottom : 56) + 8;
     const nav = $('#nav'), nr = nav && getComputedStyle(nav).display !== 'none' ? nav.getBoundingClientRect() : null; // (b102: #nav is position:fixed — offsetParent is always null)
     const fab = $('#nav .sellfab .ni'), fr = fab ? fab.getBoundingClientRect() : null;
-    let bottomEdge = nr && nr.height ? nr.top : window.innerHeight;
+    let bottomEdge = nr && nr.height ? nr.top : window.innerHeight - saPx().bottom; // (b109: never over the gesture bar)
     if (fr && fr.height && fr.top < bottomEdge) bottomEdge = Math.min(bottomEdge, fr.top + 4);
     let minY = top;
     if (document.documentElement.classList.contains('kp-open')) { // b097: never over the page's bottom bar or its three buttons
@@ -3023,7 +3039,7 @@
     top = Math.max(b.minY, Math.min(b.maxY, top));
     if (y == null) top = vnAvoidNoGo(el, vnAvoidCard(el, top)); // (b084: not over the Home card's ▶; b102: nor "দিন শেষ"; a drag still goes anywhere)
     el.style.top = Math.round(top / b.k) + 'px'; // (b102: in the zoomed page's pixels)
-    el.style.left = sd === 'l' ? '16px' : 'auto'; el.style.right = sd === 'r' ? '16px' : 'auto';
+    el.style.left = sd === 'l' ? 'calc(16px + var(--sa-left) + var(--colx))' : 'auto'; el.style.right = sd === 'r' ? 'calc(16px + var(--sa-right) + var(--colx))' : 'auto'; // (b109: clear of a display cut-out)
     el.dataset.side = sd;
     return { side: sd, top };
   }
@@ -3163,7 +3179,7 @@
       if (top == null) top = want;
     }
     el.style.top = Math.round(top) + 'px';
-    el.style.left = side === 'l' ? '0px' : 'auto'; el.style.right = side === 'r' ? '0px' : 'auto';
+    el.style.left = side === 'l' ? 'calc(var(--sa-left) + var(--colx))' : 'auto'; el.style.right = side === 'r' ? 'calc(var(--sa-right) + var(--colx))' : 'auto';
     el.dataset.side = side;
     return top;
   }
@@ -5181,7 +5197,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   }
   /** A kept voice note (data: URL) as something the page may play: media-src allows blob: only. */
   const voiceUrl = (dataUrl) => { try { const [h, b64] = String(dataUrl).split(','); const type = (h.match(/^data:([^;,]+)/) || [])[1] || 'audio/webm'; const bin = atob(b64); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return URL.createObjectURL(new Blob([u8], { type })); } catch (e) { return ''; } };
-  const playVoice = (dataUrl, prev) => { vpStop(); if (prev) { try { prev.pause(); if (prev.__url) URL.revokeObjectURL(prev.__url); } catch (e) { /* */ } } const u = voiceUrl(dataUrl); if (!u) return null; const a = new Audio(u); a.__url = u; a.onended = () => URL.revokeObjectURL(u); a.play().catch(() => {}); window.__flVoicePlayed = (window.__flVoicePlayed || 0) + 1; return a; };
+  const playVoice = (dataUrl, prev) => { vpStop(); if (prev) { try { prev.pause(); if (prev.__url) URL.revokeObjectURL(prev.__url); } catch (e) { /* */ } } const u = voiceUrl(dataUrl); if (!u) return null; const a = new Audio(u); a.__url = u; a.onended = () => URL.revokeObjectURL(u); a.play().catch(() => {}); window.__flQuickA = a; window.__flVoicePlayed = (window.__flVoicePlayed || 0) + 1; return a; };
   const VOICE_MAX = 190000; // b070: the voice column holds 200,000 characters; anything longer is left out
   const quickExtra = (x) => {
     if (!x) return {};
@@ -7465,24 +7481,26 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const time = fmtTime(x.at);
     const hidTag = x.hidden && !x.voided ? ` <span class="hv-hid">${t('tx_hidden')}</span>` : ''; // (b087)
     const showBtn = x.hidden && !x.voided && S.hist.type === 'hidden' ? `<button type="button" class="hv-show" data-hshow="${esc(x.id)}">${t('tx_show_home')}</button>` : '';
-    let sub;
-    if (x.type === 'payment') sub = [t('hs_baki_received'), methodName(x.method), time].join(' · ');
-    else if (x.type === 'return') sub = [t('hs_return'), itemsShort(x.items, 2), time].filter(Boolean).join(' · ');
-    else if (x.type === 'adjust') sub = [x.note === '#change-back' ? t('tx_change_back') : x.amount > 0 && x.kind === 'baki' ? t('hs_baki_added') : t('tx_adjust'), time].join(' · ');
-    else sub = [itemsShort(x.items, 3), time].filter(Boolean).join(' · ');
-    if (x.name && x.tag && x.quick === false && x.movedTo) sub = t('hs_quick_tag', { tag: x.tag }) + ' · ' + sub;
+    let pre;
+    if (x.type === 'payment') pre = [t('hs_baki_received'), methodName(x.method)].join(' · ');
+    else if (x.type === 'return') pre = [t('hs_return'), itemsShort(x.items, 2)].filter(Boolean).join(' · ');
+    else if (x.type === 'adjust') pre = x.note === '#change-back' ? t('tx_change_back') : x.amount > 0 && x.kind === 'baki' ? t('hs_baki_added') : t('tx_adjust');
+    else pre = itemsShort(x.items, 3) || '';
+    if (x.name && x.tag && x.quick === false && x.movedTo) pre = [t('hs_quick_tag', { tag: x.tag }), pre].filter(Boolean).join(' · ');
+    // b109: the time is its own right-hand part that never shrinks; long item names end with "…" instead
+    const subH = (a, tm) => `<small class="hr-sub"><span class="hr-x">${esc(a)}</span>${tm ? `<span class="hr-tm">${a ? '<i class="hr-dot"> · </i>' : ''}${esc(tm)}</span>` : ''}</small>`;
     // b073: a payment: blue ✓, "বাকি আদায় · <who>", "টাকা পেলাম · <time>"; a baki entry: only what is left of it
     if (x.type === 'payment' && !x.voided) {
-      return `<button type="button" class="hrow pay" data-he="${esc(x.id)}">${payAv()}<span class="hr-m"><b>${esc(t('bk_pay_title'))} · ${esc(x.quick && !x.name ? x.tag || t('quick_baki') : who)}${hidTag}</b><small>${esc([t('bk_pay_sub'), x.method && x.method !== 'cash' ? methodName(x.method) : '', time].filter(Boolean).join(' · '))}</small></span>
+      return `<button type="button" class="hrow pay" data-he="${esc(x.id)}">${payAv()}<span class="hr-m"><b>${esc(t('bk_pay_title'))} · ${esc(x.quick && !x.name ? x.tag || t('quick_baki') : who)}${hidTag}</b>${subH([t('bk_pay_sub'), x.method && x.method !== 'cash' ? methodName(x.method) : ''].filter(Boolean).join(' · '), time)}</span>
       <span class="hr-r"><span class="hr-a k-received">${amountsHidden() ? '•••' : '+' + fmt(x.amount)}</span></span></button>`;
     }
     if (x.bk && !x.voided) {
       const part = bkSub(x.bk);
-      return `<div role="button" tabindex="0" class="hrow bkrow${x.bk.left > 0 ? ' open' : ' done'}" data-he="${esc(x.id)}" data-bkh="1">${tile}<span class="hr-m"><b>${esc(who)}${hidTag}</b><small>${esc(part ? part : sub)}</small></span>
+      return `<div role="button" tabindex="0" class="hrow bkrow${x.bk.left > 0 ? ' open' : ' done'}" data-he="${esc(x.id)}" data-bkh="1">${tile}<span class="hr-m"><b>${esc(who)}${hidTag}</b>${part ? `<small>${esc(part)}</small>` : subH(pre, time)}</span>
       ${voiceCell(x.vid, x.vms)}${showBtn ? `<span class="hr-r">${bkRight(x.bk)}${showBtn}</span>` : bkRight(x.bk, x)}</div>`;
     }
     const money = amountsHidden() ? '•••' : (x.kind === 'received' ? '+' : '') + fmt(x.amount);
-    return `<div role="button" tabindex="0" class="hrow${x.voided ? ' voided' : ''}" data-he="${esc(x.id)}">${tile}<span class="hr-m"><b>${esc(who)}${hidTag}</b><small>${esc(sub)}</small></span>
+    return `<div role="button" tabindex="0" class="hrow${x.voided ? ' voided' : ''}" data-he="${esc(x.id)}">${tile}<span class="hr-m"><b>${esc(who)}${hidTag}</b>${subH(pre, time)}</span>
       ${x.voided ? '' : voiceCell(x.vid, x.vms)}<span class="hr-r"><span class="hr-a k-${x.voided ? 'void' : x.kind}">${money}</span>${showBtn || hTag(x.kind, x.voided)}</span></div>`;
   }
   function drawHistory() {
@@ -8726,6 +8744,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const nav = $('#nav'), nr = nav && nav.offsetParent !== null ? nav.getBoundingClientRect() : null, fab = $('#nav .sellfab .ni'), fr = fab ? fab.getBoundingClientRect() : null;
       let edge = nr && nr.height ? nr.top : window.innerHeight; if (fr && fr.height && fr.top < edge) edge = Math.min(edge, fr.top - 4);
       H.style.setProperty('--kp-bot', Math.max(0, Math.round(window.innerHeight - edge)) + 'px');
+      H.classList.toggle('kp-flush', edge >= window.innerHeight - 1); // (b109: no nav under it: the bar keeps clear of the gesture bar)
     }
     const was = H.classList.contains('kp-open'); H.classList.add('kp-open');
     const mid = kpMid(), head = $('#kpgHead');

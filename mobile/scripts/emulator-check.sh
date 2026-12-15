@@ -9,6 +9,7 @@ FAILED=0
 adb wait-for-device
 echo "emulator ABIs: $(adb shell getprop ro.product.cpu.abilist | tr -d '\r')"
 echo "WebView: $(adb shell dumpsys package com.google.android.webview | grep -m1 versionName | tr -d '\r')"
+echo "Android API $(adb shell getprop ro.build.version.sdk | tr -d '\r'), page size $(adb shell getconf PAGE_SIZE 2>/dev/null | tr -d '\r') bytes"
 ABIS_HERE=$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')
 RAN=0
 WV=$(adb shell dumpsys package com.google.android.webview | grep -m1 versionName | sed 's/.*=\([0-9]*\).*/\1/' | tr -d '\r')
@@ -33,7 +34,7 @@ for ABI in arm64-v8a armeabi-v7a; do
   PID=$(adb shell pidof com.faceledger.online | tr -d '\r')
   if grep -E "FATAL EXCEPTION|Process: com\.faceledger|UnsatisfiedLinkError|ClassNotFoundException|NoSuchMethodError|NoClassDefFoundError" "logcat-$ABI.txt" | grep -E "com\.faceledger|faceledger|^.{19} +${PID:-NOPID} " ; then fail "$ABI: the release app crashed or misses a class"; fi
   adb shell pidof com.faceledger.online > /dev/null || fail "$ABI: the release app is not running after start"
-  [ "${WV:-0}" -lt 97 ] || python3 - "start-$ABI.png" <<'PY' || fail "$ABI: the release app's first screen is empty"
+  [ "${WV:-0}" -lt 97 ] || python3 - "start-$ABI.png" <<'PY' || fail "$ABI: the release app's first screen is empty, or its status bar is not navy"
 import sys, zlib, struct
 d = open(sys.argv[1], 'rb').read(); assert d[:8] == b'\x89PNG\r\n\x1a\n'
 w, h, bd, ct = struct.unpack('>IIBB', d[16:26]); i, idat = 8, b''
@@ -65,8 +66,13 @@ for y in range(0, h, 4):
     r = rows[y]
     for x in range(0, w, 4): cc[tuple(v // 16 * 16 for v in r[x * bpp:x * bpp + 3])] += 1
 print("main colours:", ", ".join(f"#{c[0]:02X}{c[1]:02X}{c[2]:02X} {round(100 * n / sum(cc.values()))}%" for c, n in cc.most_common(6)))
+# b109 (edge to edge, target 36): the status bar shows the header's navy (light icons on it), on every Android here —
+# drawn by the page (#sbTop) or, with an old WebView, by the window behind it (BarsBackground)
+band = [rows[y] for y in range(4, max(8, int(h * 0.018)))]
+navy_top = sum(near(r[x * bpp:x * bpp + 3], (30, 58, 95)) for r in band for x in range(0, w, 3)) / max(1, len(band) * len(range(0, w, 3)))
+print(f"status bar band: {round(100 * navy_top)}% navy")
 # a new install opens on "ভাষা বেছে নিন" (light page, amber choice and button); never a black screen
-sys.exit(0 if amber > 200 and black < 0.2 * total else 1)
+sys.exit(0 if amber > 200 and black < 0.2 * total and navy_top > 0.5 else 1)
 PY
   adb shell am force-stop com.faceledger.online
   # 2. the face engine (same codes as b042's engine) and the native features through the page (R8 build)
