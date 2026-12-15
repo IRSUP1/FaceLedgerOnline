@@ -211,7 +211,7 @@ async function main() {
     await boot(); await khata();
     const A = await L();
     must(A.hero === (bn ? '৫ জন কাস্টমার ৪ জনের কাছে বাকি · ২টি নাম ছাড়া' : '5 customers 4 owe · 2 nameless'), `${tag}: summary "${A.hero}"`);
-    must(A.gaps === 0 && !A.find && A.ph === (vw < 340 ? (bn ? 'নাম, ফোন, পাতা' : 'Name, phone, page') : (bn ? 'নাম, ফোন বা পাতা নম্বর' : 'Name, phone or page no.')) && A.sH === 46 && A.nH === 46 && A.nT === (bn ? '+ নতুন' : '+ New'), `${tag}: no go-to / gap / banner rows, no header 🔍; search + "${A.nT}" both ${A.sH}/${A.nH}`);
+    must(A.gaps === 0 && !A.find && A.ph === (vw < 340 ? (bn ? 'নাম, ফোন, পাতা' : 'Name, phone, page') : (bn ? 'নাম, ফোন বা পাতা নম্বর' : 'Name, phone or page no.')) && A.sH === 48 /* b111: the search field is 48 */ && A.nH === 46 && A.nT === (bn ? '+ নতুন' : '+ New'), `${tag}: no go-to / gap / banner rows, no header 🔍; search + "${A.nT}" both ${A.sH}/${A.nH}`);
     must(A.chips.join('|') === (bn ? 'বাকি বেশি*|সাম্প্রতিক|নাম|পাতা ১, ২, ৩…' : 'Most baki*|Recent|Name|Page 1, 2, 3…'), `${tag}: chips ${A.chips.join(' · ')}`);
     must(A.order.join(' ') === 'kh-hero kp-find kh-sort kh-quick kh-list', `${tag}: order ${A.order.join(' → ')}`);
     must(A.quick && !A.quick.open && A.quick.bd === 'dashed' && A.quick.h <= 80 && (bn ? /^\? নাম ছাড়া বাকি · ২টি চাপ দিয়ে নাম যোগ করুন ৳৫৩০ ›$/ : /^\? Nameless baki · 2 Tap to add a name ৳530 ›$/).test(A.quick.t), `${tag}: nameless in one line "${A.quick && A.quick.t}" (${A.quick && A.quick.h}px)`);

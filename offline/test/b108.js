@@ -206,40 +206,19 @@ async function main() {
   }
 
   if (process.env.ONLY) { console.log('(only ' + process.env.ONLY + ')'); process.exit(errs.length ? 1 : 0); }
-  // ---------- 1 · the mic rests tucked on the list screens ----------
+  // ---------- 1 · (b111: the mic no longer rests tucked) it is whole on the list screens ----------
   step('1 · the mic on the list screens');
   for (const c of [{ lang: 'bn', theme: 'light', w: 360, h: 780, ts: 'm' }, { lang: 'en', theme: 'dark', w: 320, h: 640, ts: 'l' }]) {
     await setTS(c.ts, c.w, c.h, c.lang, c.theme);
-    const mic = () => p.evaluate(() => { const f = document.querySelector('#vnFab'), b = f && f.querySelector('.vnf-b'); if (!f || f.classList.contains('hidden') || !b) return null; const r = b.getBoundingClientRect(); return { rested: f.classList.contains('rested'), shown: Math.round((Math.max(0, Math.min(innerWidth, r.right) - Math.max(0, r.left)) / r.width) * 100) / 100, op: +getComputedStyle(b).opacity, rec: f.classList.contains('rec'), top: Math.round(f.getBoundingClientRect().top), side: f.dataset.side }; });
-    for (const tb of ['counter', 'khata', 'reports']) {
+    const mic = () => p.evaluate(() => { const f = document.querySelector('#vnFab'), b = f && f.querySelector('.vnf-b'); if (!f || f.classList.contains('hidden') || !b) return null; const r = b.getBoundingClientRect(); return { rested: f.classList.contains('rested') || f.classList.contains('tucked'), shown: Math.round((Math.max(0, Math.min(innerWidth, r.right) - Math.max(0, r.left)) / r.width) * 100) / 100, op: +getComputedStyle(b).opacity }; });
+    for (const tb of ['counter', 'khata', 'reports', 'settings']) {
       await toTab(tb); await sleep(700);
       const m = await mic();
-      must(m && m.rested && m.shown > 0.3 && m.shown < 0.5 && Math.abs(m.op - 0.85) < 0.02, `${tag(c)} ${tb}: at rest tucked, ${Math.round(m.shown * 100)}% shows, opacity ${m.op}`);
+      must(m && !m.rested && m.shown > 0.99 && m.op === 1, `${tag(c)} ${tb}: whole, opacity 1`);
     }
-    await toTab('counter'); await p.evaluate(() => document.querySelector('#fdSeeAll, #seeAllTx').click()); await p.waitForFunction(() => !document.querySelector('#v-history').classList.contains('hidden')); await sleep(700);
-    must((await mic()).rested, `${tag(c)} See all: at rest tucked`);
-    await toTab('settings'); await sleep(700);
-    let m = await mic();
-    must(m && !m.rested && m.shown > 0.99 && m.op === 1, `${tag(c)} Settings: unchanged (fully shown)`);
-    await toTab('khata'); await p.waitForSelector('.kp-list'); await sleep(700);
-    const before = await mic();
-    if (c.lang === 'bn') await shot('mic-rested-khata');
-    const tap = () => p.evaluate(() => { const b = document.querySelector('#vnfBtn'), r = b.getBoundingClientRect(), x = Math.min(innerWidth - 4, r.right - 6), y = r.top + r.height / 2;
-      for (const ty of ['pointerdown', 'pointerup']) b.dispatchEvent(new PointerEvent(ty, { bubbles: true, clientX: x, clientY: y, pointerId: 9, isPrimary: true, button: 0 })); });
-    await tap(); await sleep(400);
-    m = await mic();
-    must(!m.rested && m.shown > 0.99 && !m.rec && !(await p.$('#dlg[open]')) && m.top === before.top && m.side === before.side, `${tag(c)} a tap brings it out fully (no recording, same edge and height)`);
-    await sleep(2500);
-    // a touch that is not a tap (put down, then the finger slides off): no recording, but it counts as a touch
-    await p.evaluate(() => { const b = document.querySelector('#vnfBtn'), r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-      b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: x, clientY: y, pointerId: 10, isPrimary: true, button: 0 }));
-      b.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, clientX: x, clientY: y, pointerId: 10, isPrimary: true })); });
-    await sleep(3400);
-    m = await mic();
-    must(m && !m.rested, `${tag(c)} a touch starts the 4 s again (still out after 3 s)`);
-    await sleep(1600);
-    m = await mic();
-    must(m && m.rested && m.top === before.top && m.side === before.side, `${tag(c)} 4 s with no touch: tucked again, at the same place`);
+    await toTab('counter'); await p.evaluate(() => document.querySelector('#fdSeeAll, #seeAllTx').click()); await p.waitForFunction(() => !document.querySelector('#v-history').classList.contains('hidden')); await sleep(4600);
+    const m = await mic();
+    must(m && !m.rested && m.shown > 0.99, `${tag(c)} See all: whole, still after 4.5 s`);
   }
 
   if (errs.length) throw new Error('FAILED: console errors: ' + errs.slice(0, 4).join(' | '));

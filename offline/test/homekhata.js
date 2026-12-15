@@ -35,7 +35,7 @@ async function main() {
   const shot = (n) => p.screenshot({ path: path.join(OUT, n + '.png') });
   const home = () => p.waitForFunction(() => { const v = document.querySelector('#v-counter'); return v && !v.classList.contains('hidden') && v.querySelector('.home'); }, null, { timeout: 30000 });
   const fits = async (label, sel) => {
-    const bad = await p.evaluate((s) => { const out = []; for (const el of document.querySelectorAll(s)) { const r = el.getBoundingClientRect(); if (r.width && r.height && (r.right > innerWidth + 1 || r.left < -1)) out.push(el.className || el.tagName); } return out.slice(0, 4); }, sel);
+    const bad = await p.evaluate((s) => { const out = []; for (const el of document.querySelectorAll(s)) { const r = el.getBoundingClientRect(); if (r.width && r.height && (r.right > innerWidth + 1 || r.left < -1) && !el.closest('.kh-sort, .fd-chips, #hvRange, #hvTypes') /* b111: a chip row that does not fit scrolls sideways */) out.push(el.className || el.tagName); } return out.slice(0, 4); }, sel);
     must(bad.length === 0, `${label}: nothing cut off at 390px${bad.length ? ' — ' + bad.join(', ') : ''}`);
   };
 

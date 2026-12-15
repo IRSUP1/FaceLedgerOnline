@@ -154,7 +154,7 @@ async function main() {
   step('4 · সব দেখুন: "লুকানো (১)", the tag, "হোমে দেখান" → back on Home; the log has both');
   await p.click('#fdList .fd-hid'); await p.waitForSelector('#hvList [data-he]'); await p.waitForTimeout(500);
   let HV = await p.evaluate(() => { const c = document.querySelector('#hvTypes [data-ht="hidden"]'); return { chip: c.textContent, on: c.classList.contains('on'), bg: getComputedStyle(c).backgroundColor, rows: [...document.querySelectorAll('#hvList [data-he]')].map((r) => ({ id: r.dataset.he, tag: (r.querySelector('.hv-hid') || {}).textContent || '', btn: (r.querySelector('[data-hshow]') || {}).textContent || '' })) }; });
-  must(HV.chip === 'লুকানো (১)' && HV.on && HV.bg === 'rgb(91, 104, 121)' && HV.rows.length === 1 && HV.rows[0].id === seed.sale && HV.rows[0].tag === 'লুকানো' && HV.rows[0].btn === 'হোমে দেখান', `History: "${HV.chip}" (grey), 1 row with the tag and "হোমে দেখান"`);
+  must(HV.chip === 'লুকানো (১)' && HV.on && HV.bg === 'rgb(227, 234, 244)' /* b111: one chip style, selected = light navy */ && HV.rows.length === 1 && HV.rows[0].id === seed.sale && HV.rows[0].tag === 'লুকানো' && HV.rows[0].btn === 'হোমে দেখান', `History: "${HV.chip}" (selected), 1 row with the tag and "হোমে দেখান"`);
   await p.screenshot({ path: path.join(OUT, 'b087-3-history.png') });
   await p.click('#hvTypes [data-ht="all"]'); await p.waitForTimeout(600);
   HV = await p.evaluate(() => [...document.querySelectorAll('#hvList [data-he]')].map((r) => ({ id: r.dataset.he, tag: (r.querySelector('.hv-hid') || {}).textContent || '' })));

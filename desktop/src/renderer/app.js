@@ -1023,6 +1023,7 @@
     setCrumb(PHONE && tab === 'counter' && shopName ? shopName : t({ counter: 'nav_home', khata: 'nav_khata', customers: 'nav_customers', reports: 'nav_reports', settings: 'nav_more', history: 'hs_title', notes: 'vn_title' }[tab]));
     renderCrumbDate();
     setHeaderMenu(null); // (each screen sets its own)
+    chipWatch(); // (b111)
     if (tab !== 'customers') S.custBackHist = false;
     try {
       if (tab === 'history') renderHistory();
@@ -1936,7 +1937,7 @@
     else if (L.reason === 'revoked') out.push(['bad', t('lic_revoked')]);
     else if (L.state === 'readonly') out.push(['bad', L.reason === 'suspended' ? t('lic_suspended') : L.reason === 'offline_too_long' ? t(isOnline() ? 'lic_offline_now' : 'lic_offline_soon') : L.reason === 'invalid' && isOnline() ? t('lic_invalid') : t('lic_readonly')]);
     else if (L.state === 'grace') out.push(['warn', L.reason === 'offline_soon' ? t('lic_offline_soon') : t('lic_grace', { n: L.daysLeft })]);
-    else if (isOnline() && L.state === 'active' && L.daysLeft <= 5) out.push(['sub', t('lic_sub_line', { n: digits(L.daysLeft) })]); // (b097: one line, Home only)
+    else if (isOnline() && L.state === 'active' && L.daysLeft <= 5) out.push(['sub', t(L.daysLeft === 1 ? 'lic_sub_line_1' : 'lic_sub_line', { n: digits(L.daysLeft) })]); // (b097: one line, Home only)
     if (S.lowSpace) out.push(['warn', `<b>${t('space_low')}</b> ${t('space_low_sub')}`]); // (b102)
     const skew = S.app.sync && S.app.sync.clockSkew;
     if (skew && Math.abs(skew) > 5 * 60000) out.push(['warn', t('clock_wrong', { n: Math.round(Math.abs(skew) / 60000) })]);
@@ -1965,7 +1966,7 @@
       ? `<div class="banner warn sub-line"><button type="button" class="sub-go" id="subGo">${h} <b>${t('lic_renew')} ›</b></button><button type="button" class="sub-x" id="subX" aria-label="${t('close')}">✕</button></div>`
       : `<div class="banner ${k}">${h}</div>`)).join('') + strip;
     const sx = $('#subX'); if (sx) sx.onclick = () => { try { localStorage.setItem('fl.subHide', todayKey); } catch (e) { /* */ } renderBanners(); };
-    const sg = $('#subGo'); if (sg) sg.onclick = () => openDialog({ sheet: 'up', html: `<div class="kn sub-sheet"><span class="cs-grip" aria-hidden="true"></span><h2>${t('lic_renew_t')}</h2><p>${t('lic_expiring_online', { n: digits(L.daysLeft) })}</p><a class="primary big sub-call" href="tel:${RENEW_TEL}" id="subCall">${li(P_PHONE, 20)} ${locDigits(RENEW_TEL_SHOW)}</a><button type="button" class="linkish" data-close>${t('close')}</button></div>`,
+    const sg = $('#subGo'); if (sg) sg.onclick = () => openDialog({ sheet: 'up', html: `<div class="kn sub-sheet"><span class="cs-grip" aria-hidden="true"></span><h2>${t('lic_renew_t')}</h2><p>${t(L.daysLeft === 1 ? 'lic_expiring_online_1' : 'lic_expiring_online', { n: digits(L.daysLeft) })}</p><a class="primary big sub-call" href="tel:${RENEW_TEL}" id="subCall">${li(P_PHONE, 20)} ${locDigits(RENEW_TEL_SHOW)}</a><button type="button" class="linkish" data-close>${t('close')}</button></div>`,
       onOpen(f) { const a = $('#subCall', f); a.onclick = (e) => { e.preventDefault(); fl.call('open.url', { url: 'tel:' + RENEW_TEL }).catch(() => { window.location.href = 'tel:' + RENEW_TEL; }); }; } });
     // the Welcome card lists the same steps: redraw it if its open count has drifted from the banner's
     const gsCard = $('#detail-counter .gs');
@@ -2989,11 +2990,7 @@
     if (tab !== el.classList.contains('tab') && !el.classList.contains('going')) { el.classList.toggle('tab', tab); $('#vnfTab').classList.toggle('hidden', !tab); }
     if (tab) { $('#vnfBtn').classList.add('hidden'); $('#vnfPill').classList.add('hidden'); $$('.vnf-menu', el).forEach((m) => m.remove()); document.documentElement.classList.remove('vnfab-low', 'vnfab-low-r'); vnPlaceTab(el); return; }
     el.classList.toggle('rec', rec);
-    // b108: on the list screens it rests tucked at its edge; a tap brings it out, after recording or 4 s untouched it tucks again
-    if (rec) VN.outUntil = 0;
-    let tipSeen = true; try { tipSeen = localStorage.getItem('fl.vnTip') === '1'; } catch (e) { /* */ } // (the one-time tip is shown with the button out)
-    const rest = tipSeen && vnRestScreen() && !rec && !el.classList.contains('dragging') && !(VN.outUntil > Date.now());
-    if (rest !== el.classList.contains('rested')) { el.classList.toggle('rested', rest); if (rest) $$('.vnf-tip:not(.vnf-rtip), .vnf-menu', el).forEach((m) => m.remove()); }
+    // (b111: it never hides or tucks away: always whole, where it was put)
     $('#vnfBtn').classList.toggle('hidden', rec); $('#vnfPill').classList.toggle('hidden', !rec);
     el.classList.toggle('paused', VN.st.state === 'paused');
     const n = VN.info.unheard || 0, bd = $('#vnfBadge');
@@ -3002,14 +2999,7 @@
     const pl = vnPlace(el);
     document.documentElement.classList.toggle('vnfab-low', pl.top > window.innerHeight - 220);
     document.documentElement.classList.toggle('vnfab-low-r', pl.top > window.innerHeight - 220 && pl.side === 'r'); // ("↑ আজ" moves to the other side)
-    if (!el.classList.contains('rested')) vnTip(el);
-  }
-  /** b108: Home, the khata list, "See all" (the list of entries) and Reports: the button rests tucked there */
-  const vnRestScreen = () => PHONE && ['counter', 'khata', 'history', 'reports'].includes(S.tab) && !document.documentElement.classList.contains('kp-open');
-  /** bring it out of its resting place for 4 s (each touch on it starts the 4 s again) */
-  function vnOut(el) {
-    VN.outUntil = Date.now() + 4000; el.classList.remove('rested');
-    clearTimeout(VN.outT); VN.outT = setTimeout(() => { if (S.app) vnFab(); }, 4050);
+    vnTip(el);
   }
   /** Where it may sit: under the header, above the bottom nav (and the + button), 16dp from the side. */
   /**
@@ -3072,21 +3062,32 @@
     if (seen || el.querySelector('.vnf-tip') || vnRec()) return;
     const tip = document.createElement('div'); tip.className = 'vnf-tip'; tip.textContent = t('vn_tip');
     el.appendChild(tip);
-    const done = () => { const was = tip.isConnected; tip.remove(); try { localStorage.setItem('fl.vnTip', '1'); } catch (e) { /* */ } if (was && S.app) setTimeout(() => vnFab(), 0); }; // (b108: then it goes to rest)
+    const done = () => { const was = tip.isConnected; tip.remove(); try { localStorage.setItem('fl.vnTip', '1'); } catch (e) { /* */ } if (was && S.app) setTimeout(() => vnFab(), 0); };
     setTimeout(done, 7000); document.addEventListener('pointerdown', done, { once: true, capture: true }); // (any tap dismisses it; it never blocks one)
   }
+  /** b111: a chip row that does not fit scrolls sideways; a soft fade on its right edge while there is more */
+  const CHIP_ROWS = '.kh-sort, .fd-chips, #hvRange, #hvTypes';
+  function chipFades() {
+    for (const r of document.querySelectorAll(CHIP_ROWS)) { const more = r.scrollWidth - r.clientWidth - r.scrollLeft > 2; if (more !== r.classList.contains('fade-r')) r.classList.toggle('fade-r', more); }
+  }
+  function chipSoon() { if (!chipSoon.raf) chipSoon.raf = requestAnimationFrame(() => { chipSoon.raf = 0; chipFades(); }); }
+  /** (on each tab change) watch the screens with chip rows — never the camera or the sheets — and look again now */
+  function chipWatch() {
+    const c = chipWatch.c || (chipWatch.c = { mo: new MutationObserver(() => chipSoon()), seen: new WeakSet() });
+    for (const id of ['v-counter', 'v-khata', 'v-history']) { const v = document.getElementById(id); if (v && !c.seen.has(v)) { c.seen.add(v); c.mo.observe(v, { childList: true, subtree: true }); } }
+    chipSoon();
+  }
+  { const soon = chipSoon;
+    document.addEventListener('scroll', (e) => { if (e.target && e.target.matches && e.target.matches(CHIP_ROWS)) soon(); }, { capture: true, passive: true });
+    window.addEventListener('resize', soon); }
   function vnWireFab(el) {
     const btn = $('#vnfBtn', el);
     let holdT = null, moved = false, sx = 0, sy = 0, st = null, held = false;
-    let tuckT = null, wasTucked = false;
-    const untuck = () => { clearTimeout(tuckT); el.classList.remove('tucked'); };
     btn.addEventListener('pointerdown', (e) => {
       if (e.button) return;
-      wasTucked = el.classList.contains('tucked') || el.classList.contains('rested'); untuck(); // (b106: a tap on the tucked mic only brings it back)
-      if (vnRestScreen()) vnOut(el); // (b108)
       moved = false; held = false; sx = e.clientX; sy = e.clientY; st = { top: el.getBoundingClientRect().top, left: el.getBoundingClientRect().left };
       try { btn.setPointerCapture(e.pointerId); } catch (x) { /* */ }
-      clearTimeout(holdT); if (!wasTucked) holdT = setTimeout(() => { if (!moved) { held = true; vnMenu(el); } }, 520);
+      clearTimeout(holdT); holdT = setTimeout(() => { if (!moved) { held = true; vnMenu(el); } }, 520);
     });
     btn.addEventListener('pointermove', (e) => {
       if (!st) return;
@@ -3112,19 +3113,12 @@
         return;
       }
       void was;
-      if (wasTucked) { wasTucked = false; return; }
       if (!held) vnTapRecord();
     };
     btn.addEventListener('pointerup', end);
     btn.addEventListener('pointercancel', () => { clearTimeout(holdT); st = null; el.classList.remove('dragging'); if (moved) vnPlace(el); });
     btn.addEventListener('contextmenu', (e) => e.preventDefault());
     btn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); vnTapRecord(); } });
-    // b106: while a list scrolls the mic slides to the edge (~40% shows), and comes back 600 ms after scrolling stops
-    document.addEventListener('scroll', () => {
-      if (el.classList.contains('hidden') || el.classList.contains('tab') || el.classList.contains('rec') || el.classList.contains('dragging') || st) return;
-      if (!el.classList.contains('tucked')) { el.classList.add('tucked'); $$('.vnf-tip:not(.vnf-rtip), .vnf-menu', el).forEach((m) => m.remove()); }
-      clearTimeout(tuckT); tuckT = setTimeout(untuck, 600);
-    }, { capture: true, passive: true });
     vnWireTab(el); // (b086)
     $('#vnfStop', el).onclick = () => vnStop();
     $('#vnfTime', el).onclick = () => vnSheet();
@@ -9636,7 +9630,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       let free = 1; try { free = (await fl.call('svc.freePage', { from: 1 })).pageNo; } catch (e) { /* */ }
       const none = kpNamed().filter((c) => !c.page_no).length;
       const sample = kpNamed().slice().sort((a, b) => (b.due || 0) - (a.due || 0)).slice(0, 4);
-      const sw = (id, on, ic, title, sub) => `<label class="ks-row"><span class="ks-ic">${li(ic, 20)}</span><span class="ks-t"><b>${title}</b><small>${sub}</small></span><input type="checkbox" role="switch" class="sw" id="${id}" ${on ? 'checked' : ''} ${mine ? '' : 'disabled'}></label>`;
+      const sw = (id, on, ic, title, sub) => `<label class="ks-row"><span class="ksr-ic">${li(ic, 20)}</span><span class="ks-t"><b>${title}</b><small>${sub}</small></span><input type="checkbox" role="switch" class="sw" id="${id}" ${on ? 'checked' : ''} ${mine ? '' : 'disabled'}></label>`;
       body.innerHTML = `<h2>${t('ks_title')}</h2>
         <div class="ks-card">${sw('ksShow', cfg.showPages, KP_TAG_IC, t('ks_show'), t('ks_show_sub'))}${sw('ksAuto', cfg.autoPage, KP_BOOK, t('ks_auto'), t('ks_auto_sub', { n: digits(free) }))}</div>
         ${mine ? '' : `<p class="muted">${t('rm_owner_only')}</p>`}

@@ -235,28 +235,16 @@ async function main() {
   { const o = (await rowCheck()).find((x) => x.id === seedE.over); must(o.own.bg === 'rgb(31, 52, 89)' && o.own.col === 'rgb(140, 184, 255)', `night: ${o.own.bg} / ${o.own.col}`); }
   await shot('05-khata-night');
 
-  step('F · the mic tucks to the edge while a list scrolls, and comes back');
-  // (b108: on the list screens it now rests tucked; the scroll tuck is checked on Settings, where it rests fully shown)
+  step('F · (b111: the mic never tucks away) it stays whole while a list scrolls');
   await setTS('m', 360, 780, 'bn'); await toTab('settings'); await p.waitForTimeout(800);
-  const mic = () => p.evaluate(() => { const f = document.querySelector('#vnFab'), b = f && f.querySelector('.vnf-b'); if (!f || f.classList.contains('hidden') || !b) return null; const r = b.getBoundingClientRect(); return { tucked: f.classList.contains('tucked'), shown: Math.max(0, Math.min(innerWidth, r.right) - Math.max(0, r.left)) / r.width, op: +getComputedStyle(b).opacity, right: innerWidth - r.right, rec: f.classList.contains('rec') }; });
+  const mic = () => p.evaluate(() => { const f = document.querySelector('#vnFab'), b = f && f.querySelector('.vnf-b'); if (!f || f.classList.contains('hidden') || !b) return null; const r = b.getBoundingClientRect(); return { tucked: f.classList.contains('tucked') || f.classList.contains('rested'), shown: Math.max(0, Math.min(innerWidth, r.right) - Math.max(0, r.left)) / r.width, op: +getComputedStyle(b).opacity, rec: f.classList.contains('rec') }; });
   let m0 = await mic();
   must(m0 && !m0.tucked && m0.shown > 0.99, 'the mic is on the screen');
   const scrollBy = (dy) => p.evaluate((d) => { const se = document.scrollingElement; se.scrollTop += d; window.dispatchEvent(new Event('scroll')); document.dispatchEvent(new Event('scroll')); }, dy);
   for (let i = 0; i < 6; i++) { await scrollBy(i % 2 ? -40 : 40); await sleep(80); }
   await sleep(260);
   m0 = await mic();
-  must(m0.tucked && m0.shown > 0.3 && m0.shown < 0.5 && Math.abs(m0.op - 0.85) < 0.02, `while scrolling: tucked, ${Math.round(m0.shown * 100)}% shows, opacity ${m0.op}`);
-  await shot('06-mic-tucked');
-  await sleep(800);
-  m0 = await mic();
-  must(!m0.tucked && m0.shown > 0.99 && m0.op === 1, '600 ms after scrolling stops: back');
-  await scrollBy(40); await sleep(300);
-  must((await mic()).tucked, 'tucked again');
-  await p.evaluate(() => { const b = document.querySelector('#vnfBtn'), r = b.getBoundingClientRect(), x = Math.min(innerWidth - 4, r.right - 6), y = r.top + r.height / 2;
-    for (const ty of ['pointerdown', 'pointerup']) b.dispatchEvent(new PointerEvent(ty, { bubbles: true, clientX: x, clientY: y, pointerId: 7, isPrimary: true, button: 0 })); });
-  await sleep(500);
-  m0 = await mic();
-  must(!m0.tucked && !m0.rec && !(await p.$('#dlg[open]')) && m0.shown > 0.99, 'a tap on the tucked mic only brings it back (no recording, nothing opens)');
+  must(!m0.tucked && m0.shown > 0.99 && m0.op === 1, `while scrolling: whole, ${Math.round(m0.shown * 100)}% shows, opacity ${m0.op}`);
   // a drag still works
   const d0 = await p.evaluate(() => document.querySelector('#vnFab').getBoundingClientRect().top);
   await p.evaluate(() => { const b = document.querySelector('#vnfBtn'), r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;

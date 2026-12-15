@@ -5385,13 +5385,13 @@ html[data-theme="dark"] .pg-box.swap{background:#2A2410;color:#FFB938}
 .ks-card{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}
 .ks-row{display:flex;align-items:center;gap:12px;margin:0;padding:14px;border-top:1px solid var(--line);cursor:pointer}
 .ks-card > .ks-row:first-child{border-top:none}
-.ks-ic{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:#EEF2F7;color:#4A5A6E}
+.ksr-ic{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:#EEF2F7;color:#4A5A6E}
 .ks-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 .ks-t b{font-size:16px}.ks-t small{font-size:13px;color:var(--muted);line-height:1.4}
 .ks-ph{margin:16px 2px 6px;font-weight:700;font-size:14px;color:var(--muted)}
 .ks-prev{pointer-events:none}
 .ks-give{margin-top:14px;width:100%;display:flex;align-items:center;justify-content:center;gap:8px}
-html[data-theme="dark"] .ks-ic{background:#24344A;color:#B4C2D3}
+html[data-theme="dark"] .ksr-ic{background:#24344A;color:#B4C2D3}
 /* =========================================================================================
    b102: fixes from the full review
    ========================================================================================= */
@@ -5485,9 +5485,6 @@ html[data-ts="l"].phone #kpg .ksub button{font-size:12px!important;padding:0 6px
 .kp-r .kp-rem span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-theme="dark"] .kp-own{background:#1F3459;color:#8CB8FF}
 html[data-theme="dark"] .kp-own small,html[data-theme="dark"] .kp-own strong{color:#8CB8FF}
-/* b106 F: tucked at the screen edge while the page scrolls */
-.vnfab.tucked[data-side="r"] .vnf-b{transform:translateX(calc(60% + 16px));opacity:.85}
-.vnfab.tucked[data-side="l"] .vnf-b{transform:translateX(calc(-60% - 16px));opacity:.85}
 /* b106 G1: the Sell mode tabs share the width equally; a long name shrinks a little, then wraps (never cut) */
 .sell-modes,.sell2 .sell-modes{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}
 .sell-modes button,.sell2 .sell-modes button{min-width:0!important;white-space:normal!important;line-height:1.2;padding-left:8px!important;padding-right:8px!important;text-align:center}
@@ -5499,10 +5496,6 @@ html[data-theme="dark"] .kp-own small,html[data-theme="dark"] .kp-own strong{col
 .help-tour span{min-width:0;flex:1 1 auto}
 .help-tour b,.help-tour small{white-space:normal;overflow-wrap:break-word}
 /* ===== b108 polish ===== */
-/* 1: the voice-note button rests tucked at its edge on the list screens (same look as the scroll tuck) */
-.vnfab.rested[data-side="r"] .vnf-b{transform:translateX(calc(60% + 16px));opacity:.85}
-.vnfab.rested[data-side="l"] .vnf-b{transform:translateX(calc(-60% - 16px));opacity:.85}
-.vnfab.rested .vnf-b{transition:transform .22s ease-out,opacity .22s ease-out}
 /* 2: under 340dp no date in the header; the shop name ends with "…", never cut mid-letter */
 @media (max-width:339.98px){html.phone .topbar .crumb-date{display:none!important}}
 html.phone .topbar #crumbPage{min-width:0;flex:0 1 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -5569,3 +5562,28 @@ html[data-theme="dark"] .kq-qp,html[data-theme="dark"][lang="bn"] small.kq-qp{co
 html[data-theme="dark"] .kq-qp b{color:#C9D5E3}
 /* a cut line: the item lines are struck with the rest */
 s.kw-t .kq-qp,s.kw-t .kq-n{text-decoration:inherit}
+/* ===== b111 ===== */
+/* (a 1.5px line = a 1px border + a .5px ring: Chromium rounds border widths to whole pixels) */
+/* 2: the khata search field: a plain grey magnifier inside the box (the settings rows' icon box is .ksr-ic now) */
+html body .kh-search{height:48px!important;min-height:48px!important;border-radius:14px!important;background:#fff!important;border:1px solid #DCE1E8!important;box-shadow:0 0 0 .5px #DCE1E8;padding:0 6px 0 14px!important;gap:8px!important;box-sizing:border-box}
+html body .kh-search:focus-within{border-color:#F5A524!important;box-shadow:0 0 0 .5px #F5A524}
+html body .kh-search .ks-ic{flex:none;display:flex;align-items:center;justify-content:center;width:20px;height:20px;background:none;border-radius:0;color:#8A97A8}
+html body .kh-search .ks-ic svg{width:20px;height:20px}
+html body .kh-search input{height:44px;min-height:0!important;align-self:center}
+html[data-theme="dark"] body .kh-search{background:#1A2638!important;border-color:#2E3D54!important;box-shadow:0 0 0 .5px #2E3D54}
+html[data-theme="dark"] body .kh-search:focus-within{border-color:#F5A524!important;box-shadow:0 0 0 .5px #F5A524}
+html[data-theme="dark"] body .kh-search .ks-ic{color:#8F9DB0}
+/* 3: one chip style for the khata sort chips, Home's filter chips and "See all": same size, one line, never shrink;
+   a row that does not fit scrolls sideways, with a soft fade on the right while there is more */
+html body :is(.kh-sort,.fd-chips,#hvRange,#hvTypes){display:flex!important;flex-wrap:nowrap!important;gap:8px!important;overflow-x:auto!important;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+html body :is(.kh-sort,.fd-chips,#hvRange,#hvTypes)::-webkit-scrollbar{display:none}
+html body :is(.kh-sort,.fd-chips,#hvRange,#hvTypes).fade-r{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent)}
+html body :is(.kh-sort .kchip,.fd-chips .kchip,#hvRange .hchip,#hvTypes .hchip){flex:none!important;height:40px!important;min-height:40px!important;padding:0 14px!important;font-size:14px!important;font-weight:600!important;line-height:1.2!important;white-space:nowrap!important;border-radius:999px;border:1px solid #E1E6ED!important;box-shadow:none!important;background:#fff!important;color:#12263F!important;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:5px}
+html body :is(.kh-sort .kchip,.fd-chips .kchip,#hvRange .hchip,#hvTypes .hchip).on{background:#E3EAF4!important;border-color:#1E3A5F!important;color:#1E3A5F!important;box-shadow:inset 0 0 0 .5px #1E3A5F!important}
+html[data-theme="dark"] body :is(.kh-sort .kchip,.fd-chips .kchip,#hvRange .hchip,#hvTypes .hchip){background:#1A2638!important;border-color:#2E3D54!important;color:#F4F7FB!important}
+html[data-theme="dark"] body :is(.kh-sort .kchip,.fd-chips .kchip,#hvRange .hchip,#hvTypes .hchip).on{background:#22395A!important;border-color:#8CB8FF!important;color:#DCE7F5!important;box-shadow:inset 0 0 0 .5px #8CB8FF!important}
+html body :is(#hvRange,#hvTypes) .hchip.hidden{display:none!important}
+/* (the search's own ✕ takes room only once something is typed, so the whole placeholder shows) */
+html body .kh-search input:placeholder-shown::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;display:none}
+/* (small text zooms the page by .92: the chips stay 40 on the screen, a full-size target) */
+html[data-ts="s"] body :is(.kh-sort .kchip,.fd-chips .kchip,#hvRange .hchip,#hvTypes .hchip){height:44px!important;min-height:44px!important}

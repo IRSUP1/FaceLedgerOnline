@@ -1713,6 +1713,8 @@
     qu_ml: "ml",
     qu_packet: "packet",
     qu_dozen: "dozen",
+    lic_sub_line_1: "Subscription ends in 1 day",
+    lic_expiring_online_1: "Your subscription ends in 1 day. Call 01344-472497 to renew.",
     // b055 (en) end
   };
 
@@ -3422,6 +3424,8 @@
     qu_ml: "মিলি",
     qu_packet: "প্যাকেট",
     qu_dozen: "ডজন",
+    lic_sub_line_1: "সাবস্ক্রিপশন {n} দিনে শেষ",
+    lic_expiring_online_1: "আপনার সাবস্ক্রিপশন {n} দিনে শেষ হবে। নবায়নের জন্য কল করুন ০১৩৪৪-৪৭২৪৯৭।",
     // b055 (bn) end
   };
 
