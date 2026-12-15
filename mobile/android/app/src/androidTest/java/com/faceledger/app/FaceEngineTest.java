@@ -116,6 +116,11 @@ public class FaceEngineTest {
         String y = copy(app, "faces/yunet.onnx", new File(dir, "yunet.onnx"));
         String s = copy(app, "faces/sface_int8.onnx", new File(dir, "sface_int8.onnx"));
         assertTrue("new engine loads", FaceNative.nInit(y, s));
+        // b109: the old engine (Maven's OpenCV 4.10, only in this test APK, never shipped) is built for 4 KB pages and
+        // cannot load on a 16 KB-page phone; the comparison is made on the other Android versions here. The app's own
+        // engine (libflface) is 16 KB aligned and checked by the other tests on this phone too.
+        org.junit.Assume.assumeTrue("old engine needs 4 KB pages (this phone: " + android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) + " bytes)",
+                android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) == 4096);
         assertTrue("old engine (full OpenCV) loads", org.opencv.android.OpenCVLoader.initLocal());
         org.opencv.objdetect.FaceDetectorYN det = org.opencv.objdetect.FaceDetectorYN.create(y, "", new org.opencv.core.Size(640, 360), 0.6f, 0.3f, 50);
         org.opencv.objdetect.FaceRecognizerSF rec = org.opencv.objdetect.FaceRecognizerSF.create(s, "");

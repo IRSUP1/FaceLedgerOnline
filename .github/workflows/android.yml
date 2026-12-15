@@ -218,7 +218,7 @@ jobs:
           - { api: 35, target: google_apis }
           - { api: 36, target: google_apis }
           - { api: 36, target: google_apis_ps16k }
-          - { api: 37, target: google_apis }
+          - { api: '37.0', target: google_apis, ram: 4096M } # (Android 17: "37.0", and its images need 4 GB)
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -234,7 +234,7 @@ jobs:
           api-level: ${{ matrix.api }}
           target: ${{ matrix.target }}
           arch: x86_64
-          ram-size: 3072M
+          ram-size: ${{ matrix.ram || '3072M' }}
           disable-animations: true
           script: cd phonecheck && bash ../mobile/scripts/emulator-check.sh
       - uses: actions/upload-artifact@v4
