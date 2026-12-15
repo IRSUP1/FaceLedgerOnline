@@ -5558,3 +5558,14 @@ html{--colx:0px}
 }
 /* b109: the full-height customer picker ("কার কাছ থেকে?"): its bottom links above the gesture bar */
 .who-sheet{padding-bottom:calc(14px + var(--sa-bottom))}
+/* ===== b110: quantity × price under each item (khata page) ===== */
+html.phone #kpg .lr .kw-t:has(.kq-n),.kpg-tbl .kw-t:has(.kq-n){display:block;-webkit-line-clamp:unset;overflow:visible}
+.kw-t .kq-qp + .kq-n,.kw-t .kq-n + .kq-n{margin-top:5px}
+.kw-t .kq-n{display:-webkit-box;min-width:0;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.kq-qp,html[lang="bn"] small.kq-qp{display:block;font-size:11.5px;line-height:1.4;color:#6B7888;font-weight:500;white-space:normal;overflow-wrap:anywhere;margin-top:1px}
+.kq-qp b{color:#4A5A6E;font-weight:700}
+.kq-adj{margin-top:4px}
+html[data-theme="dark"] .kq-qp,html[data-theme="dark"][lang="bn"] small.kq-qp{color:#9AA9BC}
+html[data-theme="dark"] .kq-qp b{color:#C9D5E3}
+/* a cut line: the item lines are struck with the rest */
+s.kw-t .kq-qp,s.kw-t .kq-n{text-decoration:inherit}

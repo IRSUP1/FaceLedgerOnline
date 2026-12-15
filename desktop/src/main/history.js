@@ -40,6 +40,18 @@ function kindOf(e) {
 /** The amount shown on a History row. */
 const shownAmount = (e) => (e.type === 'sale' ? e.total || 0 : Math.abs(e.amount || 0));
 
+/**
+ * b110: one sold item for the khata page, the sent page and the print — its name, and quantity × price as SAVED in
+ * that sale (never the product's price today): u unit, pr price (paisa), lt the line's amount (qty × price, or the
+ * taka asked for when sold by taka). a = an amount-only line (no quantity × price under it).
+ */
+function khItem(it) {
+  const q = Number(it.qty), pr = Number(it.price);
+  const lt = Number(it.taka) > 0 ? Number(it.taka) : Number.isFinite(q) && Number.isFinite(pr) ? Math.round(q * pr) : 0;
+  return { n: it.name, p: it.product_id || '', q: it.qty, u: it.unit || '', ...(Number.isFinite(pr) ? { pr, lt } : {}), ...(Number(it.taka) > 0 ? { tk: Number(it.taka) } : {}), ...(it.amount ? { a: 1 } : {}) };
+}
+
+
 module.exports = {
   // ---------- shared pieces ----------
   /** Which quick baki was linked to which customer: Map quickId -> customerId. */
@@ -373,7 +385,8 @@ module.exports = {
         else if (e.type === 'adjust' && e.amount > 0) took += e.amount;
         else if (e.type === 'return') returned += (e.amount || 0) - (e.refunded || 0);
       }
-      rows.push({ id: e.id, at: e.created_at, type: e.type, kind: kindOf(e), items: (e.items || []).map((it) => ({ n: it.name, p: it.product_id || '', q: it.qty })),
+      rows.push({ id: e.id, at: e.created_at, type: e.type, kind: kindOf(e), items: (e.items || []).map(khItem),
+        ...(e.type === 'sale' && (e.discount || e.roundoff) ? { disc: e.discount || 0, ro: e.roundoff || 0 } : {}), // (b110: so the items add up to the total)
         total: e.total, paid: e.paid, amount: e.amount, refunded: e.refunded, method: e.method || '', note: e.note || '', no: e.type === 'sale' ? nos.get(e.id) || null : null,
         delta, balance: bal, voided: !!v, edited: e.type === 'sale' && !!e.ref_id, fromQuick: e.fromQuick || null, quickTag: e.quickTag || '', ...bkOf(bks, e), ...(vm.get(e.id) || {}),
         // (b097: cut — an older বাতিল line too — shows struck the same way, with its day)
@@ -402,7 +415,7 @@ module.exports = {
       if (v && !showVoided) continue;
       bal += delta;
       if (!v) { if (e.type === 'purchase') { bought += e.total; paid += e.paid || 0; } else if (e.type === 'payment') paid += e.amount || 0; }
-      rows.push({ id: e.id, at: e.created_at, type: e.type, items: (e.items || []).map((it) => ({ n: it.name, q: it.qty })), total: e.total, paid: e.paid, amount: e.amount, method: e.method || '', note: e.note || '', delta, balance: bal, voided: v });
+      rows.push({ id: e.id, at: e.created_at, type: e.type, items: (e.items || []).map((it) => { const pr = Number(it.cost != null ? it.cost : it.price); return { n: it.name, q: it.qty, u: it.unit || '', ...(Number.isFinite(pr) ? { pr, lt: Math.round(Number(it.qty) * pr) } : {}) }; }), total: e.total, paid: e.paid, amount: e.amount, method: e.method || '', note: e.note || '', delta, balance: bal, voided: v });
     }
     if (opening === null) opening = bal;
     return { supplier: { id: s.id, name: s.name }, from: a, to: b, opening, closing: bal, owed: sum.owed, bought, paid, net: bal - opening, rows };

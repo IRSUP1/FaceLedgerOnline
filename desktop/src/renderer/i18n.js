@@ -1705,6 +1705,14 @@
     exp_c_supplies: "Supplies",
     exp_c_other: "Other",
     rm_p_tmrw: "Tmrw",
+    kq_round: "Round off",
+    qu_pc: "pc",
+    qu_kg: "kg",
+    qu_g: "g",
+    qu_l: "L",
+    qu_ml: "ml",
+    qu_packet: "packet",
+    qu_dozen: "dozen",
     // b055 (en) end
   };
 
@@ -3406,6 +3414,14 @@
     exp_c_supplies: "দোকানের জিনিস",
     exp_c_other: "অন্যান্য",
     rm_p_tmrw: "কাল",
+    kq_round: "রাউন্ড",
+    qu_pc: "টি",
+    qu_kg: "কেজি",
+    qu_g: "গ্রাম",
+    qu_l: "লিটার",
+    qu_ml: "মিলি",
+    qu_packet: "প্যাকেট",
+    qu_dozen: "ডজন",
     // b055 (bn) end
   };
 

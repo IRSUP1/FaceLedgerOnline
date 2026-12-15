@@ -4949,7 +4949,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   // Draw a shareable statement card to a PNG blob (works offline, no html2canvas).
   function statementImage(st, shop) {
     const W = 720, pad = 36, lh = 30; const rows = st.rows.slice(-16);
-    const H = 300 + rows.length * lh + 120;
+    // b110: under a sale, each item with its quantity × price ("লাল চাল · ৫ কেজি × ৳৮৪ = ৳৪২০"), and ছাড় / রাউন্ড
+    const subs = (e) => (e.type === 'sale' && (e.items || []).some((i) => itemQP(i)) ? (e.items || []).map((i) => [itemName({ n: i.name, p: i.product_id }), itemQPText(i)].filter(Boolean).join(' · ')).concat(saleAdjLines(e)) : []);
+    const SL = 22;
+    const H = 300 + rows.length * lh + rows.reduce((a, e) => a + subs(e).length * SL, 0) + 120;
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const x = cv.getContext('2d');
     x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
@@ -4968,6 +4971,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       x.fillStyle = '#6b7280'; x.font = '13px system-ui,Arial'; x.fillText(fmtDate(e.created_at, { day: 'numeric', month: 'short' }), pad, y);
       x.fillStyle = '#111827'; x.fillText(String(det).slice(0, 40), pad + 90, y);
       x.fillStyle = amt < 0 ? '#047857' : '#111827'; x.textAlign = 'right'; x.fillText((amt < 0 ? '−' : '') + fmtPlain(Math.abs(amt)), W - pad, y); x.textAlign = 'left';
+      for (const l of subs(e)) { y += SL; x.fillStyle = '#6B7888'; x.font = '12.5px system-ui,Arial'; let s2 = l; while (s2.length > 4 && x.measureText(s2).width > W - 2 * pad - 190) s2 = s2.slice(0, -2); x.fillText(s2 === l ? l : s2 + '…', pad + 98, y); }
+      x.font = '13px system-ui,Arial';
       y += lh;
     }
     y += 6; x.strokeStyle = '#e5e7eb'; x.beginPath(); x.moveTo(pad, y); x.lineTo(W - pad, y); x.stroke(); y += 30;
@@ -4997,12 +5002,12 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           const [y, m] = f.month.value.split('-').map(Number);
           const from = new Date(y, m - 1, 1).getTime(), to = new Date(y, m, 1).getTime();
           try { st = await call('svc.customerStatement', { id: c.id, from, to }, { quiet: true }); } catch (e) { $('#stPreview').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
-          const line = (e) => { const amt = dueDeltaUI(e); const det = e.type === 'sale' ? (e.items || []).map((i) => `${i.name}×${fmtNum(i.qty)}`).join(', ') : e.type === 'payment' ? t('tx_payment') : e.type === 'return' ? t('tx_return') : (e.note || t('tx_adjust')); return `<tr><td>${fmtDate(e.created_at, { day: 'numeric', month: 'short' })}</td><td>${esc(det)}</td><td class="num ${amt < 0 ? 'plus' : ''}">${(amt < 0 ? '−' : '') + fmt(Math.abs(amt), false)}</td></tr>`; };
+          const line = (e) => { const amt = dueDeltaUI(e); const det = e.type === 'sale' ? ((e.items || []).some((i) => itemQP(i)) ? (e.items || []).map((i) => [itemName({ n: i.name, p: i.product_id }), itemQPText(i)].filter(Boolean).join(' · ')).concat(saleAdjLines(e)).join(' | ') : (e.items || []).map((i) => `${i.name}×${fmtNum(i.qty)}`).join(', ')) : e.type === 'payment' ? t('tx_payment') : e.type === 'return' ? t('tx_return') : (e.note || t('tx_adjust')); return `<tr><td>${fmtDate(e.created_at, { day: 'numeric', month: 'short' })}</td><td>${esc(det)}</td><td class="num ${amt < 0 ? 'plus' : ''}">${(amt < 0 ? '−' : '') + fmt(Math.abs(amt), false)}</td></tr>`; };
           $('#stPreview').innerHTML = `<div class="st-sum"><span>${t('opening')}: <b>${fmt(st.opening)}</b></span><span>${t('rep_billed')}: <b>${fmt(st.billed)}</b></span><span>${t('rep_collected')}: <b>${fmt(st.paid)}</b></span><span class="${st.closing > 0 ? 'owes' : ''}">${t('amount_due')}: <b>${fmt(st.closing)}</b></span></div>
             ${st.rows.length ? `<div class="scroll" style="max-height:220px"><table>${st.rows.map(line).join('')}</table></div>` : `<div class="empty">${t('no_tx_month')}</div>`}`;
         };
         f.month.onchange = load; load();
-        $('#stPrint').onclick = () => { if (st) printHtml(Receipts.statement({ detail: d, shop: S.settings.shop, t, fmt, fmtDate }), 'A4'); };
+        $('#stPrint').onclick = () => { if (st) printHtml(Receipts.statement({ detail: d, shop: S.settings.shop, t, fmt, fmtDate, qp: (i) => itemQPText(i), adj: saleAdjLines, nameOf: (i) => itemName({ n: i.name, p: i.product_id }) }), 'A4'); }; // (b110: quantity × price under each item)
         $('#stImg').onclick = async () => { if (!st) return; const blob = await statementImage(st, S.settings.shop || {}); downloadBlob(blob, `statement-${esc(c.name)}-${f.month.value}.png`); toast(t('image_saved')); };
         $('#stWa').onclick = async () => {
           if (!st) return;
@@ -7335,6 +7340,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
    * shop, address / phone, "৬ ডিসেম্বর ২০২৬ · সকাল ৯:৪২", items with quantity and price, মোট, বাকি খাতায়,
    * মোট পাওনা, and the shop's own footer ("ধন্যবাদ, আবার আসবেন"). Returns a PNG data URL.
    */
+  // (tests: the receipt picture and the sent page, drawn without printing or sharing)
+  window.__flDraw = { receipt: async (id, paper) => thermalReceipt(await fl.call('svc.getEntry', { id }), paper || '58mm'), page: async (cid, mode) => pageImage(await fl.call('svc.khataStatement', { id: cid, from: 0 }), S.byId.get(cid) || { name: '' }, mode || 'all') };
   async function thermalReceipt(d, paper) {
     try { if (document.fonts) { await Promise.all([document.fonts.load('400 20px "Noto Sans Bengali"', 'বাংলা'), document.fonts.load('700 20px "Noto Sans Bengali"', 'বাংলা'), document.fonts.load('700 20px Inter', 'A')]); await document.fonts.ready; } } catch (er) { /* system font */ }
     const e = d.entry, shop = S.settings.shop || {}, items = e.type === 'sale' ? e.items || [] : [];
@@ -7369,11 +7376,12 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     for (const it of items) {
       const amt = fmt(it.taka > 0 ? it.taka : Math.round(it.qty * it.price));
       for (const ln of wrap(itemName({ n: it.name, p: it.product_id }), F(600, 19), W - 2 * P)) { y += 26 * k; x.font = F(600, 19); x.fillText(ln, P, y); }
-      pair(`${qtyFmt(it.qty)}${it.unit ? ' ' + unitText(it.unit) : ''} × ${fmt(it.price)}`, amt, F(400, 17), 24);
+      { const q = itemQP(it); if (q) pair(`${q.qty} × ${q.price}`, q.total, F(400, 17), 24); else if (!it.amount) pair(`${qtyFmt(it.qty)}${it.unit ? ' ' + unitText(it.unit) : ''}`, amt, F(400, 17), 24); } // (b110)
     }
     if (items.length) dash();
     if (e.type === 'sale') {
-      if (e.discount > 0) pair(t('discount'), '− ' + fmt(e.discount), F(400, 18), 26);
+      if (e.discount > 0) pair(t('discount'), '− ' + fmtExact(e.discount), F(400, 18), 26);
+      if (e.roundoff) pair(t('kq_round'), (e.roundoff < 0 ? '− ' : '+ ') + fmtExact(Math.abs(e.roundoff)), F(400, 18), 26); // (b110: so the lines add up)
       pair(t('rc_total'), fmt(e.total), F(700, 24), 34);
       pair(`${t('rc_paid')} · ${methodName(e.method)}`, fmt(d.cash ? e.total : e.paid), F(400, 18), 26);
       const due = d.cash ? 0 : e.total - e.paid;
@@ -8625,10 +8633,38 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     </div>`;
   }
   /** The page's table: তারিখ | বিবরণ | বাকি দিলাম | পেলাম | বাকি থাকল — oldest at the top; the last line is the due everywhere. */
+  /**
+   * b110: quantity × price under an item, as saved in that sale: "5 kg × ৳84 = ৳420" / "৫ কেজি × ৳৮৪ = ৳৪২০",
+   * "১টি × ৳৪৫০ = ৳৪৫০". The quantity without trailing zeros; money in whole taka, with paisa only when it has them.
+   * null for a line with no price saved (old lines), an amount-only line, or nothing sold.
+   */
+  const QU = { pcs: 'qu_pc', pc: 'qu_pc', piece: 'qu_pc', pieces: 'qu_pc', kg: 'qu_kg', kgs: 'qu_kg', g: 'qu_g', gm: 'qu_g', gram: 'qu_g', grams: 'qu_g', l: 'qu_l', ltr: 'qu_l', litre: 'qu_l', liter: 'qu_l', ml: 'qu_ml', packet: 'qu_packet', pack: 'qu_packet', pkt: 'qu_packet', dozen: 'qu_dozen' };
+  const fmtExact = (p) => M.format(Math.round(Number(p) || 0), { lang: I18N.getLang(), symbol: '৳' });
+  function itemQP(i) {
+    const q = Number(i.q != null ? i.q : i.qty), pr = Number(i.pr != null ? i.pr : i.price);
+    if (i.a || i.amount === true || i.amountOnly || !(q > 0) || !(pr > 0)) return null;
+    const lt = i.lt != null ? Number(i.lt) : Number(i.tk || i.taka) > 0 ? Number(i.tk || i.taka) : Math.round(q * pr);
+    const raw = String((i.u != null ? i.u : i.unit) || '').trim(), key = QU[raw.toLowerCase()];
+    const unit = key ? t(key) : raw;
+    const qs = locDigits(Number(q.toFixed(3)));
+    const qty = !unit ? qs : key === 'qu_pc' && I18N.getLang() === 'bn' ? qs + unit : qs + ' ' + unit; // ("১টি", "৫ কেজি", "5 kg", "1 pc")
+    return { qty, price: fmtExact(pr), total: fmtExact(lt) };
+  }
+  /** The same as one line of text ("5 kg × ৳84 = ৳420"), or ''. */
+  const itemQPText = (i) => { const x = itemQP(i); return x ? `${x.qty} × ${x.price} = ${x.total}` : ''; };
+  /** A sale's ছাড় / রাউন্ড, as text lines (none when zero). */
+  const saleAdjLines = (r) => [Number(r.disc != null ? r.disc : r.discount) > 0 ? `${t('discount')} −${fmtExact(r.disc != null ? r.disc : r.discount)}` : '', Number(r.ro != null ? r.ro : r.roundoff) ? `${t('kq_round')} ${Number(r.ro != null ? r.ro : r.roundoff) < 0 ? '−' : '+'}${fmtExact(Math.abs(r.ro != null ? r.ro : r.roundoff))}` : ''].filter(Boolean);
+  /** The khata page's Details for a sale: each item on its own line, its quantity × price under it (b110). */
+  function kpItemsQP(r) {
+    const items = r.items || [];
+    if (!items.some((i) => itemQP(i)) && !saleAdjLines(r).length) return '';
+    return items.map((i) => { const x = itemQP(i); return `<span class="kq-n">${esc(itemName(i))}</span>${x ? `<small class="kq-qp"><b>${esc(x.qty)}</b> × ${esc(x.price)} = ${esc(x.total)}</small>` : ''}`; }).join('')
+      + saleAdjLines(r).map((l) => `<small class="kq-qp kq-adj">${esc(l)}</small>`).join('');
+  }
   /** Item names, as text. */
   const kpItems = (items, n = 4) => esc((items || []).slice(0, n).map((i) => itemName(i)).join(', ')) + ((items || []).length > n ? '…' : ''); // (b097: names only — no pictures in the ledger)
   function kpWhat(r) {
-    if (r.type === 'sale') return kpItems(r.items, 3) || t('hs_sale_no', { n: digits(r.no || '') });
+    if (r.type === 'sale') return kpItemsQP(r) || kpItems(r.items, 3) || t('hs_sale_no', { n: digits(r.no || '') });
     if (r.type === 'note') return r.nk === 'remind' ? `<span class="kpg-nt kpg-rmsent">${li(KP_BELL, 14)} ${esc(r.note)}</span>` : `<span class="kpg-nt">✎ ${esc(r.note)}</span>`;
     if (r.type === 'sale' && r.ao) { const nm = klPlain(r.items[0] ? r.items[0].n : ''); return nm ? esc(nm) : t('kp_gave'); }
     if (r.type === 'payment') return t('kp_paid_m', { m: methodName(r.method) }) + (r.note && !r.note.startsWith('#') && klPlain(r.note) ? ` <small class="muted kp-on">${esc(r.note)}</small>` : '');
@@ -8668,7 +8704,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const cell = (v, c) => (v ? (old != null ? `<s class="kpg-old">${m(old)}</s><br>` : '') + m(v) : c ? `<s>${m(c)}</s>` : '');
       const edTag = r.ed && !struck ? `<small class="fx kpg-ed">✎ ${t('kl_changed')} · ${esc(sameDay(r.ed.at, Date.now()) ? t('today') + ' ' + fmtTime(r.ed.at) : kpDay(r.ed.at))}${r.ed.by ? ' · ' + esc(r.ed.by) : ''}</small>` : '';
       const cw = r.cut || {}, cutTag = struck ? `<small class="fx red kpg-cutby">✂ ${t('kl_cut_done')}${cw.via ? ` · ${t('kl_role_owner')} · ${t(cw.via === 'bio' ? 'kl_via_bio' : 'kl_via_pin')}` : cw.by ? ' · ' + esc(cw.by) : ''}</small>` : '';
-      const what = struck ? `<s class="kw-t">${klWhatText(r) || kpWhat(r)}</s>` : `<span class="kw-t">${kpWhat(r)}</span>`;
+      const what = struck ? `<s class="kw-t">${r.type === 'sale' && kpItemsQP(r) ? kpWhat(r) : klWhatText(r) || kpWhat(r)}</s>` : `<span class="kw-t">${kpWhat(r)}</span>`; // (b110: a cut sale keeps its quantity × price lines, struck)
       const bal = note || struck ? '' : r.balance < 0 ? `${t('kp_shop_owes')} ${m(-r.balance)}` : m(r.balance);
       const cls = ['lr', struck ? 'cutl cut' : '', note ? 'nte kpg-note' : '', old != null ? 'fixed' : '', last ? 'last' : ''].filter(Boolean).join(' ');
       body += `<div class="${cls}" data-ke="${esc(r.id)}" role="button" tabindex="0"><div class="c1 kd">${digits(new Date(r.at).getDate())}</div>`
@@ -8892,7 +8928,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   }
   /** A sale by amount with no words of its own carries a stock name: that is "no description". */
   const klPlain = (nm) => (nm && nm !== 'Sale by amount' && nm !== t('amount_sale') && nm !== 'টাকায় বিক্রি' ? nm : '');
-  const klWhatText = (x) => { const d = document.createElement('div'); d.innerHTML = kpWhat(x); const sm = d.querySelector('small'); if (sm) sm.remove(); return d.textContent.replace(/^✎\s*/, '').trim(); };
+  const klWhatText = (x) => { const d = document.createElement('div'); d.innerHTML = kpWhat(x); d.querySelectorAll('small').forEach((sm) => sm.remove()); d.querySelectorAll('.kq-n').forEach((q, i) => { if (i) q.prepend(', '); }); return d.textContent.replace(/^✎\s*/, '').trim(); }; // (b110: names only, no quantity × price)
   const klVia = (v) => (v === 'bio' ? t('kl_via_bio') : v === 'pin' ? t('kl_via_pin') : '');
   /** One change, as words: "টাকা: ৳৫০০ → ৳৪৫০ · বিবরণ: চাল → চাল ৫ কেজি". */
   function klChange(o, n) {
@@ -9243,11 +9279,28 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     else if (mode === 'last5') { if (rows.length > 5) { carried = rows[rows.length - 6].balance; rows = rows.slice(-5); } }
     const W = 1080, P = 40, ROW = 84, HEAD = 190, TH = 76, MON = 60, FOOT = 86;
     let months = 0, mk = ''; for (const r of rows) { const k = fmtDate(r.at, { month: 'long', year: 'numeric' }); if (k !== mk) { mk = k; months++; } }
-    const H = P + HEAD + TH + (carried != null ? ROW : 0) + months * MON + Math.max(1, rows.length) * ROW + FOOT + P;
-    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = 10;
     const x = cv.getContext('2d');
     const F = (w, sz) => `${w} ${sz}px Inter, "Noto Sans Bengali", system-ui, sans-serif`;
     const cut = (s0, max) => { let s1 = String(s0 || ''); if (x.measureText(s1).width <= max) return s1; while (s1 && x.measureText(s1 + '…').width > max) s1 = s1.slice(0, -1); return s1 + '…'; };
+    // b110: a sale's Details: each item (up to 2 lines), its quantity × price under it in small grey, then ছাড় / রাউন্ড
+    const WHAT_W = (W - P - 400) - (P + 132) - 150; // (the Details column, clear of the amounts)
+    const wrapT = (txt, font, max, most) => { x.font = font; const out = []; let cur = ''; for (const w of String(txt).split(/(\s+)/)) { const nx = cur + w; if (cur.trim() && x.measureText(nx).width > max) { out.push(cur.trim()); cur = w.trimStart(); } else cur = nx; } if (cur.trim()) out.push(cur.trim()); if (most && out.length > most) { const keep = out.slice(0, most); keep[most - 1] = cut(out.slice(most - 1).join(' '), max); return keep; } return out; };
+    const NAMEF = F(500, 32), QPF = F(500, 25);
+    const linesOf = (r) => {
+      if (r.type !== 'sale' || !kpItemsQP(r)) return null;
+      const out = [];
+      for (const i of r.items || []) {
+        for (const l of wrapT(itemName(i), NAMEF, WHAT_W, 2)) out.push({ t: l, f: NAMEF, h: 40, c: '#12263F' });
+        const q = itemQPText(i); if (q) for (const l of wrapT(q, QPF, WHAT_W)) out.push({ t: l, f: QPF, h: 32, c: '#6B7888' });
+      }
+      for (const l of saleAdjLines(r)) out.push({ t: l, f: QPF, h: 32, c: '#6B7888' });
+      return out;
+    };
+    const rowLines = new Map(rows.map((r) => [r, linesOf(r)]));
+    const rowH = (r) => { const l = rowLines.get(r); return l ? Math.max(ROW, 28 + l.reduce((a, z) => a + z.h, 0) + 16) : ROW; };
+    const H = P + HEAD + TH + (carried != null ? ROW : 0) + months * MON + (rows.length ? rows.reduce((a, r) => a + rowH(r), 0) : ROW) + FOOT + P;
+    cv.height = H;
     const plain = (h) => String(h).replace(/<small[^>]*>.*?<\/small>/g, '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
     x.fillStyle = '#EEF2F6'; x.fillRect(0, 0, W, H);
     const L = P, R = W - P, T = P, B = H - P;
@@ -9269,15 +9322,17 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     x.textAlign = 'right'; x.fillText(t('kp_gave'), cG, y + 48); x.fillText(t('kp_col_got'), cP, y + 48); x.fillText(t('kp_col_left'), cB, y + 48); x.textAlign = 'left';
     y += TH;
     const line = (yy) => { x.strokeStyle = '#EFE6CF'; x.lineWidth = 2; x.beginPath(); x.moveTo(L + 2, yy); x.lineTo(R - 2, yy); x.stroke(); };
-    const rowAt = (date, what, gave, got, bal, last) => {
-      x.fillStyle = last ? '#FDECEC' : '#F6F1E4'; x.fillRect(bX, y + 1, R - bX - 2, ROW - 2);
+    const rowAt = (date, what, gave, got, bal, last, lines) => {
+      const RH = lines ? Math.max(ROW, 28 + lines.reduce((a, z) => a + z.h, 0) + 16) : ROW;
+      x.fillStyle = last ? '#FDECEC' : '#F6F1E4'; x.fillRect(bX, y + 1, R - bX - 2, RH - 2);
       x.fillStyle = '#5B6879'; x.font = F(500, 30); x.fillText(date, cD + 8, y + 54);
-      x.fillStyle = '#12263F'; x.font = F(500, 32); x.fillText(cut(what, cG - cW - 150), cW, y + 54);
+      if (lines) { let ly = y + 22; for (const l of lines) { ly += l.h; x.fillStyle = l.c; x.font = l.f; x.fillText(l.t, cW, ly - (l.h - 30) / 2 - 2); } }
+      else { x.fillStyle = '#12263F'; x.font = F(500, 32); x.fillText(cut(what, cG - cW - 150), cW, y + 54); }
       x.textAlign = 'right'; x.font = F(700, 32);
       if (gave) { x.fillStyle = '#C9342B'; x.fillText(fmt(gave), cG, y + 54); }
       if (got) { x.fillStyle = '#1A8A4A'; x.fillText(fmt(got), cP, y + 54); }
       x.fillStyle = last ? '#C9342B' : '#12263F'; x.font = F(800, 32); x.fillText((bal < 0 ? '−' : '') + fmt(Math.abs(bal)), cB, y + 54); x.textAlign = 'left';
-      y += ROW; line(y);
+      y += RH; line(y);
     };
     if (carried != null) rowAt('', t('kp_carried'), 0, 0, carried, false);
     mk = '';
@@ -9285,7 +9340,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const k = fmtDate(r.at, { month: 'long', year: 'numeric' });
       if (k !== mk) { mk = k; x.fillStyle = '#F5EEDC'; x.fillRect(L + 2, y + 1, R - L - 4, MON - 2); x.fillStyle = '#12263F'; x.font = F(700, 28); x.fillText(k, cD, y + 40); y += MON; line(y); }
       const [gave, got] = kpCols(r);
-      rowAt(digits(new Date(r.at).getDate()), plain(kpWhat(r)), gave, got, r.balance, i === rows.length - 1);
+      rowAt(digits(new Date(r.at).getDate()), plain(kpWhat(r)), gave, got, r.balance, i === rows.length - 1, rowLines.get(r));
     });
     if (!rows.length) { x.fillStyle = '#9ca3af'; x.font = F(500, 30); x.fillText(t('kp_empty'), cW, y + 54); y += ROW; }
     x.strokeStyle = '#E7B3AE'; x.lineWidth = 3; x.beginPath(); x.moveTo(mX, T + HEAD + 2); x.lineTo(mX, y); x.stroke(); // the red margin line

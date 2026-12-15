@@ -65,19 +65,25 @@
   }
 
   /** Full account statement for a customer. */
-  function statement({ detail, shop, t, fmt, fmtDate }) {
+  function statement({ detail, shop, t, fmt, fmtDate, qp, adj, nameOf }) {
     const c = detail.customer;
     let body = header(shop) + `<div class="big">${esc(c.name)}</div><div>${esc(c.phone || '')}</div><div>${esc(fmtDate(Date.now()))}</div><br>`;
     body += `<table class="grid"><tr><th>${esc(t('col_date'))}</th><th>${esc(t('col_details'))}</th><th class="num">${esc(t('col_bill'))}</th><th class="num">${esc(t('col_paid'))}</th><th class="num">${esc(t('col_change'))}</th></tr>`;
     for (const e of [...detail.entries].reverse()) {
       if (e.type === 'void') continue;
-      let det = '', bill = '', paid = '', chg = 0;
-      if (e.type === 'sale') { det = e.items.map((i) => `${i.name} ×${i.qty}`).join(', '); bill = fmt(e.total, false); paid = fmt(e.paid, false); chg = e.total - e.paid; }
+      let det = '', bill = '', paid = '', chg = 0, detH = null;
+      if (e.type === 'sale') {
+        // b110: each item on its line, its quantity × price under it (as saved in that sale), then ছাড় / রাউন্ড
+        const hasQP = qp && e.items.some((i) => qp(i));
+        det = hasQP ? null : e.items.map((i) => `${i.name} ×${i.qty}`).join(', ');
+        if (hasQP) detH = e.items.map((i) => `<div>${esc(nameOf ? nameOf(i) : i.name)}${qp(i) ? `<br><small style="color:#6B7888">${esc(qp(i))}</small>` : ''}</div>`).join('') + (adj ? adj(e).map((l) => `<small style="color:#6B7888">${esc(l)}</small>`).join('<br>') : '');
+        bill = fmt(e.total, false); paid = fmt(e.paid, false); chg = e.total - e.paid;
+      }
       else if (e.type === 'payment') { det = t('tx_payment'); paid = fmt(e.amount, false); chg = -e.amount; }
       else if (e.type === 'return') { det = t('tx_return'); bill = fmt(e.amount, false); chg = -((e.amount || 0) - (e.refunded || 0)); }
       else { det = t('tx_adjust') + (e.note ? ': ' + (e.note === 'Opening due' ? t('opening_due_note') : e.note) : ''); chg = e.amount; }
       const style = e.voided ? ' style="text-decoration:line-through;color:#888"' : '';
-      body += `<tr${style}><td>${esc(fmtDate(e.created_at))}</td><td>${esc(det)}${e.voided ? ' (' + esc(t('voided')) + ')' : ''}</td><td class="num">${esc(bill)}</td><td class="num">${esc(paid)}</td><td class="num">${esc((chg > 0 ? '+' : chg < 0 ? '−' : '') + fmt(Math.abs(chg), false))}</td></tr>`;
+      body += `<tr${style}><td>${esc(fmtDate(e.created_at))}</td><td>${detH != null ? detH : esc(det)}${e.voided ? ' (' + esc(t('voided')) + ')' : ''}</td><td class="num">${esc(bill)}</td><td class="num">${esc(paid)}</td><td class="num">${esc((chg > 0 ? '+' : chg < 0 ? '−' : '') + fmt(Math.abs(chg), false))}</td></tr>`;
     }
     body += `</table><br><div class="r big">${esc(t('amount_due'))}: ${esc(fmt(detail.due))}</div>`;
     return page(body, 'A4');
