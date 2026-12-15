@@ -162,7 +162,7 @@ jobs:
         include:
           - { api: 35, target: google_apis }
           - { api: 36, target: google_apis }
-          - { api: 36, target: google_apis_ps16k }
+          - { api: 36, target: google_apis_ps16k, ram: 4096M } # (16 KB pages: more memory, or Android ends the app while it starts)
           - { api: '37.0', target: google_apis, ram: 4096M } # (Android 17: "37.0", and its images need 4 GB)
     steps:
       - uses: actions/checkout@v5

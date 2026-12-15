@@ -70,6 +70,24 @@
   // b109 (edge to edge): two strips the size of the system bars — the header's navy behind the status bar, the
   // nav's surface behind the gesture / 3-button bar — so their icons are readable on every screen (0 tall in a browser)
   if (PHONE) for (const id of ['sbTop', 'sbBot']) { if (!document.getElementById(id)) { const d = document.createElement('div'); d.id = id; d.setAttribute('aria-hidden', 'true'); (document.body || document.documentElement).appendChild(d); } }
+  /** b109: the insets straight from Android too (Capacitor's SystemBars sets the same --safe-area-inset-* values, but its
+   *  first ones can reach the page before it is there): at start, on resize / rotation and on coming back. */
+  function syncInsets() {
+    if (!PHONE || !window.fl || !window.fl.call) return;
+    let q; try { q = Promise.resolve(window.fl.call('device.insets')); } catch (e) { return; }
+    q.then((r) => {
+      if (!r || !r.ok) return;
+      const st = document.documentElement.style; let changed = false;
+      for (const k of ['top', 'right', 'bottom', 'left']) { const v = Math.max(0, Math.round(+r[k] || 0)) + 'px'; if (st.getPropertyValue('--safe-area-inset-' + k) !== v) { st.setProperty('--safe-area-inset-' + k, v); changed = true; } }
+      if (changed) window.dispatchEvent(new Event('resize'));
+    }).catch(() => {});
+  }
+  if (PHONE) {
+    for (const ms of [0, 400, 1500, 4000]) setTimeout(syncInsets, ms);
+    let iT = null; const later = () => { clearTimeout(iT); iT = setTimeout(syncInsets, 120); };
+    window.addEventListener('resize', (e) => { if (e.isTrusted) later(); }); window.addEventListener('orientationchange', later);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) later(); });
+  }
   /** b109: the system-bar insets in screen pixels (0 outside the Android app). */
   function saPx() {
     const t = document.getElementById('sbTop'), b = document.getElementById('sbBot'), cs = getComputedStyle(document.documentElement);

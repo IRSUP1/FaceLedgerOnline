@@ -5556,3 +5556,5 @@ html{--colx:0px}
   html.phone .erp{max-width:600px;margin:0 auto;box-shadow:0 0 0 1px var(--line)}
   html.phone #kpg{left:calc(var(--colx) + var(--sa-left));right:calc(var(--colx) + var(--sa-right))}
 }
+/* b109: the full-height customer picker ("কার কাছ থেকে?"): its bottom links above the gesture bar */
+.who-sheet{padding-bottom:calc(14px + var(--sa-bottom))}

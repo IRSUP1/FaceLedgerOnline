@@ -196,6 +196,35 @@ public class FLDevicePlugin extends Plugin {
      * any moment before the page draws (start-up, coming back from the fingerprint sheet, after unlock)
      * shows the app background, never black. Remembered for the next start (see MainActivity).
      */
+    /**
+     * b109 (edge to edge): the system-bar insets the page must keep clear of, in the page's pixels — the same values
+     * Capacitor's SystemBars plugin puts in --safe-area-inset-*, asked for directly so the page has them even when that
+     * reached it before the page was there. 0 where the window already keeps the page out of the bars (an old WebView);
+     * with the keyboard up only the part of the navigation bar it does not cover.
+     */
+    @PluginMethod
+    public void insets(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            JSObject r = new JSObject();
+            android.view.View d = getActivity().getWindow().getDecorView();
+            androidx.core.view.WindowInsetsCompat ins = androidx.core.view.ViewCompat.getRootWindowInsets(d);
+            if (ins == null) { r.put("ok", false); call.resolve(r); return; }
+            int sb = androidx.core.view.WindowInsetsCompat.Type.systemBars() | androidx.core.view.WindowInsetsCompat.Type.displayCutout();
+            androidx.core.graphics.Insets b = ins.getInsets(sb), ime = ins.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime());
+            boolean padded = d.getPaddingTop() > 0 || d.getPaddingLeft() > 0 || d.getPaddingRight() > 0;
+            boolean kb = ins.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime());
+            float den = getActivity().getResources().getDisplayMetrics().density;
+            int bottom = kb ? Math.max(0, b.bottom - ime.bottom) : b.bottom;
+            r.put("ok", true);
+            r.put("padded", padded);
+            r.put("top", padded ? 0 : (int) (b.top / den));
+            r.put("right", padded ? 0 : (int) (b.right / den));
+            r.put("bottom", padded ? 0 : (int) (bottom / den));
+            r.put("left", padded ? 0 : (int) (b.left / den));
+            call.resolve(r);
+        });
+    }
+
     @PluginMethod
     public void setBackground(PluginCall call) {
         final int col, top, bottom;

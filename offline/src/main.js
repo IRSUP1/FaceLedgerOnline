@@ -954,6 +954,7 @@ function platformHandlers() {
     'device.mediaVolume': () => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'mediaVolume', {}).catch(() => ({ cur: -1, max: -1 })) : window.__flVolumeStub ? window.__flVolumeStub() : { cur: -1, max: -1 }; },
     'device.speechAvailable': () => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'speechAvailable', {}) : window.__flSpeechStub ? window.__flSpeechStub.available() : { available: false }; },
     'device.listen': (opts) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'listen', opts || {}) : window.__flSpeechStub ? window.__flSpeechStub.listen(opts) : { cancelled: true }; },
+    'device.insets': () => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'insets', {}).catch(() => null) : null; },
     'device.setBackground': ({ color, top, bottom, dark }) => {
       const cap = nativeApp(); if (!cap) return false;
       // b109 (edge to edge, target 36): the system-bar icons through Capacitor's SystemBars — light on the navy status bar;
