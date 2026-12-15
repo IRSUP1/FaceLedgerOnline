@@ -36,10 +36,12 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(FLCameraPlugin.class); // Wi-Fi / IP cameras (RTSP, MJPEG) and the Wi-Fi camera scan
         registerPlugin(FLDevicePlugin.class); // save/share files and print through Android
         registerPlugin(FLBioPlugin.class); // fingerprint unlock (Android's BiometricPrompt)
+        super.onCreate(savedInstanceState);
         // b109: Android 15/16 draw every app edge to edge (target 36: no opt-out). The page pads its header, nav and
         // sheets with the insets (Capacitor's SystemBars plugin, insetsHandling "css": --safe-area-inset-* in the page).
+        // Only after super.onCreate: BridgeActivity switches from the launch (splash) theme to AppTheme.NoActionBar
+        // there, and touching the window before that would build it with the launch theme's title bar (seen on Android 17).
         EdgeToEdge.enable(this);
-        super.onCreate(savedInstanceState);
         // the last theme the page used (light or dark), so the first moments are never black
         android.content.SharedPreferences ui = getSharedPreferences(UI_PREFS, MODE_PRIVATE);
         paintBackground(this, getBridge() != null ? getBridge().getWebView() : null,

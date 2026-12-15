@@ -154,6 +154,9 @@ public class ReminderTest {
         assertTrue(pending("~morning"));
         // not the same customer again the next morning (at most about once a week)
         nm.cancelAll();
+        // (b109: the alarm's receiver posts the notification, then saves "asked c2 at"; give it that moment — on a slow
+        //  emulator the check could run in between and see c2 as never asked)
+        Thread.sleep(1500);
         BakiReminders.showMorning(c, BakiReminders.plan(c));
         assertNull(waitFor(BakiReminders.autoNid("c2"), 2));
     }
