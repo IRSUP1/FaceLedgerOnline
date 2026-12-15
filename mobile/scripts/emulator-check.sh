@@ -77,6 +77,9 @@ for y in range(0, min(h, 48), 4):  # what the top rows show (for the log)
 # a new install opens on "ভাষা বেছে নিন" (light page, amber choice and button); never a black screen
 sys.exit(0 if amber > 200 and black < 0.2 * total and navy_top > 0.5 else 1)
 PY
+  # (b109: the same 20 s later, and how the window's insets are made up — for the log)
+  sleep 20; adb exec-out screencap -p > "start2-$ABI.png"; python3 ../mobile/scripts/topband.py "start2-$ABI.png" "20 s later" | head -6
+  adb shell dumpsys window windows 2>/dev/null | grep -iE "faceledger.*(mFrame|frame=)|captionBar|InsetsSource.*(statusBars|mandatory)|mAppearance|mInsetsSourceProviders" | head -10 | cut -c1-260
   # b109 (predictive back, enableOnBackInvokedCallback): Back on the first screen goes to the home screen and keeps the app
   # running (MainActivity's OnBackPressedDispatcher callback), never a crash
   adb logcat -c; adb shell input keyevent 4; sleep 3
