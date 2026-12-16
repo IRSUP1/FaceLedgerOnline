@@ -107,7 +107,8 @@ PY
     cat inst-one.txt >> "inst-$ABI.txt"
     R=$(grep -E "^OK \(|FAILURES|shortMsg" inst-one.txt | head -1)
     echo "  ${C##*.}: ${R:-no result}"
-    grep -E "stack=" inst-one.txt | head -2 | cut -c1-400
+    # (b113: for each failed check: its first line, where in the test it failed, and the test's name)
+    awk '/stack=/{f=1; n=0; print "    " substr($0, 1, 300); next} f&&/at com\.faceledger/&&n<2{print "    " $0; n++} f&&/INSTRUMENTATION_STATUS: test=/{print "    " $0; f=0}' inst-one.txt | head -12
     grep -q "AssumptionViolated" inst-one.txt && echo "  (a check was skipped on this emulator: $(grep -oE "AssumptionViolatedException: [^\\]*" inst-one.txt | head -1 | cut -c1-160))"
     if grep -q "shortMsg=Process crashed" inst-one.txt; then adb logcat -d -b crash | tail -25; fi
     adb logcat -d -s FLTEST:I | grep FLTEST | cut -c1-1500

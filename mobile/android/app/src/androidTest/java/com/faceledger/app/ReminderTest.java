@@ -21,6 +21,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -53,6 +54,27 @@ public class ReminderTest {
         if (Build.VERSION.SDK_INT >= 31 && !BakiReminders.canExact(c)) shell("appops set " + c.getPackageName() + " SCHEDULE_EXACT_ALARM allow");
         BakiReminders.prefs(c).edit().clear().commit();
         nm.cancelAll();
+        cancelAlarms();
+    }
+
+    // b113: each check leaves nothing behind — an alarm one check set (the ±10-minute one may go off up to 20 minutes
+    // later) must not go off inside the next check and re-plan under it
+    @After
+    public void tearDown() throws Exception {
+        BakiReminders.prefs(c).edit().clear().commit();
+        cancelAlarms();
+        nm.cancelAll();
+        Thread.sleep(300); // (a receiver already on its way finishes before the next check starts)
+    }
+    private void cancelAlarms() {
+        android.app.AlarmManager am = (android.app.AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        for (String w : new String[] { "r1", "~morning", "~test" }) { PendingIntent pi = BakiReminders.firePi(c, w, PendingIntent.FLAG_NO_CREATE); if (pi != null) { am.cancel(pi); pi.cancel(); } }
+    }
+    /** b113: an alarm's receiver plans again (cancels, then sets) on the main thread: wait for it instead of looking once */
+    private boolean pendingSoon(String what, int ms) throws Exception {
+        long end = System.currentTimeMillis() + ms;
+        while (System.currentTimeMillis() < end) { if (pending(what)) return true; Thread.sleep(100); }
+        return pending(what);
     }
 
     private JSONObject plan(long at, long morningAt) throws Exception {
@@ -114,21 +136,21 @@ public class ReminderTest {
         use(plan(t0 + 3600000, 0));
         new BakiReminders().onReceive(c, new Intent(c, BakiReminders.class).setAction(BakiReminders.LATER).setData(Uri.parse("flremind://later/r1")));
         JSONArray l = BakiReminders.takeLater(c);
-        assertEquals(1, l.length());
+        assertEquals("one পরে", 1, l.length());
         long to = l.getJSONObject(0).getLong("to");
         assertTrue("পরে = 60 minutes", Math.abs(to - (t0 + 3600000)) < 60000);
-        assertTrue(pending("r1"));
+        assertTrue("পরে: still scheduled", pendingSoon("r1", 3000));
     }
 
     @Test
     public void restartAndClockChangeScheduleAgain() throws Exception {
         long t0 = System.currentTimeMillis();
         use(plan(t0 + 3600000, t0 + 7200000));
-        assertTrue(pending("r1") && pending("~morning"));
+        assertTrue("scheduled", pending("r1") && pending("~morning"));
         // what a restart leaves: nothing scheduled
         android.app.AlarmManager am = (android.app.AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         for (String w : new String[] { "r1", "~morning" }) { PendingIntent pi = BakiReminders.firePi(c, w, PendingIntent.FLAG_NO_CREATE); am.cancel(pi); pi.cancel(); }
-        assertTrue(!pending("r1") && !pending("~morning"));
+        assertTrue("a restart leaves nothing scheduled", !pending("r1") && !pending("~morning"));
         new BootReceiver().onReceive(c, new Intent(Intent.ACTION_BOOT_COMPLETED));
         assertTrue("restart: scheduled again", pending("r1") && pending("~morning"));
         for (String w : new String[] { "r1", "~morning" }) { PendingIntent pi = BakiReminders.firePi(c, w, PendingIntent.FLAG_NO_CREATE); am.cancel(pi); pi.cancel(); }
@@ -151,14 +173,14 @@ public class ReminderTest {
         assertEquals(2, a.getNotification().actions.length);
         assertEquals("WhatsApp", a.getNotification().actions[1].title.toString());
         // and the morning list is set for tomorrow
-        assertTrue(pending("~morning"));
+        assertTrue("the morning list is set for tomorrow", pendingSoon("~morning", 5000));
         // not the same customer again the next morning (at most about once a week)
         nm.cancelAll();
         // (b109: the alarm's receiver posts the notification, then saves "asked c2 at"; give it that moment — on a slow
         //  emulator the check could run in between and see c2 as never asked)
         Thread.sleep(1500);
         BakiReminders.showMorning(c, BakiReminders.plan(c));
-        assertNull(waitFor(BakiReminders.autoNid("c2"), 2));
+        assertNull("the same customer again the next morning", waitFor(BakiReminders.autoNid("c2"), 2));
     }
 
     @Test
