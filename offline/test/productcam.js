@@ -195,23 +195,22 @@ async function main() {
   await p.click('.snav [data-st=products]');
   await p.waitForSelector('#addProd', { timeout: 10000 });
   await p.click('.pcard:has-text("Lila Soap") [data-edit]');
-  await p.waitForSelector('#dlg[open] #psScan');
-  must(!(await p.$('#ptTeach')) && await p.$eval('#ptForget', (b) => b.classList.contains('hidden')), 'product editor: one "Scan product" card (no separate camera card), no Forget yet');
-  await fits('product editor'); await shot('pcam-04-editor');
+  // (b115: the new form — the camera is taught from More details → "Teach the camera more views")
+  await p.waitForSelector('dialog.pf-dlg[open] #pfMoreT');
+  must(await p.$eval('#pfKnows', (b) => b.classList.contains('hidden')), 'product editor (the new form): no "camera knows" yet');
+  await shot('pcam-04-editor');
+  await p.click('#pfMoreT'); await p.waitForSelector('#pfTeach');
   // the "camera": the soap, held at a few angles one after another
-  await p.evaluate(() => { window.__flScanFrame = (ms) => window.__pack('soap', [0, 1, 3, 0][Math.floor(ms / 700) % 4]); window.__flScanStill = () => null; }); // (no words to read: straight to teaching)
-  await p.click('#psRescan').catch(() => {}); // (no photo yet: Rescan is not shown; "Scan product" does the same)
-  if (!(await p.$('dialog.pscan-dlg'))) await p.click('#psScan');
+  await p.evaluate(() => { window.__flScanFrame = (ms) => window.__pack('soap', [0, 1, 3, 0][Math.floor(ms / 700) % 4]); window.__flScanStill = () => null; });
+  await p.click('#pfTeach');
   await p.waitForSelector('dialog.pscan-dlg');
   await p.waitForSelector('.ps-tip.turn', { timeout: 60000 }); await p.waitForTimeout(7000); // turning the soap for a while
-  if (!(await p.$('.ps-review:not(.hidden)'))) await p.click('.ps-foot .ps-go'); // "Next"
-  await p.waitForSelector('.ps-review:not(.hidden)', { timeout: 20000 }); // the choices (nothing read) -> Use these
-  await p.click('.ps-foot .ps-go');
+  if (await p.$('dialog.pscan-dlg')) await p.click('dialog.pscan-dlg .ps-stop').catch(() => {}); // "Done" (it also ends by itself after 4 views)
   await p.waitForFunction(() => !document.querySelector('dialog.pscan-dlg'), null, { timeout: 60000 });
   await p.evaluate(() => { delete window.__flScanFrame; delete window.__flScanStill; });
-  must(!(await p.$eval('#ptForget', (b) => b.classList.contains('hidden'))), 'after the scan: the looks are kept for Save (Forget is offered)');
+  must(!(await p.$eval('#pfKnows', (b) => b.classList.contains('hidden'))), 'after teaching: the views are kept for Save ("✓ camera knows", Forget offered)');
   must((await products())['Lila Soap'] === 0, 'nothing is stored until Save');
-  await p.click('#dlg button.primary');
+  await p.click('#pfSave');
   await p.waitForFunction(async () => (await window.fl.call('svc.listProducts')).find((x) => x.name === 'Lila Soap').lk >= 3, null, { timeout: 10000 });
   ok('Save -> looks stored with the product (' + (await products())['Lila Soap'] + ')');
 

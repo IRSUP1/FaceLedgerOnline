@@ -114,7 +114,7 @@ async function main() {
   async function scanMany(p) {
     await p.evaluate(() => { localStorage.setItem('fl.camWhy', '1'); const d = document.querySelector('#dlg'); if (d.open) d.close(); [...document.querySelectorAll('#nav button')].find((x) => x.dataset.tab === 'settings').click(); });
     await p.waitForSelector('#v-settings [data-st]'); await p.click('#v-settings [data-st="products"]'); await p.waitForSelector('#addProd'); await p.waitForTimeout(300);
-    await p.click('#addProd'); await dlgOpen(p); await p.click('[data-way=scan]'); await dlgOpen(p);
+    await p.click('#addProd'); await dlgOpen(p); await p.click('[data-way=many]'); await dlgOpen(p);
     await p.waitForSelector('#smCount', { timeout: 8000 });
     await p.waitForFunction(() => { const v = document.querySelector('#smCam video'); return v && v.videoWidth > 0 && !v.paused; }, null, { timeout: 10000 });
     return Date.now();

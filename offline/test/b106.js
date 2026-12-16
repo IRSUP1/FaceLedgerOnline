@@ -110,7 +110,7 @@ async function main() {
   await p.evaluate(() => { window.__flAddCode = ''; localStorage.setItem('fl.camWhy', '1'); });
   await p.evaluate(() => { const d = document.querySelector('#dlg'); if (d.open) d.close(); [...document.querySelectorAll('#nav button')].find((x) => x.dataset.tab === 'settings').click(); });
   await p.waitForSelector('#v-settings [data-st]'); await p.click('#v-settings [data-st="products"]'); await p.waitForSelector('#addProd'); await sleep(300);
-  await p.click('#addProd'); await dlgOpen(); await p.click('[data-way=scan]'); await dlgOpen();
+  await p.click('#addProd'); await dlgOpen(); await p.click('[data-way=many]'); await dlgOpen(); // (b115: scan-many is its own card)
   await p.waitForSelector('#smCount', { timeout: 8000 }).catch(async (e) => { await shot('dbg'); console.log(await p.evaluate(() => document.querySelector('#dlg').innerHTML.slice(0, 600))); throw e; }); await sleep(400);
   await feed([A, B, A, C, D]); await feed(['']); await sleep(300);
   let s0 = await st();

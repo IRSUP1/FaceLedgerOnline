@@ -212,8 +212,9 @@
       // "Net Volume 1" (the unit not read): the label says which kind; both units offered, lower
       const bare = !found.length && t.match(/net\s*(vol(?:ume)?|w(?:eigh)?t\.?|qty)\W{0,4}(\d+(?:[.,]\d+)?)\s*$/i);
       if (bare) { const n = Number(bare[2].replace(',', '.')), vol = /^vol/i.test(bare[1]); for (const s of (vol ? (n >= 50 ? [`${n} ml`, `${n} L`] : [`${n} L`, `${n} ml`]) : (n >= 50 ? [`${n} g`, `${n} kg`] : [`${n} kg`, `${n} g`]))) { const e = sizes.get(s) || { value: s, score: 0 }; e.score += s === (vol ? (n >= 50 ? `${n} ml` : `${n} L`) : (n >= 50 ? `${n} g` : `${n} kg`)) ? 8 : 4; sizes.set(s, e); } }
-      const ps = pricesIn(t);
-      if (!ps.length && LABEL.test(t) && all[i + 1]) for (const p of pricesIn('MRP ' + ascii(all[i + 1].text))) ps.push(p); // the price on the next line
+      const weak = l.conf != null && l.conf < 45; // a garbled reading ("…দাম ছারা ৭" from English print): never a price from it
+      const ps = weak ? [] : pricesIn(t);
+      if (!weak && !ps.length && LABEL.test(t) && all[i + 1] && !(all[i + 1].conf != null && all[i + 1].conf < 45)) for (const p of pricesIn('MRP ' + ascii(all[i + 1].text))) ps.push(p); // the price on the next line
       for (const p of ps) { const e = prices.get(p.paisa) || { value: p.paisa, score: 0 }; e.score += (p.labelled ? 40 : 15) - (p.misread ? 25 : 0) + (l.conf || 0) / 20; prices.set(p.paisa, e); }
     });
     const list = (m) => [...m.values()].sort((a, b) => b.score - a.score).slice(0, 5).map((e, i) => ({ value: e.value, score: Math.round(e.score), pick: i === 0 ? 1 : 0 }));

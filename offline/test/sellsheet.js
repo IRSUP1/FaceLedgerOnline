@@ -241,11 +241,11 @@ async function main() {
   await p.tap('#camSug .cs-chip');
   must(!(await layout()).sugShown, 'after a tap the suggestion row goes away');
 
-  step('camera: an unknown barcode → "New product? Add name + price", saved with the code');
+  step('camera: an unknown barcode → the Add product form (b115), the code filled, saved with the code');
   await p.evaluate(() => { window.__flSellCode = '7770001112226'; });
-  await p.waitForSelector('#nwBox #nwName', { timeout: 4000 });
-  must(/New product\? Add it/.test(await p.textContent("#nwBox")) && /7770001112226/.test(await p.textContent('#nwBox')), 'asks for name + price, shows the code');
-  await p.fill('#nwName', 'Mango juice'); await p.fill('#nwPrice', '30'); await p.tap('#nwOk');
+  await p.waitForSelector('dialog.pf-dlg[open]', { timeout: 4000 });
+  must(await p.inputValue('dialog.pf-dlg [name=barcode]') === '7770001112226' && await p.evaluate(() => document.querySelector('#dlg').open), 'the form over Sell, with the code');
+  await p.fill('dialog.pf-dlg [name=name]', 'Mango juice'); await p.fill('dialog.pf-dlg [name=price]', '30'); await p.tap('#pfSave');
   await p.waitForFunction(() => window.__flSell.cart().some((l) => l.name === 'Mango juice'));
   must(await p.evaluate(async () => (await window.fl.call('svc.listProducts')).some((x) => x.name === 'Mango juice' && x.barcode === '7770001112226')), 'saved to Products with that barcode');
   await p.waitForTimeout(1600);

@@ -1360,7 +1360,7 @@ class Service {
     if (!bare) return null;
     return this.db.get("SELECT id, name, price, cost, unit, barcode, category, active FROM products WHERE ltrim(barcode, '0') = ? AND barcode <> '' AND deleted = 0 LIMIT 1", bare) || null;
   }
-  saveProduct({ id, name, nameEn, nameBn, price, cost, unit, barcode, category, active, reorder, expiry, photo, looks, loose, supplierId, pack }) {
+  saveProduct({ id, name, nameEn, nameBn, price, cost, unit, barcode, category, active, reorder, expiry, photo, looks, loose, supplierId, pack, takeBarcode }) {
     this.session.require('product.manage');
     // two names (English, Bangla): at least one. A single `name` goes to the field of its script.
     const both = nameEn !== undefined || nameBn !== undefined;
@@ -1371,9 +1371,12 @@ class Service {
     if (!name) throw err('Name is required', 'invalid');
     const pid = id || productId(name);
     const bc = str(barcode, 40);
+    let moveFrom = null;
     if (bc) {
       const clash = this.db.get('SELECT id FROM products WHERE barcode = ? AND deleted = 0 AND id != ?', bc, pid);
-      if (clash) throw err('That barcode is already used by another product', 'invalid');
+      // b115: "Already used by X. Use it here anyway?" → the barcode moves here (one code, one product — Sell finds one)
+      if (clash && !takeBarcode) throw err('That barcode is already used by another product', 'invalid');
+      if (clash) moveFrom = clash.id;
     }
     const old = this.db.getRow('products', pid);
     // adding a product again after it was deleted (same name = same id): a fresh product, not the old one
@@ -1396,8 +1399,12 @@ class Service {
       // the product camera's looks: a new list replaces the old one ([] = forget)
       looks: looks !== undefined ? (parseLooks(looks).length ? JSON.stringify(parseLooks(looks)) : null) : (ex ? ex.looks || null : null),
     };
-    this.save('products', row);
-    this.audit('product.save', pid, { name: row.name });
+    const doSave = () => {
+      if (moveFrom) { const o = this.db.getRow('products', moveFrom); if (o) { this.save('products', { ...o, barcode: '' }); this.audit('product.save', o.id, { name: o.name, barcodeMovedTo: row.name }); } }
+      this.save('products', row);
+      this.audit('product.save', pid, { name: row.name });
+    };
+    if (moveFrom) this.db.tx(doSave); else doSave();
     if (row.barcode) this.rememberBarcode(row.barcode, row);
     this.changed('products');
     return { id: pid };

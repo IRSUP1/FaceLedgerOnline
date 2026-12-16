@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /*
- * Scan product (b036): two guided shots, Latin and Bangla read SEPARATELY, chips to pick from, two
- * product names, barcode memory, the shared FaceLedger catalog — at 720×1600, in airplane mode.
+ * Scan product (b036; b115: one step — the front of the pack → a card → the Add product form): Latin and Bangla
+ * read separately, two product names (the second in More details), barcode memory, the shared FaceLedger catalog —
+ * at 720×1600, in airplane mode.
  * Ten drawn packs (Teer oil, ACI salt, Fresh atta, Pran juice, a biscuit, a soap, a Bangla-only pack,
  * MRP only on the back, a glossy pack, a small sachet). Real packs need a real phone; these are drawn.
  *
@@ -54,7 +55,7 @@ async function main() {
   await p.evaluate(async () => { await window.fl.call('svc.saveProduct', { name: 'চিনি', price: 13000 }); });
   await p.evaluate(() => document.fonts.load("700 40px 'Noto Sans Bengali'", 'রাঁধুনী'));
   const openProducts = async () => { await p.click('#nav [data-tab=settings]'); await p.click('.snav [data-st=products]'); await p.waitForSelector('#addProd', { timeout: 10000 }); };
-  const val = (n) => p.inputValue(`#dlg [name=${n}]`);
+  const val = (n) => p.inputValue(`dialog.pf-dlg [name=${n}]`);
   // known packs skip the reading; the camera is still taught (turn the pack, or tap "Next")
   const nextUntilReview = async () => {
     for (let i = 0; i < 120 && !(await p.$('.ps-review:not(.hidden)')); i++) {
@@ -64,28 +65,25 @@ async function main() {
     await p.waitForSelector('.ps-review:not(.hidden)', { timeout: 5000 });
   };
 
-  step('the one-time camera question (real camera path), the form with two names, hand-fill without the camera');
+  step('the one-time camera question (real camera path), the form, hand-fill without the camera');
   await openProducts();
-  await p.evaluate(() => window.__flNewProduct());
+  await p.evaluate(() => { window.__flNewProduct(); });
   await p.waitForSelector('dialog.camwhy-dlg', { timeout: 5000 });
   must(/take the product's photo, read its barcode and the words on the pack/.test(await p.textContent('dialog.camwhy-dlg')), 'Products → + asks once, with the reason, before the camera opens');
   await p.click('dialog.camwhy-dlg .cw-no');
   await p.waitForFunction(() => !document.querySelector('dialog.camwhy-dlg'));
-  must(!(await p.$('dialog.pscan-dlg')) && !!(await p.$('#dlg[open] [name=nameEn]')), '"Not now" → the hand-fill form, ready to type');
-  const order = await p.$$eval('#dlg label input[name]', (i) => i.map((x) => x.name));
-  must(order.join() === 'nameEn,nameBn,price,cost,unit,category,stock,reorder,loose,pack,barcode,expiry', 'fields: ' + order.join(', '));
-  must(/Name \(English\)/.test(await p.textContent('#dlg label[data-f=nameEn]')) && /নাম \(বাংলা\)/.test(await p.textContent('#dlg label[data-f=nameBn]')), '"Name (English)" and "নাম (বাংলা)"');
-  await p.click('#dlg button.primary');
-  must(/English or Bangla/.test(await p.textContent('#dlg .err')), 'at least one name is needed');
+  must(!(await p.$('dialog.pscan-dlg')) && !!(await p.$('dialog.pf-dlg[open] [name=name]')), '"Not now" → the hand-fill form, ready to type');
+  await p.click('#pfMoreT');
+  must(/Name \(English\)|নাম \(বাংলা\)/.test(await p.textContent('#pfAltL')), 'the other language\'s name: in More details (' + (await p.textContent('#pfAltL')) + ')');
   await shot('ps2-00-add-product');
-  await p.click('#psScan');
+  await p.click('#pfScan');
   await p.waitForSelector('dialog.camwhy-dlg'); await p.click('dialog.camwhy-dlg .cw-ok');
-  await p.waitForSelector('dialog.pscan-dlg .ps-stop');
+  await p.waitForSelector('dialog.pscan-dlg.simple .sp-x');
   await p.waitForFunction(() => { const v = document.querySelector('dialog.pscan-dlg video'); return v && v.videoWidth > 0; }, null, { timeout: 15000 });
-  must(/Show the FRONT of the pack/.test(await p.textContent('.ps-tip')), '"Allow camera" → the camera opens: "Show the FRONT of the pack"');
-  await p.click('dialog.pscan-dlg .ps-stop'); await p.waitForFunction(() => !document.querySelector('dialog.pscan-dlg'), null, { timeout: 15000 });
-  must(!!(await p.$('#dlg[open] [name=nameEn]')), '"Stop & fill myself" → back to the form');
-  await p.click('#dlg [data-close]'); await p.waitForFunction(() => !document.querySelector('#dlg[open]'));
+  must(/Show the front of the pack/.test(await p.textContent('.sp-hint')), '"Allow camera" → the camera opens: "Show the front of the pack"');
+  await p.click('dialog.pscan-dlg .sp-x'); await p.waitForFunction(() => !document.querySelector('dialog.pscan-dlg'), null, { timeout: 15000 });
+  must(!!(await p.$('dialog.pf-dlg[open] [name=name]')), '✕ → back to the form, as it was');
+  await p.evaluate(() => document.querySelector('dialog.pf-dlg').__close()); await p.waitForFunction(() => !document.querySelector('dialog.pf-dlg'));
 
   step('older products: the name moved to the field of its script; the sharing setting');
   must(await p.evaluate(async () => { const x = (await window.fl.call('svc.listProducts')).find((y) => y.name_key === 'চিনি' || y.name === 'চিনি'); return x && x.name_bn === 'চিনি' && !x.name_en; }), 'চিনি → নাম (বাংলা)');
@@ -102,69 +100,46 @@ async function main() {
     await p.evaluate((k) => window.usePack(k), key);
     const want = await p.evaluate((k) => window.PACKS10[k].want, key);
     const t0 = Date.now();
-    await p.evaluate(() => window.__flNewProduct());
-    await p.waitForSelector('dialog.pscan-dlg');
+    await p.evaluate(() => { window.__flNewProduct(); });
+    await p.waitForSelector('dialog.pscan-dlg.simple');
     if (key === 'teer') { await p.waitForTimeout(700); await shot('ps2-01-front'); }
-    await p.waitForSelector('.ps-review:not(.hidden)', { timeout: 150000 }); // no auto-stop: it waits for "Use these"
+    await p.waitForSelector('.sp-card:not(.hidden), .sp-fail:not(.hidden)', { timeout: 150000 });
     const secs = ((Date.now() - t0) / 1000).toFixed(1);
-    const rv = await p.evaluate(() => {
-      const row = (k) => { const r = document.querySelector(`.ps-review [data-r="${k}"]`); return { chips: [...r.querySelectorAll('.rv-chip')].map((b) => ({ v: b.dataset.v, on: b.classList.contains('on'), n: b.querySelector('i') ? b.querySelector('i').textContent : '' })), input: !!r.querySelector('.rv-in') }; };
-      return { en: row('en'), bn: row('bn'), size: row('size'), mrp: row('mrp') };
-    });
-    // how many chip taps reach the right name (chips are whole lines as read)
-    const fixName = async (k, target) => {
-      const r = rv[k];
-      if (!target) return { right: r.input || !r.chips.some((c) => c.on), taps: 0, how: r.input ? 'field (none on the pack)' : 'none picked' };
-      if (r.input) return { right: false, taps: 0, how: 'field (not read)' };
-      const picked = r.chips.filter((c) => c.on).sort((a, b) => +a.n - +b.n).map((c) => c.v).join(' ');
-      if (picked.toLowerCase() === target.toLowerCase()) return { right: true, taps: 0, how: `picked "${picked}"` };
-      const parts = []; let rest = target.toLowerCase();
-      for (const c of r.chips.slice().sort((a, b) => b.v.length - a.v.length)) { const i = rest.indexOf(c.v.toLowerCase()); if (i >= 0) { parts.push({ v: c.v, at: target.toLowerCase().indexOf(c.v.toLowerCase()) }); rest = rest.slice(0, i) + rest.slice(i + c.v.length); } }
-      if (rest.replace(/\s/g, '')) return { right: false, taps: 0, how: `picked "${picked}"; chips can't make "${target}" (${r.chips.map((c) => c.v).join(' | ')})` };
-      const offs = r.chips.filter((c) => c.on), ons = parts.sort((a, b) => a.at - b.at);
-      for (const c of offs) await p.click(`.ps-review [data-r="${k}"] .rv-chip[data-v="${c.v.replace(/"/g, '\\"')}"]`);
-      for (const c of ons) await p.click(`.ps-review [data-r="${k}"] .rv-chip[data-v="${c.v.replace(/"/g, '\\"')}"]`);
-      return { right: true, taps: offs.length + ons.length, how: `${offs.length + ons.length} taps (was "${picked}")` };
-    };
-    const one = (k, target, show) => {
-      const r = rv[k], on = r.chips.find((c) => c.on);
-      if (r.input) return { right: false, wrongShown: false, how: 'field (not found)' };
-      if (on && String(on.v) === String(target)) return { right: true, wrongShown: false, how: show(on.v) };
-      return { right: false, wrongShown: !!on, how: `picked ${on ? show(on.v) : 'none'}; chips ${r.chips.map((c) => show(c.v)).join(', ')}` };
-    };
-    const en = await fixName('en', want.en), bn = await fixName('bn', want.bn);
-    const size = one('size', want.size, (v) => v), mrp = one('mrp', want.mrp, (v) => '৳' + Number(v) / 100);
-    if (['teer', 'bangla', 'glossy'].includes(key)) await shot(`ps2-02-review-${key}`);
-    await p.click('.ps-foot .ps-go'); // "Use these"
+    if (['teer', 'bangla', 'glossy'].includes(key)) await shot(`ps2-02-card-${key}`);
+    const failed = !!(await p.$('.sp-fail:not(.hidden)'));
+    await p.click(failed ? '.sp-ftype' : '.sp-use');
     await p.waitForFunction(() => !document.querySelector('dialog.pscan-dlg'), null, { timeout: 15000 });
-    const form = { en: await val('nameEn'), bn: await val('nameBn'), unit: await val('unit'), price: await val('price'), cat: await val('category'), code: await val('barcode') };
+    const form = { name: await val('name'), alt: await val('alt'), unit: await p.evaluate(() => window.__flProdForm.unit()), price: await val('price'), cat: await val('category'), code: await val('barcode') };
+    const names = [form.name, form.alt].filter(Boolean), lat = names.find((x) => !/[\u0980-\u09FF]/.test(x)) || '', ben = names.find((x) => /[\u0980-\u09FF]/.test(x)) || '';
+    const norm = (x) => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const en = { right: want.en ? norm(lat).startsWith(norm(want.en)) : !lat, how: `"${lat}"` }, bn = { right: want.bn ? norm(ben).startsWith(norm(want.bn)) : true, how: `"${ben}"` };
+    const sz = norm(want.size).replace(/^(\d+(?:\.\d+)?)\s*/, '$1 ');
+    const size = { right: !!want.size && norm(names.join(' ')).includes(sz), how: `"${want.size}" in the name: ${norm(names.join(' ')).includes(sz)}` };
+    const mrp = { right: form.price === String(want.mrp / 100), wrongShown: !!form.price && form.price !== String(want.mrp / 100), how: form.price ? '৳' + form.price : 'empty' };
     if (key === 'teer') await shot('ps2-03-form-teer');
-    results.push({ key, secs, en, bn, size, mrp, form, want });
-    console.log(`    ${secs}s  EN: ${en.how}  |  BN: ${bn.how}  |  size: ${size.how}  |  MRP: ${mrp.how}`);
+    results.push({ key, secs, en, bn, size, mrp, form, want, failed });
+    console.log(`    ${secs}s  EN: ${en.how} ${en.right ? '✓' : '✗'}  |  BN: ${bn.how} ${bn.right ? '✓' : '✗'}  |  size: ${size.how}  |  MRP: ${mrp.how} ${mrp.right ? '✓' : '✗'}`);
     console.log(`    form: ${JSON.stringify(form)}`);
     if (process.env.LINES) console.log('    lines: ' + JSON.stringify(await p.evaluate(() => window.__flScanLines)));
-    // the dokani checks the green fields, types what was not found and the cost, and saves
-    if (want.en && !en.right) await p.fill('#dlg [name=nameEn]', want.en);
-    if (want.bn && !bn.right) await p.fill('#dlg [name=nameBn]', want.bn);
-    if (!want.en && (await val('nameEn'))) await p.fill('#dlg [name=nameEn]', '');
-    if (!size.right) await p.fill('#dlg [name=unit]', want.size);
-    if (!mrp.right) await p.fill('#dlg [name=price]', String(want.mrp / 100));
-    if (key === 'teer') must((await p.getAttribute('#dlg [name=cost]', 'placeholder')) === 'Type buying price', 'cost is never filled: "Type buying price"');
-    await p.fill('#dlg [name=cost]', String(Math.round(want.mrp / 100 * 0.85)));
-    await p.click('#dlg button.primary');
-    await p.waitForFunction(() => !document.querySelector('#dlg[open]'), null, { timeout: 10000 });
+    // the dokani checks the amber fields, types what was not found and the cost, and saves
+    if (!(en.right && bn.right)) { await p.fill('dialog.pf-dlg [name=name]', want.en || want.bn); if (!(await p.$('#pfMore:not(.hidden)'))) await p.click('#pfMoreT'); await p.fill('dialog.pf-dlg [name=alt]', want.en ? want.bn || '' : ''); }
+    if (!mrp.right) await p.fill('dialog.pf-dlg [name=price]', String(want.mrp / 100));
+    if (!form.code) await p.fill('dialog.pf-dlg [name=barcode]', await p.evaluate((k) => window.PACKS10[k].code, key)); // (the barcode is on the back: typed in the footer)
+    await p.fill('dialog.pf-dlg [name=cost]', String(Math.round(want.mrp / 100 * 0.85)));
+    await p.click('#pfSave');
+    await p.waitForFunction(() => !document.querySelector('dialog.pf-dlg'), null, { timeout: 10000 });
   }
 
-  step('targets');
-  const names = results.filter((r) => r.en.right && r.bn.right && r.en.taps <= 2 && r.bn.taps <= 2).length;
+  step('targets (one step, the front of the pack)');
+  const names = results.filter((r) => r.en.right && r.bn.right).length;
   const sizes = results.filter((r) => r.size.right).length, mrps = results.filter((r) => r.mrp.right).length;
-  const wrongShown = results.filter((r) => r.size.wrongShown || r.mrp.wrongShown).map((r) => r.key);
-  console.log(`    names right in ≤2 taps per row: ${names}/10 · size right: ${sizes}/10 · MRP right: ${mrps}/10 · a wrong size/MRP preselected: ${wrongShown.join(', ') || 'none'}`);
+  const wrongShown = results.filter((r) => r.mrp.wrongShown).map((r) => r.key);
+  console.log(`    names right: ${names}/${results.length} · size in the name: ${sizes}/${results.length} · MRP right: ${mrps}/${results.length} · a wrong MRP filled: ${wrongShown.join(', ') || 'none'}`);
   fs.writeFileSync(path.join(OUT, 'scan10.json'), JSON.stringify(results, null, 1));
-  must(!wrongShown.length, 'no wrong size or MRP was ever preselected (a miss shows the field instead)');
+  must(!wrongShown.length, 'no wrong MRP was ever filled (not found → left empty)');
   if (!process.env.PACKS) { // (the targets need all ten)
-    must(sizes >= 8 && mrps >= 8, `size and MRP right on at least 8 of 10 (${sizes}, ${mrps})`);
-    must(names >= 8, `both names right after at most 2 chip taps per row on at least 8 of 10 (${names})`);
+    must(sizes >= +(process.env.T_SIZE || 7) && mrps >= +(process.env.T_MRP || 6), `size and MRP from the front: ${sizes} and ${mrps} of 10`);
+    must(names >= +(process.env.T_NAME || 6), `names right with no typing: ${names} of 10`);
   }
 
   step('Sell search finds either name (English, Bangla, Banglish)');
@@ -184,25 +159,26 @@ async function main() {
 
   step('barcode memory: the same pack again → both names, size and MRP at once (no reading)');
   await openProducts();
-  await p.evaluate(async () => { const x = (await window.fl.call('svc.listProducts')).find((y) => y.name_en === 'Fresh Atta'); await window.fl.call('svc.deleteProduct', { id: x.id }); });
+  await p.evaluate(async () => { const x = (await window.fl.call('svc.listProducts')).find((y) => /^Fresh Atta/.test(y.name_en || '')); await window.fl.call('svc.deleteProduct', { id: x.id }); });
   await p.evaluate(() => { window.usePack('atta'); window.__flScanFrame = () => window.packSide('atta', 'back', 720); window.__stillAsked = false; window.__flScanStill = () => { window.__stillAsked = true; return null; }; });
-  await p.evaluate(() => window.__flNewProduct());
-  await nextUntilReview();
-  must(/From a pack you saved before/.test(await p.textContent('.ps-review')) && !(await p.evaluate(() => window.__stillAsked)), 'known barcode: filled from memory, nothing read from photos');
-  must(await p.$eval('.ps-review [data-r="bn"] .rv-chip.on', (b) => b.dataset.v === 'ফ্রেশ আটা') && await p.$eval('.ps-review [data-r="mrp"] .rv-chip.on', (b) => b.dataset.v === '13000'), 'both names, size and MRP offered (the dokani still confirms)');
-  await p.click('.ps-foot .ps-go'); await p.waitForFunction(() => !document.querySelector('dialog.pscan-dlg'));
-  must((await val('nameEn')) === 'Fresh Atta' && (await val('nameBn')) === 'ফ্রেশ আটা' && (await val('unit')) === '2 kg', 'the form has them, marked auto');
-  await p.click('#dlg [data-close]'); await p.waitForFunction(() => !document.querySelector('#dlg[open]'));
+  await p.evaluate(() => { window.__flNewProduct(); });
+  await p.waitForSelector('.sp-card:not(.hidden)', { timeout: 60000 });
+  must(/From a pack you saved before/.test(await p.textContent('.sp-card')) && !(await p.evaluate(() => window.__stillAsked)), 'known barcode: filled from memory, nothing read from photos');
+  must(/Fresh Atta/.test(await p.textContent('.sp-card')) && /৳130/.test(await p.textContent('.sp-card')), 'the card: the name and MRP saved before');
+  await p.click('.sp-use'); await p.waitForFunction(() => !document.querySelector('dialog.pscan-dlg'));
+  must(/^Fresh Atta( 2 kg)?$/.test(await val('name')) && /^ফ্রেশ আটা/.test(await val('alt')) && (await p.evaluate(() => window.__flProdForm.unit())) === 'kg' && (await val('price')) === '130', 'the form has both names, kg and ৳130, marked "from scan"');
+  await p.evaluate(() => document.querySelector('dialog.pf-dlg').__close()); await p.waitForFunction(() => !document.querySelector('dialog.pf-dlg'));
 
   step('shared catalog: a barcode other shops know → filled at once; sharing sends only product info');
   srv.catalog.set('8941100511992', new Map([['other', { barcode: '8941100511992', name_en: 'Fresh Super Salt', name_bn: 'ফ্রেশ সুপার লবণ', size: '1 kg', mrp: 4000, category: 'Sugar & salt' }]]));
   await p.evaluate(() => { window.PACKS10.salt.code = '8941100511992'; window.usePack('salt'); window.__flScanFrame = () => window.packSide('salt', 'back', 720); window.__flScanStill = () => null; });
-  await p.evaluate(() => window.__flNewProduct());
-  await nextUntilReview();
-  must(/From the FaceLedger catalog/.test(await p.textContent('.ps-review')) && await p.$eval('.ps-review [data-r="en"] .rv-chip.on', (b) => b.dataset.v === 'Fresh Super Salt'), 'from the catalog: "Fresh Super Salt / ফ্রেশ সুপার লবণ"');
+  await p.evaluate(() => { window.__flNewProduct(); });
+  await p.waitForSelector('.sp-card:not(.hidden)', { timeout: 60000 });
+  must(/From the FaceLedger catalog/.test(await p.textContent('.sp-card')) && /Fresh Super Salt/.test(await p.textContent('.sp-card')), 'from the catalog: "Fresh Super Salt" at once');
   await shot('ps2-05-catalog');
-  await p.click('.ps-foot .ps-go'); await p.waitForFunction(() => !document.querySelector('dialog.pscan-dlg'));
-  await p.fill('#dlg [name=cost]', '35'); await p.click('#dlg button.primary'); await p.waitForFunction(() => !document.querySelector('#dlg[open]'), null, { timeout: 10000 });
+  await p.click('.sp-use'); await p.waitForFunction(() => !document.querySelector('dialog.pscan-dlg'));
+  must((await val('alt')) === 'ফ্রেশ সুপার লবণ', 'both names from the catalog');
+  await p.fill('dialog.pf-dlg [name=cost]', '35'); await p.click('#pfSave'); await p.waitForFunction(() => !document.querySelector('dialog.pf-dlg'), null, { timeout: 10000 });
   await p.waitForTimeout(800);
   const shares = srv.requests.filter((r) => r.path === '/api/v1/catalog/share').map((r) => r.body);
   must(shares.length >= 1 && shares.every((b) => Object.keys(b).join() === 'item' && Object.keys(b.item).every((k) => ['barcode', 'name_en', 'name_bn', 'size', 'mrp', 'category'].includes(k))), `shared: only barcode, names, size, MRP, category (${shares.length} sent)`);

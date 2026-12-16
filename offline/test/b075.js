@@ -174,8 +174,8 @@ async function main() {
   must(await p.isVisible('#fdTop') && /↑ আজ/.test(await p.textContent('#fdTop')), '"↑ আজ" shows after scrolling past the cards');
   const pill = await p.evaluate(() => { const a = document.querySelector('#fdTop').getBoundingClientRect(), f = document.querySelector('#nav .sellfab').getBoundingClientRect(), n = document.querySelector('#nav').getBoundingClientRect(); const m = document.querySelector('#vnFab:not(.hidden)'), mr = m && m.getBoundingClientRect();
     return { clear: a.left > f.right || a.right < f.left || a.bottom < f.top, above: a.bottom <= n.top, right: Math.round(innerWidth - a.right), left: Math.round(a.left), mic: !!(mr && !(a.right < mr.left || a.left > mr.right || a.bottom < mr.top || a.top > mr.bottom)), micR: !!(m && m.dataset.side === 'r') }; });
-  // (b083: the floating 🎙 sits bottom-right — "↑ আজ" then goes bottom-left, never under it)
-  must(pill.clear && pill.above && !pill.mic && (pill.micR ? pill.left <= 20 : pill.right <= 20), `above the nav, clear of the + button and the 🎙 (${pill.micR ? 'bottom-left' : 'bottom-right'})`);
+  // (b114: "↑ আজ" sits at the bottom centre, above + Sell)
+  must(pill.above && !pill.mic && Math.abs(pill.left - pill.right) <= 2, `above the nav at the bottom centre, clear of the 🎙 ` + JSON.stringify(pill));
   await p.screenshot({ path: path.join(OUT, 'b075-3-end.png') });
   await p.click('#fdTop'); await p.waitForFunction(() => document.querySelector('#v-counter').scrollTop < 5, null, { timeout: 5000 });
   must(!(await p.isVisible('#fdTop')), '"↑ আজ" → back at the top (the pill hides)');

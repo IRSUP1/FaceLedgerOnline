@@ -99,7 +99,7 @@ async function main() {
   step('Products → + Add product: the chooser (three ways), the last one used marked');
   await toProducts(); await p.click('#addProd'); await dlgOpen();
   const cards = await p.$$eval('#dlg .ach', (c) => c.map((x) => x.dataset.way + (x.classList.contains('last') ? '*' : '')));
-  must(cards.join() === 'scan,type,pick*', 'cards: ' + cards.join(', '));
+  must(cards.join() === 'scan,type,pick*,many', 'cards: ' + cards.join(', ') + ' (b115: scan-many is the smaller 4th card)');
   must(/Only name and price are needed/.test(await p.textContent('#dlg .ach-note')), 'footer note');
   await shot('ap-03-chooser');
 
@@ -128,8 +128,8 @@ async function main() {
   must(/Already in your products: Matchbox/.test(await p.textContent('#qaHost .dup-box')), '"Already in your products: Matchbox"');
   await shot('ap-05-dup');
   await p.click('#qaHost [data-d=open]'); await p.waitForTimeout(500);
-  must(await p.$('#dlg[open] [name=nameEn]'), 'Open it → the product opens');
-  await p.evaluate(() => document.querySelector('#dlg').close());
+  must(await p.$('dialog.pf-dlg[open]') && /Matchbox/.test(await p.inputValue('dialog.pf-dlg [name=name]')), 'Open it → the product opens (b115: the new form)');
+  await p.evaluate(() => { const f = document.querySelector('dialog.pf-dlg'); if (f && f.__close) f.__close(); const d = document.querySelector('#dlg'); if (d.open) d.close(); });
 
   step('Scan many: 5 known barcodes added without touching the screen; an unknown one → "Needs name"');
   await ctx.setOffline(false);
@@ -139,7 +139,7 @@ async function main() {
   });
   for (const [c, en, bn, mrp] of [['8941100510032', 'Pran Mango Juice', 'প্রাণ ম্যাঙ্গো জুস', 2500], ['8941100510049', 'Dano Milk Powder', 'ডানো গুঁড়া দুধ', 42000], ['8941100510056', 'Wheel Washing Powder', 'হুইল ওয়াশিং পাউডার', 6000]]) srv.catalog.set(c, new Map([['x', { barcode: c, name_en: en, name_bn: bn, size: '1 pcs', mrp }]]));
   await p.evaluate(() => { window.__flAddCode = ''; });
-  await toProducts(); await p.click('#addProd'); await dlgOpen(); await p.click('[data-way=scan]'); await dlgOpen();
+  await toProducts(); await p.click('#addProd'); await dlgOpen(); await p.click('[data-way=many]'); await dlgOpen(); // (b115: scan-many is its own card)
   await p.waitForSelector('#smCount');
   const codes = ['8941100510018', '8941100510025', '8941100510032', '8941100510049', '8941100510056'];
   for (const c of codes) { await p.evaluate((x) => { window.__flAddCode = x; }, c); await p.waitForTimeout(900); await p.evaluate(() => { window.__flAddCode = ''; }); await p.waitForTimeout(1700); } // (b106: 3 equal reads, then it stops on the pack until the box is empty for 1 s)
