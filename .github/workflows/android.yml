@@ -196,7 +196,7 @@ jobs:
         run: |
           if [ "${{ inputs.publish }}" = "true" ]; then DRAFT=""; else DRAFT="--draft"; fi
           gh release create "build-$FL_BUILD" "$APK_NAME" $DRAFT --target "${{ github.sha }}" \
-            --title "FaceLedger Online $(node -p "require('./offline/package.json').version") (build $FL_BUILD)" --notes "FaceLedger Online build $FL_BUILD."
+            --title "FaceLedger $(node -p "require('./offline/package.json').version") (build $FL_BUILD)" --notes "FaceLedger build $FL_BUILD."
 
   # 64-bit and 32-bit ARM apps on an emulator that runs ARM code: the face engine gives the same codes
   # as OpenCV 4.10, and the shrunk release APK starts without a crash. (A check, not a real phone.)

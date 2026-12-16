@@ -8175,7 +8175,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const el = $('#v-khata'); if (!el) return;
     // b103: shown again with nothing on it changed (the same data, language, ৳ hidden, day, reminders, settings;
     // drawn under a minute ago) → it stays as drawn: nothing fetched, nothing drawn again
-    if (PHONE && opt.show && S.khata.key && S.khata.key === khKey() && Date.now() - (S.khata.at || 0) < 60000 && $('#khList', el)) { Promise.resolve().then(() => khScrollBack(el)); return; }
+    if (PHONE && opt.show && S.khata.key && S.khata.key === khKey() && Date.now() - (S.khata.at || 0) < 60000 && $('#khList', el)) {
+      if (S.khata.menu) setHeaderMenu(S.khata.menu); // (b112: the header's Options come back with it — the tab change had cleared them)
+      Promise.resolve().then(() => khScrollBack(el)); return;
+    }
     const gen = S.khata.gen = (S.khata.gen || 0) + 1;
     if (S.custOk !== S.dv || !S.customers) { try { await reloadCustomers(); } catch (e) { /* keep what we have */ } } // (b103: not when it was just read)
     let rep, anal, qinfo = {}, qst = {}, lastPay = null;
@@ -8318,7 +8321,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           <td style="white-space:nowrap"><a class="btnlink wa-btn" target="_blank" rel="noopener" data-remind="${esc(r.id)}" data-via="wa" href="${esc(waLink(r.phone, r.text))}">${waLogo()}<span>${t('wa_send')}</span></a> <a class="btnlink" data-remind="${esc(r.id)}" data-via="sms" href="${esc(smsLink(r.phone, r.text))}">${t('sms_send')}</a></td></tr>`).join('')}</tbody></table>
           <div class="dlg-foot"><button type="button" data-close>${t('close')}</button></div>` }), 0) });
     };
-    setHeaderMenu([
+    setHeaderMenu(S.khata.menu = [
       { label: t(S.khata.today ? 'kh_today_off' : 'kh_today_menu'), icon: '<circle cx="12" cy="8" r="3.500"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/>', run: () => { S.khata.today = !S.khata.today; renderKhata(); } },
       { label: t('kh_min_menu'), icon: '<path d="M4 6h16M7 12h10M10 18h4"/>', run: minDue },
       ...(can('sms.send') ? [{ label: t('sms_all_menu'), icon: '<path d="M4 5h16v11H8l-4 3.500z"/>', run: smsAll }] : []),

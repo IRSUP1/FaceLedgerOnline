@@ -1,6 +1,6 @@
 {
   "appId": "com.faceledger.online",
-  "appName": "FaceLedger Online",
+  "appName": "FaceLedger",
   "webDir": "www",
   "server": {
     "androidScheme": "https"

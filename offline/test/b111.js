@@ -167,7 +167,7 @@ async function main() {
     await p.evaluate(() => document.activeElement.blur());
   }
   step('2 · the settings rows keep their own 44px icon box');
-  await setTS('m', 360, 780, 'en', 'light'); await toTab('counter'); await sleep(300); await p.evaluate(() => { window.__fl.S.khata.key = ''; }); await toTab('khata'); await p.waitForSelector('.kp-list'); await sleep(600); // (a fresh draw: the 60 s reuse keeps no Options button)
+  await setTS('m', 360, 780, 'en', 'light'); await toTab('counter'); await sleep(300); await toTab('khata'); await p.waitForSelector('.kp-list'); await sleep(600);
   await p.click('#hdrMenuBtn'); await p.waitForSelector('#hmWrap .hm-row');
   await p.evaluate(() => [...document.querySelectorAll('#hmWrap .hm-row')].find((r) => /Khata rules/.test(r.textContent)).click());
   await p.waitForSelector('.ks-row .ksr-ic', { timeout: 8000 });
