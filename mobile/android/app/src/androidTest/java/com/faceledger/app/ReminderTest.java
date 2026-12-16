@@ -71,6 +71,28 @@ public class ReminderTest {
         for (String w : new String[] { "r1", "~morning", "~test" }) { PendingIntent pi = BakiReminders.firePi(c, w, PendingIntent.FLAG_NO_CREATE); if (pi != null) { am.cancel(pi); pi.cancel(); } }
     }
     /** b113: an alarm's receiver plans again (cancels, then sets) on the main thread: wait for it instead of looking once */
+    /** b113: both scheduled — at once, or within 3 s (logged, so a slow phone shows up in the CI log) */
+    private boolean scheduledSoon() throws Exception {
+        if (pending("r1") && pending("~morning")) return true;
+        long t = System.currentTimeMillis();
+        boolean ok = pendingSoon("r1", 3000) && pendingSoon("~morning", 3000);
+        Log.i("FLTEST", "REMIND scheduled again only after " + (System.currentTimeMillis() - t) + " ms: " + ok + why());
+        return ok;
+    }
+    /** b113: what Android holds, for the failure message */
+    private String why() {
+        String al = "";
+        try {
+            ParcelFileDescriptor pfd = InstrumentationRegistry.getInstrumentation().getUiAutomation().executeShellCommand("dumpsys alarm");
+            StringBuilder sb = new StringBuilder();
+            try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(new FileInputStream(pfd.getFileDescriptor())))) {
+                String line; while ((line = r.readLine()) != null) if (line.contains("flremind")) sb.append(line.trim()).append(" | ");
+            }
+            pfd.close(); al = sb.length() > 600 ? sb.substring(0, 600) : sb.toString();
+        } catch (Exception e) { al = "dumpsys: " + e.getMessage(); }
+        return " [r1=" + pending("r1") + " morning=" + pending("~morning") + " exact=" + BakiReminders.canExact(c) + " sdk=" + Build.VERSION.SDK_INT
+            + " scheduled=" + BakiReminders.prefs(c).getString("scheduled", "?") + " alarms: " + al + "]";
+    }
     private boolean pendingSoon(String what, int ms) throws Exception {
         long end = System.currentTimeMillis() + ms;
         while (System.currentTimeMillis() < end) { if (pending(what)) return true; Thread.sleep(100); }
@@ -152,10 +174,10 @@ public class ReminderTest {
         for (String w : new String[] { "r1", "~morning" }) { PendingIntent pi = BakiReminders.firePi(c, w, PendingIntent.FLAG_NO_CREATE); am.cancel(pi); pi.cancel(); }
         assertTrue("a restart leaves nothing scheduled", !pending("r1") && !pending("~morning"));
         new BootReceiver().onReceive(c, new Intent(Intent.ACTION_BOOT_COMPLETED));
-        assertTrue("restart: scheduled again", pending("r1") && pending("~morning"));
+        assertTrue("restart: scheduled again" + why(), scheduledSoon());
         for (String w : new String[] { "r1", "~morning" }) { PendingIntent pi = BakiReminders.firePi(c, w, PendingIntent.FLAG_NO_CREATE); am.cancel(pi); pi.cancel(); }
         new BootReceiver().onReceive(c, new Intent(Intent.ACTION_TIME_CHANGED));
-        assertTrue("clock change: scheduled again", pending("r1") && pending("~morning"));
+        assertTrue("clock change: scheduled again" + why(), scheduledSoon());
         // turned off: everything cancelled
         use(plan(t0 + 3600000, t0 + 7200000).put("on", false));
         assertTrue("off: nothing left", !pending("r1") && !pending("~morning"));
