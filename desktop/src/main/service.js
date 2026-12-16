@@ -999,6 +999,7 @@ class Service {
     const roundTo = Math.min(50000, Math.max(0, Number((this.getSettings().counter || {}).roundTo) || 0));
     const total = roundTo > 0 ? Math.round(net / roundTo) * roundTo : net;
     const roundoff = total - net;
+    if (!(total > 0)) throw err('The total is ৳0. Enter a price', 'zero_total'); // (b114: a ৳0 sale is never saved, whatever the path)
     // more money than the bill (no change in the drawer): the bill is paid in full, and the rest is
     // kept on the customer's account - it clears an old due first, and what is left is change the shop owes
     const given = cash ? total : Number(paid) || 0; // (a cash sale is always paid in full; change is handed back, not kept)

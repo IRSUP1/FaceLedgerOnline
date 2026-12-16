@@ -48,7 +48,12 @@
         "todays_entries",
         "fd_title",
         "tx_deleted_bar",
-        "fs_title"
+        "fs_title",
+        "sel_entries_1",
+        "sel_entries",
+        "sel_del_q_1",
+        "sel_del_q",
+        "sel_verify_sub"
       ],
       "note": "Home's list heading is \"আজকের লেনদেন\" (b064). b087: the spec's bar \"লেনদেন মুছে ফেলা হয়েছে\"; b089: \"লেনদেন সাজান\"."
     },

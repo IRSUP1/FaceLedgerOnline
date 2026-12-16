@@ -23,6 +23,7 @@ const DEFAULT_LOCAL = {
   saveSound: true, // a short "টুং" + 50 ms buzz after every successful save
   vnFab: true, // b083: the floating ভয়েস নোট button (More › দেখতে সুবিধা › ভাসমান নোট বোতাম)
   vnFabPos: null, // b083: where it was left: {side: 'l' | 'r', bottom: px from the bottom}
+  vnPos114: false, // b114: the mic was moved to its new default (bottom-left) once
   confirmAfterSave: true, // b069: after a baki or payment, the full-screen card to show the customer (off → the toast)
   speakAloud: true, // b069: and read it aloud (recorded clips, or the phone's Bangla voice)
   phoneDigits: 'auto', // phone numbers on screen: 'auto' (Bangla digits in Bangla) | 'en' (always 0-9). Dialled and sent in 0-9 always. // the first-launch "Choose language" screen was answered (Bangla is preselected)
@@ -39,7 +40,7 @@ const DEFAULT_LOCAL = {
   background: { watch: true, notify: 'due', newFaces: true }, // notify: 'all' | 'due' | 'off'
 };
 
-const QUIET_CODES = ['damaged', 'none', 'signin', 'cancel', 'too_big', 'unavailable', 'reauth', 'need_password', 'nothing', 'bad_pin', 'over_limit', 'bad_password', 'invalid', 'locked', 'consent', 'licence', 'forbidden', 'opt_out', 'not_logged_in', 'offline', 'bad_credentials', 'device_limit', 'suspended', 'device_revoked', 'bad_signature', 'server_error', 'bad_phone', 'short_password', 'other_shop',
+const QUIET_CODES = ['zero_total', 'damaged', 'none', 'signin', 'cancel', 'too_big', 'unavailable', 'reauth', 'need_password', 'nothing', 'bad_pin', 'over_limit', 'bad_password', 'invalid', 'locked', 'consent', 'licence', 'forbidden', 'opt_out', 'not_logged_in', 'offline', 'bad_credentials', 'device_limit', 'suspended', 'device_revoked', 'bad_signature', 'server_error', 'bad_phone', 'short_password', 'other_shop',
   'phone_taken', 'trial_used', 'signup_limit', 'signup_closed'];
 
 /**
@@ -486,6 +487,14 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
   };
   handlers['line.cut'] = (a) => { const u = sess.require('customer.view'); return svc.lineCut({ id: a && a.id }, svc.lineNeedsPin(a && a.id) ? ownerCheck(a, u) : {}); };
   handlers['tx.undoDelete'] = (a) => svc.txUndoDelete({ token: a && a.token });
+  // ---- b114: several at once (hold a row on Home / সব দেখুন). Hide: no PIN. Delete: ONE owner PIN / fingerprint for the batch. ----
+  handlers['tx.hideMany'] = (a) => svc.txHideMany({ entryIds: a && a.entryIds, hidden: !(a && a.hidden === false) });
+  handlers['tx.deletePreviewMany'] = (a) => svc.txDeletePreviewMany({ entryIds: a && a.entryIds });
+  handlers['tx.deleteMany'] = (a) => {
+    const u = sess.require('customer.view');
+    const ok = ownerCheck(a, u);
+    return svc.txDeleteMany({ entryIds: a && a.entryIds, via: ok.via, approverId: ok.approverId, failOn: a && a.failOn });
+  };
 
   /** Run a handler and wrap the result the way the UI expects. */
   async function invoke(name, args) {

@@ -1008,6 +1008,7 @@
     if (from === 'counter' && to !== 'counter' && !S.feed.keep && (S.feed.limit || 0) > FEED_IDLE) { S.feed.limit = FEED_IDLE; drawFeed(); }
   }
   function setTab(tab) {
+    if (S.sel && S.tab !== tab) selEnd(); // (b114: a selection belongs to the list it was made on)
     if (S.tab && S.tab !== tab) trimLists(S.tab, tab);
     vpStop(); // (b081: leaving a screen stops a voice note)
     if (S.tour && tab !== 'counter') endTour();
@@ -1039,7 +1040,7 @@
 
   // ---------- Android back button / browser back: close what is open instead of leaving the app ----------
   function phoneHasOpen() {
-    return !!(S.tour || ($('#dlg') && $('#dlg').open) || $('#hmWrap') || $('#savedDlg') || $('.txf-wrap') || S.tab !== 'counter');
+    return !!(S.tour || S.sel || ($('#dlg') && $('#dlg').open) || $('#hmWrap') || $('#savedDlg') || $('.txf-wrap') || S.tab !== 'counter');
   }
   function backGuard() {
     if (!PHONE || !phoneHasOpen()) return;
@@ -1056,6 +1057,7 @@
     const ov = $('.dc-wrap'); if (ov && ov.__close) { ov.__close(); backGuard(); return; }
     if (!($('#dlg') && $('#dlg').open)) { const tf = $('.txf-wrap'); if (tf && tf.__close) { tf.__close(); backGuard(); return; } } // (b088: the details screen)
     const hm = $('#hmWrap'); if (hm && hm.__close) { hm.__close(); backGuard(); return; }
+    if (S.sel && !($('#dlg') && $('#dlg').open)) { selEnd(); backGuard(); return; } // (b114: Back leaves selection mode)
     if ($('#dlg') && $('#dlg').open) closeDialog();
     else if (menuOpen) menuOpen.classList.remove('open');
     else if (S.tab === 'customers' && S.custOpen) custBack();
@@ -2671,7 +2673,7 @@
     if (todayReq) return todayReq;
     const [from, to] = todayRange();
     todayReq = fl.call('svc.homeToday', { from, to }).then((r) => { todayFails = 0; return r; }, (e) => {
-      todayFails++; console.warn('[home] today', e && (e.code || e.message));
+      todayFails++; feedFail('homeToday (summary)', e);
       clearTimeout(todayRetry);
       if (todayFails < 6) todayRetry = setTimeout(() => { if (S.screen === 'main' && S.tab === 'counter') updateTodayStrip(); }, 1500 * todayFails);
       throw e;
@@ -2982,6 +2984,10 @@
   function vnFab() {
     const el = vnFabEl();
     // b086: "এখন লুকান" leaves a slim amber tab on the edge (a recording always shows its red pill)
+    if (S.app.local && !S.app.local.vnPos114) { // b114: once, the saved place moves to the new default (bottom-left); later drags are kept
+      S.app.local.vnFabPos = { side: 'l' }; S.app.local.vnPos114 = true;
+      fl.call('local.set', { vnFabPos: { side: 'l' }, vnPos114: true }).then((l) => { if (l) S.app.local = l; }).catch(() => {});
+    }
     const want = vnOk() && (S.app.local.vnFab !== false || vnRec()) && !vnBlocked();
     el.classList.toggle('hidden', !want);
     if (!want) { document.documentElement.classList.remove('vnfab-low', 'vnfab-low-r'); return; }
@@ -3023,6 +3029,7 @@
       const vb = [...el.querySelectorAll('#vnfBtn, #vnfPill')].find((x) => !x.classList.contains('hidden') && x.offsetHeight), BH = vb ? vb.getBoundingClientRect().bottom - er.top : H; // (the round button itself)
       return { W, H, k, minY, maxY: Math.max(minY, bottomEdge - 12 - BH), vw: window.innerWidth, kp: true }; // (bar height + 12dp)
     }
+    { const sb = $('#selBar.up'); if (sb && sb.offsetHeight) bottomEdge = Math.min(bottomEdge, sb.getBoundingClientRect().top); } // (b114: above the selection's bar)
     // b102: a bar fixed at the bottom of a screen (History's day total) is like the nav: the mic stays above it
     const sum = $('#v-history .hv-sum'); if (sum && sum.offsetHeight && S.tab === 'history') { const r = sum.getBoundingClientRect(); if (r.top < bottomEdge && r.bottom >= window.innerHeight - 140) bottomEdge = Math.min(bottomEdge, r.top); }
     return { W, H, k, minY, maxY: Math.max(top, bottomEdge - 16 - H), vw: window.innerWidth };
@@ -3042,12 +3049,12 @@
   }
   function vnPlace(el, side, y) {
     const b = vnBounds(el), pos = S.app.local.vnFabPos || {};
-    const sd = side || pos.side || 'r';
+    const sd = side || pos.side || 'l'; // (b114: bottom-left by default, over the avatar column — clear of amounts and Remind)
     let top = y != null ? y : b.kp ? b.maxY : pos.bottom != null ? window.innerHeight - pos.bottom - b.H : b.maxY; // (b097: on the khata page always just above its bottom bar)
     top = Math.max(b.minY, Math.min(b.maxY, top));
     if (y == null) top = vnAvoidNoGo(el, vnAvoidCard(el, top)); // (b084: not over the Home card's ▶; b102: nor "দিন শেষ"; a drag still goes anywhere)
     el.style.top = Math.round(top / b.k) + 'px'; // (b102: in the zoomed page's pixels)
-    el.style.left = sd === 'l' ? 'calc(16px + var(--sa-left) + var(--colx))' : 'auto'; el.style.right = sd === 'r' ? 'calc(16px + var(--sa-right) + var(--colx))' : 'auto'; // (b109: clear of a display cut-out)
+    el.style.left = sd === 'l' ? 'calc(12px + var(--sa-left) + var(--colx))' : 'auto'; el.style.right = sd === 'r' ? 'calc(16px + var(--sa-right) + var(--colx))' : 'auto'; // (b109: clear of a display cut-out)
     el.dataset.side = sd;
     return { side: sd, top };
   }
@@ -3174,7 +3181,7 @@
   }
   /** The tab: the button's edge and height; off a row's ▶, an amount or a main button (up or down to the nearest free place). */
   function vnPlaceTab(el) {
-    const pos = S.app.local.vnFabPos || {}, side = pos.side || 'r';
+    const pos = S.app.local.vnFabPos || {}, side = pos.side || 'l';
     const b = vnBounds(el), minY = b.minY, maxY = Math.max(minY, b.maxY); // (the element is tab-sized here)
     let want = VN.tabTop != null ? VN.tabTop : (pos.bottom != null ? window.innerHeight - pos.bottom - 58 : b.maxY) + (58 - VNTAB_H) / 2;
     want = Math.max(minY, Math.min(maxY, want));
@@ -3726,6 +3733,10 @@
       mid = `<b>${esc(t('bk_pay_title'))} · ${esc(who)}</b><small class="muted">${esc([t('bk_pay_sub'), x.method && x.method !== 'cash' ? methodName(x.method) : '', time].filter(Boolean).join(' · '))}</small>`;
       return `<div data-fid="${esc(x.id)}" class="txr simple fdr pay${x.voided ? ' voided' : ''}">${payAv()}<div class="txr-m">${mid}</div><div class="txr-r"><span class="txr-amt k-joma">${hid ? '•••' : '+' + fmt(x.amount)}</span></div></div>`;
     }
+    if (x.type === 'sale' && !x.voided && !(x.total > 0)) { // (b114: a ৳0 sale from before: grey, easy to select and delete)
+      const title = x.cash ? itTxt || t('cash_sale') : who;
+      return `<div data-fid="${esc(x.id)}" class="txr simple fdr zero">${pic}<div class="txr-m"><b>${esc(title)}</b><small class="muted">${esc([methodName(x.method || 'cash'), x.cash ? '' : itTxt, time].filter(Boolean).join(' · '))}</small></div><div class="txr-r"><span class="txr-amt k-zero">${esc(t('zero_noprice', { z: fmt(0) }))}</span></div></div>`;
+    }
     if (x.bk && !x.voided) {
       const part = bkSub(x.bk);
       cls = ' bkrow' + (x.bk.left > 0 ? ' open' : ' done');
@@ -3743,6 +3754,15 @@
     }
     return `<div data-fid="${esc(x.id)}" class="txr simple fdr${cls}${x.voided ? ' voided' : ''}">${pic}<div class="txr-m">${mid}</div>${x.voided ? '' : voiceCell(x.vid, x.vms)}${right.startsWith('<div') ? right : `<div class="txr-r">${right}</div>`}</div>`;
   }
+  /** b114: one odd row (old data) is drawn plainly and logged — it never takes the whole list down. */
+  function feedRowSafe(x) {
+    try { return feedRow(x); } catch (e) {
+      pushError(`[home] draw row ${x && x.type}: ${(e && e.message) || e}`);
+      return `<div data-fid="${esc(x && x.id)}" class="txr simple fdr other"><span class="av sm fd-other">·</span><div class="txr-m"><b>${esc((x && (x.name || x.tag)) || t('cash_sale'))}</b><small class="muted">${esc(fmtTime(x && x.at))}</small></div><div class="txr-r"><span class="txr-amt">${amountsHidden() ? '•••' : fmt(Math.abs((x && (x.total || x.amount)) || 0))}</span></div></div>`;
+    }
+  }
+  /** b114: a Home call that failed: which one and its error (no personal data) into the debug log. */
+  const feedFail = (what, e) => { pushError(`[home] ${what} failed: ${(e && (e.code || '')) || ''} ${(e && e.message) || e}`.slice(0, 200)); console.warn('[home]', what, e && (e.code || e.message)); };
   function feedDayHtml(day, rows, tot) {
     const m = (v) => (amountsHidden() ? '•••' : fmt(v || 0));
     tot = tot || { billed: 0, n: 0, cash: 0, baki: 0, recv: 0 };
@@ -3750,7 +3770,7 @@
     const hid = (S.feed.hidden || {})[day] || 0; // (b087)
     return `<div class="fd-dh"><div class="fd-dh1"><span class="fd-dlab">${feedDayHead(day)}</span><span class="fd-dsum">${t('fd_day_sum', { a: m(tot.billed), n: digits(tot.n) })}</span></div>
 ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hidden', { n: digits(hid) })}</button>` : ''}</div>
-      <div class="fd-rows"${isToday ? ' id="todayTx"' : ''}>${rows.map(feedRow).join('')}</div>`;
+      <div class="fd-rows"${isToday ? ' id="todayTx"' : ''}>${rows.map(feedRowSafe).join('')}</div>`;
   }
   const feedArgs = () => ({ type: S.feed.type, q: S.feed.q.trim() });
   // b103: Home draws today first (whole days, at least 40 rows), up to 120 rows when the phone is idle, then more
@@ -3855,6 +3875,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     }
     drawFeedEnd();
     rmApplyFlash(); // (b100)
+    if (S.sel && S.sel.where === 'home') selPaint(); // (b114: the ticks again, on the rows drawn anew)
   }
   function drawFeedEnd() {
     const end = $('#fdEnd'); if (!end) return;
@@ -3896,7 +3917,11 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       feedIdleFill();
       window.__flFeedMs = Math.round(performance.now() - d0); // (tests: how long drawing the list took)
       feedRestore();
-    } catch (e) { const l = $('#fdList'); if (l && !l.querySelector('.fd-day')) l.innerHTML = `<div class="empty">— <button type="button" class="linkish" id="fdRetry">${t('try_again')}</button></div>`; const r = $('#fdRetry'); if (r) r.onclick = () => feedRefresh(true); }
+    } catch (e) {
+      feedFail(!reset && S.feed.pages.length ? 'homeFeed (refresh)' : 'homeFeed', e);
+      const l = $('#fdList'); if (l && (reset || !l.querySelector('.fd-day'))) { if (reset) { S.feed.pages = []; S.feed.html = {}; } l.innerHTML = `<div class="empty fd-fail"><button type="button" class="linkish" id="fdRetry">${t('fd_load_fail')}</button></div>`; drawFeedEnd(); } // (a new filter that did not load: not the old filter's rows under it)
+      const r = $('#fdRetry'); if (r) r.onclick = () => feedRefresh(true);
+    }
   }
   /** Back on Home (from History): the same place again. */
   function feedRestore() {
@@ -3928,7 +3953,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const last = S.feed.pages[S.feed.pages.length - 1];
       const pg = await fl.call('svc.homeFeed', { ...feedArgs(), to: last.from });
       if (gen === S.feed.gen) { S.feed.pages.push(pg); S.feed.atStart = pg.atStart; S.feed.limit = (S.feed.limit || FEED_FIRST) + FEED_STEP; }
-    } catch (e) { S.feed.loading = false; drawFeed(); return; } // (the button stays)
+    } catch (e) { S.feed.loading = false; feedFail('homeFeed (older page)', e); drawFeed(); return; } // (the button stays)
     S.feed.loading = false;
     drawFeed();
     // still at the end (a short page)? keep going, one page at a time
@@ -3953,6 +3978,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     let qt = null;
     q.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { S.feed.q = q.value; feedRefresh(true); }, 250); };
     $('#fdQx').onclick = () => { q.value = ''; S.feed.q = ''; box.classList.add('hidden'); feedRefresh(true); };
+    selWire($('#fdList'), 'home'); // (b114: hold a row to select)
     // one listener for every row: an open baki → the আদায় sheet; anything else → its details
     $('#fdList').onclick = (e) => {
       const hd = e.target.closest('[data-hday]'); // b087: "Nটি লুকানো · সব দেখুন-এ আছে" → History, লুকানো, that day
@@ -3995,7 +4021,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         const c = S.byId.get(x.customerId); if (c && c.quick) quickDetails(c); else if (x.customerId) showCustomer(x.customerId, false, false);
       }));
       $$('[data-txprint]', el).forEach((b) => (b.onclick = () => { if (can('receipt.print')) printEntry(b.dataset.txprint); }));
-    } catch (e) { el.innerHTML = `<div class="empty">— <button type="button" class="linkish" data-txretry>${t('try_again')}</button></div>`; const b = el.querySelector('[data-txretry]'); if (b) b.onclick = () => { todayFails = 0; updateTodayStrip(); }; }
+    } catch (e) { feedFail(host ? 'homeToday' : 'homeToday (list)', e); el.innerHTML = `<div class="empty fd-fail"><button type="button" class="linkish" data-txretry>${t('fd_load_fail')}</button></div>`; const b = el.querySelector('[data-txretry]'); if (b) b.onclick = () => { todayFails = 0; updateTodayStrip(); }; }
   }
   // "See all" / all recent entries
   /**
@@ -5832,7 +5858,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
             <div class="lt-chips">${[1000, 2000, 5000, 10000].map((v) => `<button type="button" data-tk="${v}" class="${l.taka === v ? 'on' : ''}">${fmt(v)}</button>`).join('')}</div>` : ''}</div>`;
         };
         // "৳১৩ প্রতিটি" for pieces, "৳৭৮/কেজি" for anything sold by a unit
-        const eachText = (l) => (l.unit && !/^(pcs?|pieces?|পিস)$/i.test(String(l.unit).trim()) ? esc(fmt(l.price) + ' / ' + unitText(l.unit)) : esc(t('each_price', { price: fmt(l.price) })));
+        const eachText = (l) => (!(l.price > 0) && !(l.taka > 0) ? `<span class="ci-noprice">${esc(t('enter_price'))}</span>` // (b114)
+          : l.unit && !/^(pcs?|pieces?|পিস)$/i.test(String(l.unit).trim()) ? esc(fmt(l.price) + ' / ' + unitText(l.unit)) : esc(t('each_price', { price: fmt(l.price) })));
         const inCart = (pid) => cart.reduce((s, l) => s + (l.pid === pid ? l.qty : 0), 0);
         const rowHtml = (l) => {
           const p = byPid(l.pid);
@@ -7449,6 +7476,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       <div class="hv-sentinel" id="hvMore"></div>
       <div class="hv-sum" id="hvSum"></div>
     </div>`;
+    selWire($('#hvList'), 'hist'); // (b114)
     const q = $('#hvQ');
     let qT = null;
     q.addEventListener('input', () => { $('#hvX').classList.toggle('hidden', !q.value); clearTimeout(qT); qT = setTimeout(() => { H.q = q.value.trim(); loadHistory(true); }, 250); });
@@ -7519,9 +7547,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       return `<div role="button" tabindex="0" class="hrow bkrow${x.bk.left > 0 ? ' open' : ' done'}" data-he="${esc(x.id)}" data-bkh="1">${tile}<span class="hr-m"><b>${esc(who)}${hidTag}</b>${part ? `<small>${esc(part)}</small>` : subH(pre, time)}</span>
       ${voiceCell(x.vid, x.vms)}${showBtn ? `<span class="hr-r">${bkRight(x.bk)}${showBtn}</span>` : bkRight(x.bk, x)}</div>`;
     }
-    const money = amountsHidden() ? '•••' : (x.kind === 'received' ? '+' : '') + fmt(x.amount);
+    const zero = x.type === 'sale' && !x.voided && !(x.amount > 0); // (b114: a ৳0 sale from before)
+    const money = zero ? t('zero_noprice', { z: fmt(0) }) : amountsHidden() ? '•••' : (x.kind === 'received' ? '+' : '') + fmt(x.amount);
     return `<div role="button" tabindex="0" class="hrow${x.voided ? ' voided' : ''}" data-he="${esc(x.id)}">${tile}<span class="hr-m"><b>${esc(who)}${hidTag}</b>${subH(pre, time)}</span>
-      ${x.voided ? '' : voiceCell(x.vid, x.vms)}<span class="hr-r"><span class="hr-a k-${x.voided ? 'void' : x.kind}">${money}</span>${showBtn || hTag(x.kind, x.voided)}</span></div>`;
+      ${x.voided ? '' : voiceCell(x.vid, x.vms)}<span class="hr-r"><span class="hr-a k-${x.voided ? 'void' : zero ? 'zero' : x.kind}">${money}</span>${showBtn || hTag(x.kind, x.voided)}</span></div>`;
   }
   function drawHistory() {
     const H = S.hist, list = $('#hvList'); if (!list) return;
@@ -7544,6 +7573,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       loadProdPhotos(list);
     }
     rmApplyFlash(); // (b100)
+    if (S.sel && S.sel.where === 'hist') selPaint(); // (b114)
     const s = H.sum || { sales: 0, cash: 0, baki: 0, received: 0 }, m = (v) => (amountsHidden() ? '•••' : fmt(v));
     $('#hvSum').innerHTML = `<div class="hs-main"><span>${t('hs_sales_total')}<small>${esc(H.range === 'custom' ? rangeText(H.from, H.to) : t('hs_' + H.range))}${H.count ? ' · ' + t(H.count === 1 ? 'hs_n_entry' : 'hs_n_entries', { n: digits(H.count) }) : ''}</small></span><b>${m(s.sales)}</b></div>
       <div class="hs-split"><span class="c"><i></i>${t('cash')} <b>${m(s.cash)}</b></span><span class="b"><i></i>${t('baki')} <b>${m(s.baki)}</b></span><span class="r"><i></i>${t('hs_t_received')} <b>${m(s.received)}</b></span></div>`;
@@ -7861,6 +7891,208 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     if (S.tab === 'history') loadHistory(true);
     reloadCustomers().then(() => { if (S.tab === 'khata') renderKhata(); if (S.current) reloadDetail(); }).catch(() => {});
   }
+  // ---------- b114: hold a row (½ s) on Home's list or সব দেখুন → select several → Hide / Delete together ----------
+  const SEL_ROW = { home: '#fdList [data-fid]', hist: '#hvList [data-he]' };
+  const selIdOf = (r) => r.dataset.fid || r.dataset.he;
+  /** One row as the selection sees it: its kind (for the info line), amount, hidden?, deleted already? */
+  function selInfo(where, id) {
+    const x = where === 'home' ? S.feed.rows && S.feed.rows.get(id) : ((S.hist && S.hist.rows) || []).find((y) => y.id === id);
+    if (!x) return null;
+    let kind, amount;
+    if (where === 'home') { amount = feedAmt(x); kind = x.type === 'payment' ? 'collected' : x.type === 'sale' ? (x.bk ? 'baki' : 'cash') : 'other'; }
+    else { amount = x.amount || 0; kind = x.kind === 'received' ? 'collected' : x.kind === 'baki' ? 'baki' : x.kind === 'cash' ? 'cash' : 'other'; }
+    return { id, kind, amount, voided: !!x.voided, hidden: !!x.hidden, x };
+  }
+  const selRows = (where) => (where === 'home' ? [...((S.feed.rows && S.feed.rows.values()) || [])] : (S.hist && S.hist.rows) || []).filter((x) => !x.voided).map((x) => x.id);
+  function selStart(where, id) {
+    const inf = selInfo(where, id); if (!inf || inf.voided) return;
+    S.sel = { where, ids: new Set([id]) };
+    try { if (navigator.vibrate) navigator.vibrate(18); } catch (e) { /* no vibration */ }
+    document.documentElement.classList.add('selmode');
+    document.documentElement.dataset.selwhere = where;
+    $$('.act-bar').forEach((b) => b.remove());
+    selChrome(); selPaint(); backGuard();
+  }
+  function selEnd() {
+    if (!S.sel) return;
+    S.sel = null;
+    document.documentElement.classList.remove('selmode'); delete document.documentElement.dataset.selwhere;
+    $$('.selr').forEach((r) => r.classList.remove('selr'));
+    const h = $('#selHead'); if (h) h.remove();
+    const b = $('#selBar'); if (b) { b.classList.remove('up'); setTimeout(() => b.remove(), 220); }
+    if (S.app) setTimeout(() => vnFab(), 230);
+  }
+  function selToggle(id) {
+    const sel = S.sel; if (!sel) return;
+    const inf = selInfo(sel.where, id); if (!inf || inf.voided) return;
+    if (sel.ids.has(id)) sel.ids.delete(id); else sel.ids.add(id);
+    if (!sel.ids.size) { selEnd(); return; } // (the last one tapped off: selection ends)
+    selPaint();
+  }
+  /** Ticks on the rows; rows no longer shown (another filter) drop out of the selection. */
+  function selPaint() {
+    const sel = S.sel; if (!sel) return;
+    for (const id of [...sel.ids]) { const inf = selInfo(sel.where, id); if (!inf || inf.voided) sel.ids.delete(id); }
+    const rows = $$(SEL_ROW[sel.where]);
+    rows.forEach((r) => { const on = sel.ids.has(selIdOf(r)); r.classList.toggle('selr', on); r.setAttribute('aria-selected', String(on)); });
+    // the tick sits exactly where the avatar is (measured once per list, in the page's own pixels)
+    const r0 = rows.find((r) => r.offsetHeight && r.firstElementChild), list = r0 && r0.closest('#fdList, #hvList');
+    if (list) {
+      const a = r0.firstElementChild, rr = r0.getBoundingClientRect(), ar = a.getBoundingClientRect(), k = r0.offsetWidth ? rr.width / r0.offsetWidth : 1;
+      const w = Math.max(30, Math.min(44, ar.width / k));
+      list.style.setProperty('--selw', w.toFixed(1) + 'px');
+      list.style.setProperty('--selx', ((ar.left - rr.left + ar.width / 2) / k - w / 2).toFixed(1) + 'px');
+    }
+    selChrome();
+  }
+  /** The header (✕ · N selected · Select all) and the bar of actions at the bottom. */
+  function selChrome() {
+    const sel = S.sel; if (!sel) return;
+    const n = sel.ids.size, all = selRows(sel.where).slice(0, 200), allOn = all.length > 0 && all.every((id) => sel.ids.has(id));
+    let h = $('#selHead');
+    if (!h) {
+      h = document.createElement('div'); h.id = 'selHead'; h.className = 'sel-head';
+      h.innerHTML = `<button type="button" class="sel-x" id="selX" aria-label="${t('sel_exit')}">✕</button><b class="sel-n" id="selN" aria-live="polite"></b><button type="button" class="sel-all" id="selAll"></button>`;
+      document.body.appendChild(h);
+      $('#selX').onclick = () => selEnd();
+      $('#selAll').onclick = () => { const s = S.sel; if (!s) return; const ids = selRows(s.where).slice(0, 200); if (ids.length && ids.every((id) => s.ids.has(id))) { selEnd(); return; } ids.forEach((id) => s.ids.add(id)); selPaint(); };
+    }
+    const tb = $('.topbar'); if (tb) h.style.height = Math.round(tb.getBoundingClientRect().bottom) + 'px';
+    $('#selN').textContent = t('sel_n', { n: digits(n) });
+    $('#selAll').textContent = t(allOn ? 'sel_clear' : 'sel_all');
+    // the bar: an info line (split by kind — never one meaningless total), then the buttons
+    const infos = [...sel.ids].map((id) => selInfo(sel.where, id)).filter(Boolean);
+    const sums = { collected: 0, cash: 0, baki: 0, other: 0 }; for (const i of infos) sums[i.kind] += i.amount;
+    const hid = amountsHidden(), m = (v) => (hid ? '•••' : fmt(v));
+    const right = n === 1 ? `<span class="k-${infos[0] ? infos[0].kind : ''}">${infos[0] && infos[0].kind === 'collected' && !hid ? '+' : ''}${m(infos[0] ? infos[0].amount : 0)}</span>`
+      : ['collected', 'cash', 'baki', 'other'].filter((k) => sums[k] > 0).map((k) => `<span class="k-${k}">${t('sel_k_' + k, { a: (k === 'collected' && !hid ? '+' : '') + m(sums[k]) })}</span>`).join('<i> · </i>');
+    const hiddenSel = infos.filter((i) => i.hidden).length, unhide = hiddenSel > 0 && hiddenSel === infos.length, toHide = unhide ? hiddenSel : infos.length - hiddenSel;
+    const canDel = can('entry.void');
+    const IC_INFO = '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/>', IC_HIDE = '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>';
+    const btn = (id, cls, icon, label, sub, extra) => `<button type="button" class="sel-b ${cls}" id="${id}" ${extra || ''}>${li(icon, 22)}<b>${label}</b><small>${sub}</small></button>`;
+    const hideLabel = n === 1 ? t(unhide ? 'sel_unhide' : 'sel_hide') : t(unhide ? 'sel_unhide_n' : 'sel_hide_n', { n: digits(toHide) });
+    const delLabel = n === 1 ? t('sel_delete') : t('sel_delete_n', { n: digits(n) });
+    let b = $('#selBar'), fresh = false;
+    if (!b) { b = document.createElement('div'); b.id = 'selBar'; b.className = 'sel-bar'; b.setAttribute('role', 'toolbar'); document.body.appendChild(b); fresh = true; }
+    b.innerHTML = `<div class="sel-info"><span>${n === 1 ? t('sel_entries_1') : t('sel_entries', { n: digits(n) })}</span><span class="sel-sum">${right}</span></div>
+      <div class="sel-btns${n === 1 ? ' three' : ''}">${n === 1 ? btn('selDet', 'det', IC_INFO, t('sel_details'), '&nbsp;') : ''}
+        ${btn('selHide', 'hide', IC_HIDE, hideLabel, t('sel_no_pin'), toHide ? '' : 'disabled')}
+        ${btn('selDel', 'del' + (canDel ? '' : ' faded'), TX_BIN, delLabel, canDel ? t('sel_needs_pin') : t('sel_owner_only'), canDel ? '' : 'aria-disabled="true"')}</div>`;
+    if (fresh) requestAnimationFrame(() => requestAnimationFrame(() => { b.classList.add('up'); setTimeout(() => { if (S.app) vnFab(); }, 210); }));
+    const det = $('#selDet'); if (det) det.onclick = () => { const id = [...sel.ids][0]; selEnd(); entrySheet(id); };
+    $('#selHide').onclick = () => selHide(unhide);
+    $('#selDel').onclick = () => (canDel ? selDelete() : toast(t('sel_owner_only_t'), 'bad'));
+  }
+  /** Hide (or, in সব দেখুন, show again) — no PIN; the rows slide out of Home; ফেরত আনুন for 5 s. */
+  async function selHide(unhide) {
+    const sel = S.sel; if (!sel) return;
+    const infos = [...sel.ids].map((id) => selInfo(sel.where, id)).filter(Boolean);
+    const ids = infos.filter((i) => (unhide ? i.hidden : !i.hidden)).map((i) => i.id);
+    if (!ids.length) return;
+    try { await call('tx.hideMany', { entryIds: ids, hidden: !unhide }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; }
+    const where = sel.where;
+    selEnd();
+    if (!unhide && where === 'home') {
+      const rows = ids.map((id) => $(`#fdList [data-fid="${CSS.escape(id)}"]`)).filter(Boolean);
+      rows.forEach((r) => { r.style.height = r.offsetHeight + 'px'; }); void document.body.offsetHeight;
+      rows.forEach((r) => r.classList.add('fd-gone'));
+      if (rows.length) await new Promise((r) => setTimeout(r, 280));
+    }
+    const n = digits(ids.length);
+    if (unhide) toast(t('sel_shown_bar', { n }));
+    else actBar(t('sel_hidden_bar', { n }), async () => { try { await call('tx.hideMany', { entryIds: ids, hidden: false }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); } txAfter(); }, 5000, t('sel_undo'));
+    txAfter();
+  }
+  /** Delete: the sheet with what will change (worked out first, nothing written), then ONE PIN / fingerprint. */
+  async function selDelete() {
+    const sel = S.sel; if (!sel) return;
+    const ids = [...sel.ids], where = sel.where;
+    let pv; try { pv = await call('tx.deletePreviewMany', { entryIds: ids }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; }
+    window.__flSelPreview = pv; // (tests)
+    const n = pv.entries.length, m = (v) => fmt(v || 0), dn = digits(n);
+    // (as Home's rows say it: "Baki collected · Greeen city", "Baki · ghee 250 gm · Greeen city", "Cash sale · চাল")
+    const lab = (x) => {
+      const it = (x.items || []).map(([nm, , , pid]) => itemName({ n: nm, p: pid })).filter(Boolean), its = it.slice(0, 2).join(', ') + (it.length > 2 ? '…' : '');
+      if (x.type === 'payment') return `${t('bk_pay_title')} · ${txWho(x)}`;
+      if (x.type === 'sale') return x.cash ? [t('cash_sale'), its].filter(Boolean).join(' · ') : [t(x.kind === 'baki' ? 'baki' : 'cash'), its, txWho(x)].filter(Boolean).join(' · ');
+      return `${txKind(x)} · ${txWho(x)}`;
+    };
+    const list = pv.entries.slice(0, 5).map((x) => `<div class="sd-r"><span>${esc(lab(x))}</span><b class="k-${x.kind === 'received' ? 'collected' : x.kind}">${x.kind === 'received' ? '+' : ''}${m(x.amount)}</b></div>`).join('')
+      + (n > 5 ? `<div class="sd-more">${t('sel_more', { n: digits(n - 5) })}</div>` : '');
+    const eff = [];
+    for (const d of pv.dues) {
+      const nm = d.name || (d.tag ? t('hs_quick_tag', { tag: d.tag }) : t('quick_baki'));
+      const less = d.after < d.before;
+      eff.push(t(less ? 'sel_owes_less' : 'sel_owes_more', { name: esc(nm), a: `<b>${m(Math.abs(d.before - d.after))}</b>`, b: m(d.before), c: m(d.after) }));
+    }
+    if (pv.today) eff.push(t('sel_today_change'));
+    else if (pv.days.length) eff.push(t('sel_days_change', { d: pv.days.slice(0, 3).map((d) => fmtDate(new Date(d + 'T00:00:00').getTime(), { day: 'numeric', month: 'short' })).join(', ') + (pv.days.length > 3 ? '…' : '') }));
+    const stl = (a) => a.map((s) => `${esc(itemName({ n: s.name, p: s.id }))} ${qtyFmt(Math.abs(s.qty))}${s.unit && !/^(pcs?|piece)$/i.test(s.unit) ? ' ' + esc(unitText(s.unit)) : ''}`).join(', ');
+    const back = pv.stock.filter((s) => s.qty > 0), out = pv.stock.filter((s) => s.qty < 0);
+    if (back.length) eff.push(t('sel_stock_back', { list: stl(back) }));
+    if (out.length) eff.push(t('sel_stock_out', { list: stl(out) }));
+    if (pv.linked.length) eff.push(t('sel_linked', { n: digits(pv.linked.length) }));
+    eff.push(t('sel_kept_log'));
+    let who = { owner: false }; try { who = await fl.call('tx.deleteWho'); } catch (e) { /* */ }
+    let bio = { usable: false }; if (who.owner) { try { bio = await fl.call('bio.status'); } catch (e) { bio = { usable: false }; } }
+    const useBio = who.owner && bio && bio.usable;
+    const title = n === 1 ? t('sel_del_q_1') : t('sel_del_q', { n: dn });
+    openDialog({ sheet: 'up', html: `<div class="sd"><span class="cs-grip" aria-hidden="true"></span>
+        <h2 class="sd-t">${title}</h2>
+        <div class="sd-list">${list}</div>
+        <div class="sd-eff"><b>${t('sel_after')}</b><ul>${eff.map((e) => `<li>${e}</li>`).join('')}</ul></div>
+        <div class="sd-auth">${useBio ? `<span class="sd-fp">${li(TX_FP, 26)}</span><span>${t('sel_fp')} · <button type="button" class="linkish" id="sdPin">${t('sel_use_pin')}</button></span>` : `<span>${t('sel_owner_pin')}</span>`}</div>
+        <div class="sd-btns"><button type="button" class="sd-no" data-close>${t('cancel')}</button><button type="button" class="sd-yes" id="sdYes">${t('sel_delete_n', { n: dn })}</button></div></div>`,
+      onOpen(f) {
+        sheetSwipe(f);
+        const go = () => txVerify(null, null, {
+          title, sub: t('sel_verify_sub', { n: dn }),
+          run: (args) => fl.call('tx.deleteMany', { entryIds: ids, ...args, ...(window.__flSelFailOn ? { failOn: window.__flSelFailOn } : {}) }),
+          async after(r) {
+            if (where === 'home') {
+              const rows = ids.map((id) => $(`#fdList [data-fid="${CSS.escape(id)}"]`)).filter(Boolean);
+              rows.forEach((x) => { x.style.height = x.offsetHeight + 'px'; }); void document.body.offsetHeight; rows.forEach((x) => x.classList.add('fd-gone'));
+              if (rows.length) await new Promise((res) => setTimeout(res, 280));
+            }
+            selEnd();
+            const fw = $('.txf-wrap'); if (fw && fw.__close) fw.__close();
+            toast(t('sel_deleted', { n: digits(r.deleted || n) }));
+            txAfter();
+          },
+        });
+        $('#sdYes', f).onclick = go;
+        const pin = $('#sdPin', f); if (pin) pin.onclick = go;
+      },
+    });
+  }
+  /** Hold to select (both lists): ½ s still → selection; a move of more than 8 px (a scroll) cancels the hold. */
+  function selWire(list, where) {
+    if (!list || list.__selWired) return; list.__selWired = true;
+    const q = where === 'home' ? '[data-fid]' : '[data-he]';
+    let tm = null, sx = 0, sy = 0;
+    const cancel = () => { clearTimeout(tm); tm = null; };
+    list.addEventListener('pointerdown', (e) => {
+      if (S.sel || (e.button != null && e.button > 0)) return;
+      const r = e.target.closest(q); if (!r || !list.contains(r)) return;
+      sx = e.clientX; sy = e.clientY; cancel();
+      tm = setTimeout(() => { tm = null; const id = selIdOf(r); const inf = selInfo(where, id); if (!inf || inf.voided || !r.isConnected) return; S.selHeld = Date.now(); selStart(where, id); }, 500);
+    });
+    list.addEventListener('pointermove', (e) => { if (tm && Math.hypot(e.clientX - sx, e.clientY - sy) > 8) cancel(); }, { passive: true });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) list.addEventListener(ev, () => { if (tm) cancel(); });
+    list.addEventListener('scroll', cancel, { passive: true });
+    window.addEventListener('scroll', cancel, { passive: true, capture: true });
+    list.addEventListener('contextmenu', (e) => { if (e.target.closest(q)) e.preventDefault(); });
+    // the tap that ends a hold opens nothing; while selecting, a tap toggles the row (never its pop-up)
+    list.addEventListener('click', (e) => {
+      if (S.selHeld && Date.now() - S.selHeld < 900) { S.selHeld = 0; e.stopPropagation(); e.preventDefault(); return; }
+      if (!S.sel || S.sel.where !== where) return;
+      const r = e.target.closest(q); if (!r) { if (e.target.closest('button, [role=button]')) { e.stopPropagation(); e.preventDefault(); } return; }
+      e.stopPropagation(); e.preventDefault();
+      selToggle(selIdOf(r));
+    }, true);
+  }
+  window.__flSel = { get: () => (S.sel ? { where: S.sel.where, ids: [...S.sel.ids] } : null), end: () => selEnd() }; // (tests)
+
   async function txHideNow(id, on, quiet) {
     try { await call('tx.hide', { entryId: id, hidden: on }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; }
     if ($('#dlg').open) closeDialog();
@@ -12378,6 +12610,11 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       }
       return `<div class="act act-tx${r.action === 'entry.delete' ? ' del' : ''}"><span class="act-line"><b>${t(TXA[r.action])}:</b> ${bits.join(' · ')}</span><small class="muted">${fmtDate(r.created_at)}${r.staff ? ' · ' + esc(r.staff) : ''}</small></div>`;
     };
+    // b114: "N entries deleted together" (each one also has its own line)
+    const manyLine = (r) => {
+      let o = {}; try { o = JSON.parse(r.detail || '{}'); } catch (e) { o = {}; }
+      return `<div class="act act-tx del"><span class="act-line"><b>${t('act_tx_many', { n: digits(o.n || 0) })}</b> · ${t(o.via === 'bio' ? 'act_tx_via_bio' : 'act_tx_via_pin')}${o.approver && o.approver !== r.staff ? ' (' + esc(o.approver) + ')' : ''}</span><small class="muted">${fmtDate(r.created_at)}${r.staff ? ' · ' + esc(r.staff) : ''}</small></div>`;
+    };
     // b091: a line changed / cut / a note written on a khata page — with the old and the new values
     const LNA = { 'line.edit': 'act_line_edit', 'line.cut': 'act_line_cut', 'line.note': 'act_line_note', 'remind.sent': 'act_rm_sent', 'remind.set': 'act_rm_set', 'remind.done': 'act_rm_done', 'page.swap': 'act_page_swap' };
     const lnLine = (r) => {
@@ -12420,11 +12657,11 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       return out.join(' · ');
     };
     body.innerHTML = `<h2>${t('set_activity')}</h2><div class="actlog">${rows.length ? '' : `<div class="rep-none">${t('rep_nothing')}</div>`}
-      ${rows.map((r) => (TXA[r.action] ? txLine(r) : LNA[r.action] ? lnLine(r) : `<div class="act"><div class="act-h"><b>${esc(actName(r.action))}</b><small class="muted">${fmtDate(r.created_at)}</small></div><small class="muted">${[esc(r.staff || ''), detail2(r.detail)].filter(Boolean).join(' · ')}</small></div>`)).join('')}</div>`;
+      ${rows.map((r) => (r.action === 'entry.delete_many' ? manyLine(r) : TXA[r.action] ? txLine(r) : LNA[r.action] ? lnLine(r) : `<div class="act"><div class="act-h"><b>${esc(actName(r.action))}</b><small class="muted">${fmtDate(r.created_at)}</small></div><small class="muted">${[esc(r.staff || ''), detail2(r.detail)].filter(Boolean).join(' · ')}</small></div>`)).join('')}</div>`;
   }
 
   // ---------- start ----------
   window.addEventListener('error', (e) => console.error('[ui]', e.error || e.message));
   refreshState().catch((e) => { document.body.innerHTML = '<pre>' + esc(e.stack || e.message) + '</pre>'; });
-  window.__fl = { S, rmOpen: (x) => rmOpen(x), renderBanners: () => renderBanners(), visitWhen, entry: (id) => entrySheet(id), full: (id) => txFull(id), help: () => openHelp(), markSeen: (id) => S.lastVisit.set(id, { visitId: null, at: Date.now() }), showReco: (id) => { const c = S.byId.get(id); if (c) showReco(c); }, get vision() { return vision; }, showCustomer: (id) => showCustomer(id, false, false), recognized: (id, cam) => onRecognized(id, cam, true), maybeSendStats, statsNotice, maybeCheckUpdate }; // for diagnostics/tests
+  window.__fl = { S, feedRow: (x) => feedRowSafe(x), rmOpen: (x) => rmOpen(x), renderBanners: () => renderBanners(), visitWhen, entry: (id) => entrySheet(id), full: (id) => txFull(id), help: () => openHelp(), markSeen: (id) => S.lastVisit.set(id, { visitId: null, at: Date.now() }), showReco: (id) => { const c = S.byId.get(id); if (c) showReco(c); }, get vision() { return vision; }, showCustomer: (id) => showCustomer(id, false, false), recognized: (id, cam) => onRecognized(id, cam, true), maybeSendStats, statsNotice, maybeCheckUpdate }; // for diagnostics/tests
 })();

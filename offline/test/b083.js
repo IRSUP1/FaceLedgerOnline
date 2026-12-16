@@ -80,7 +80,7 @@ async function main() {
   console.log('   ', JSON.stringify(F));
   await p.screenshot({ path: path.join(OUT, 'b083-1-home.png') });
   must(F.w === 58 && F.h === 58 && F.bg === 'rgb(255, 255, 255)' && /rgb\(245, 165, 36\) 0px 0px 0px 2.5px inset/.test(F.sh) && F.col === 'rgb(184, 110, 0)', 'a 58dp white button, 2.5dp amber ring, amber-dark mic');
-  must(F.r === 16 && F.b <= F.navTop - 16 && F.b <= F.plusTop, `bottom-right, 16dp from the edge, above the nav and the + (bottom ${F.b}, nav ${F.navTop})`);
+  must(F.l === 12 && F.b <= F.navTop - 16 && F.b <= F.plusTop, `(b114) bottom-left, 12dp from the edge, above the nav and the + (bottom ${F.b}, nav ${F.navTop})`);
   must(/চাপুন — রেকর্ড শুরু/.test(F.tip) && !F.badge, `the one-time tip "${F.tip}"; no badge at 0`);
   for (const tb of ['khata', 'reports', 'settings']) { await toTab(tb); must(!!(await fab()), `on ${tb}`); }
   await toTab('counter'); await home();
@@ -152,7 +152,7 @@ async function main() {
   const drag = async (dx, dy) => { await micOut(); const r = await p.$eval('#vnfBtn', (b) => { const x = b.getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; }); await p.mouse.move(r.x, r.y); await p.mouse.down(); for (let i = 1; i <= 8; i++) { await p.mouse.move(r.x + (dx * i) / 8, r.y + (dy * i) / 8); await p.waitForTimeout(16); } await p.mouse.up(); await p.waitForTimeout(500); };
   await drag(-200, -220);
   F = await fab();
-  must(F.side === 'l' && F.l === 16 && !F.rec, `dropped left of centre → snaps to the left edge (left ${F.l}, top ${F.t})`);
+  must(F.side === 'l' && F.l === 12 && !F.rec, `dropped left of centre → (b114: 12dp) snaps to the left edge (left ${F.l}, top ${F.t})`);
   const keptTop = F.t;
   await drag(0, -2000);
   F = await fab();

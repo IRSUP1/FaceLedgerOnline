@@ -112,6 +112,7 @@ async function main() {
   step('1 · a shop with notes, baki with a voice, sales');
   await record(1.6); await record(1.6);
   await p.evaluate(async (v) => { const f = window.fl.call; for (let i = 0; i < 6; i++) await f('svc.createQuickBaki', { amount: 1200 + i * 100, amountSale: true, amountName: 'x', paid: 0, tag: '', voice: v, voiceMs: 3000 }); for (let i = 0; i < 4; i++) await f('svc.createSale', { customerId: 'cash-sale', items: [{ name: 'ডাল', qty: 1, price: 2000 + i }], paid: 2000 + i, method: 'cash' }); }, wav(3));
+  await p.evaluate(async () => { await window.fl.call('local.set', { vnFabPos: { side: 'r' }, vnPos114: true }); }); // (b114: the default is bottom-left now; these checks are about the right edge, where a user may put it)
   await p.goto('file://' + APP); await unlock(); await p.waitForSelector('#vnFab:not(.hidden)'); await p.waitForTimeout(600);
   let S0 = await st();
   must(S0.btn && !S0.tab, 'the full 🎙 on Home');

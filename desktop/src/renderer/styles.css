@@ -5587,3 +5587,80 @@ html body :is(#hvRange,#hvTypes) .hchip.hidden{display:none!important}
 html body .kh-search input:placeholder-shown::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;display:none}
 /* (small text zooms the page by .92: the chips stay 40 on the screen, a full-size target) */
 html[data-ts="s"] body :is(.kh-sort .kchip,.fd-chips .kchip,#hvRange .hchip,#hvTypes .hchip){height:44px!important;min-height:44px!important}
+/* ===== b114 ===== */
+/* A · hold a row to select: no text selection / callout on a hold */
+#fdList [data-fid],#hvList [data-he]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+/* the tick box in the avatar's place (drawn by the row: a photo avatar is an <img>) */
+html.selmode :is(#fdList [data-fid],#hvList [data-he]){position:relative;cursor:pointer}
+html.selmode :is(#fdList [data-fid],#hvList [data-he])>:first-child{visibility:hidden}
+html.selmode :is(#fdList [data-fid],#hvList [data-he])::before{content:'';position:absolute;left:var(--selx,14px);top:50%;width:var(--selw,32px);height:var(--selw,32px);margin-top:calc(var(--selw,32px) / -2);border-radius:50%;background:#fff;border:2px solid #C3CCD8;box-sizing:border-box;z-index:1;transition:background .12s,border-color .12s}
+html.selmode :is(#fdList [data-fid],#hvList [data-he]).selr::before{background:#1E3A5F url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/58% no-repeat;border-color:#1E3A5F}
+html.selmode :is(#fdList [data-fid],#hvList [data-he]).selr{background:#EAF0F8!important}
+html[data-theme="dark"].selmode :is(#fdList [data-fid],#hvList [data-he])::before{background:#1A2638;border-color:#51627A}
+html[data-theme="dark"].selmode :is(#fdList [data-fid],#hvList [data-he]).selr::before{background:#3D6BB3 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/58% no-repeat;border-color:#3D6BB3}
+html.selmode #v-history .hv-sum{visibility:hidden}
+html[data-theme="dark"].selmode :is(#fdList [data-fid],#hvList [data-he]).selr{background:#1F3459!important}
+/* while selecting: no Remind, no tap hints, no players, no "↑ Today", no + Sell */
+html.selmode :is(#fdList,#hvList) :is(.rm-pill,.bk-tap,.vpc,.hv-show,.fd-hid,.kh-call,.kp-call){display:none!important}
+html.selmode #fdTop,html.selmode #nav .sellfab{visibility:hidden!important}
+/* the header: ✕ · N selected · Select all (over the app's top bar) */
+.sel-head{position:fixed;top:0;left:0;right:0;z-index:58;display:flex;align-items:center;gap:12px;padding:var(--sa-top) calc(14px + var(--sa-right)) 0 calc(14px + var(--sa-left));background:#1E3A5F;color:#fff;box-sizing:border-box;min-height:calc(56px + var(--sa-top))}
+.sel-x{flex:none;width:42px;height:42px;border-radius:12px;border:0!important;background:rgba(255,255,255,.14)!important;color:#fff!important;font-size:18px;font-weight:700;display:grid;place-items:center;padding:0}
+.sel-n{flex:1;min-width:0;font-size:20px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sel-all{flex:none;height:36px;padding:0 14px;border-radius:999px;border:1.5px solid rgba(255,255,255,.75)!important;background:transparent!important;color:#fff!important;font-size:14px;font-weight:700;white-space:nowrap}
+html[data-theme="dark"] .sel-head{background:#14233A}
+/* the action bar: slides up over the bottom nav */
+.sel-bar{position:fixed;left:0;right:0;bottom:0;z-index:57;background:#fff;color:#12263F;border-radius:20px 20px 0 0;box-shadow:0 -8px 28px rgba(16,32,60,.18);padding:10px calc(12px + var(--sa-right)) calc(12px + var(--sa-bottom)) calc(12px + var(--sa-left));transform:translateY(110%);transition:transform .2s ease-out;box-sizing:border-box}
+.sel-bar.up{transform:none}
+.sel-info{display:flex;justify-content:space-between;align-items:baseline;gap:4px 10px;flex-wrap:wrap;font-size:13.5px;color:#5B6879;padding:2px 4px 9px}
+.sel-sum{font-weight:700;text-align:right;margin-left:auto}
+.sel-sum i{font-style:normal;color:#8A97A8}
+.sel-bar .k-collected,.sd .k-collected{color:#1D5FD0}.sel-bar .k-baki,.sd .k-baki{color:#C9342B}.sel-bar .k-cash,.sd .k-cash{color:#0E7A43}.sel-bar .k-other{color:#5B6879}
+.sel-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sel-btns.three{grid-template-columns:1fr 1fr 1fr}
+.sel-b{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:78px;padding:8px 4px;border-radius:16px;border:0!important;font:inherit;text-align:center;line-height:1.2;min-width:0}
+.sel-b b{font-size:16px;font-weight:700;overflow-wrap:anywhere}
+.sel-b small{font-size:12px;opacity:.8}
+.sel-b.det,.sel-b.hide{background:#EEF2F7!important;color:#1E3A5F!important}
+.sel-b.del{background:#FDECEC!important;color:#C9342B!important}
+.sel-b.faded,.sel-b:disabled{opacity:.45}
+html[data-theme="dark"] .sel-bar{background:#162236;color:#E8EEF6;box-shadow:0 -8px 28px rgba(0,0,0,.5)}
+html[data-theme="dark"] .sel-info{color:#9AA9BC}
+html[data-theme="dark"] .sel-b.det,html[data-theme="dark"] .sel-b.hide{background:#22324A!important;color:#DCE7F5!important}
+html[data-theme="dark"] .sel-b.del{background:#3A1F22!important;color:#FF8178!important}
+html[data-theme="dark"] .sel-bar .k-collected,html[data-theme="dark"] .sd .k-collected{color:#7FB0FF}
+html[data-theme="dark"] .sel-bar .k-baki,html[data-theme="dark"] .sd .k-baki{color:#FF8178}
+html[data-theme="dark"] .sel-bar .k-cash,html[data-theme="dark"] .sd .k-cash{color:#5BD08F}
+/* the delete sheet */
+.sd{display:flex;flex-direction:column;gap:12px}
+.sd-t{margin:4px 0 0;text-align:center;color:#C9342B;font-size:21px}
+.sd-list{display:flex;flex-direction:column}
+.sd-r{display:flex;justify-content:space-between;gap:12px;padding:8px 2px;border-bottom:1px dashed #DCE1E8;font-size:14.5px}
+.sd-r span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#4A5A6E}
+.sd-r b{flex:none}
+.sd-more{padding:6px 2px 0;color:#6B7888;font-size:13.5px}
+.sd-eff{background:#FDECEC;border-radius:14px;padding:12px 14px;color:#3A2A2A;font-size:14.5px;line-height:1.45}
+.sd-eff ul{margin:6px 0 0;padding-left:18px}
+.sd-auth{display:flex;flex-direction:column;align-items:center;gap:6px;color:#12263F;font-size:14.5px;text-align:center}
+.sd-fp{display:grid;place-items:center;width:56px;height:56px;border-radius:50%;background:#E3EAF4;color:#1E3A5F}
+.sd-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sd-btns button{height:52px;border-radius:14px;border:0!important;font-size:17px;font-weight:700}
+.sd-no{background:#EEF2F7!important;color:#1E3A5F!important}
+.sd-yes{background:#D93A30!important;color:#fff!important}
+html[data-theme="dark"] .sd-t{color:#FF8178}
+html[data-theme="dark"] .sd-r{border-bottom-color:#2E3D54}html[data-theme="dark"] .sd-r span{color:#B7C4D4}
+html[data-theme="dark"] .sd-eff{background:#3A1F22;color:#F3DADA}
+html[data-theme="dark"] .sd-auth{color:#E8EEF6}html[data-theme="dark"] .sd-fp{background:#22324A;color:#DCE7F5}
+html[data-theme="dark"] .sd-no{background:#22324A!important;color:#DCE7F5!important}
+/* B · a ৳0 sale from before: grey; an item with no price: "Enter a price" in red */
+.fdr.zero{opacity:.62}
+.k-zero{color:#8A97A8!important;font-weight:600!important;font-size:13px}
+.ci-noprice{color:#C9342B;font-weight:700}
+html[data-theme="dark"] .ci-noprice{color:#FF8178}
+/* D · "↑ Today": a small pill at the bottom centre, just above the + Sell button (never over an amount) */
+.fd-top,html.vnfab-low-r .fd-top{left:50%!important;right:auto!important;transform:translateX(-50%);bottom:calc(var(--nav-h,78px) + 52px + var(--sa-bottom));min-height:34px;padding:0 14px;font-size:13.5px}
+/* E · the list's end clears the + Sell button, "↑ Today" and the gesture bar */
+/*   (on top of the view's own nav + 40px: room for the + button and "↑ Today" even where the nav lies over the page) */
+#homeFeed .fd-end{padding-bottom:40px}
+.fd-fail{padding:14px 0 40px}
+.fd-fail .linkish{font-weight:700;font-size:15px}

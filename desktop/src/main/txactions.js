@@ -254,6 +254,115 @@ module.exports = {
     this.changed('entries', 'stock_moves', 'customers', ...(snap.notes.length ? ['voice_notes'] : []));
     return { ok: true, token, removed: ids.length };
   },
+  // ---------- b114: several entries at once (Home / সব দেখুন, hold a row to select) ----------
+  /** The picked entries, checked before anything is done; a problem names the entry. (At most 200.) */
+  txPick(entryIds) {
+    const ids = [...new Set((Array.isArray(entryIds) ? entryIds : []).map((x) => String(x || '')).filter(Boolean))];
+    if (!ids.length) throw err('Nothing is selected', 'invalid');
+    if (ids.length > 200) throw err('Select at most 200 entries at a time', 'invalid');
+    const merged = this.mergeMap();
+    return ids.map((id) => {
+      const e = this.db.getRow('entries', id);
+      if (!e || e.deleted || e.type === 'void') throw err('One of the selected entries is no longer there. Nothing was changed', 'not_found');
+      if (merged.has(e.customer_id)) throw err(`This entry is now on a customer's khata: ${this.txLabel(e)}`, 'invalid');
+      return e;
+    });
+  },
+  /** "Greeen city · ৳700" — for a message (the amount in plain taka). */
+  txLabel(e) {
+    const s = this.txSnap(e);
+    const who = s.cash ? 'Cash sale' : s.name || s.tag || 'Quick baki';
+    return `${who} · ৳${Math.round((s.amount || 0) / 100).toLocaleString('en-US')}`;
+  },
+  /** Hide from Home / show again, all in one go (no PIN). One activity-log line per entry, as for one. */
+  txHideMany({ entryIds, hidden }) {
+    const staff = this.session.require('customer.view');
+    const on = hidden !== false;
+    const es = this.txPick(entryIds).filter((e) => !!e.hidden_home !== on);
+    if (es.length) {
+      this.db.tx(() => {
+        for (const e of es) {
+          this.save('entries', { ...e, hidden_home: on ? 1 : 0, hidden_at: on ? Date.now() : null, hidden_by: on ? staff.id : null });
+          this.audit(on ? 'entry.hide' : 'entry.unhide', e.id, this.txSnap(e));
+        }
+      });
+      this.changed('entries');
+    }
+    return { ok: true, hidden: on, changed: es.length };
+  },
+  /**
+   * What deleting them would do, worked out first (nothing is written): each customer's due before → after, the
+   * days whose totals change (today?), stock that goes back, and what goes with them (payments made for a sale…).
+   */
+  txDeletePreviewMany({ entryIds }) {
+    this.session.require('customer.view');
+    const es = this.txPick(entryIds);
+    const picked = new Set(es.map((e) => e.id)), all = new Set(), closures = {};
+    for (const e of es) { closures[e.id] = this.txClosure(e); for (const id of closures[e.id]) all.add(id); }
+    const ids = [...all];
+    const rows = this.db.all(`SELECT * FROM entries WHERE id IN (${inList(ids)})`, ...ids).map((r) => this.db.decode('entries', r));
+    const voided = new Set(rows.filter((r) => r.type === 'void').map((r) => r.ref_id));
+    const live = rows.filter((r) => r.type !== 'void' && !voided.has(r.id));
+    const dues = [];
+    for (const cid of [...new Set(live.map((r) => r.customer_id))]) {
+      const d = this.txDueOf(cid, all);
+      if (!d || d.before === d.after) continue;
+      const c = this.db.getRow('customers', cid) || {};
+      dues.push({ id: cid, name: c.name || '', tag: c.quick ? String(c.notes || '').slice(0, 40) : '', quick: !!(c.quick && !c.name), before: d.before, after: d.after });
+    }
+    const today0 = dayStart(Date.now());
+    const days = [...new Set(live.map((r) => dayStart(r.created_at)))].sort((a, b) => b - a).map((d0) => new Date(d0 + BDMS).toISOString().slice(0, 10));
+    const stock = [];
+    for (const m of this.db.all(`SELECT product_id, SUM(qty) q FROM stock_moves WHERE deleted = 0 AND ref_id IN (${inList(ids)}) GROUP BY product_id`, ...ids)) {
+      if (!m.q) continue;
+      const p = this.db.getRow('products', m.product_id);
+      stock.push({ id: m.product_id, name: p ? p.name || '' : m.product_id, unit: p ? p.unit || '' : '', qty: -m.q / 1000 });
+    }
+    const vmap = this.voiceMap ? this.voiceMap() : new Map();
+    return {
+      entries: es.map((e) => ({ id: e.id, ...this.txSnap(e) })), ids, closures,
+      dues, days, today: live.some((r) => dayStart(r.created_at) === today0), stock,
+      linked: live.filter((r) => !picked.has(r.id)).map((r) => ({ id: r.id, type: r.type, kind: kindOf(r), amount: shown(r), at: r.created_at })),
+      voice: es.some((e) => vmap.has(e.id)),
+    };
+  },
+  /**
+   * Delete them for good, all or none, in ONE transaction (the caller has checked the owner's PIN / fingerprint once).
+   * One activity-log line per entry, plus one "N entries deleted together". No ফেরত আনুন for a batch.
+   * (failOn: an entry id that fails on purpose inside the transaction — the phone check that nothing half-happens.)
+   */
+  txDeleteMany({ entryIds, via, approverId, failOn }) {
+    this.session.require('customer.view');
+    const pv = this.txDeletePreviewMany({ entryIds });
+    const ids = pv.ids, es = pv.entries;
+    const vmap = this.voiceMap ? this.voiceMap() : new Map();
+    const voiceCust = es.map((e) => vmap.get(e.id)).filter(Boolean).map((v) => v.vid);
+    let notes = []; try { notes = this.db.all("SELECT id, linked_tx_ids FROM voice_notes WHERE linked_tx_ids IS NOT NULL AND linked_tx_ids != '[]'"); } catch (x) { notes = []; }
+    notes = notes.filter((n) => { let l = []; try { l = JSON.parse(n.linked_tx_ids || '[]'); } catch (x) { l = []; } return l.some((id) => ids.includes(id)); });
+    const approver = approverId ? ((this.db.getRow('staff', approverId) || {}).name || '') : '';
+    const linkedOf = (e) => pv.linked.filter((l) => pv.closures[e.id].includes(l.id)).slice(0, 6).map((l) => [l.kind, l.amount]);
+    try { this.db.db.exec('PRAGMA secure_delete = ON'); } catch (x) { /* (old bytes are zeroed, so a file backup does not keep them) */ }
+    this.db.tx(() => {
+      for (const e of es) {
+        const cl = pv.closures[e.id];
+        this.db.run(`DELETE FROM stock_moves WHERE ref_id IN (${inList(cl)})`, ...cl);
+        this.db.run(`DELETE FROM entries WHERE id IN (${inList(cl)})`, ...cl);
+        if (failOn && String(failOn) === e.id) {
+          const row = { name: e.name, cash: e.cash, tag: e.tag, amount: e.amount };
+          throw err(`Nothing was deleted: ${row.cash ? 'Cash sale' : row.name || row.tag || 'Quick baki'} · ৳${Math.round((row.amount || 0) / 100).toLocaleString('en-US')} could not be deleted`, 'invalid');
+        }
+        const log = { ...e, via: via === 'bio' ? 'bio' : 'pin', approver, linked: linkedOf(e), batch: es.length };
+        delete log.id;
+        this.audit('entry.delete', e.id, log);
+      }
+      for (const vid of voiceCust) { const row = this.db.getRow('customers', vid); if (row) this.save('customers', { ...row, voice: null, voice_ms: null }); }
+      for (const n of notes) { const row = this.db.getRow('voice_notes', n.id); if (row) this.save('voice_notes', { ...row, linked_tx_ids: (row.linked_tx_ids || []).filter((x) => !ids.includes(x)) }); }
+      this.audit('entry.delete_many', '', { n: es.length, removed: ids.length, via: via === 'bio' ? 'bio' : 'pin', approver });
+    });
+    this._saleNos = null; this._nos = null; this._txUndo = null;
+    this.changed('entries', 'stock_moves', 'customers', ...(notes.length ? ['voice_notes'] : []));
+    return { ok: true, deleted: es.length, removed: ids.length };
+  },
   /** ফেরত আনুন within 6 s: every row back exactly as it was (same ids, times, order). */
   txUndoDelete({ token }) {
     this.session.require('customer.view');

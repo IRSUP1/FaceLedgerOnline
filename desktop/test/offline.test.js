@@ -172,8 +172,8 @@ test('billing core: discount, returns/refunds, expenses, daily cash close', () =
   assert.equal(sale.total, 9000);
   assert.equal(be.svc.getCustomer({ id }).due, 5000);
   // tampered discount (bigger than bill) is clamped, not crash
-  const s2 = be.svc.createSale({ customerId: id, items: [{ name: 'Oil', qty: 1, price: 2000 }], paid: 0, discount: 999999 });
-  assert.equal(s2.total, 0); // discount clamped to the bill, not crashing
+  // (b114: clamped to the whole bill it would make a ৳0 sale — refused, never saved, never a crash)
+  assert.throws(() => be.svc.createSale({ customerId: id, items: [{ name: 'Oil', qty: 1, price: 2000 }], paid: 0, discount: 999999 }), (e) => e.code === 'zero_total');
   assert.equal(be.svc.getCustomer({ id }).due, 5000);
 
   // return goods worth 2000, no cash back => due 3000
@@ -193,10 +193,10 @@ test('billing core: discount, returns/refunds, expenses, daily cash close', () =
   assert.equal(be.svc.listExpenses({ from: 0, to: Date.now() + 1 }).length, 1);
 
   const rep = be.svc.report({ from: Date.now() - 3600e3, to: Date.now() + 1000 });
-  assert.equal(rep.totals.discounts, 3000); // 1000 + 2000 (clamped)
+  assert.equal(rep.totals.discounts, 1000); // (b114: the clamped ৳0 sale is refused, so only the first sale's 1000)
   assert.equal(rep.totals.returns, 3000);
   assert.equal(rep.totals.refunds, 1000);
-  // cash in = sale1 paid 4000 + sale2 paid 0 + payment 1000 = 5000
+  // cash in = sale1 paid 4000 + payment 1000 = 5000
   assert.equal(rep.cash.in, 5000);
   // cash out = refunds 1000 + expenses 300 (one deleted) = 1300
   assert.equal(rep.cash.expenses, 300);
