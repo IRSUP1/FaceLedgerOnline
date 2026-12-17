@@ -56,7 +56,8 @@ const DEFAULT_SETTINGS = {
   // b116: টাকা নেওয়ার নম্বর — the shop's own bKash / Nagad / Rocket numbers (and kind: merchant | personal | agent), its QR
   // picture (a small JPEG data URL), and whether they go on the sent khata page / the reminder message ('' = on once a
   // number is there). The money goes straight to the shop; the app only prints the numbers.
-  pay: { bkash: '', bkashType: 'merchant', nagad: '', nagadType: 'personal', rocket: '', rocketType: 'personal', qr: '', onPage: '', inMsg: '' },
+  // b117: the QR kept as what it SAYS (qrText ≤ 512, byte for byte) with its name / city / kind; 'qr' (a picture) only for b116 shops not moved over
+  pay: { bkash: '', bkashType: 'merchant', nagad: '', nagadType: 'personal', rocket: '', rocketType: 'personal', qr: '', qrText: '', qrName: '', qrCity: '', qrKind: '', qrAt: '', onPage: '', inMsg: '' },
   voicenotes: { staff: 'true' }, // b083: may staff keep voice notes (the owner always may)
   // b093: বাকির রিমাইন্ডার. morningAt 'HH:MM'; longDays: no money for this many days; overLimit: baki over this (paisa);
   // snooze: "পরে" on a notification, minutes ('0' = tomorrow morning). template: the মনে করান message
@@ -266,7 +267,7 @@ class Service {
         SELECT v.customer_id, COUNT(*) AS n, SUM(CASE WHEN COALESCE(v.kind, 'pass') = 'pass' THEN 1 ELSE 0 END) AS passed
         FROM visits v LEFT JOIN dues p ON p.customer_id = v.customer_id
         WHERE v.deleted = 0 AND v.at > COALESCE(p.last_tx, 0) + 1800000 GROUP BY v.customer_id)
-      SELECT c.id, c.name, c.phone, c.notes, c.sms_opt_out, c.credit_limit, c.tags, c.updated_at, c.created_at, COALESCE(c.quick, 0) AS quick,
+      SELECT c.id, c.name, c.phone, c.phones2, c.notes, c.sms_opt_out, c.credit_limit, c.tags, c.updated_at, c.created_at, COALESCE(c.quick, 0) AS quick,
         MAX(CASE WHEN c.descriptors IS NULL OR c.descriptors IN ('null', '[]') THEN 0 ELSE json_array_length(c.descriptors) END,
             CASE WHEN c.sface IS NULL OR c.sface IN ('null', '[]') THEN 0 ELSE json_array_length(c.sface) END) AS faces,
         CASE WHEN c.photo IS NULL OR c.photo = '' THEN 0 ELSE 1 END AS has_photo,
@@ -1133,8 +1134,11 @@ class Service {
     return this.db.all('SELECT * FROM expenses WHERE deleted = 0 AND at >= ? AND at < ? ORDER BY at DESC', from, to)
       .map((e) => ({ id: e.id, amount: e.amount, category: e.category, note: e.note, method: e.method || 'cash', at: e.at, staff: names[e.staff_id] || '' }));
   }
-  createPayment({ customerId, amount, note, method, entryId }) {
+  createPayment({ customerId, amount, note, method, entryId, trxId }) {
     const staff = this.session.require('payment.create');
+    // b117: a bKash / Nagad / Rocket payment is written once: its TrxID on a live (not taken back) line → refused
+    const trx = String(trxId || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
+    if (trx) { const had = this.trxInfo({ trxId: trx }); if (had) throw Object.assign(err('dup_trx', 'invalid'), had); }
     // b073: "টাকা পেলাম" on one baki entry: the payment is for that entry (never more than is left on it)
     let target = null;
     if (entryId) {
@@ -1147,13 +1151,43 @@ class Service {
     this.customerOrThrow(customerId);
     const entry = { id: uid(), customer_id: customerId, type: 'payment', amount: Number(amount), note: str(note, 300), method: str(method, 30), staff_id: staff.id, device_id: this.ctx.deviceId() };
     if (target) entry.ref_id = target.debtId;
+    if (trx) entry.trx_id = trx;
     const e = validateEntry(entry);
     if (e) throw err(e, 'invalid');
-    this.db.tx(() => { this.save('entries', entry); this.audit('payment.create', entry.id, { customerId, amount: entry.amount, entryId: target ? target.debtId : undefined }); this.markCame(customerId); this.checkPromise(customerId); });
+    this.db.tx(() => { this.save('entries', entry); this.audit('payment.create', entry.id, { customerId, amount: entry.amount, entryId: target ? target.debtId : undefined, trxId: trx || undefined }); this.markCame(customerId); this.checkPromise(customerId); });
     this.changed('entries');
     // part: something is still owed after it (on that entry; or, for a customer-level আদায়, on the khata)
     const part = target ? target.left - entry.amount > 0 : summarize(this.entriesOf(customerId)).due > 0;
     return { id: entry.id, amount: entry.amount, left: target ? target.left - entry.amount : null, part };
+  }
+  /** b117: the live payment that already has this TrxID → { entryId, customerId, customerName, amount, at } | null. */
+  trxInfo({ trxId } = {}) {
+    this.session.require('payment.create');
+    const trx = String(trxId || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!trx) return null;
+    const r = this.db.get(`SELECT e.id, e.customer_id, e.amount, e.created_at, c.name FROM entries e LEFT JOIN customers c ON c.id = e.customer_id
+      WHERE e.trx_id = ? AND e.deleted = 0 AND NOT EXISTS (SELECT 1 FROM entries v WHERE v.type = 'void' AND v.ref_id = e.id AND v.deleted = 0) LIMIT 1`, trx);
+    return r ? { entryId: r.id, customerId: r.customer_id, customerName: r.name || '', amount: r.amount, at: r.created_at } : null;
+  }
+  /**
+   * b117: another number a customer pays from (their bKash may be a family member's): kept in phones2, at most 3,
+   * never the shop's own numbers nor their main phone again.
+   */
+  addCustomerPhone({ customerId, phone } = {}) {
+    this.session.require('payment.create');
+    const c = this.customerOrThrow(customerId);
+    const n = normalizeBD(phone); if (!n) throw err('Phone number is invalid', 'invalid');
+    const num = '0' + n.replace(/^880/, '');
+    const pay = (this.getSettings().pay) || {};
+    const own = ['bkash', 'nagad', 'rocket'].map((k) => normalizeBD(String(pay[k] || '').slice(0, 11))).filter(Boolean);
+    if (own.includes(n)) throw err("That is the shop's own number", 'invalid');
+    const list = String(c.phones2 || '').split(',').map((x) => x.trim()).filter(Boolean);
+    if (normalizeBD(c.phone) === n || list.some((x) => normalizeBD(x) === n)) return { phones2: list.join(','), added: false };
+    if (list.length >= 3) list.shift(); // (the oldest of three goes)
+    list.push(num);
+    this.db.tx(() => { this.save('customers', { ...c, phones2: list.join(',') }); this.audit('customer.phone2', c.id, { name: c.name, phone: num }); });
+    this.changed('customers');
+    return { phones2: list.join(','), added: true };
   }
   /** b073: ফেরত নিন right after a payment: it is taken back completely (a void the lists and totals skip). */
   undoPayment({ id }) {
@@ -1814,7 +1848,7 @@ class Service {
     else this.session.require('settings.manage');
     if (!DEFAULT_SETTINGS[key]) throw err('Unknown setting', 'invalid');
     const clean = {};
-    for (const k of Object.keys(DEFAULT_SETTINGS[key])) if (value && value[k] !== undefined) clean[k] = str(value[k], key === 'pay' && k === 'qr' ? 120000 : 1000); // (b116: the QR picture, ≤ 80 KB)
+    for (const k of Object.keys(DEFAULT_SETTINGS[key])) if (value && value[k] !== undefined) clean[k] = key === 'pay' && k === 'qrText' ? String(value[k] == null ? '' : value[k]).slice(0, 512) : str(value[k], key === 'pay' && k === 'qr' ? 120000 : 1000); // (b117: the QR's text untouched — never trimmed) // (b116: the QR picture, ≤ 80 KB)
     if (key === 'privacy' && clean.faceRetentionMonths !== undefined && !RETENTION_CHOICES.includes(clean.faceRetentionMonths)) throw err('Invalid retention period', 'invalid');
     const cur = this.db.getRow('settings', key);
     this.save('settings', { id: key, created_at: cur ? cur.created_at : Date.now(), value: { ...((cur && cur.value) || {}), ...clean } });

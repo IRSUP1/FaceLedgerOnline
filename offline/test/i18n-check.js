@@ -21,7 +21,7 @@ global.FLMoney = { asciiToBnDigits: (s) => String(s).replace(/\d/g, (d) => '০�
 delete require.cache[R('desktop/src/renderer/i18n.js')];
 require(R('desktop/src/renderer/i18n.js'));
 const I = global.window.I18N; const { en, bn } = I.dict;
-const NOT_WORDS = new Set(['app_name', 'waiting_ready_ico', 'update_from_to']); // brand, emoji, build numbers
+const NOT_WORDS = new Set(['app_name', 'waiting_ready_ico', 'update_from_to', 'qr_h']); // (qr_h: "Bangla QR" is the national QR standard's own name) // brand, emoji, build numbers
 const bnLetters = /[ঀ-৿]/;
 for (const k of Object.keys(en)) {
   if (!(k in bn)) { bad(`no Bangla for "${k}": ${JSON.stringify(en[k])}`); continue; }

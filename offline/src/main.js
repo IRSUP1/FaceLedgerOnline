@@ -1059,6 +1059,8 @@ function platformHandlers() {
     'device.remindTest': (o) => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'remindTest', o || {}) : (window.__flRemind ? window.__flRemind('test', o) : null); },
     'device.remindAsk': () => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'remindAsk', {}) : (window.__flRemind ? window.__flRemind('ask') : null); },
     'device.remindTakeLater': () => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'remindTakeLater', {}) : (window.__flRemind ? window.__flRemind('later') : { list: [] }); },
+    'device.takeShared': () => { const cap = nativeApp(); return cap ? cap.nativePromise('FLDevice', 'takeShared', {}) : {}; }, // (b117: Share → FaceLedger)
+    'device.pickImage': () => { const cap = nativeApp(); if (!cap) throw err('not_native'); return cap.nativePromise('FLDevice', 'pickImage', {}); }, // (b117: the system photo picker)
     'device.pickContact': () => { const cap = nativeApp(); if (!cap) throw err('not_native'); return cap.nativePromise('FLDevice', 'pickContact', {}); }, // (b090: ফোনবুক)
     'device.shareImage': (o) => { const cap = nativeApp(); if (!cap) throw err('not_native'); return cap.nativePromise('FLDevice', 'shareImage', o || {}); },
   };

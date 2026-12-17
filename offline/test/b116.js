@@ -288,9 +288,9 @@ async function main() {
   await p.evaluate(() => { const d = document.querySelector('#dlg'); d._beforeClose = null; d.close(); });
 
   step('More → দোকানের তথ্য → টাকা নেওয়ার নম্বর: numbers checked, kinds, the two switches');
-  await toTab('settings'); await p.click('#v-settings [data-st="shop"]'); await p.waitForSelector('#paySec'); await sleep(300);
-  const P0 = await p.evaluate(() => ({ h: document.querySelector('#paySec h3').textContent, rows: [...document.querySelectorAll('.pay-row b')].map((b) => b.textContent), ph: document.querySelector('[data-pn="rocket"]').placeholder, sw: [...document.querySelectorAll('#paySec .sw')].map((x) => [x.checked, x.disabled]), note: document.querySelector('.pay-note').textContent, types: [...document.querySelector('[data-pt="bkash"]').options].map((o) => o.textContent) }));
-  must(P0.h === 'টাকা নেওয়ার নম্বর' && P0.rows.join() === 'বিকাশ,নগদ,রকেট' && P0.ph === 'যোগ করুন' && P0.types.join() === 'মার্চেন্ট,পার্সোনাল,এজেন্ট', `the section: ${P0.rows.join(' · ')}, empty rows “${P0.ph}”, kinds ${P0.types.join('/')}`);
+  await toTab('settings'); await p.click('#v-settings [data-st="shop"]'); await p.waitForSelector('#payOpen'); await p.click('#payOpen'); await p.waitForSelector('#paySec'); await sleep(300);
+  const P0 = await p.evaluate(() => ({ h: document.querySelector('.topbar .crumbs').textContent.trim(), rows: [...document.querySelectorAll('.pay-row b')].map((b) => b.textContent), ph: document.querySelector('[data-pn="rocket"]').placeholder, sw: [...document.querySelectorAll('#paySec .sw')].map((x) => [x.checked, x.disabled]), note: document.querySelector('.pay-note').textContent, types: [...document.querySelector('[data-pt="bkash"]').options].map((o) => o.textContent) }));
+  must(/টাকা নেওয়ার নম্বর/.test(P0.h) && P0.rows.join() === 'বিকাশ,নগদ,রকেট' && P0.ph === 'যোগ করুন' && P0.types.join() === 'মার্চেন্ট,পার্সোনাল,এজেন্ট', `the section: ${P0.rows.join(' · ')}, empty rows “${P0.ph}”, kinds ${P0.types.join('/')}`);
   must(/টাকা সরাসরি আপনার নম্বরে যায়। অ্যাপ কোনো টাকা ধরে না, কোনো চার্জ নেয় না।/.test(P0.note), 'the note: the money goes straight to the shop');
   const payNow = () => p.evaluate(async () => (await window.fl.call('svc.getSettings')).pay);
   await p.fill('[data-pn="bkash"]', '০১৭১১২২'); await p.dispatchEvent('[data-pn="bkash"]', 'change'); await sleep(300);
@@ -303,6 +303,8 @@ async function main() {
   await p.screenshot({ path: path.join(OUT, 'b116-5-pay.png'), fullPage: true });
 
   step('where it shows: the sent page picture, the print, the reminder message');
+  // (b117: the box shows only on a page with baki — রফিক gets some first)
+  await p.evaluate(async () => { const c = window.__fl.S.customers.find((x) => x.name === 'রফিক'); await window.fl.call('svc.adjustDue', { customerId: c.id, amount: 45000, note: 'চাল' }); });
   await openPage('রফিক');
   await p.click('[data-act="sharekhata"]'); await p.waitForSelector('#dlg[open] .kps'); await p.waitForFunction(() => window.__flPayBox, null, { timeout: 8000 }); await sleep(300);
   const B1 = await p.evaluate(async () => { const im = document.querySelector('#kpsPrev img'); const b = await (await fetch(im.src)).blob(); const r = new FileReader(); const u = await new Promise((ok) => { r.onload = () => ok(r.result); r.readAsDataURL(b); }); return { box: window.__flPayBox, h: im.naturalHeight, png: u }; });
@@ -316,7 +318,6 @@ async function main() {
   await p.evaluate(() => { const d = document.querySelector('#dlg'); d._beforeClose = null; d.close(); });
   const remindText = async () => { await p.click('[data-act="remind"]'); await p.waitForSelector('#rmsText'); await sleep(300); const v = await p.inputValue('#rmsText'); await p.evaluate(() => { const d = document.querySelector('#dlg'); d._beforeClose = null; d.close(); }); return v; };
   // (রফিক has no baki now: give him some first)
-  await p.evaluate(async () => { const c = window.__fl.S.customers.find((x) => x.name === 'রফিক'); await window.fl.call('svc.adjustDue', { customerId: c.id, amount: 45000, note: 'চাল' }); });
   await toTab('khata'); await openPage('রফিক');
   let msg = await remindText();
   console.log('    ' + JSON.stringify(msg));
@@ -384,7 +385,7 @@ async function main() {
     if (lang === 'en' && theme === 'dark' && w === 360 && ts === 'm') await p.screenshot({ path: path.join(OUT, 'b116-3-check-en-night.png') });
     await p.evaluate(() => { const I = window.__flImp; I.show('shots'); }); await sleep(100); bad = bad.concat(await cutCheck());
     await p.evaluate(() => document.querySelector('dialog.imp-dlg').__close(true));
-    await toTab('settings'); await p.click('#v-settings [data-st="shop"]'); await p.waitForSelector('#paySec'); await sleep(150);
+    await toTab('settings'); await p.click('#v-settings [data-st="shop"]'); await p.waitForSelector('#payOpen'); await p.click('#payOpen'); await p.waitForSelector('#paySec'); await sleep(150);
     bad = bad.concat(await cutCheck());
     if (lang === 'en' && theme === 'dark' && w === 320 && ts === 'l') { await p.evaluate(() => document.querySelector('#paySec').scrollIntoView()); await sleep(200); await p.screenshot({ path: path.join(OUT, 'b116-5-pay-en-night.png') }); }
     if (bad.length) throw new Error(`FAILED: ${lang} ${theme} ${w} ${ts}: ${bad.join(' | ')}`);

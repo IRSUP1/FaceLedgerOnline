@@ -439,7 +439,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     'stockLevels', 'adjustStock', 'stockReport', 'listSuppliers', 'getSupplier', 'saveSupplier', 'deleteSupplier', 'createPurchase', 'paySupplier', 'voidPurchase', 'editPurchase', 'reorderList', 'markOrdered',
     'dayCash', 'closeDay', 'reopenDay', 'dayClosings', 'todayNumbers', 'checkLimit', 'homeToday', 'logEvent', 'findDuplicate', 'addProducts', 'needsList', 'needsAdd', 'needsRemove',
     'customerStatement', 'exportData', 'analytics', 'nextPageNo', 'pageCheck', 'quickVoice', 'deleteVoice', 'voiceNotesInfo', 'listVoiceNotes', 'getVoiceNote', 'createVoiceNote', 'updateVoiceNote', 'markVoiceNoteHeard', 'deleteVoiceNote', 'undeleteVoiceNote', 'deletedVoiceFiles', 'linkVoiceNote', 'unmergeQuick', 'undoPayment', 'quickStatus', 'homeFeed',
-    'addExpense', 'deleteExpense', 'listExpenses', 'smsPreview', 'smsHonor', 'quickInfo', 'sendSms', 'smsBulkTargets', 'report', 'auditLog', 'usageStats', 'importCustomers', 'importInfo', 'undoImport'];
+    'addExpense', 'deleteExpense', 'listExpenses', 'smsPreview', 'smsHonor', 'quickInfo', 'sendSms', 'smsBulkTargets', 'report', 'auditLog', 'usageStats', 'importCustomers', 'importInfo', 'undoImport', 'trxInfo', 'addCustomerPhone'];
   for (const m of svcCalls) handlers['svc.' + m] = (a) => svc[m](a || {});
 
   // ---- b087: হোম থেকে লুকান (no PIN) · পুরোপুরি মুছুন (the owner's PIN or fingerprint, every time) ----

@@ -35,6 +35,7 @@
         sms_opt_out: { type: 'int' },
         credit_limit: { type: 'int' }, // 0 = no limit
         tags: { type: 'text', max: 120 }, // comma-separated, e.g. "vip,bad-debt"
+        phones2: { type: 'text', max: 60 }, // b117: up to 3 more numbers they pay from, comma-separated (01XXXXXXXXX)
         // a promise to pay: by when (end of that day), how much, when it was made; kept when paid
         promise_at: { type: 'int' },
         promise_amount: { type: 'int' },
@@ -63,6 +64,7 @@
         ref_id: { type: 'text', max: 64 },
         note: { type: 'text', max: 300 },
         method: { type: 'text', max: 30 },
+        trx_id: { type: 'text', max: 20 }, // b117: a bKash / Nagad / Rocket payment's TrxID (one payment written once)
         staff_id: { type: 'text', max: 64 },
         device_id: { type: 'text', max: 64 },
         // b087: "হোম থেকে লুকান" — off Home's সব লেনদেন list only; it still counts everywhere (a flag, not a void)

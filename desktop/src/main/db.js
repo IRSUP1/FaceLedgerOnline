@@ -61,6 +61,7 @@ class LocalDB {
         if (!have.has(n)) this.db.exec(`ALTER TABLE ${t} ADD COLUMN ${n} ${c.type === 'int' ? 'INTEGER' : 'TEXT'}`);
       }
     }
+    this.db.exec('CREATE INDEX IF NOT EXISTS entries_trx ON entries(trx_id) WHERE trx_id IS NOT NULL'); // b117 (after the columns are there)
     this.stmts = new Map();
     this.inTx = false;
     this.noSync = false;

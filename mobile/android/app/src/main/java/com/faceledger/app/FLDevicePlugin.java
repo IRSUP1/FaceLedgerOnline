@@ -938,6 +938,88 @@ public class FLDevicePlugin extends Plugin {
         });
     }
 
+    // ================= b117: Share → FaceLedger; the system photo picker =================
+
+    /** The last item shared into the app, kept (in memory only) until the page takes it. */
+    private static JSObject pendingShared = null;
+    static synchronized void sharedText(String text) {
+        JSObject o = new JSObject(); o.put("kind", "text"); o.put("text", text.length() > 2000 ? text.substring(0, 2000) : text);
+        giveShared(o);
+    }
+    static synchronized void sharedImage(String dataUrl) {
+        JSObject o = new JSObject(); o.put("kind", "image"); o.put("dataUrl", dataUrl);
+        giveShared(o);
+    }
+    private static void giveShared(JSObject o) {
+        pendingShared = o;
+        if (instance != null) instance.notifyListeners("shared", new JSObject(), true); // (the page then asks with takeShared)
+    }
+    @PluginMethod
+    public void takeShared(PluginCall call) {
+        JSObject o;
+        synchronized (FLDevicePlugin.class) { o = pendingShared; pendingShared = null; }
+        call.resolve(o == null ? new JSObject() : o);
+    }
+
+    /** A picture from the phone as a JPEG data URL (quality 90), its long side at most maxSide; null if unreadable. */
+    static String imageDataUrl(Context ctx, Uri uri, int maxSide) {
+        try {
+            android.graphics.Bitmap bmp;
+            if (Build.VERSION.SDK_INT >= 28) {
+                android.graphics.ImageDecoder.Source src = android.graphics.ImageDecoder.createSource(ctx.getContentResolver(), uri);
+                bmp = android.graphics.ImageDecoder.decodeBitmap(src, (dec, info, s2) -> {
+                    int w = info.getSize().getWidth(), h = info.getSize().getHeight(), m = Math.max(w, h);
+                    if (m > maxSide) { float k = maxSide / (float) m; dec.setTargetSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))); }
+                    dec.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+                });
+            } else {
+                android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options(); o.inJustDecodeBounds = true;
+                try (InputStream in = ctx.getContentResolver().openInputStream(uri)) { android.graphics.BitmapFactory.decodeStream(in, null, o); }
+                int m = Math.max(o.outWidth, o.outHeight), sample = 1;
+                while (m / (sample * 2) >= maxSide) sample *= 2;
+                android.graphics.BitmapFactory.Options o2 = new android.graphics.BitmapFactory.Options(); o2.inSampleSize = sample;
+                try (InputStream in = ctx.getContentResolver().openInputStream(uri)) { bmp = android.graphics.BitmapFactory.decodeStream(in, null, o2); }
+                if (bmp == null) return null;
+                int bm = Math.max(bmp.getWidth(), bmp.getHeight());
+                if (bm > maxSide) { float k = maxSide / (float) bm; bmp = android.graphics.Bitmap.createScaledBitmap(bmp, Math.round(bmp.getWidth() * k), Math.round(bmp.getHeight() * k), true); }
+            }
+            if (bmp == null) return null;
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out);
+            return "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    /** b117: one picture from the system photo picker (no permission; androidx backports it, else GET_CONTENT) → {dataUrl} or {}. */
+    @PluginMethod
+    public void pickImage(PluginCall call) {
+        Intent i = null;
+        try {
+            i = new androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia().createIntent(getContext(),
+                    new androidx.activity.result.PickVisualMediaRequest.Builder()
+                            .setMediaType(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build());
+            if (i.resolveActivity(getContext().getPackageManager()) == null) i = null;
+        } catch (Throwable e) { i = null; }
+        if (i == null) { i = new Intent(Intent.ACTION_GET_CONTENT); i.setType("image/*"); i.addCategory(Intent.CATEGORY_OPENABLE); }
+        try { startActivityForResult(call, i, "imagePicked"); } catch (Exception e) { call.resolve(new JSObject()); }
+    }
+
+    @ActivityCallback
+    private void imagePicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent data = result.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null) { call.resolve(new JSObject()); return; }
+        final Uri u = data.getData();
+        final Context ctx = getContext().getApplicationContext();
+        new Thread(() -> {
+            String d = imageDataUrl(ctx, u, 1600);
+            JSObject o = new JSObject(); if (d != null) o.put("dataUrl", d);
+            call.resolve(o);
+        }).start();
+    }
+
     // ================= b037: night summary, share a picture =================
 
     private static String pendingScreen = null;

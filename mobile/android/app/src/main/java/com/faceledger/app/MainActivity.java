@@ -88,6 +88,23 @@ public class MainActivity extends BridgeActivity {
     /** Opened by tapping a customer alert: show that customer. */
     private void handleIntent(Intent intent) {
         if (intent == null) return;
+        // b117: Share → FaceLedger (a payment message, or a picture of the shop's QR)
+        if (Intent.ACTION_SEND.equals(intent.getAction())) {
+            String type = intent.getType() == null ? "" : intent.getType();
+            if (type.startsWith("text/")) {
+                CharSequence t = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+                if (t != null && t.length() > 0) FLDevicePlugin.sharedText(t.toString());
+            } else if (type.startsWith("image/")) {
+                final android.net.Uri u = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                if (u != null) {
+                    final android.content.Context ctx = getApplicationContext();
+                    new Thread(() -> { String d = FLDevicePlugin.imageDataUrl(ctx, u, 1600); if (d != null) FLDevicePlugin.sharedImage(d); }).start();
+                }
+            }
+            intent.setAction(Intent.ACTION_MAIN); // (handled once: not again when the activity is recreated)
+            intent.removeExtra(Intent.EXTRA_TEXT); intent.removeExtra(Intent.EXTRA_STREAM);
+            return;
+        }
         String id = intent.getStringExtra("fl_customer");
         if (id != null && !id.isEmpty()) FLDevicePlugin.openCustomer(id);
         intent.removeExtra("fl_customer");

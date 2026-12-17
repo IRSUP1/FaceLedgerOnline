@@ -121,6 +121,7 @@
       setTab('counter'); showCustomer(id, false, false);
     });
     window.fl.on('open-screen', () => { if (S.app && S.screen === 'main' && !S.app.locked) takePendingOpen(); });
+    window.fl.on('shared', () => { if (S.app && S.screen === 'main' && !S.app.locked) takeShared(); }); // b117: Share → FaceLedger
   }
 
   // ---------- basics ----------
@@ -2266,7 +2267,7 @@
   // ---------- data ----------
   async function loadAll() {
     await Promise.all([reloadCustomers(), reloadProducts(), reloadSettings()]);
-    refreshReorderBadge(); scheduleSummary(); takePendingOpen(); pushRemindPlan(2500); // (b093: the baki reminders, scheduled again at every start)
+    refreshReorderBadge(); scheduleSummary(); takePendingOpen(); setTimeout(takeShared, 600); pushRemindPlan(2500); // (b093: the baki reminders, scheduled again at every start)
   }
   /** The phone app was opened from the night summary: go to Close the day. */
   async function takePendingOpen() {
@@ -5050,9 +5051,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   function downloadBlob(blob, name) { if (window.flSaveFile) return window.flSaveFile(blob, name); const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
 
   // Draw a shareable statement card to a PNG blob (works offline, no html2canvas).
-  async function statementImage(st, shop) {
+  async function statementImage(st, shop, due) {
     const W = 720, pad = 36, lh = 30; const rows = st.rows.slice(-16);
-    const qr = payShows('onPage') ? await payQr() : null, SF = (w, sz) => `${w} ${sz}px Inter, "Noto Sans Bengali", system-ui, sans-serif`, payH = payShows('onPage') ? payBox(null, SF, 0, 0, 0, qr, 0.62) : 0; // b116
+    const pOn = payShows('onPage', due), qr = pOn ? await payQr() : null, SF = (w, sz) => `${w} ${sz}px Inter, "Noto Sans Bengali", system-ui, sans-serif`, payH = pOn ? payBox(null, SF, 0, 0, 0, qr, 0.62) : 0; // b116 (b117: only with baki)
     // b110: under a sale, each item with its quantity × price ("লাল চাল · ৫ কেজি × ৳৮৪ = ৳৪২০"), and ছাড় / রাউন্ড
     const subs = (e) => (e.type === 'sale' && (e.items || []).some((i) => itemQP(i)) ? (e.items || []).map((i) => [itemName({ n: i.name, p: i.product_id }), itemQPText(i)].filter(Boolean).join(' · ')).concat(saleAdjLines(e)) : []);
     const SL = 22;
@@ -5112,13 +5113,13 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
             ${st.rows.length ? `<div class="scroll" style="max-height:220px"><table>${st.rows.map(line).join('')}</table></div>` : `<div class="empty">${t('no_tx_month')}</div>`}`;
         };
         f.month.onchange = load; load();
-        $('#stPrint').onclick = async () => { if (st) printHtml(Receipts.statement({ pay: await payPrint(), detail: d, shop: S.settings.shop, t, fmt, fmtDate, qp: (i) => itemQPText(i), adj: saleAdjLines, nameOf: (i) => itemName({ n: i.name, p: i.product_id }) }), 'A4'); }; // (b110: quantity × price under each item)
-        $('#stImg').onclick = async () => { if (!st) return; const blob = await statementImage(st, S.settings.shop || {}); downloadBlob(blob, `statement-${esc(c.name)}-${f.month.value}.png`); toast(t('image_saved')); };
+        $('#stPrint').onclick = async () => { if (st) printHtml(Receipts.statement({ pay: await payPrint(dueOf(c, null)), detail: d, shop: S.settings.shop, t, fmt, fmtDate, qp: (i) => itemQPText(i), adj: saleAdjLines, nameOf: (i) => itemName({ n: i.name, p: i.product_id }) }), 'A4'); }; // (b110: quantity × price under each item)
+        $('#stImg').onclick = async () => { if (!st) return; const blob = await statementImage(st, S.settings.shop || {}, dueOf(c, null)); downloadBlob(blob, `statement-${esc(c.name)}-${f.month.value}.png`); toast(t('image_saved')); };
         $('#stWa').onclick = async () => {
           if (!st) return;
           const num = waNumber(f.phone.value);
           const msg = `*${S.settings.shop && S.settings.shop.name ? S.settings.shop.name : 'FaceLedger'}*\n${t('statement')} — ${esc(c.name)}\n${f.month.value}\n\n${t('opening')}: ${fmtPlain(st.opening)}\n${t('rep_billed')}: ${fmtPlain(st.billed)}\n${t('rep_collected')}: ${fmtPlain(st.paid)}\n*${t('amount_due')}: ${fmtPlain(st.closing)}*`;
-          const blob = await statementImage(st, S.settings.shop || {});
+          const blob = await statementImage(st, S.settings.shop || {}, dueOf(c, null));
           const file = new File([blob], 'statement.png', { type: 'image/png' });
           if (navigator.canShare && navigator.canShare({ files: [file] })) {
             try { await navigator.share({ files: [file], text: msg }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -6773,6 +6774,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     openDialog({
       html: `<h2>${t('pay_title', { name: esc(nm) })}</h2>${tipLine('joma')}
         <div class="sumrow"><span>${t('current_due')}</span><b class="${due > 0 ? 'plus' : 'minus'}">${fmt(due)}</b></div>
+        ${PAY_MSG_OK ? `<button type="button" class="p2-paste" id="payPaste">${li('<rect x="7" y="3" width="10" height="4" rx="1"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>', 18)}<span>${t('pm_paste')}</span></button><div id="payPasteBox"></div>` : ''}
         <div class="pay2">
           <label class="p2-lab" for="payAmt">${t('pay_how_much')}</label>
           <input id="payAmt" name="amount" class="p2-amt" inputmode="numeric" autocomplete="off" value="" autofocus>
@@ -6813,7 +6815,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           const part = a > 0 && a < due;
           when.classList.toggle('hidden', !part);
           if (!part && pr) { pr = null; paintChips(); }
-          save.disabled = !(a > 0); save.setAttribute('aria-disabled', String(!(a > 0)));
+          const okNow = a > 0 && !f._askOpen; // (b117: a pasted message from another customer's number waits for a yes)
+          save.disabled = !okNow; save.setAttribute('aria-disabled', String(!okNow));
           save.textContent = a > 0 ? t('pay_save_amt', { amt: fmt(a) }) : t('pay_enter_amount');
         };
         amtIn.addEventListener('input', update);
@@ -6822,6 +6825,38 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         $('#payNoteBtn', f).onclick = (e) => { $('#payNote', f).classList.remove('hidden'); e.currentTarget.remove(); f.note.focus(); };
         $('#payPrintBtn', f).onclick = () => { f.print.checked = !f.print.checked; paintPrint(); };
         f._payPromise = () => pr;
+        // b117: "পেমেন্ট মেসেজ পেস্ট করুন" — amount, method and TrxID from a bKash / Nagad / Rocket message
+        const pbox = $('#payPasteBox', f);
+        const applyMsg = async (txt) => {
+          const r = readPayMsg(txt);
+          if (!r) { toast(t('pm_none'), 'bad'); return false; }
+          let had = null; if (r.trxId) { try { had = await fl.call('svc.trxInfo', { trxId: r.trxId }); } catch (e) { had = null; } }
+          if (had) { pbox.innerHTML = dupHtml(had); wireDup(f); f._trx = ''; return true; }
+          amtIn.value = M.toInputString(r.amount);
+          const mb = mp && r.provider ? mp.querySelector(`[data-m="${r.provider}"]`) : null;
+          if (mb) { mp.querySelectorAll('.p2-extra').forEach((b) => b.classList.remove('hidden')); const mo = mp.querySelector('.p2-more'); if (mo) mo.remove(); mb.click(); }
+          f._trx = r.trxId || '';
+          const theirs = r.sender ? custByNumber(r.sender) : [], others = theirs.filter((x) => x.id !== c.id);
+          f._askOpen = others.length > 0 && !theirs.some((x) => x.id === c.id);
+          pbox.innerHTML = `<div class="pm-filled">✓ ${esc(provName(r.provider))}${r.trxId ? ' · TrxID ' + esc(r.trxId) : ''}${r.sender ? ' · ' + esc(showNum(r.sender)) : ''}</div>`
+            + (f._askOpen ? `<div class="pm-ask" role="alert"><span>${t('pm_ask', { other: esc(others[0].name), name: esc(nm) })}</span><span class="pm-ab"><button type="button" class="pm-yes" data-pa="yes">${t('pm_ask_yes')}</button><button type="button" class="pm-no" data-pa="no">${t('pm_ask_no')}</button></span></div>` : '');
+          $$('[data-pa]', pbox).forEach((b) => (b.onclick = () => {
+            if (b.dataset.pa === 'yes') { f._askOpen = false; const a = $('.pm-ask', pbox); if (a) a.remove(); }
+            else { f._askOpen = false; f._trx = ''; amtIn.value = ''; pbox.innerHTML = ''; }
+            update();
+          }));
+          update(); return true;
+        };
+        const pb = $('#payPaste', f);
+        if (pb) pb.onclick = async () => {
+          const txt = await payPasteRead();
+          if (txt == null || !String(txt).trim()) { // (no clipboard here: a box to paste into)
+            pbox.innerHTML = `<textarea class="pm-pastebox" id="payPasteT" rows="3" placeholder="${t('pm_paste_here')}"></textarea>`;
+            const ta = $('#payPasteT', f); ta.focus(); ta.oninput = async () => { if (ta.value.trim().length > 20) await applyMsg(ta.value); };
+            return;
+          }
+          await applyMsg(txt);
+        };
         paintPrint(); update();
       },
       async onSubmit(f) {
@@ -6830,7 +6865,13 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         // b068: whether this customer has an active promise — read before the payment (which may settle it)
         let hadPromise = !!c.promise_at;
         if (!('promise_at' in c)) { try { const d = await fl.call('svc.getCustomer', { id: c.id }); hadPromise = !!(d && d.customer && d.customer.promise_at); } catch (e) { hadPromise = false; } }
-        const r = await call('svc.createPayment', { customerId: c.id, amount: amt, note: f.note.value, method: f.method.value }, { quiet: true });
+        if (f._askOpen) fail(t('pm_ask_first'));
+        let r;
+        try { r = await call('svc.createPayment', { customerId: c.id, amount: amt, note: f.note.value, method: f.method.value, trxId: f._trx || '' }, { quiet: true }); }
+        catch (e) {
+          if (e.message === 'dup_trx') { let had = null; try { had = await fl.call('svc.trxInfo', { trxId: f._trx }); } catch (x) { had = null; } const pb2 = $('#payPasteBox', f); if (had && pb2) { pb2.innerHTML = dupHtml(had); wireDup(f); } fail(t('pm_dup')); }
+          throw e;
+        }
         // when the rest will come: a promise for what is still owed; a payment that clears the due clears any promise
         try {
           const k = f._payPromise && f._payPromise(), at = k ? promiseDay(k) : null;
@@ -9347,7 +9388,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const page = c.page_no ? locDigits(c.page_no) : '—';
     let s0 = String(tpl || t('rm_tpl_default'));
     // b116: the shop's bKash / Nagad numbers: where {নম্বর} is; a text kept before b116 gets the line before ধন্যবাদ
-    const pl = payMsgLine();
+    const pl = payMsgLine(due);
     if (pl && !/\{(নম্বর|pay)\}/.test(s0)) { const m = /(ধন্যবাদ|thank you|thanks)/i.exec(s0); s0 = m ? s0.slice(0, m.index).replace(/\s+$/, '') + '\n' + pl + '\n' + s0.slice(m.index) : s0 + '\n' + pl; }
     s0 = pl ? s0.replace(/\{(নম্বর|pay)\}/g, pl) : s0.replace(/[ \t]*\n?[ \t]*\{(নম্বর|pay)\}[ \t]*\n?[ \t]*/g, ' ');
     return s0.replace(/\{(নাম|name)\}/g, c.name || '').replace(/\{(দোকান|shop)\}/g, shop).replace(/\{(বাকি|due)\}/g, tk).replace(/\{(পাতা|page)\}/g, page)
@@ -9448,7 +9489,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           let v = text(); const tk = fmt(Math.max(0, due), false).replace(/^৳\s*/, '');
           v = v.split(c.name).join('{নাম}').split(tk).join('{বাকি}'); if (c.page_no) v = v.split(`(${t('page_word')} ${locDigits(c.page_no)})`).join(`(${t('page_word')} {পাতা})`);
           const shop = S.settings.shop && S.settings.shop.name; if (shop) v = v.split(shop).join('{দোকান}');
-          const pl = payMsgLine(); if (pl) v = v.split(pl).join('{নম্বর}'); // b116
+          const pl = payMsgLine(1); if (pl) v = v.split(pl).join('{নম্বর}'); // b116
           try { await call('svc.saveSettings', { key: 'remind', value: { template: v } }, { quiet: true }); await reloadSettings(); toast(t('rm_tpl_kept')); } catch (e) { toast(e.message, 'bad'); }
         };
         } // (b100: not for a nameless baki)
@@ -9643,7 +9684,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     };
     const rowLines = new Map(rows.map((r) => [r, linesOf(r)]));
     const rowH = (r) => { const l = rowLines.get(r); return l ? Math.max(ROW, 28 + l.reduce((a, z) => a + z.h, 0) + 16) : ROW; };
-    const qr = payShows('onPage') ? await payQr() : null, payH = payShows('onPage') ? payBox(null, F, 0, 0, 0, qr) : 0; // b116
+    const pDue = dueOf(c, null), pOn = payShows('onPage', pDue), qr = pOn ? await payQr() : null, payH = pOn ? payBox(null, F, 0, 0, 0, qr) : 0; // b116 (b117: only with baki)
     const H = P + HEAD + TH + (carried != null ? ROW : 0) + months * MON + (rows.length ? rows.reduce((a, r) => a + rowH(r), 0) : ROW) + FOOT + P + (payH ? payH + 40 : 0);
     cv.height = H;
     const plain = (h) => String(h).replace(/<small[^>]*>.*?<\/small>/g, '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
@@ -9709,7 +9750,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         const draw = async () => { blob = await pageImage(st, c, mode); if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(blob); $('#kpsPrev', f).innerHTML = `<img src="${url}" alt="${esc(t('kp_send'))}">`;
           window.__flPageImg = { mode, size: blob.size, rows: st.rows.filter((r) => !r.voided).length, due: st.closing }; };
         { const seen = () => { try { localStorage.setItem('fl.payHint', '1'); } catch (e) { /* */ } }; const pg = $('#kpsPayGo', f), px = $('#kpsPayX', f);
-          if (pg) pg.onclick = () => { seen(); closeDialog(); S.settingsTab = 'shop'; S.settingsOpen = true; setTab('settings'); setTimeout(() => { const sec = $('#paySec'); if (sec) sec.scrollIntoView({ block: 'start' }); }, 300); };
+          if (pg) pg.onclick = () => { seen(); closeDialog(); openPayPage(); };
           if (px) px.onclick = () => { seen(); const k = $('#kpsPay', f); if (k) k.remove(); }; } // b116
         $$('[data-kpm]', f).forEach((b) => (b.onclick = () => { mode = b.dataset.kpm; $$('[data-kpm]', f).forEach((x) => x.classList.toggle('on', x === b)); draw(); }));
         const name = () => `khata-${c.page_no ? 'p' + c.page_no + '-' : ''}${String(c.name || 'customer').replace(/[^\wঀ-৿-]+/g, '-').slice(0, 30)}.png`;
@@ -9905,7 +9946,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   // ---------- settings ----------
   function settingsTabs() {
     const tabs = [['account', 'set_account', isOnline()], ['see', 'set_see', true], ['look', 'set_look', true], ['about', 'set_about', true], ['help', 'help', true], ['history', 'hs_title', can('customer.view')], ['shop', 'set_shop_info', can('settings.manage')], ['voicenotes', 'vn_title', !!(VN.info && VN.info.allowed)], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('purchase.create') && hasFeature('inventory')], ['reorder', 'reorder_list', can('customer.view') && hasFeature('inventory')], ['cameras', 'set_cam_face', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
-      ['staff', 'set_staff', can('staff.manage')], ['sms', 'set_sms', can('settings.manage')], ['printer', 'set_printer', can('cameras.manage')], ['backup', 'set_backup', can('backup.manage')], ['summary', 'set_summary', true], ['remind', 'rm_set_t', can('customer.view')], ['khrules', 'ks_title', PHONE && can('customer.view')], ['activity', 'set_activity', can('settings.manage')]];
+      ['staff', 'set_staff', can('staff.manage')], ['sms', 'set_sms', can('settings.manage')], ['printer', 'set_printer', can('cameras.manage')], ['backup', 'set_backup', can('backup.manage')], ['summary', 'set_summary', true], ['remind', 'rm_set_t', can('customer.view')], ['khrules', 'ks_title', PHONE && can('customer.view')], ['activity', 'set_activity', can('settings.manage')], ['pay', 'pn_page', can('settings.manage')]];
     return tabs.filter((x) => x[2]);
   }
   // thin outline icons for the settings menu (drawn in the text colour)
@@ -9958,7 +9999,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       ['set_grp_data', ['backup', 'privacy']], ['set_grp_app', ['look', 'see', 'help', 'about']]];
     const grouped = new Set(GROUPS.flatMap(([, ks]) => ks));
     const navHtml = GROUPS.map(([gl, ks]) => { const present = ks.filter((k) => label[k]); return present.length ? `<div class="snav-h">${t(gl)}</div>${present.map(btn).join('')}` : ''; }).join('')
-      + tabs.filter(([k]) => !grouped.has(k)).map(([k]) => btn(k)).join('');
+      + tabs.filter(([k]) => !grouped.has(k) && k !== 'pay').map(([k]) => btn(k)).join(''); // (b117: টাকা নেওয়ার নম্বর opens from দোকানের তথ্য)
     // for two weeks after this update: where the customer list went
     let movedAt = 0; try { movedAt = +localStorage.getItem('fl.custMovedAt') || 0; if (!movedAt) { movedAt = Date.now(); localStorage.setItem('fl.custMovedAt', String(movedAt)); } } catch (e) { movedAt = Date.now(); }
     let movedHid = false; try { movedHid = localStorage.getItem('fl.custMovedHide') === '1'; } catch (e) { /* */ }
@@ -9974,10 +10015,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const bar = document.createElement('button');
       bar.className = 'backbtn sback';
       bar.innerHTML = `${ICON.back}<span>${t('nav_settings')}</span>`;
-      bar.onclick = () => { S.settingsOpen = false; renderSettings(); };
+      bar.onclick = () => { if (S.settingsTab === 'pay') { S.settingsTab = 'shop'; renderSettings(); return; } S.settingsOpen = false; renderSettings(); };
       body.before(bar);
     }
-    const fn = { remind: setRemind, khrules: setKhRules, see: setSee, look: setLook, reorder: setReorder, summary: setSummary, account: setAccount, about: setAbout, shop: setShop, products: setProducts, suppliers: setSuppliers, cameras: setCamFace, background: setBackground, recordings: setRecordings, recognition: setRecognition, privacy: setPrivacy, fingerprint: setFingerprint, staff: setStaff, sms: setSms, printer: setPrinter, backup: setBackup, activity: setActivity }[S.settingsTab];
+    const fn = { pay: setPay, remind: setRemind, khrules: setKhRules, see: setSee, look: setLook, reorder: setReorder, summary: setSummary, account: setAccount, about: setAbout, shop: setShop, products: setProducts, suppliers: setSuppliers, cameras: setCamFace, background: setBackground, recordings: setRecordings, recognition: setRecognition, privacy: setPrivacy, fingerprint: setFingerprint, staff: setStaff, sms: setSms, printer: setPrinter, backup: setBackup, activity: setActivity }[S.settingsTab];
     try { await fn(body); } catch (e) { body.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
   }
   // ---------- b101: আরও → খাতার নিয়ম (also the khata list's ⋮) ----------
@@ -10242,8 +10283,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       <label>${t('shop_default_limit')}<input name="lim" inputmode="decimal" value="${dl ? esc(M.toInputString(dl)) : ''}" placeholder="${t('no_limit')}" autocomplete="off"></label>
       <small class="muted">${t('shop_limit_hint')}</small>
       <label class="check"><input type="checkbox" name="hb" ${hb ? 'checked' : ''}> ${t('helper_block')}</label></div>
-      <div class="shop-save"><button class="primary" type="submit">${t('save')}</button></div></form>${payHtml()}`;
-    payWire(body); // b116
+      <div class="shop-save"><button class="primary" type="submit">${t('save')}</button></div></form>${payShopRow()}`;
+    $('#payOpen', body).onclick = openPayPage; // b117: টাকা নেওয়ার নম্বর has its own page
     $('#shopForm').onsubmit = async (e) => {
       e.preventDefault(); const f = e.target; const v = f.lim.value.trim() ? M.toPaisa(f.lim.value) : 0;
       if (Number.isNaN(v) || v < 0) { toast(t('bad_number'), 'bad'); return; }
@@ -10266,7 +10307,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const W = 1080, P = 56, ROW = 92, all = st.rows.filter((e) => e.type !== 'void');
     const rows = all.slice(-15), more = all.length - rows.length;
     const opening = Number(st.opening) || 0;
-    const qr = payShows('onPage') ? await payQr() : null, KF = (w, sz) => `${w} ${sz}px Inter, "Noto Sans Bengali", system-ui, sans-serif`, payH = payShows('onPage') ? payBox(null, KF, 0, 0, 0, qr) : 0; // b116
+    const pOn = payShows('onPage', dueOf(c, st)), qr = pOn ? await payQr() : null, KF = (w, sz) => `${w} ${sz}px Inter, "Noto Sans Bengali", system-ui, sans-serif`, payH = pOn ? payBox(null, KF, 0, 0, 0, qr) : 0; // b116 (b117: only with baki)
     const H = 360 + 90 + (more ? 64 : 0) + (opening ? ROW : 0) + rows.length * ROW + 250 + (payH ? payH + 40 : 0);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const x = cv.getContext('2d');
@@ -11026,7 +11067,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
 
   // ---- 1) the chooser ----
   window.__flProductForm = (p, o) => productForm(p, o);
-  window.__flImpOpen = (w) => importFlow(w); // (tests) // (tests)
+  window.__flImpOpen = (w) => importFlow(w); // (tests)
+  window.__flTakeShared = () => takeShared(); window.__flPayDlg = (id) => { const c = S.byId.get(id); paymentDialog(c, c.due); }; window.__flQrDue = (d) => payShows('onPage', d); // (tests, b117) // (tests)
   window.__flNewProduct = () => productDialog(null, { scan: true }); // the one-pack scan with the full form (also from Type name + price)
   function addProductsChooser() {
     let last = ''; try { last = localStorage.getItem('fl.addWay') || ''; } catch (e) { /* none */ }
@@ -11293,7 +11335,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         return { code: '', value: '', seen: false, dots: hits.length, emptyMs: now - emptySince };
       }
       emptySince = 0;
-      const code = PS ? PS.productCode(M.bnToAsciiDigits(raw)) : '';
+      const code = (PS ? PS.productCode(M.bnToAsciiDigits(raw)) : '') || (o.anyText ? raw : ''); // (b117: a QR's text as it is)
       if (!code) { cur = ''; hits = []; dots(0); return { code: '', value: '', seen: true, dots: 0, emptyMs: 0 }; } // a misread starts again
       if (code === skip && now < skipUntil) { cur = ''; hits = []; dots(0); return { code: '', value: code, seen: true, dots: 0, emptyMs: 0, skipped: true }; }
       if (code !== cur) { cur = code; hits = []; }
@@ -13291,127 +13333,477 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     };
   }
 
-  // ---------- টাকা নেওয়ার নম্বর ----------
+  // ---------- টাকা নেওয়ার নম্বর (b116; b117: its own page, the Bangla QR kept as text and drawn by the app) ----------
   const PAY_KINDS = ['bkash', 'nagad', 'rocket'];
-  const PAY_DEF = { bkash: '', bkashType: 'merchant', nagad: '', nagadType: 'personal', rocket: '', rocketType: 'personal', qr: '', onPage: '', inMsg: '' };
+  const PAY_DEF = { bkash: '', bkashType: 'merchant', nagad: '', nagadType: 'personal', rocket: '', rocketType: 'personal', qr: '', qrText: '', qrName: '', qrCity: '', qrKind: '', qrAt: '', onPage: '', inMsg: '' };
   const payCfg = () => ({ ...PAY_DEF, ...((S.settings && S.settings.pay) || {}) });
-  /** 01711223344 · "01711-223344" · "+8801711 223344" → "01711223344" ('' when it is not a Bangladeshi mobile). */
-  const payDigits = (v) => { const s = M.bnToAsciiDigits(String(v || '')).replace(/[\s\-().]/g, '').replace(/^\+?88(?=01)/, ''); return /^01[3-9]\d{8}$/.test(s) ? s : ''; };
+  /**
+   * 01711223344 · "01711-223344" · "+8801711 223344" → "01711223344" ('' when it is not a Bangladeshi mobile).
+   * b117: a Rocket account may have 12 digits (the mobile + 1): kept whole when the first 11 are a mobile.
+   */
+  const payDigits = (v, k) => {
+    const s = M.bnToAsciiDigits(String(v || '')).replace(/[\s\-().]/g, '').replace(/^\+?88(?=01)/, '');
+    if (/^01[3-9]\d{8}$/.test(s)) return s;
+    return k === 'rocket' && /^01[3-9]\d{9}$/.test(s) ? s : '';
+  };
   /** Always in English digits (easy to copy and dial), even in Bangla. */
-  const payShow = (v) => { const s = payDigits(v); return s ? s.slice(0, 5) + '-' + s.slice(5) : ''; };
-  function payLines() { const c = payCfg(); return PAY_KINDS.filter((k) => payDigits(c[k])).map((k) => ({ k, label: t('pn_' + k), num: payShow(c[k]), type: c[k + 'Type'] || 'personal' })); }
-  /** Once, when a page is sent and no number is set: put them on the page? (the owner only) */
-  const payHint = () => { if (!can('settings.manage') || payLines().length) return false; try { return localStorage.getItem('fl.payHint') !== '1'; } catch (e) { return false; } };
-  const payShows = (where) => payLines().length > 0 && payCfg()[where] !== 'false';
+  const payShow = (v, k) => { const s = payDigits(v, k); return s ? s.slice(0, 5) + '-' + s.slice(5) : ''; };
+  function payLines() { const c = payCfg(); return PAY_KINDS.filter((k) => payDigits(c[k], k)).map((k) => ({ k, label: t('pn_' + k), num: payShow(c[k], k), type: c[k + 'Type'] || 'personal' })); }
+  const payHasQr = () => { const c = payCfg(); return !!(c.qrText || c.qr); };
+  /** b117: only on a page (or a message) for someone who owes: never a "send your baki" box on a ৳0 page. */
+  const payShows = (where, due) => (Number(due) || 0) > 0 && (where === 'inMsg' ? payLines().length > 0 : payLines().length > 0 || payHasQr()) && payCfg()[where] !== 'false';
   /** The reminder message's line: "বিকাশ: 01711-223344 · নগদ: 01811-556677". */
-  const payMsgLine = () => (payShows('inMsg') ? payLines().map((l) => `${l.label}: ${l.num}`).join(' · ') : '');
+  const payMsgLine = (due) => (payShows('inMsg', due) ? payLines().map((l) => `${l.label}: ${l.num}`).join(' · ') : '');
   const payLineText = (l) => `${l.label}: ${l.num}${l.type !== 'personal' ? ` (${t('pn_' + l.type)})` : ''}`;
-  let PAYQR = { src: '', img: null };
-  function payQr() {
-    const q = payCfg().qr; if (!q) return Promise.resolve(null);
-    if (PAYQR.src === q && PAYQR.img) return Promise.resolve(PAYQR.img);
-    return new Promise((res) => { const im = new Image(); im.onload = () => { PAYQR = { src: q, img: im }; res(im); }; im.onerror = () => res(null); im.src = q; });
+  /** The customer's due for a page or a message (the statement's closing figure, else the list's). */
+  const dueOf = (c, st) => (st && st.closing != null ? st.closing : (S.byId && c && S.byId.get(c.id) ? S.byId.get(c.id).due : (c && c.due) || 0));
+
+  // ---- the QR as modules (ZXing's encoder), drawn by the app: whole pixels, black on white, a quiet zone of 4 ----
+  let QRM = { text: '', m: null };
+  /** text → { n, dark(x, y) } (error correction M) or null */
+  function qrMatrix(text) {
+    if (!text) return null;
+    if (QRM.text === text && QRM.m) return QRM.m;
+    try {
+      const Z = window.ZXing, h = new Map();
+      h.set(Z.EncodeHintType.ERROR_CORRECTION, Z.QRCodeDecoderErrorCorrectionLevel.M);
+      if (/[^\x20-\x7e]/.test(text)) h.set(Z.EncodeHintType.CHARACTER_SET, 'UTF-8'); // (a plain-ASCII QR keeps its bytes as they are)
+      const q = Z.QRCodeEncoder.encode(text, Z.QRCodeDecoderErrorCorrectionLevel.M, h), bm = q.getMatrix(), n = bm.getWidth();
+      const m = { n, dark: (x, y) => bm.get(x, y) === 1 };
+      QRM = { text, m }; return m;
+    } catch (e) { return null; }
   }
-  /** The dashed "বাকি দিতে পাঠান" box on a picture of the page: its height for width (L..R); drawn when x is given. */
+  /** Draws the modules at (x0, y0), each `mod` whole pixels, with the white quiet zone; returns the side. */
+  function qrDraw(g, m, x0, y0, mod) {
+    const side = (m.n + 8) * mod; x0 = Math.round(x0); y0 = Math.round(y0);
+    g.save(); g.imageSmoothingEnabled = false; g.fillStyle = '#FFFFFF'; g.fillRect(x0, y0, side, side); g.fillStyle = '#000000';
+    for (let y = 0; y < m.n; y++) for (let x = 0; x < m.n; x++) if (m.dark(x, y)) g.fillRect(x0 + (x + 4) * mod, y0 + (y + 4) * mod, mod, mod);
+    g.restore(); return side;
+  }
+  function qrCanvas(text, mod) {
+    const m = qrMatrix(text); if (!m) return null;
+    const c = document.createElement('canvas'); c.width = c.height = (m.n + 8) * mod;
+    qrDraw(c.getContext('2d'), m, 0, 0, mod); return c;
+  }
+  let PAYQR = { src: '', img: null };
+  /** What the pay box shows: the drawn QR ({ m }) — or, for a b116 shop not moved over yet, its old picture ({ img }). */
+  function payQr() {
+    const c = payCfg();
+    if (c.qrText) { const m = qrMatrix(c.qrText); return Promise.resolve(m ? { m } : null); }
+    if (!c.qr) return Promise.resolve(null);
+    if (PAYQR.src === c.qr && PAYQR.img) return Promise.resolve({ img: PAYQR.img });
+    return new Promise((res) => { const im = new Image(); im.onload = () => { PAYQR = { src: c.qr, img: im }; res({ img: im }); }; im.onerror = () => res(null); im.src = c.qr; });
+  }
+  /**
+   * The dashed "বাকি দিতে পাঠান" box on a picture of the page: its height for width (L..R); drawn when x is given.
+   * b117: the QR's modules are whole pixels — at least 3 on the full page (k = 1), 2 on the small picture — and the
+   * box grows to hold it (never a shrunk or stretched QR).
+   */
   function payBox(x, F, L, R, y, qr, k = 1) {
-    const lines = payLines(); if (!lines.length) return 0;
-    const pad = 26 * k, qs = qr ? 170 * k : 0, lh = 44 * k, th = 46 * k;
+    const lines = payLines(); if (!lines.length && !qr) return 0;
+    const pad = Math.round(26 * k), lh = 44 * k, th = 46 * k;
+    const mod = qr && qr.m ? (k >= 1 ? 3 : 2) : 0, qs = qr ? (qr.m ? (qr.m.n + 8) * mod : Math.round(170 * k)) : 0;
     const h = Math.max(qr ? qs + 2 * pad : 0, pad * 2 + th + lines.length * lh - 6 * k);
     if (!x) return h;
     x.save(); x.strokeStyle = '#1E3A5F'; x.lineWidth = 3 * k; x.setLineDash([14 * k, 9 * k]); x.fillStyle = '#FFFFFF';
     x.beginPath(); x.roundRect(L, y, R - L, h, 20 * k); x.fill(); x.stroke(); x.restore();
     let tx = L + pad;
-    if (qr) { x.imageSmoothingEnabled = false; x.drawImage(qr, L + pad, y + (h - qs) / 2, qs, qs); x.imageSmoothingEnabled = true; tx += qs + pad; }
+    if (qr) {
+      const qy = Math.round(y + (h - qs) / 2), qx = Math.round(L + pad);
+      if (qr.m) { qrDraw(x, qr.m, qx, qy, mod); window.__flPayQrAt = { x: qx, y: qy, mod, n: qr.m.n }; }
+      else { x.imageSmoothingEnabled = false; x.drawImage(qr.img, qx, qy, qs, qs); x.imageSmoothingEnabled = true; }
+      tx += qs + pad;
+    }
     let ty = y + pad + 32 * k;
     x.fillStyle = '#12263F'; x.font = F(800, 34 * k); x.fillText(t('pn_box_t'), tx, ty);
     x.font = F(500, 30 * k); x.fillStyle = '#12263F';
     for (const l of lines) { ty += lh; x.fillText(payLineText(l), tx, ty); }
     return h;
   }
-  /** For the printed page (and its PDF). */
-  async function payPrint() {
-    if (!payShows('onPage')) return null;
-    return { title: t('pn_box_t'), lines: payLines().map(payLineText), qr: payCfg().qr || '' };
+  /** For the printed page (and its PDF): the lines and the QR (each module 4 px). */
+  async function payPrint(due) {
+    if (!payShows('onPage', due)) return null;
+    const c = payCfg();
+    const qr = c.qrText ? (qrCanvas(c.qrText, 4) || { toDataURL: () => '' }).toDataURL('image/png') : c.qr || '';
+    return { title: t('pn_box_t'), lines: payLines().map(payLineText), qr };
   }
-  /** More → দোকানের তথ্য: the numbers, the QR, and where they show. */
+  /** Once, when a page is sent and no number is set: put them on the page? (the owner only) */
+  const payHint = () => { if (!can('settings.manage') || payLines().length) return false; try { return localStorage.getItem('fl.payHint') !== '1'; } catch (e) { return false; } };
+  /** More → দোকানের তথ্য: one row to the page of its own. */
+  function payShopRow() {
+    const ls = payLines(), c = payCfg();
+    const sub = [ls.map((l) => `${l.label} ${l.num}`).join(' · '), c.qrText ? t('qr_have') : ''].filter(Boolean).join(' · ') || t('pn_lead_s');
+    return `<button type="button" class="pay-shoprow" id="payOpen"><span class="ksr-ic">${li(IMP_IC.qr, 20)}</span><span class="ks-t"><b>${t('pn_title')}</b><small>${esc(sub)}</small></span><i class="imp-chev">›</i></button>`;
+  }
+  const openPayPage = () => { S.settingsTab = 'pay'; S.settingsOpen = true; if (S.tab === 'settings') renderSettings(); else setTab('settings'); };
+
+  /** আরও → দোকানের তথ্য → টাকা নেওয়ার নম্বর: saved as you go (no Save button). */
+  async function setPay(body) {
+    if (!can('settings.manage')) { body.innerHTML = `<p class="muted">${t('rm_owner_only')}</p>`; return; }
+    const draw = () => { body.innerHTML = `<section class="paypg" id="paySec">${payHtml()}</section>`; payWire(body, draw); };
+    draw();
+    await payMoveOld(draw);
+  }
   function payHtml() {
-    const c = payCfg(), any = payLines().length > 0;
+    const c = payCfg(), any = payLines().length > 0 || payHasQr();
     const sw = (id, key) => `<label class="pay-sw"><span>${t('pn_' + key)}</span><input type="checkbox" role="switch" class="sw" id="${id}" ${c[key] !== 'false' ? 'checked' : ''} ${any ? '' : 'disabled'}></label>`;
-    return `<section class="pay-sec" id="paySec"><h3>${t('pn_title')}</h3><p class="muted pay-lead">${t('pn_lead')}</p>
+    const show = (on) => `<i class="${on ? 'pv-on' : 'pv-off'}">${t(on ? 'pv_on' : 'pv_off')}</i>`;
+    return `<p class="muted pay-lead">${t('pn_lead')}</p>
       <div class="pay-h">${t('pn_nums')}</div>
-      ${PAY_KINDS.map((k) => `<div class="pay-row${payDigits(c[k]) ? ' has' : ''}" data-pk="${k}"><b>${t('pn_' + k)}</b><input inputmode="tel" maxlength="18" autocomplete="off" data-pn="${k}" value="${esc(payShow(c[k]) || c[k] || '')}" placeholder="${t('pn_add')}" aria-label="${t('pn_' + k)}">
-        <select class="pay-type" data-pt="${k}" aria-label="${t('pn_type')}">${['merchant', 'personal', 'agent'].map((v) => `<option value="${v}" ${c[k + 'Type'] === v ? 'selected' : ''}>${t('pn_' + v)}</option>`).join('')}</select></div><small class="pay-err" data-pe="${k}" role="alert"></small>`).join('')}
-      <div class="pay-h">${t('pn_qr')}</div>
-      <div class="pay-qr"><span class="pay-qri">${c.qr ? `<img src="${esc(c.qr)}" alt="QR">` : li(IMP_IC.qr, 40)}</span><span class="pay-qrm"><small>${t('pn_qr_p')}</small><span><button type="button" class="linkbtn" id="payQrPick">${t(c.qr ? 'pn_qr_change' : 'pn_qr_pick')}</button>${c.qr ? `<button type="button" class="linkbtn red" id="payQrRm">${t('pn_qr_rm')}</button>` : ''}</span></span><input type="file" class="hidden" id="payQrIn" accept="image/*"></div>
+      ${PAY_KINDS.map((k) => { const v = payDigits(c[k], k); return `<div class="pay-row${v ? ' has' : ''}" data-pk="${k}"><b>${t('pn_' + k)}</b><input inputmode="tel" maxlength="18" autocomplete="off" data-pn="${k}" value="${esc(payShow(c[k], k) || c[k] || '')}" placeholder="${t('pn_add')}" aria-label="${t('pn_' + k)}">
+        <select class="pay-type" data-pt="${k}" aria-label="${t('pn_type')}">${['merchant', 'personal', 'agent'].map((x) => `<option value="${x}" ${c[k + 'Type'] === x ? 'selected' : ''}>${t('pn_' + x)}</option>`).join('')}</select><span class="pay-st" data-ps="${k}" aria-live="polite">${v ? '✓' : ''}</span></div><small class="pay-err" data-pe="${k}" role="alert"></small>`; }).join('')}
+      <div class="pay-h">${t('qr_h')}</div>
+      ${qrHtml()}
       ${sw('payOnPage', 'onPage')}${sw('payInMsg', 'inMsg')}
-      <p class="muted pay-note">${t('pn_note')}</p></section>`;
+      <div class="pay-pv"><div class="pay-h">${t('pv_h')}</div>
+        <div class="pv-row"><span>${t('pv_page_due')}</span>${show(any && c.onPage !== 'false')}</div>
+        <div class="pv-row"><span>${t('pv_page_zero')}</span>${show(false)}</div>
+        <div class="pv-row"><span>${t('pv_msg')}</span>${show(payLines().length > 0 && c.inMsg !== 'false')}</div></div>
+      <p class="muted pay-note">${t('pn_note')}</p>`;
   }
-  function payWire(host) {
+  function qrHtml() {
+    const c = payCfg();
+    const ways = (again) => `<div class="qr-ways${again ? ' again hidden' : ''}" id="${again ? 'qrWaysAgain' : 'qrWays'}">
+      <button type="button" class="qr-way" data-qrw="cam"><span class="qw-ic">${li('<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M4 12h16"/>', 24)}</span><span class="qw-t"><b>${t('qr_cam')}</b><small>${t('qr_cam_s')}</small></span></button>
+      <button type="button" class="qr-way hot" data-qrw="gal"><span class="qw-ic">${li('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>', 24)}</span><span class="qw-t"><b>${t('qr_gal')}</b><small>${t('qr_gal_s')}</small></span></button></div>`;
+    const help = `<div class="qr-help"><b>${t('qr_help1_t')}</b><p>${t('qr_help1')}</p></div><div class="qr-help"><b>${t('qr_help2_t')}</b><p>${t('qr_help2')}</p></div>`;
+    if (c.qrText) {
+      return `<div class="qr-saved"><span class="qr-pic" id="qrPrev"></span><span class="qr-m"><b class="qr-ok">✓ ${c.qrKind === 'other' ? 'QR' : t('qr_h')}${c.qrName ? ' · ' + esc(c.qrName) : ''}</b>${c.qrCity ? `<small>${esc(c.qrCity)}</small>` : ''}
+        <span class="qr-links"><button type="button" class="linkbtn" id="qrAgain">${t('qr_again')}</button><button type="button" class="linkbtn red" id="qrRm">${t('pn_qr_rm')}</button></span></span></div>${ways(true)}`;
+    }
+    if (c.qr) {
+      return `<div class="qr-saved old"><span class="qr-pic"><img src="${esc(c.qr)}" alt="QR"></span><span class="qr-m"><b class="qr-warn">${t('qr_old')}</b>
+        <span class="qr-links"><button type="button" class="linkbtn red" id="qrRm">${t('pn_qr_rm')}</button></span></span></div>${ways(false)}`;
+    }
+    return ways(false) + help;
+  }
+  function payWire(host, redraw) {
     const save = async (v) => { try { S.settings = await call('svc.saveSettings', { key: 'pay', value: v }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return false; } return true; };
-    const redraw = () => { const sec = $('#paySec', host); if (!sec) return; sec.outerHTML = payHtml(); payWire(host); };
+    const swOn = () => { const any = payLines().length > 0 || payHasQr(); $$('#payOnPage, #payInMsg', host).forEach((e) => (e.disabled = !any)); };
     $$('[data-pn]', host).forEach((inp) => {
       const k = inp.dataset.pn;
+      inp.addEventListener('focus', () => setTimeout(() => { try { inp.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { /* */ } }, 300)); // (above the keyboard and the mic)
       inp.onchange = async () => {
-        const raw = inp.value.trim(), er = $(`[data-pe="${k}"]`, host);
-        const n = payDigits(raw);
+        const raw = inp.value.trim(), er = $(`[data-pe="${k}"]`, host), st = $(`[data-ps="${k}"]`, host), row = inp.closest('.pay-row');
+        const n = payDigits(raw, k);
         if (raw && !n) { er.textContent = t('pn_bad'); inp.classList.add('bad'); return; }
         er.textContent = ''; inp.classList.remove('bad');
-        if (await save({ [k]: n })) redraw();
+        if (!(await save({ [k]: n }))) return;
+        // saved quietly: "✓ রাখা হয়েছে" for 3 s at the row's right, then a small ✓ that stays
+        inp.value = payShow(n, k) || ''; row.classList.toggle('has', !!n);
+        clearTimeout(st._t); st.textContent = n ? t('pn_saved') : ''; st.classList.add('now');
+        st._t = setTimeout(() => { st.classList.remove('now'); st.textContent = n ? '✓' : ''; }, 3000);
+        swOn(); payPvRedraw(host);
       };
     });
     $$('[data-pt]', host).forEach((s) => (s.onchange = () => save({ [s.dataset.pt + 'Type']: s.value })));
-    const sw = (id, key) => { const e = $('#' + id, host); if (e) e.onchange = () => save({ [key]: String(e.checked) }); };
+    const sw = (id, key) => { const e = $('#' + id, host); if (e) e.onchange = async () => { await save({ [key]: String(e.checked) }); payPvRedraw(host); }; };
     sw('payOnPage', 'onPage'); sw('payInMsg', 'inMsg');
-    const qi = $('#payQrIn', host);
-    $('#payQrPick', host).onclick = () => qi.click();
-    const rm = $('#payQrRm', host); if (rm) rm.onclick = async () => { if (await save({ qr: '' })) redraw(); };
-    qi.onchange = async () => {
-      const f = qi.files && qi.files[0]; qi.value = ''; if (!f) return;
-      const url = await payQrCrop(f);
-      if (!url) { toast(t('pn_qr_bad'), 'bad'); return; }
-      if (await save({ qr: url })) redraw();
-    };
+    const pv = $('#qrPrev', host); if (pv) { const cv = qrCanvas(payCfg().qrText, 3); if (cv) pv.appendChild(cv); }
+    $$('[data-qrw]', host).forEach((b) => (b.onclick = () => (b.dataset.qrw === 'cam' ? qrCamera(redraw) : qrGallery(null, redraw))));
+    const ag = $('#qrAgain', host); if (ag) ag.onclick = () => { const w = $('#qrWaysAgain', host); if (w) w.classList.toggle('hidden'); };
+    const rm = $('#qrRm', host); if (rm) rm.onclick = async () => { if (await save({ qr: '', qrText: '', qrName: '', qrCity: '', qrKind: '', qrAt: '' })) redraw(); };
   }
+  function payPvRedraw(host) { const p = $('.pay-pv', host); if (!p) return; const tmp = document.createElement('div'); tmp.innerHTML = payHtml(); const n = tmp.querySelector('.pay-pv'); if (n) p.replaceWith(n); }
+  /** A b116 shop with only the QR's picture: read it once; the text then replaces the picture. */
+  async function payMoveOld(redraw) {
+    const c = payCfg(); if (!c.qr || c.qrText) return;
+    const key = 'fl.qrOld.' + c.qr.length + '.' + c.qr.slice(-24);
+    try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch (e) { /* once a session */ }
+    const img = await qrImg(c.qr); if (!img) return;
+    const hits = await qrFind(img);
+    const ok = hits.map((h) => ({ h, r: window.FLEmvQr.check(h.text) })).find((x) => x.r.kind === 'bangla');
+    if (!ok) return;
+    if (await qrKeep(ok.h.text, ok.r, true)) redraw();
+  }
+  const qrImg = (src) => new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
   /**
-   * The shop's QR picture: found on the photo (ZXing's finder points) and cut to a square around it, else the middle
-   * square; made black and white and small (a few KB, kept with the shop's settings and backups).
+   * The QRs in a photo, with the bundled ZXing (QRCodeReader, TRY_HARDER, HybridBinarizer). Never the full-size
+   * photo: the long side 1200, 900, 1600, 700 (never below 600); at each, as it is, black and white at 170 (pink
+   * or coloured QRs), inverted; last, the middle 70% at 1200. Up to 3 QRs: each one found is painted white and the
+   * photo read again. → [{ text, box: { x, y, w, h } (photo pixels) }]
    */
-  async function payQrCrop(f) {
-    let bmp; try { bmp = await createImageBitmap(f); } catch (e) { return ''; }
-    const W = bmp.width, H = bmp.height, c0 = document.createElement('canvas'); c0.width = W; c0.height = H;
-    const g0 = c0.getContext('2d', { willReadFrequently: true }); g0.drawImage(bmp, 0, 0); if (bmp.close) bmp.close();
-    let box = null;
-    try {
-      const Z = window.ZXing;
-      if (Z && Z.QRCodeReader) {
-        const k = Math.min(1, 1200 / Math.max(W, H)), cw = Math.round(W * k), ch = Math.round(H * k);
-        const c1 = document.createElement('canvas'); c1.width = cw; c1.height = ch; const g1 = c1.getContext('2d', { willReadFrequently: true }); g1.drawImage(c0, 0, 0, cw, ch);
-        const px = g1.getImageData(0, 0, cw, ch).data, lum = new Uint8ClampedArray(cw * ch);
+  async function qrFind(img) {
+    const Z = window.ZXing; if (!Z) return [];
+    const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
+    const base = document.createElement('canvas'); base.width = W; base.height = H;
+    const bg = base.getContext('2d', { willReadFrequently: true }); bg.drawImage(img, 0, 0);
+    const reader = new Z.QRCodeReader(), hints = new Map(); hints.set(Z.DecodeHintType.TRY_HARDER, true);
+    const decode = (src) => { try { return reader.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(src)), hints); } catch (e) { return null; } finally { try { reader.reset(); } catch (e) { /* */ } } };
+    const once = async () => {
+      const long = Math.max(W, H);
+      const tries = [];
+      for (const L of [1200, 900, 1600, 700]) { const s = Math.min(1, L / long); if (long * s >= 600 || s === 1) tries.push({ s, crop: null }); }
+      tries.push({ s: Math.min(1, 1200 / (long * 0.7)), crop: { x: W * 0.15, y: H * 0.15, w: W * 0.7, h: H * 0.7 } });
+      const seen = new Set();
+      for (const tr of tries) {
+        const cw = Math.round((tr.crop ? tr.crop.w : W) * tr.s), ch = Math.round((tr.crop ? tr.crop.h : H) * tr.s), key = `${cw}x${ch}:${!!tr.crop}`;
+        if (seen.has(key) || Math.max(cw, ch) < Math.min(600, long)) continue; seen.add(key);
+        const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+        const g = c.getContext('2d', { willReadFrequently: true });
+        if (tr.crop) g.drawImage(base, tr.crop.x, tr.crop.y, tr.crop.w, tr.crop.h, 0, 0, cw, ch); else g.drawImage(base, 0, 0, cw, ch);
+        const px = g.getImageData(0, 0, cw, ch).data, lum = new Uint8ClampedArray(cw * ch);
         for (let i = 0; i < lum.length; i++) lum[i] = (px[i * 4] * 299 + px[i * 4 + 1] * 587 + px[i * 4 + 2] * 114) / 1000;
-        const bb = new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(lum, cw, ch)));
-        const hints = new Map(); hints.set(Z.DecodeHintType.TRY_HARDER, true);
-        const r = new Z.QRCodeReader().decode(bb, hints);
-        const pts = (r.getResultPoints() || []).map((p) => [p.getX() / k, p.getY() / k]);
-        if (pts.length >= 3) {
-          const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-          const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), s = Math.max(x1 - x0, y1 - y0);
-          const m = s * 0.32; box = { x: x0 - m, y: y0 - m, s: s + 2 * m };
+        const bw = new Uint8ClampedArray(lum.length); for (let i = 0; i < lum.length; i++) bw[i] = lum[i] < 170 ? 0 : 255;
+        const plain = new Z.RGBLuminanceSource(lum, cw, ch);
+        for (const src of [plain, new Z.RGBLuminanceSource(bw, cw, ch), new Z.InvertedLuminanceSource(plain)]) {
+          await tick(); // (short steps: the screen never freezes)
+          const r = decode(src);
+          if (r && r.getText()) {
+            const pts = (r.getResultPoints() || []).map((p) => [p.getX() / tr.s + (tr.crop ? tr.crop.x : 0), p.getY() / tr.s + (tr.crop ? tr.crop.y : 0)]);
+            const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+            const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), span = Math.max(x1 - x0, y1 - y0) || 50;
+            const m = span * 0.16; // (the finder centres are 3½ modules inside the QR's edge)
+            const box = { x: Math.max(0, x0 - m), y: Math.max(0, y0 - m) }; box.w = Math.min(W - box.x, span + 2 * m); box.h = Math.min(H - box.y, span + 2 * m);
+            return { text: r.getText(), box };
+          }
         }
       }
-    } catch (e) { box = null; }
-    if (!box) { const s = Math.min(W, H); box = { x: (W - s) / 2, y: (H - s) / 2, s }; }
-    box.x = Math.max(0, box.x); box.y = Math.max(0, box.y); box.s = Math.min(box.s, W - box.x, H - box.y);
-    for (const side of [360, 300, 240, 200]) {
-      const c = document.createElement('canvas'); c.width = c.height = side;
-      const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, side, side);
-      g.drawImage(c0, box.x, box.y, box.s, box.s, 0, 0, side, side);
-      const id = g.getImageData(0, 0, side, side), p = id.data;
-      for (let i = 0; i < p.length; i += 4) { const v = (p[i] * 299 + p[i + 1] * 587 + p[i + 2] * 114) / 1000 < 140 ? 0 : 255; p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255; }
-      g.putImageData(id, 0, 0);
-      const url = c.toDataURL('image/png');
-      if (url.length <= 17000) return url; // (the shop's settings are kept small: ≤ 80 KB asked, a few KB here)
+      return null;
+    };
+    const out = [];
+    for (let i = 0; i < 3; i++) {
+      const hit = await once(); if (!hit) break;
+      if (out.some((o) => o.text === hit.text && Math.abs(o.box.x - hit.box.x) < 20)) break;
+      out.push(hit);
+      bg.fillStyle = '#FFFFFF'; bg.fillRect(hit.box.x - 6, hit.box.y - 6, hit.box.w + 12, hit.box.h + 12); // (then read again for another)
     }
-    return '';
+    return out;
+  }
+  /** Keep a QR: draw it, read the drawing back — it must give exactly the same text — then save the text only. */
+  async function qrKeep(text, r, quiet) {
+    const cv = qrCanvas(text, 4);
+    let back = '';
+    try { const Z = window.ZXing, h = new Map(); h.set(Z.DecodeHintType.TRY_HARDER, true); back = new Z.QRCodeReader().decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv))), h).getText(); } catch (e) { back = ''; }
+    if (!cv || back !== text) { toast(t('qr_draw_bad'), 'bad'); return false; }
+    try {
+      S.settings = await call('svc.saveSettings', { key: 'pay', value: { qrText: text, qrName: r.name || '', qrCity: r.city || '', qrKind: r.kind === 'bangla' ? 'bangla' : 'other', qrAt: String(Date.now()), qr: '' } }, { quiet: true });
+    } catch (e) { toast(e.message, 'bad'); return false; }
+    if (!quiet) toast(`${t('qr_saved')}\n${t('qr_try_other')}`);
+    window.__flQrSaved = { text, back }; // (tests)
+    return true;
+  }
+  /** The photo (a data URL) → the result screen; none given → the phone's picker (system photo picker / a file input). */
+  async function qrGallery(dataUrl, after) {
+    if (!can('settings.manage')) { toast(t('qr_owner_only'), 'bad'); return; }
+    let url = dataUrl;
+    if (!url) {
+      if (window.__flPickImage) url = await window.__flPickImage();
+      else if (NATIVE && fl.nativeDevice) { try { const r = await fl.call('device.pickImage'); url = r && r.dataUrl; } catch (e) { url = ''; } }
+      else url = await new Promise((res) => {
+        const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.className = 'hidden';
+        i.onchange = () => { const f = i.files && i.files[0]; i.remove(); if (!f) { res(''); return; } const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(''); fr.readAsDataURL(f); };
+        document.body.appendChild(i); i.click();
+      });
+    }
+    if (!url) return;
+    qrResult({ photo: url }, after);
+  }
+  /** The camera: the shared reader with QR on (the same three equal reads, the picture cropped to the box). */
+  function qrCamera(after) {
+    if (!can('settings.manage')) { toast(t('qr_owner_only'), 'bad'); return; }
+    const box = pfLayer('pfb-dlg');
+    box.innerHTML = `<div class="pfb"><div class="pfb-h"><b>${t('qr_cam')}</b><button type="button" class="x" id="pfbX" aria-label="${t('close')}">✕</button></div>
+      <div class="pfb-cam qr-cam"><video playsinline muted autoplay disablepictureinpicture></video><div class="pfb-box"></div><div class="sc-dots pfb-dots"><i></i><i></i><i></i></div></div>
+      <div class="pfb-hint muted">${t('qr_cam_hint')}</div></div>`;
+    const $b = (s) => box.querySelector(s), video = $b('video');
+    let stream = null, rd = null, open = true;
+    const stop = () => { open = false; if (stream) { stream.getTracks().forEach((x) => x.stop()); stream = null; } };
+    const close = () => { if (!box.isConnected) return; stop(); box.__close = null; box.close(); box.remove(); };
+    box.__close = close; $b('#pfbX').onclick = close;
+    const fake = () => (window.__flScanCode === undefined ? undefined : window.__flScanCode || '');
+    const loop = async () => {
+      if (!open) return;
+      const r = fake() !== undefined ? rd.feed(fake()) : await rd.read();
+      if (r && r.code) { close(); qrResult({ text: r.code }, after); return; }
+      setTimeout(loop, 120);
+    };
+    (async () => {
+      if (fake() === undefined) {
+        if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { toast(t('scan_no_camera'), 'bad'); close(); return; }
+        if (!(await cameraReason())) { close(); return; }
+        try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); video.srcObject = stream; await video.play(); }
+        catch (e) { toast(t(e && e.name === 'NotAllowedError' ? 'cam_denied' : 'scan_no_camera'), 'bad'); close(); return; }
+        if (!open) { stop(); return; }
+      }
+      rd = makeCodeReader(video, $b('.pfb-box'), { dots: $b('.pfb-dots'), fake, qr: true, anyText: true });
+      loop();
+    })();
+  }
+  /**
+   * The result (qr_gallery ২–৪, mfs ৫): the photo with a green box on each QR found (tap one when there are two), or
+   * the QR the camera read; then what it is — a Bangla QR to keep, a one-time QR, not a payment QR, or another
+   * format to keep only after a check on another phone. The photo itself is never kept.
+   */
+  function qrResult(src, after) {
+    const d = pfLayer('imp-dlg');
+    d.innerHTML = `<div class="imp qrr"><header class="imp-h"><button type="button" class="imp-back" aria-label="${t('back')}">${ICON.back}</button><h2 class="imp-t">${t('qr_h')}</h2></header><div class="imp-body"></div><div class="imp-foot"></div></div>`;
+    const body = $('.imp-body', d), foot = $('.imp-foot', d);
+    const close = () => { if (!d.isConnected) return; d.__close = null; try { d.close(); } catch (e) { /* */ } d.remove(); };
+    d.__close = close; $('.imp-back', d).onclick = close;
+    let hits = [], pick = -1, img = null, agreed = false;
+    const verdict = (text) => window.FLEmvQr.check(text);
+    const draw = () => {
+      const h = pick >= 0 ? hits[pick] : null, r = h ? verdict(h.text) : null;
+      const pic = img ? `<div class="qrr-pic"><img src="${esc(src.photo)}" alt="">${hits.map((x, i) => `<button type="button" class="qrr-box${i === pick ? ' on' : ''}" data-qi="${i}" style="left:${(x.box.x / img.naturalWidth) * 100}%;top:${(x.box.y / img.naturalHeight) * 100}%;width:${(x.box.w / img.naturalWidth) * 100}%;height:${(x.box.h / img.naturalHeight) * 100}%" aria-label="QR ${i + 1}"></button>`).join('')}</div>` : '';
+      let msg = '', btns = '';
+      if (!hits.length) {
+        msg = `<div class="qrr-v red"><b>${t('qr_none')}</b><ul><li>${t('qr_tip1')}</li><li>${t('qr_tip2')}</li><li>${t('qr_tip3')}</li></ul></div>`;
+        btns = `<button type="button" class="imp-go amber" id="qrrAnother">${t('qr_another')}</button><button type="button" class="imp-go outline" id="qrrCam">${t('qr_cam')}</button>`;
+      } else if (!h) {
+        msg = `<div class="qrr-v"><b>${t('qr_pick_one', { n: digits(hits.length) })}</b></div>`;
+      } else if (r.kind === 'bangla') {
+        const drawn = !img ? `<span class="qr-pic" id="qrrDrawn"></span>` : '';
+        msg = `<div class="qrr-v green"><b>✓ ${t('qr_found')}</b>${drawn}<div class="qrr-rows"><div><span>${t('qr_name')}</span><b>${esc(r.name || '—')}</b></div><div><span>${t('qr_city')}</span><b>${esc(r.city || '—')}</b></div></div></div><p class="qrr-note">${t('qr_note')}</p>`;
+        btns = `<button type="button" class="imp-go amber" id="qrrKeep">${t('qr_keep')} ✓</button>`;
+      } else if (r.kind === 'onetime') {
+        msg = `<div class="qrr-v red"><b>${t('qr_onetime')}</b></div>`;
+        btns = `<button type="button" class="imp-go outline" id="qrrAnother">${t('qr_another')}</button>`;
+      } else if (r.kind === 'notpay') {
+        msg = `<div class="qrr-v red"><b>${t('qr_notpay')}</b></div>`;
+        btns = `<button type="button" class="imp-go outline" id="qrrAnother">${t('qr_another')}</button>`;
+      } else {
+        msg = `<div class="qrr-v amber"><b>${t('qr_notbangla')}</b><label class="check qrr-agree"><input type="checkbox" id="qrrAgree" ${agreed ? 'checked' : ''}> ${t('qr_tested')}</label></div>`;
+        btns = `<button type="button" class="imp-go amber" id="qrrKeepAny" ${agreed ? '' : 'disabled'}>${t('qr_keep_any')}</button><button type="button" class="imp-go outline" id="qrrAnother">${t('qr_another')}</button>`;
+      }
+      body.innerHTML = pic + msg; foot.innerHTML = btns;
+      window.__flQrResult = { n: hits.length, pick, kind: r ? r.kind : hits.length ? 'pick' : 'none', name: r && r.name, city: r && r.city }; // (tests)
+      const dr = $('#qrrDrawn', d); if (dr && h) { const cv = qrCanvas(h.text, 3); if (cv) dr.appendChild(cv); }
+      $$('[data-qi]', d).forEach((b) => (b.onclick = () => { pick = +b.dataset.qi; agreed = false; draw(); }));
+      const an = $('#qrrAnother', d); if (an) an.onclick = () => { close(); qrGallery(null, after); };
+      const cm = $('#qrrCam', d); if (cm) cm.onclick = () => { close(); qrCamera(after); };
+      const ag = $('#qrrAgree', d); if (ag) ag.onchange = () => { agreed = ag.checked; draw(); };
+      const keep = async (rr) => { const b = $('#qrrKeep, #qrrKeepAny', d); if (b) b.disabled = true; if (await qrKeep(h.text, rr)) { close(); if (after) after(); } else if (b) b.disabled = false; };
+      const k1 = $('#qrrKeep', d); if (k1) k1.onclick = () => keep(r);
+      const k2 = $('#qrrKeepAny', d); if (k2) k2.onclick = () => { if (agreed) keep({ kind: 'other' }); };
+    };
+    if (src.text != null) { hits = [{ text: src.text, box: null }]; pick = 0; draw(); return d; }
+    body.innerHTML = `<div class="qrr-wait"><span class="spin"></span><span>${t('qr_looking')}</span></div>`;
+    (async () => {
+      img = await qrImg(src.photo);
+      hits = img ? await qrFind(img) : [];
+      if (!d.isConnected) return;
+      pick = hits.length === 1 ? 0 : -1;
+      draw();
+    })();
+    return d;
+  }
+
+  // ================= b117: a payment message → টাকা পেলাম =================
+  /** A number as the khata compares it: the 11-digit mobile (a Rocket account's 12th digit left out). */
+  const numKey = (n) => { const d = M.bnToAsciiDigits(String(n || '')).replace(/[^\d]/g, '').replace(/^88(?=01)/, ''); return /^01[3-9]\d{8}/.test(d) ? d.slice(0, 11) : ''; };
+  const showNum = (n) => { const k = numKey(n); return k ? k.slice(0, 5) + '-' + k.slice(5) : ''; };
+  const payOwn = () => { const c = payCfg(); return PAY_KINDS.map((k) => c[k]).filter(Boolean); };
+  /** The customers this number belongs to (their phone, or one of their second numbers). */
+  function custByNumber(num) {
+    const k = numKey(num); if (!k) return [];
+    return (S.customers || []).filter((c) => !c.deleted && (numKey(c.phone) === k || String(c.phones2 || '').split(',').some((x) => numKey(x) === k)));
+  }
+  const PAY_MSG_OK = true; // (the reader ships with the app: shared/paymsg.js)
+  const readPayMsg = (text) => (window.FLPayMsg ? window.FLPayMsg.parsePayMsg(text, payOwn()) : null);
+  const provName = (p) => (p ? t('pn_' + p) : t('pm_mfs'));
+  /** Share → FaceLedger: a text is a payment message (staff with payment.create too); a picture is the shop's QR. */
+  async function takeShared() {
+    if (!S.app || S.app.locked || S.screen !== 'main') return;
+    let r = null;
+    try { r = window.__flShared ? window.__flShared() : NATIVE ? await fl.call('device.takeShared') : null; } catch (e) { r = null; }
+    if (window.__flShared) window.__flShared = null;
+    if (!r || !r.kind) return;
+    if (r.kind === 'text') payMsgFlow(r.text);
+    else if (r.kind === 'image' && r.dataUrl) {
+      if (!can('settings.manage')) { toast(t('qr_owner_only'), 'bad'); return; }
+      openPayPage(); setTimeout(() => qrGallery(r.dataUrl, () => { if (S.settingsTab === 'pay') renderSettings(); }), 250);
+    }
+  }
+  function payMsgFlow(text) {
+    if (!can('payment.create')) { toast(t('rm_owner_only'), 'bad'); return; }
+    const r = readPayMsg(text);
+    if (!r) { toast(t('pm_none'), 'bad'); return; }
+    payMsgSheet(r);
+  }
+  /** The red box (mfs ৪): this payment is already in the khata — and a way to that line. */
+  const dupHtml = (had) => `<div class="pm-dup" role="alert"><b>${t('pm_dup')}</b><small>${esc(had.customerName || '')} · ${fmt(had.amount)} · ${esc(fmtDate(had.at))}</small><button type="button" class="linkbtn" data-dupopen="${esc(had.customerId)}">${t('pm_dup_see')} ›</button></div>`;
+  const wireDup = (host) => $$('[data-dupopen]', host).forEach((b) => (b.onclick = () => { closeDialog(); rmOpen('cust:' + b.dataset.dupopen); }));
+
+  /**
+   * "পেমেন্ট মেসেজ পড়া হলো" (mfs ২ / ৩): the amount, who sent it, when, the TrxID; the customer whose number it is
+   * (several: only them; none: search by name or page, the same baki first, then the latest baki; the number kept as
+   * their second number). "✓ টাকা পেলাম লিখুন" writes it with the provider as the method and the TrxID.
+   */
+  async function payMsgSheet(r) {
+    let had = null; if (r.trxId) { try { had = await fl.call('svc.trxInfo', { trxId: r.trxId }); } catch (e) { had = null; } }
+    const matches = custByNumber(r.sender);
+    let mode = matches.length ? 'match' : 'pick', sel = matches.length === 1 ? matches[0].id : null, q = '', keepNum = true;
+    const when = r.at ? fmtDate(r.at) : t('pm_now');
+    openDialog({ sheet: 'up', html: `<div class="kn pm"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('pm_title')}</h2></div>${txX()}</div>
+      <div class="pm-top"><b class="pm-amt">${fmt(r.amount)}</b><span class="pm-prov">${esc(provName(r.provider))}</span></div>
+      <div class="pm-facts">${r.sender ? `<div><span>${t('pm_from')}</span><b>${esc(showNum(r.sender))}</b></div>` : ''}<div><span>${t('pm_when')}</span><b>${esc(when)}</b></div>${r.trxId ? `<div><span>TrxID</span><b>${esc(r.trxId)}</b></div>` : ''}</div>
+      <div id="pmBody"></div><div class="err" id="pmErr"></div>
+      <button type="button" class="pm-go" id="pmGo" disabled>✓ ${t('pm_save')}</button></div>`,
+      onOpen(f) {
+        const bodyEl = $('#pmBody', f), go = $('#pmGo', f);
+        const effect = (c) => {
+          const due = c.due || 0, left = due - r.amount;
+          return `<div class="pm-eff">${t('pm_effect', { a: fmt(Math.max(0, due)), b: fmt(Math.max(0, left)) })}${left < 0 ? `<small>${t('pm_more', { a: fmt(-left) })}</small>` : ''}</div>`;
+        };
+        const card = (c, radio) => `<button type="button" class="pm-c${c.id === sel ? ' on' : ''}${r.amount === c.due ? ' eq' : ''}" data-pc="${esc(c.id)}" ${radio ? `role="radio" aria-checked="${c.id === sel}"` : ''}>${c.page_no ? `<span class="kp-pg"><small>${t('page_word')}</small><b>${locDigits(c.page_no)}</b></span>` : '<span class="kp-pg none"></span>'}<span class="pm-cm"><b>${esc(c.name || t('quick_baki'))}</b><small>${c.phone ? esc(showPhone(c.phone)) + ' · ' : ''}${t('current_due')} ${fmt(Math.max(0, c.due || 0))}</small></span>${c.id === sel ? '<i class="pm-tick">✓</i>' : ''}</button>`;
+        const pickList = () => {
+          const qq = q.trim().toLowerCase(), qd = M.bnToAsciiDigits(qq);
+          let list = (S.customers || []).filter((c) => !c.deleted && c.name);
+          if (qq) list = list.filter((c) => String(c.name).toLowerCase().includes(qq) || (c.page_no && String(c.page_no) === qd) || (qd && numKey(c.phone).includes(qd)));
+          const eq = list.filter((c) => (c.due || 0) === r.amount), rest = list.filter((c) => (c.due || 0) !== r.amount);
+          rest.sort((a, b) => ((b.due > 0) - (a.due > 0)) || (b.last_tx || 0) - (a.last_tx || 0) || String(a.name).localeCompare(String(b.name)));
+          return eq.concat(rest).slice(0, 40);
+        };
+        const draw = () => {
+          const c = sel ? S.byId.get(sel) : null;
+          if (had) { bodyEl.innerHTML = dupHtml(had); wireDup(f); go.classList.add('hidden'); return; }
+          if (mode === 'match') {
+            bodyEl.innerHTML = `${matches.length > 1 ? `<p class="pm-l">${t('pm_several', { n: digits(matches.length) })}</p>` : ''}<div class="pm-list" role="radiogroup">${matches.map((x) => card(x, matches.length > 1)).join('')}</div>
+              <button type="button" class="linkbtn pm-other" id="pmOther">${t('pm_other')}</button>${c ? effect(c) : ''}`;
+          } else {
+            const mine = c && numKey(r.sender) && !custByNumber(r.sender).some((x) => x.id === c.id);
+            bodyEl.innerHTML = `${r.sender && !matches.length ? `<div class="pm-warn">${t('pm_nomatch', { n: esc(showNum(r.sender)) })}</div>` : ''}
+              <input class="pm-q" id="pmQ" type="search" autocomplete="off" placeholder="${t('pm_search')}" value="${esc(q)}">
+              <div class="pm-list" id="pmList" role="radiogroup">${pickList().map((x) => card(x, true)).join('') || `<p class="muted">${t('pm_noresult')}</p>`}</div>
+              ${c ? effect(c) : ''}${mine ? `<label class="check pm-keep"><input type="checkbox" id="pmKeep" ${keepNum ? 'checked' : ''}> ${t('pm_keepnum', { name: esc(c.name) })}</label>` : ''}`;
+            const qi = $('#pmQ', f);
+            qi.oninput = () => { q = qi.value; const l = $('#pmList', f); l.innerHTML = pickList().map((x) => card(x, true)).join('') || `<p class="muted">${t('pm_noresult')}</p>`; wireCards(); };
+            const kp = $('#pmKeep', f); if (kp) kp.onchange = () => { keepNum = kp.checked; };
+          }
+          wireCards();
+          const ot = $('#pmOther', f); if (ot) ot.onclick = () => { mode = 'pick'; sel = null; draw(); setTimeout(() => { const qi = $('#pmQ', f); if (qi) qi.focus(); }, 50); };
+          go.disabled = !sel;
+          window.__flPm = { mode, sel, n: matches.length, dup: !!had }; // (tests)
+        };
+        const wireCards = () => $$('[data-pc]', f).forEach((b) => (b.onclick = () => { sel = b.dataset.pc; const y = $('.pm-list', f) ? $('.pm-list', f).scrollTop : 0; draw(); const l = $('.pm-list', f); if (l) l.scrollTop = y; }));
+        go.onclick = async () => {
+          if (!sel || go.disabled) return;
+          go.disabled = true;
+          const c = S.byId.get(sel);
+          let res;
+          try { res = await call('svc.createPayment', { customerId: sel, amount: r.amount, method: r.provider || 'other', trxId: r.trxId, note: '' }, { quiet: true }); }
+          catch (e) {
+            if (e.message === 'dup_trx') { try { had = await fl.call('svc.trxInfo', { trxId: r.trxId }); } catch (x) { had = null; } if (had) { draw(); return; } }
+            $('#pmErr', f).textContent = e.message; go.disabled = false; return;
+          }
+          if (mode === 'pick' && keepNum && r.sender && !custByNumber(r.sender).some((x) => x.id === sel)) { try { await fl.call('svc.addCustomerPhone', { customerId: sel, phone: r.sender }); } catch (e) { /* the payment is in */ } }
+          closeDialog();
+          await reloadCustomers();
+          savedUndo(t('payment_saved', { amt: fmt(r.amount) }), res.id, { kind: 'pay', customerId: sel, amount: r.amount, method: r.provider || 'other' });
+          window.__flPmSaved = { id: res.id, customerId: sel, name: c && c.name }; // (tests)
+        };
+        draw(); sheetSwipe(f);
+      } });
+  }
+  /** টাকা পেলাম: "পেমেন্ট মেসেজ পেস্ট করুন" — the clipboard, read only when tapped (else a box to paste into). */
+  async function payPasteRead() {
+    if (window.__flClipboard) return window.__flClipboard();
+    try { const cl = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Clipboard; if (cl && cl.read) { const v = await cl.read(); if (v && v.value) return v.value; } } catch (e) { /* */ }
+    try { if (navigator.clipboard && navigator.clipboard.readText) return await navigator.clipboard.readText(); } catch (e) { /* not allowed here */ }
+    return null;
   }
 
   // ---------- start ----------

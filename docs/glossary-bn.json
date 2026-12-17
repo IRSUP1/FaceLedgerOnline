@@ -141,6 +141,11 @@
         "cd_digital",
         "rep_digital",
         "pn_nagad",
+        "qr_gal_s",
+        "pn_lead_s",
+        "qr_help1",
+        "qr_help2",
+        "qr_tested",
         "pn_qr_p",
         "pn_hint_t"
       ],
