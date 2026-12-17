@@ -107,7 +107,7 @@ async function main() {
   step('the header অপশন menu on খাতা: a bottom sheet, labels, all 4 items work');
   await toTab('khata'); await p.waitForSelector('.kp-row');
   must((await p.textContent('#hdrMenuBtn small')) === 'অপশন', 'the header button says "অপশন" (not আরও, the tab)');
-  const KHM = ['আজ এসেছেন', 'কমপক্ষে বাকি', 'যাদের বাকি সবাইকে মেসেজ', 'বাকির তালিকা ডাউনলোড', 'খাতার নিয়ম'];
+  const KHM = ['আজ এসেছেন', 'কমপক্ষে বাকি', 'যাদের বাকি সবাইকে মেসেজ', 'বাকির তালিকা ডাউনলোড', 'খাতার নিয়ম', 'অন্য জায়গা থেকে আনুন'];
   const M0 = await hdrMenuCheck('bn', KHM);
   ok(`"${M0.title}" sheet: ${M0.labels.join(' · ')} — rows ${M0.h.join('/')}dp, full width, icons, over the tab bar and ৳`);
   await p.screenshot({ path: path.join(OUT, 'b65-menu.png') });
@@ -227,7 +227,7 @@ async function main() {
     await toTab('khata'); await p.waitForSelector('.kp-row');
     const lab = await p.textContent('#hdrMenuBtn small');
     if (lab !== (lang === 'bn' ? 'অপশন' : 'Options')) throw new Error(`FAILED: ${tag}: header label "${lab}"`);
-    await hdrMenuCheck(tag, lang === 'bn' ? KHM : ['Came today', 'Minimum baki filter', 'Message everyone who owes', 'Download baki list', 'Khata rules']);
+    await hdrMenuCheck(tag, lang === 'bn' ? KHM : ['Came today', 'Minimum baki filter', 'Message everyone who owes', 'Download baki list', 'Khata rules', 'Bring from elsewhere']);
     await p.waitForTimeout(350); await p.screenshot({ path: path.join(OUT, `b65-${tag}-menu.png`) });
     await p.click('#hmWrap [data-hm="3"]'); await p.waitForTimeout(400);
     if (await hdrOpen()) throw new Error(`FAILED: ${tag}: the menu stayed open`);

@@ -31,7 +31,7 @@
   // masked money for lists (no per-row reveal); `reveal` lets the open customer card show the real figure
   const amt = (p, sym = true) => `<span class="amt">${fmt(p, sym)}</span>`;
   const fmtDue = (p, reveal) => (amountsHidden() && !reveal ? '•••' : fmt(p));
-  const noteText = (n) => (n === 'Opening due' ? t('opening_due_note') : n === 'Adjustment' ? t('tx_adjust') : n === '#change' ? t('note_change_kept') : n === '#change-back' ? '' : n);
+  const noteText = (n) => (n === 'Opening due' ? t('opening_due_note') : n === '#app' || n === '#opening||#app' ? t('imp_line') : n === 'Adjustment' ? t('tx_adjust') : n === '#change' ? t('note_change_kept') : n === '#change-back' ? '' : n);
   const visitsText = (n) => (n === 1 ? t('visit_one') : t('visits', { n }));
   /**
    * ONE letter for an avatar: the first letter of the name, kept whole — a Bangla conjunct (ক্ষ, ন্দ) stays
@@ -1040,7 +1040,7 @@
 
   // ---------- Android back button / browser back: close what is open instead of leaving the app ----------
   function phoneHasOpen() {
-    return !!(S.tour || S.sel || $('dialog.pf-dlg[open], dialog.pfb-dlg[open], dialog.pscan-dlg.simple[open]') || ($('#dlg') && $('#dlg').open) || $('#hmWrap') || $('#savedDlg') || $('.txf-wrap') || S.tab !== 'counter');
+    return !!(S.tour || S.sel || $('dialog.imp-dlg[open], dialog.pf-dlg[open], dialog.pfb-dlg[open], dialog.pscan-dlg.simple[open]') || ($('#dlg') && $('#dlg').open) || $('#hmWrap') || $('#savedDlg') || $('.txf-wrap') || S.tab !== 'counter');
   }
   function backGuard() {
     if (!PHONE || !phoneHasOpen()) return;
@@ -1051,7 +1051,7 @@
     if ($('#lockLayer') && $('#lockLayer').innerHTML.trim()) return;
     const menuOpen = $('.menu.open');
     if (S.tour) { endTour(); backGuard(); return; }
-    { const top = [...document.querySelectorAll('dialog.pfb-dlg[open], dialog.pscan-dlg[open], dialog.pf-dlg[open]')].pop(); if (top && top.__close) { top.__close(); backGuard(); return; } } // (b115)
+    { const top = [...document.querySelectorAll('dialog.imp-dlg[open], dialog.pfb-dlg[open], dialog.pscan-dlg[open], dialog.pf-dlg[open]')].pop(); if (top && top.__close) { top.__close(); backGuard(); return; } } // (b115)
     const who = $('.who-wrap');
     if (who && who.__close) { who.__close(); backGuard(); return; }
     const sv = $('#savedDlg'); if (sv && sv.__close) { sv.__close(); backGuard(); return; }
@@ -1979,7 +1979,7 @@
     const draw = () => {
       const tasks = setupSteps(), left = tasks.filter((x) => !x.done).length;
       return `<h2>${t('fin_title')}</h2><p class="muted" style="margin-top:-4px">${left ? t(left === 1 ? 'fin_left_1' : 'fin_left', { n: left }) : t('fin_all_done')}</p>
-        <div class="setup-list">${tasks.map((x) => `<div class="bg-row ${x.done ? 'ok' : ''}"><span class="bg-ic">${x.done ? '✓' : '!'}</span><div class="b"><b>${x.title}</b><small>${x.sub}</small></div>
+        <div class="setup-list">${tasks.map((x) => `<div class="bg-row ${x.done ? 'ok' : ''}"><span class="bg-ic">${x.done ? '✓' : '!'}</span><div class="b"><b>${x.title}</b><small>${x.sub}</small>${x.id === 'first' && !x.done && canImport() ? `<button type="button" class="imp-setup" data-impgo>${t('imp_setup_q')} <b>${t('imp_setup_go')} ›</b></button>` : ''}</div>
           ${x.done ? `<span class="chip clear">${t('bg_ok')}</span>` : x.task ? `<button type="button" class="primary" data-task="${x.id}">${x.btn}</button>` : x.row ? `<button type="button" class="primary" data-row="${x.row}">${x.btn}</button>` : ''}</div>`).join('')}</div>
         <div class="dlg-foot">${left ? `<button type="button" id="setupLater">${t('fin_later')}</button>` : ''}<button type="button" data-close>${t('close')}</button></div>`;
     };
@@ -1990,6 +1990,7 @@
           const l = $('#setupLater');
           if (l) l.onclick = () => { try { localStorage.setItem('fl.setupSnooze', String(Date.now() + 3 * DAY)); } catch (e) { /* storage off */ } closeDialog(); renderBanners(); };
           $$('#dlg [data-close]').forEach((b) => (b.onclick = () => closeDialog()));
+          $$('#dlg [data-impgo]').forEach((b) => (b.onclick = () => { closeDialog(); importFlow(); })); // b116
           $$('#dlg [data-row]').forEach((b) => (b.onclick = () => { closeDialog(); S.settingsTab = b.dataset.row; S.settingsOpen = true; attnOpened(b.dataset.row); setTab('settings'); }));
           $$('#dlg [data-task]').forEach((b) => (b.onclick = async () => {
             if (b.dataset.task === 'background') { closeDialog(); S.settingsTab = 'background'; S.settingsOpen = true; setTab('settings'); return; }
@@ -5049,12 +5050,13 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   function downloadBlob(blob, name) { if (window.flSaveFile) return window.flSaveFile(blob, name); const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
 
   // Draw a shareable statement card to a PNG blob (works offline, no html2canvas).
-  function statementImage(st, shop) {
+  async function statementImage(st, shop) {
     const W = 720, pad = 36, lh = 30; const rows = st.rows.slice(-16);
+    const qr = payShows('onPage') ? await payQr() : null, SF = (w, sz) => `${w} ${sz}px Inter, "Noto Sans Bengali", system-ui, sans-serif`, payH = payShows('onPage') ? payBox(null, SF, 0, 0, 0, qr, 0.62) : 0; // b116
     // b110: under a sale, each item with its quantity × price ("লাল চাল · ৫ কেজি × ৳৮৪ = ৳৪২০"), and ছাড় / রাউন্ড
     const subs = (e) => (e.type === 'sale' && (e.items || []).some((i) => itemQP(i)) ? (e.items || []).map((i) => [itemName({ n: i.name, p: i.product_id }), itemQPText(i)].filter(Boolean).join(' · ')).concat(saleAdjLines(e)) : []);
     const SL = 22;
-    const H = 300 + rows.length * lh + rows.reduce((a, e) => a + subs(e).length * SL, 0) + 120;
+    const H = 300 + rows.length * lh + rows.reduce((a, e) => a + subs(e).length * SL, 0) + 120 + (payH ? payH + 24 : 0);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const x = cv.getContext('2d');
     x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
@@ -5080,6 +5082,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     y += 6; x.strokeStyle = '#e5e7eb'; x.beginPath(); x.moveTo(pad, y); x.lineTo(W - pad, y); x.stroke(); y += 30;
     x.fillStyle = '#111827'; x.font = '700 22px system-ui,Arial'; x.fillText(t('amount_due'), pad, y);
     x.textAlign = 'right'; x.fillStyle = st.closing > 0 ? '#b91c1c' : '#047857'; x.fillText(fmtPlain(st.closing), W - pad, y); x.textAlign = 'left';
+    if (payH) { y += 22; payBox(x, SF, pad, W - pad, y, qr, 0.62); y += payH; }
     y += 34; x.fillStyle = '#9ca3af'; x.font = '12px system-ui,Arial'; x.fillText('FaceLedger', pad, y);
     return new Promise((res) => cv.toBlob((b) => res(b), 'image/png'));
   }
@@ -5109,7 +5112,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
             ${st.rows.length ? `<div class="scroll" style="max-height:220px"><table>${st.rows.map(line).join('')}</table></div>` : `<div class="empty">${t('no_tx_month')}</div>`}`;
         };
         f.month.onchange = load; load();
-        $('#stPrint').onclick = () => { if (st) printHtml(Receipts.statement({ detail: d, shop: S.settings.shop, t, fmt, fmtDate, qp: (i) => itemQPText(i), adj: saleAdjLines, nameOf: (i) => itemName({ n: i.name, p: i.product_id }) }), 'A4'); }; // (b110: quantity × price under each item)
+        $('#stPrint').onclick = async () => { if (st) printHtml(Receipts.statement({ pay: await payPrint(), detail: d, shop: S.settings.shop, t, fmt, fmtDate, qp: (i) => itemQPText(i), adj: saleAdjLines, nameOf: (i) => itemName({ n: i.name, p: i.product_id }) }), 'A4'); }; // (b110: quantity × price under each item)
         $('#stImg').onclick = async () => { if (!st) return; const blob = await statementImage(st, S.settings.shop || {}); downloadBlob(blob, `statement-${esc(c.name)}-${f.month.value}.png`); toast(t('image_saved')); };
         $('#stWa').onclick = async () => {
           if (!st) return;
@@ -8660,6 +8663,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       ...(can('sms.send') ? [{ label: t('sms_all_menu'), icon: '<path d="M4 5h16v11H8l-4 3.500z"/>', run: smsAll }] : []),
       { label: t('kh_csv_menu'), icon: '<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/>', run: csv },
       ...(PHONE ? [{ label: t('ks_title'), icon: KP_TAG_IC, run: () => { S.settingsTab = 'khrules'; S.settingsOpen = true; setTab('settings'); } }] : []),
+      ...(canImport() ? [{ label: t('imp_title'), icon: IMP_IC.file, run: () => importFlow() }] : []), // b116
     ]);
     khScrollBack(el);
     if (PHONE) { S.khata.key = khKey(); S.khata.at = Date.now(); }
@@ -8862,10 +8866,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       } });
   }
   /** F) "নতুন কাস্টমার": the next free page fills itself; ফোনবুক picks a number (Android's picker, no permission). */
-  function newCustomerSheet(pageNo) {
+  function newCustomerSheet(pageNo, o = {}) { // (b116 o.paper: "কাগজের খাতা থেকে" — one paper page after another)
     const pre = pageNo || (khCfg().autoPage ? kpFreePage(1) : ''); // (b101: the smallest free page, if খাতার নিয়ম says so)
     let wantPhoto = false;
-    openDialog({ sheet: 'up', html: `<div class="kn"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('new_customer')}</h2></div>${txX()}</div>
+    openDialog({ sheet: 'up', html: `<div class="kn"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t(o.paper ? 'imp_c_paper' : 'new_customer')}</h2>${o.paper ? `<p class="muted">${t('imp_paper_sub')}</p>` : ''}</div>${txX()}</div>
       ${CAN_CAM_SCAN && can('customer.face') ? `<div class="kn-top"><button type="button" class="kn-photo" id="knPhoto" aria-pressed="false"><span>${li('<path d="M4 8h3l2-2.500h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.200"/>', 26)}</span><small>${t('kn_photo')}</small></button></div>` : ''}
       <label><span>${t('name')}</span><input name="name" autocomplete="off" maxlength="120"></label>
       <label><span>${t('kn_mobile')}</span><span class="kn-ph"><input name="phone" inputmode="tel" autocomplete="off" maxlength="20"><button type="button" class="kn-book" id="knBook">${li(KP_BOOK, 18)}<span>${t('kn_phonebook')}</span></button></span></label>
@@ -8899,7 +8903,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         };
         const openPage = async (c) => { closeDialog(); await showCustomer(c.id, false, false); if (wantPhoto) addFaceDialog(S.byId.get(c.id) || c); };
         $('#knGo', f).onclick = async () => { const c = await create(); if (c) openPage(c); };
-        $('#knOld', f).onclick = async () => { const c = await create(); if (c) { closeDialog(); openingSheet(c, () => openPage(c), true); } };
+        $('#knOld', f).onclick = async () => { const c = await create(); if (c) { closeDialog(); let next = false; openingSheet(c, o.paper ? () => { if (next) return; next = true; const go = () => { if ($('#dlg').open) { setTimeout(go, 120); return; } newCustomerSheet(null, o); }; setTimeout(go, 60); } : () => openPage(c), true); } };
+        if (o.paper) { const go = $('#knGo', f), old = $('#knOld', f); go.classList.add('hidden'); old.classList.add('kn-old-main'); } // (b116: each page's old baki is the point)
         sheetSwipe(f); setTimeout(() => f.name.focus(), 250);
       } });
   }
@@ -8907,11 +8912,13 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   async function openingSheet(c, after, fresh) {
     let cur = null; try { cur = await fl.call('svc.openingBalance', { customerId: c.id }); } catch (e) { cur = null; }
     const today = toDateInput(Date.now());
+    const appLine = !!(cur && cur.note === '#app'), adv0 = !!(cur && cur.amount < 0); // (b116: brought from another app; an advance)
     openDialog({ sheet: 'up', html: `<div class="kn ko"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('ko_title')}</h2><p class="muted">${t('ko_sub')}</p></div>${txX()}</div>
       <div class="grid2"><label><span>${t('ko_paper_page')}</span><input name="ppage" inputmode="numeric" maxlength="12" autocomplete="off" value="${esc(cur ? cur.paperPage : c.page_no ? locDigits(c.page_no) : '')}"></label>
-        <label><span>${t('ko_amount')}</span><input name="amount" inputmode="decimal" autocomplete="off" class="ko-amt" value="${cur ? esc(M.toInputString(cur.amount)) : ''}" placeholder="৳"></label></div>
+        <label><span>${t('ko_amount')}</span><input name="amount" inputmode="decimal" autocomplete="off" class="ko-amt" value="${cur ? esc(M.toInputString(Math.abs(cur.amount))) : ''}" placeholder="৳"></label></div>
+      ${adv0 ? `<label class="check ko-adv"><input type="checkbox" name="adv" checked> ${t('imp_k_adv')}</label>` : ''}
       <label><span>${t('ko_until')}</span><input type="date" name="at" max="${today}" value="${cur ? toDateInput(cur.at) : today}"></label>
-      <label><span>${t('ko_note')}</span><input name="note" maxlength="120" autocomplete="off" value="${esc(cur ? cur.note : '')}" placeholder="${t('ko_note_ph')}"></label>
+      <label><span>${t('ko_note')}</span><input name="note" maxlength="120" autocomplete="off" value="${esc(cur && !appLine ? cur.note : '')}" placeholder="${t('ko_note_ph')}"></label>
       <div class="ko-prev" id="koPrev"></div>
       <div class="err" id="koErr" role="alert"></div>
       <button type="button" class="primary big kn-go" id="koGo">${t(cur ? 'ko_save' : 'ko_start')} ✓</button></div>`,
@@ -8923,7 +8930,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           const a = M.toPaisa(f.amount.value) || 0, er = $('#koErr', f); er.textContent = '';
           if (!(a > 0)) { er.textContent = t('ko_need_amount'); f.amount.focus(); return; }
           const at = f.at.value && f.at.value !== today ? new Date(f.at.value + 'T12:00:00').getTime() : Date.now();
-          try { await call('svc.setOpeningBalance', { customerId: c.id, amount: a, at, paperPage: f.ppage.value.trim(), note: f.note.value.trim() }, { quiet: true }); } catch (e) { er.textContent = e.message; return; }
+          try { await call('svc.setOpeningBalance', { customerId: c.id, amount: a, at, paperPage: f.ppage.value.trim(), note: f.note.value.trim() || (appLine ? '#app' : ''), advance: !!(f.adv && f.adv.checked) }, { quiet: true }); } catch (e) { er.textContent = e.message; return; }
           closeDialog(); toast(t('saved')); await reloadCustomers();
           if (after) after(); else if (S.current === c.id) reloadDetail();
         };
@@ -8999,6 +9006,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     if (r.type === 'sale' && r.ao) { const nm = klPlain(r.items[0] ? r.items[0].n : ''); return nm ? esc(nm) : t('kp_gave'); }
     if (r.type === 'payment') return t('kp_paid_m', { m: methodName(r.method) }) + (r.note && !r.note.startsWith('#') && klPlain(r.note) ? ` <small class="muted kp-on">${esc(r.note)}</small>` : '');
     if (r.type === 'return') return t('hs_return') + (r.items.length ? ' · ' + esc(itemsShort(r.items, 2)) : '');
+    if (r.note === '#app' || String(r.note || '') === '#opening||#app') return `<span class="kp-imp">${t('imp_line')}</span>`; // b116
     if (r.note === 'Opening due' || String(r.note || '').startsWith('#opening')) { const x = String(r.note).split('|'); return `${t('kp_opening')} <i class="ob kp-old">${t('kp_old_khata')}</i>${x[2] ? `<small class="muted kp-on">${esc(x.slice(2).join('|'))}</small>` : ''}`; }
     if (r.note === '#change-back') return t('tx_change_back');
     if (r.note === '#quick baki') return t('hs_baki_added');
@@ -9337,7 +9345,12 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const shop = (S.settings && S.settings.shop && S.settings.shop.name) || t('rm_our_shop');
     const tk = fmt(Math.max(0, due || 0), false).replace(/^৳\s*/, '');
     const page = c.page_no ? locDigits(c.page_no) : '—';
-    return String(tpl || t('rm_tpl_default')).replace(/\{(নাম|name)\}/g, c.name || '').replace(/\{(দোকান|shop)\}/g, shop).replace(/\{(বাকি|due)\}/g, tk).replace(/\{(পাতা|page)\}/g, page)
+    let s0 = String(tpl || t('rm_tpl_default'));
+    // b116: the shop's bKash / Nagad numbers: where {নম্বর} is; a text kept before b116 gets the line before ধন্যবাদ
+    const pl = payMsgLine();
+    if (pl && !/\{(নম্বর|pay)\}/.test(s0)) { const m = /(ধন্যবাদ|thank you|thanks)/i.exec(s0); s0 = m ? s0.slice(0, m.index).replace(/\s+$/, '') + '\n' + pl + '\n' + s0.slice(m.index) : s0 + '\n' + pl; }
+    s0 = pl ? s0.replace(/\{(নম্বর|pay)\}/g, pl) : s0.replace(/[ \t]*\n?[ \t]*\{(নম্বর|pay)\}[ \t]*\n?[ \t]*/g, ' ');
+    return s0.replace(/\{(নাম|name)\}/g, c.name || '').replace(/\{(দোকান|shop)\}/g, shop).replace(/\{(বাকি|due)\}/g, tk).replace(/\{(পাতা|page)\}/g, page)
       .replace(/\s*\((পাতা|page) —\)/g, '');
   }
   /** "শুক্রবার, ১২ ডিসে · সকাল ৯:০০" */
@@ -9435,6 +9448,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           let v = text(); const tk = fmt(Math.max(0, due), false).replace(/^৳\s*/, '');
           v = v.split(c.name).join('{নাম}').split(tk).join('{বাকি}'); if (c.page_no) v = v.split(`(${t('page_word')} ${locDigits(c.page_no)})`).join(`(${t('page_word')} {পাতা})`);
           const shop = S.settings.shop && S.settings.shop.name; if (shop) v = v.split(shop).join('{দোকান}');
+          const pl = payMsgLine(); if (pl) v = v.split(pl).join('{নম্বর}'); // b116
           try { await call('svc.saveSettings', { key: 'remind', value: { template: v } }, { quiet: true }); await reloadSettings(); toast(t('rm_tpl_kept')); } catch (e) { toast(e.message, 'bad'); }
         };
         } // (b100: not for a nameless baki)
@@ -9566,7 +9580,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <div class="look-sec">${sw('rmLong', cfg.longOn !== 'false', t('rm_s_long'), '')}<label class="rs-inl"><span>${t('rm_s_days')}</span><input id="rmLongDays" inputmode="numeric" maxlength="3" value="${esc(locDigits(cfg.longDays))}" ${dis}></label></div>
         <div class="look-sec">${sw('rmOver', cfg.overOn !== 'false', t('rm_s_over'), '')}<label class="rs-inl"><span>${t('rm_s_limit')}</span><input id="rmOverLimit" inputmode="decimal" value="${esc(M.toInputString(+cfg.overLimit || 0))}" ${dis}></label></div>
         <div class="look-sec"><b>${t('rm_s_snooze')}</b><div class="lseg" id="rmSnooze" role="radiogroup">${[['60', t('rm_sn_1h')], ['180', t('rm_sn_3h')], ['0', t('rm_sn_morning')]].map(([v, l]) => `<button type="button" role="radio" data-v="${v}" class="${String(cfg.snooze) === v ? 'on' : ''}" aria-checked="${String(cfg.snooze) === v}" ${dis}>${l}</button>`).join('')}</div></div>
-        <div class="look-sec"><b>${t('rm_s_tpl')}</b><textarea id="rmTpl" rows="4" maxlength="700" ${dis}>${esc(cfg.template || t('rm_tpl_default'))}</textarea><small class="muted">${t('rm_s_tpl_keys')} ${['{নাম}', '{দোকান}', '{বাকি}', '{পাতা}'].map(ex).join(' ')}</small></div>
+        <div class="look-sec"><b>${t('rm_s_tpl')}</b><textarea id="rmTpl" rows="4" maxlength="700" ${dis}>${esc(cfg.template || t('rm_tpl_default'))}</textarea><small class="muted">${t('rm_s_tpl_keys')} ${['{নাম}', '{দোকান}', '{বাকি}', '{পাতা}', '{নম্বর}'].map(ex).join(' ')}</small></div>
         ${mine ? `<div><button class="primary" id="rmSave">${t('save')}</button></div>` : `<p class="muted">${t('rm_owner_only')}</p>`}
       </form>
       ${RM_DEVICE() && st ? `<div class="look-sec rs-phone"><b>${t('rm_s_phone')}</b>
@@ -9629,7 +9643,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     };
     const rowLines = new Map(rows.map((r) => [r, linesOf(r)]));
     const rowH = (r) => { const l = rowLines.get(r); return l ? Math.max(ROW, 28 + l.reduce((a, z) => a + z.h, 0) + 16) : ROW; };
-    const H = P + HEAD + TH + (carried != null ? ROW : 0) + months * MON + (rows.length ? rows.reduce((a, r) => a + rowH(r), 0) : ROW) + FOOT + P;
+    const qr = payShows('onPage') ? await payQr() : null, payH = payShows('onPage') ? payBox(null, F, 0, 0, 0, qr) : 0; // b116
+    const H = P + HEAD + TH + (carried != null ? ROW : 0) + months * MON + (rows.length ? rows.reduce((a, r) => a + rowH(r), 0) : ROW) + FOOT + P + (payH ? payH + 40 : 0);
     cv.height = H;
     const plain = (h) => String(h).replace(/<small[^>]*>.*?<\/small>/g, '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
     x.fillStyle = '#EEF2F6'; x.fillRect(0, 0, W, H);
@@ -9661,7 +9676,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       x.textAlign = 'right'; x.font = F(700, 32);
       if (gave) { x.fillStyle = '#C9342B'; x.fillText(fmt(gave), cG, y + 54); }
       if (got) { x.fillStyle = '#1A8A4A'; x.fillText(fmt(got), cP, y + 54); }
-      x.fillStyle = last ? '#C9342B' : '#12263F'; x.font = F(800, 32); x.fillText((bal < 0 ? '−' : '') + fmt(Math.abs(bal)), cB, y + 54); x.textAlign = 'left';
+      if (bal < 0) { x.fillStyle = '#1D5FD1'; x.font = F(600, 20); x.fillText(t('kp_shop_owes'), cB, y + 26); x.font = F(800, 30); x.fillText(fmt(-bal), cB, y + 60); } // (b116: an advance — the shop owes; never a red minus)
+      else { x.fillStyle = last ? '#C9342B' : '#12263F'; x.font = F(800, 32); x.fillText(fmt(Math.abs(bal)), cB, y + 54); }
+      x.textAlign = 'left';
       y += RH; line(y);
     };
     if (carried != null) rowAt('', t('kp_carried'), 0, 0, carried, false);
@@ -9674,6 +9691,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     });
     if (!rows.length) { x.fillStyle = '#9ca3af'; x.font = F(500, 30); x.fillText(t('kp_empty'), cW, y + 54); y += ROW; }
     x.strokeStyle = '#E7B3AE'; x.lineWidth = 3; x.beginPath(); x.moveTo(mX, T + HEAD + 2); x.lineTo(mX, y); x.stroke(); // the red margin line
+    if (payH) { payBox(x, F, L + 28, R - 28, y + 22, qr); window.__flPayBox = { h: payH, lines: payLines().map(payLineText), qr: !!qr }; } else window.__flPayBox = null; // b116
     x.fillStyle = '#8A8F98'; x.font = F(500, 26); x.textAlign = 'center';
     x.fillText(cut(`${shopName} · FaceLedger · ${fmtDate(Date.now(), { day: 'numeric', month: 'long', year: 'numeric' })}`, R - L - 60), W / 2, B - 30); x.textAlign = 'left';
     return new Promise((res) => cv.toBlob((b) => res(b), 'image/png'));
@@ -9682,6 +9700,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     let st; try { st = await fl.call('svc.khataStatement', { id: c.id, from: 0 }); } catch (e) { toast(e.message, 'bad'); return; }
     let mode = 'all', blob = null, url = null;
     openDialog({ sheet: 'up', wide: true, html: `<div class="kps"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('kp_send')}</h2><p class="muted">${c.page_no ? `${t('page_word')} ${locDigits(c.page_no)} · ` : ''}${esc(c.name)}</p></div>${txX()}</div>
+      ${payHint() ? `<div class="kps-pay" id="kpsPay"><span>${li(IMP_IC.qr, 22)}</span><span class="kpp-m"><b>${t('pn_hint_t')}</b><small>${t('pn_hint')}</small></span><button type="button" class="kpp-go" id="kpsPayGo">${t('pn_hint_go')}</button><button type="button" class="kpp-x" id="kpsPayX" aria-label="${t('close')}">${li('<path d="M6 6l12 12M18 6 6 18"/>', 16)}</button></div>` : ''}
       <div class="kps-prev" id="kpsPrev"><div class="muted">${t('loading')}…</div></div>
       <div class="kps-modes" role="radiogroup">${[['all', 'kps_all'], ['month', 'kps_month'], ['last5', 'kps_last5']].map(([k, l]) => `<button type="button" role="radio" class="kchip${k === mode ? ' on' : ''}" data-kpm="${k}">${t(l)}</button>`).join('')}</div>
       <div class="kps-btns"><button type="button" class="kps-wa" id="kpsWa">${waLogo()}<span>WhatsApp</span></button><button type="button" id="kpsOther">${t('kps_other')}</button><button type="button" id="kpsSave">${t('kps_save')}</button></div>
@@ -9689,6 +9708,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       onOpen(f) {
         const draw = async () => { blob = await pageImage(st, c, mode); if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(blob); $('#kpsPrev', f).innerHTML = `<img src="${url}" alt="${esc(t('kp_send'))}">`;
           window.__flPageImg = { mode, size: blob.size, rows: st.rows.filter((r) => !r.voided).length, due: st.closing }; };
+        { const seen = () => { try { localStorage.setItem('fl.payHint', '1'); } catch (e) { /* */ } }; const pg = $('#kpsPayGo', f), px = $('#kpsPayX', f);
+          if (pg) pg.onclick = () => { seen(); closeDialog(); S.settingsTab = 'shop'; S.settingsOpen = true; setTab('settings'); setTimeout(() => { const sec = $('#paySec'); if (sec) sec.scrollIntoView({ block: 'start' }); }, 300); };
+          if (px) px.onclick = () => { seen(); const k = $('#kpsPay', f); if (k) k.remove(); }; } // b116
         $$('[data-kpm]', f).forEach((b) => (b.onclick = () => { mode = b.dataset.kpm; $$('[data-kpm]', f).forEach((x) => x.classList.toggle('on', x === b)); draw(); }));
         const name = () => `khata-${c.page_no ? 'p' + c.page_no + '-' : ''}${String(c.name || 'customer').replace(/[^\wঀ-৿-]+/g, '-').slice(0, 30)}.png`;
         $('#kpsWa', f).onclick = async () => { if (blob) await shareImage(blob, name(), c.phone, true); };
@@ -9966,16 +9988,19 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       let free = 1; try { free = (await fl.call('svc.freePage', { from: 1 })).pageNo; } catch (e) { /* */ }
       const none = kpNamed().filter((c) => !c.page_no).length;
       const sample = kpNamed().slice().sort((a, b) => (b.due || 0) - (a.due || 0)).slice(0, 4);
+      const impHtml = await impSettingsHtml(); // b116
       const sw = (id, on, ic, title, sub) => `<label class="ks-row"><span class="ksr-ic">${li(ic, 20)}</span><span class="ks-t"><b>${title}</b><small>${sub}</small></span><input type="checkbox" role="switch" class="sw" id="${id}" ${on ? 'checked' : ''} ${mine ? '' : 'disabled'}></label>`;
       body.innerHTML = `<h2>${t('ks_title')}</h2>
         <div class="ks-card">${sw('ksShow', cfg.showPages, KP_TAG_IC, t('ks_show'), t('ks_show_sub'))}${sw('ksAuto', cfg.autoPage, KP_BOOK, t('ks_auto'), t('ks_auto_sub', { n: digits(free) }))}</div>
         ${mine ? '' : `<p class="muted">${t('rm_owner_only')}</p>`}
         ${sample.length ? `<div class="ks-ph">${t(cfg.showPages ? 'ks_prev_on' : 'ks_prev_off')}</div><div class="ks-prev kp-list" aria-hidden="true">${sample.map((c) => kpRowHtml(c, c.last_paid || 0)).join('')}</div>` : ''}
-        ${none && can('customer.edit') ? `<button type="button" class="outline big ks-give" id="ksGive">${li(KP_BOOK, 18)}<span>${t('ks_give_all')} (${digits(none)})</span></button>` : ''}`;
+        ${none && can('customer.edit') ? `<button type="button" class="outline big ks-give" id="ksGive">${li(KP_BOOK, 18)}<span>${t('ks_give_all')} (${digits(none)})</span></button>` : ''}
+        ${impHtml}`;
       const save = async (k, v) => { try { await call('svc.saveSettings', { key: 'khata', value: { [k]: String(v) } }, { quiet: true }); await reloadSettings(); } catch (e) { toast(e.message, 'bad'); } draw(); };
       $('#ksShow', body).onchange = (e) => save('showPages', e.target.checked);
       $('#ksAuto', body).onchange = (e) => save('autoPage', e.target.checked);
       const g = $('#ksGive', body); if (g) g.onclick = async () => { await giveAllPages(); };
+      impSettingsWire(body, draw);
     };
     S.ksRedraw = () => { if (S.tab === 'settings' && S.settingsTab === 'khrules' && $('#sbody')) draw(); };
     await draw();
@@ -10217,7 +10242,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       <label>${t('shop_default_limit')}<input name="lim" inputmode="decimal" value="${dl ? esc(M.toInputString(dl)) : ''}" placeholder="${t('no_limit')}" autocomplete="off"></label>
       <small class="muted">${t('shop_limit_hint')}</small>
       <label class="check"><input type="checkbox" name="hb" ${hb ? 'checked' : ''}> ${t('helper_block')}</label></div>
-      <div class="shop-save"><button class="primary" type="submit">${t('save')}</button></div></form>`;
+      <div class="shop-save"><button class="primary" type="submit">${t('save')}</button></div></form>${payHtml()}`;
+    payWire(body); // b116
     $('#shopForm').onsubmit = async (e) => {
       e.preventDefault(); const f = e.target; const v = f.lim.value.trim() ? M.toPaisa(f.lim.value) : 0;
       if (Number.isNaN(v) || v < 0) { toast(t('bad_number'), 'bad'); return; }
@@ -10240,7 +10266,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const W = 1080, P = 56, ROW = 92, all = st.rows.filter((e) => e.type !== 'void');
     const rows = all.slice(-15), more = all.length - rows.length;
     const opening = Number(st.opening) || 0;
-    const H = 360 + 90 + (more ? 64 : 0) + (opening ? ROW : 0) + rows.length * ROW + 250;
+    const qr = payShows('onPage') ? await payQr() : null, KF = (w, sz) => `${w} ${sz}px Inter, "Noto Sans Bengali", system-ui, sans-serif`, payH = payShows('onPage') ? payBox(null, KF, 0, 0, 0, qr) : 0; // b116
+    const H = 360 + 90 + (more ? 64 : 0) + (opening ? ROW : 0) + rows.length * ROW + 250 + (payH ? payH + 40 : 0);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const x = cv.getContext('2d');
     const F = (w, sz) => `${w} ${sz}px Inter, "Noto Sans Bengali", system-ui, sans-serif`;
@@ -10278,6 +10305,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     x.fillStyle = '#FDECEA'; x.fillRect(P - 16, y, W - 2 * P + 32, 136);
     x.fillStyle = '#7f1d1d'; x.font = F(600, 36); x.fillText(t('total_due_word'), P + 8, y + 82);
     x.textAlign = 'right'; x.fillStyle = st.due > 0 ? '#C62828' : '#1B7F3B'; x.font = F(800, 64); x.fillText(fmt(Math.max(0, st.due)), W - P - 8, y + 90); x.textAlign = 'left';
+    if (payH) payBox(x, F, P - 16, W - P + 16, y + 136 + 30, qr);
     x.fillStyle = '#9ca3af'; x.font = F(500, 26); x.fillText('FaceLedger', P, H - 28);
     return new Promise((res) => cv.toBlob((b) => res(b), 'image/png'));
   }
@@ -10997,7 +11025,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   }
 
   // ---- 1) the chooser ----
-  window.__flProductForm = (p, o) => productForm(p, o); // (tests)
+  window.__flProductForm = (p, o) => productForm(p, o);
+  window.__flImpOpen = (w) => importFlow(w); // (tests) // (tests)
   window.__flNewProduct = () => productDialog(null, { scan: true }); // the one-pack scan with the full form (also from Type name + price)
   function addProductsChooser() {
     let last = ''; try { last = localStorage.getItem('fl.addWay') || ''; } catch (e) { /* none */ }
@@ -12917,6 +12946,472 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     };
     body.innerHTML = `<h2>${t('set_activity')}</h2><div class="actlog">${rows.length ? '' : `<div class="rep-none">${t('rep_nothing')}</div>`}
       ${rows.map((r) => (r.action === 'entry.delete_many' ? manyLine(r) : TXA[r.action] ? txLine(r) : LNA[r.action] ? lnLine(r) : `<div class="act"><div class="act-h"><b>${esc(actName(r.action))}</b><small class="muted">${fmtDate(r.created_at)}</small></div><small class="muted">${[esc(r.staff || ''), detail2(r.detail)].filter(Boolean).join(' · ')}</small></div>`)).join('')}</div>`;
+  }
+
+  // ================= b116: অন্য জায়গা থেকে আনুন · টাকা নেওয়ার নম্বর =================
+  const IMP_IC = {
+    shots: '<rect x="6.5" y="2.5" width="11" height="19" rx="2"/><path d="M9.5 7h5M9.5 10.5h5M9.5 14h3"/>',
+    file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>',
+    paper: KP_BOOK,
+    contacts: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>',
+    tick: '<path d="m5 12.5 4.500 4.500L19 7.500"/>',
+    add: '<path d="M12 5v14M5 12h14"/>',
+    qr: '<rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/>',
+  };
+  const impBn = (n) => digits(n);
+  /** Who can bring customers in: whoever may open new khata pages. */
+  const canImport = () => can('customer.create');
+  /**
+   * The import screens, one full-screen layer: ১ choose · ২ screenshots / a report file / contacts · ৩ check · ৪ done.
+   * The ‹ in the header (and the phone's Back) goes one screen back; from the first it closes.
+   */
+  function importFlow(first) {
+    if (!canImport()) return;
+    const old = $('dialog.imp-dlg'); if (old && old.__close) old.__close(true);
+    const d = pfLayer('imp-dlg');
+    d.innerHTML = `<div class="imp"><header class="imp-h"><button type="button" class="imp-back" aria-label="${t('back')}">${ICON.back}</button><h2 class="imp-t"></h2></header>
+      <div class="imp-body"></div><div class="imp-foot"></div>
+      <input type="file" class="hidden" id="impPics" accept="image/*" multiple><input type="file" class="hidden" id="impFile" accept=".pdf,.csv,.xlsx,.xls,.txt,application/pdf,text/csv,text/comma-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"></div>`;
+    const body = $('.imp-body', d), foot = $('.imp-foot', d), title = $('.imp-t', d);
+    const st = { hist: [], pics: [], rows: [], source: '', busy: false, cts: [] };
+    let cur = null;
+    const show = (fn, push = true) => { if (push && cur) st.hist.push(cur); cur = fn; body.scrollTop = 0; fn(); };
+    const back = () => { if (st.busy) return; const p = st.hist.pop(); if (p) { cur = p; p(); } else close(); };
+    const close = (quiet) => { if (!d.isConnected) return; d.__close = null; try { d.close(); } catch (e) { /* closed */ } d.remove(); st.pics.forEach((p) => URL.revokeObjectURL(p.url)); if (!quiet) backGuard(); };
+    d.__close = (now) => { if (now === true) close(true); else back(); };
+    $('.imp-back', d).onclick = back;
+    window.__flImp = { st, show: (k) => show(SCR[k]) }; // (tests)
+
+    // ---- ১ choose a way ----
+    const choose = () => {
+      title.textContent = t('imp_title');
+      const card = (k, hot) => `<button type="button" class="imp-card${hot ? ' hot' : ''}" data-way="${k}"><span class="imp-ci">${li(IMP_IC[k], 24)}</span><span class="imp-cm"><b>${t('imp_c_' + k)}${hot ? ` <i class="imp-easy">${t('imp_easy')}</i>` : ''}</b><small>${t('imp_c_' + k + '_s')}</small></span></button>`;
+      body.innerHTML = `<p class="imp-lead">${t('imp_lead')}</p>${card('shots', true)}${card('file')}${card('paper')}${card('contacts')}<p class="imp-note">${t('imp_note')}</p>`;
+      foot.innerHTML = '';
+      $$('[data-way]', body).forEach((b) => (b.onclick = () => {
+        const w = b.dataset.way;
+        if (w === 'paper') { close(true); paperKhata(); return; }
+        st.source = w; show(SCR[w]);
+      }));
+    };
+    // ---- ২ screenshots ----
+    const shots = () => {
+      title.textContent = t('imp_shots_t');
+      const n = st.pics.length;
+      body.innerHTML = `<ol class="imp-steps">${['imp_s1', 'imp_s2', 'imp_s3'].map((k, i) => `<li><i>${impBn(i + 1)}</i><span>${t(k)}</span></li>`).join('')}</ol>
+        ${n ? `<div class="imp-ph">${t('imp_picked', { n: impBn(n) })}</div>` : ''}
+        <div class="imp-thumbs">${st.pics.map((p, i) => `<button type="button" class="imp-th" data-rm="${i}" aria-label="${t('imp_pic_rm')}"><img src="${p.url}" alt=""><i>${li(IMP_IC.tick, 14)}</i></button>`).join('')}${n && n < 30 ? `<button type="button" class="imp-th add" id="impMore" aria-label="${t('imp_pick')}">${li(IMP_IC.add, 26)}</button>` : ''}</div>
+        <div class="err" id="impErr" role="alert"></div>`;
+      foot.innerHTML = n ? `<button type="button" class="imp-go amber" id="impGo">${t('imp_read_n', { n: impBn(n) })} ›</button><div class="imp-prog hidden" id="impProg"><i></i></div><p class="imp-fnote">${t('imp_dupe_note')}</p>`
+        : `<button type="button" class="imp-go amber" id="impPick">${li(IMP_IC.add, 20)}<span>${t('imp_pick')}</span></button>`;
+      const pick = () => $('#impPics', d).click();
+      const pk = $('#impPick', d); if (pk) pk.onclick = pick;
+      const mo = $('#impMore', d); if (mo) mo.onclick = pick;
+      $$('[data-rm]', body).forEach((b) => (b.onclick = () => { const p = st.pics.splice(+b.dataset.rm, 1)[0]; if (p) URL.revokeObjectURL(p.url); shots(); }));
+      const go = $('#impGo', d); if (go) go.onclick = readPics;
+    };
+    $('#impPics', d).onchange = (e) => {
+      const fs = [...(e.target.files || [])].filter((f) => /^image\//.test(f.type) || /\.(png|jpe?g|webp)$/i.test(f.name));
+      e.target.value = '';
+      const room = 30 - st.pics.length;
+      if (fs.length > room) toast(t('imp_max'));
+      for (const f of fs.slice(0, Math.max(0, room))) st.pics.push({ file: f, url: URL.createObjectURL(f) });
+      if (cur === shots) shots();
+    };
+    /** Each picture read on the phone: the Latin and the Bangla reader, then its rows. */
+    const readPics = async () => {
+      if (st.busy || !st.pics.length) return;
+      const READ = window.FLPackReader, go = $('#impGo', d), pr = $('#impProg', d), er = $('#impErr', d);
+      st.busy = true; d.classList.add('busy'); er.textContent = '';
+      const lists = [];
+      try {
+        for (let i = 0; i < st.pics.length; i++) {
+          go.disabled = true; go.textContent = t('imp_reading', { i: impBn(i + 1), n: impBn(st.pics.length) });
+          pr.classList.remove('hidden'); pr.firstElementChild.style.width = Math.round((i / st.pics.length) * 100) + '%';
+          const cv = await impCanvas(st.pics[i].file);
+          let rows = [];
+          if (cv) {
+            const its = window.__flImpLines ? await window.__flImpLines(cv) : await impLines(cv, READ);
+            rows = FLImport.rows(its, { width: cv.width, colorOf: (p) => impColour(cv, p) });
+          }
+          lists.push(rows);
+        }
+      } catch (e) { er.textContent = String((e && e.message) || e); }
+      st.busy = false; d.classList.remove('busy');
+      if (READ && READ.rest) READ.rest();
+      const rows = FLImport.merge(lists);
+      window.__flImpRead = { lists: lists.map((l) => l.map((r) => ({ ...r }))), rows: rows.map((r) => ({ ...r })) };
+      if (!rows.length) { if (cur === shots) { shots(); $('#impErr', d).textContent = t('imp_none'); } return; }
+      st.rows = impPrep(rows, 'shots'); show(check);
+    };
+    // ---- a report file ----
+    const file = () => {
+      title.textContent = t('imp_file_t');
+      body.innerHTML = `<div class="imp-big">${li(IMP_IC.file, 40)}</div><p class="imp-lead">${t('imp_file_p')}</p><div class="err" id="impErr" role="alert"></div>`;
+      foot.innerHTML = `<button type="button" class="imp-go amber" id="impFileGo">${t('imp_file_pick')}</button>`;
+      $('#impFileGo', d).onclick = () => $('#impFile', d).click();
+    };
+    const fileBad = () => {
+      const er = $('#impErr', d); if (!er) return;
+      er.innerHTML = `${t('imp_file_bad')} <button type="button" class="linkbtn" id="impToShots">${t('imp_to_shots')} ›</button>`;
+      $('#impToShots', d).onclick = () => { st.source = 'shots'; show(shots); };
+    };
+    $('#impFile', d).onchange = async (e) => {
+      const f = (e.target.files || [])[0]; e.target.value = ''; if (!f) return;
+      const go = $('#impFileGo', d); if (go) { go.disabled = true; go.textContent = t('imp_file_reading'); }
+      let rows = null;
+      try { rows = await impReadFile(f); } catch (er) { rows = null; }
+      if (go) { go.disabled = false; go.textContent = t('imp_file_pick'); }
+      window.__flImpFile = { rows: rows ? rows.map((r) => ({ ...r })) : null };
+      if (!rows || !rows.length) { fileBad(); return; }
+      st.rows = impPrep(rows, 'file'); show(check);
+    };
+    // ---- the phone's contacts: one at a time from Android's own picker (no contacts permission) ----
+    const contacts = () => {
+      title.textContent = t('imp_c_contacts');
+      body.innerHTML = `<p class="imp-lead">${t('imp_ct_p')}</p><div class="imp-cts">${st.cts.map((c, i) => `<div class="imp-ct"><span class="imp-ctm"><b>${esc(c.name)}</b><small>${esc(showPhone(c.phone))}</small></span>
+          <input class="imp-ctamt" data-ci="${i}" inputmode="decimal" autocomplete="off" placeholder="${t('imp_ct_amt')}" value="${c.amount ? esc(M.toInputString(c.amount)) : ''}"><button type="button" class="imp-ctx" data-cx="${i}" aria-label="${t('imp_skip')}">${li('<path d="M6 6l12 12M18 6 6 18"/>', 16)}</button></div>`).join('')}</div>
+        <button type="button" class="outline big imp-ctadd" id="impCtAdd">${li(IMP_IC.add, 18)}<span>${t('imp_ct_add')}</span></button><div class="err" id="impErr" role="alert"></div>`;
+      foot.innerHTML = st.cts.length ? `<button type="button" class="imp-go navy" id="impCtGo">${t('imp_ct_next')} ›</button>` : '';
+      $$('[data-ci]', body).forEach((x) => (x.oninput = () => { const v = M.toPaisa(x.value); st.cts[+x.dataset.ci].amount = v > 0 ? v : 0; }));
+      $$('[data-cx]', body).forEach((b) => (b.onclick = () => { st.cts.splice(+b.dataset.cx, 1); contacts(); }));
+      $('#impCtAdd', d).onclick = async () => {
+        let r = null;
+        try { r = window.__flPickContact ? await window.__flPickContact() : await fl.call('device.pickContact'); } catch (e) { toast(t('kn_book_none'), 'bad'); return; }
+        if (!r || !(r.phone || r.name)) return;
+        const n = FLPhone.normalizeBD(r.phone || ''); const phone = n ? '0' + n.replace(/^880/, '') : String(r.phone || '').replace(/[^\d+]/g, '');
+        if (st.cts.some((c) => c.phone && c.phone === phone)) { toast(t('imp_ct_twice')); return; }
+        st.cts.push({ name: String(r.name || phone).trim().slice(0, 120), phone, amount: 0 }); contacts();
+        const last = $$('[data-ci]', body).pop(); if (last) last.focus();
+      };
+      const go = $('#impCtGo', d); if (go) go.onclick = () => { st.rows = impPrep(st.cts.map((c) => ({ name: c.name, phone: c.phone, amount: c.amount || 0 })), 'contacts'); show(check); };
+    };
+    // ---- ৩ check before saving ----
+    const check = () => {
+      title.textContent = t('imp_chk_t');
+      const R = st.rows, on = R.filter((r) => r.on);
+      const baki = R.filter((r) => r.amount > 0), adv = R.filter((r) => r.amount < 0);
+      const sum = baki.reduce((a, r) => a + r.amount, 0);
+      const row = (r, i) => {
+        const warn = r.match && r.choice !== 'new' ? `<span class="imp-w">⚠ ${t('imp_same', { name: esc(r.match.name) })}</span><span class="imp-ch" role="radiogroup">${['join', 'new', 'skip'].map((k) => `<button type="button" role="radio" aria-checked="${r.choice === k}" class="${r.choice === k ? 'on' : ''}" data-ch="${i}" data-v="${k}">${t('imp_' + k)}</button>`).join('')}</span>`
+          : r.unclear ? `<span class="imp-w">⚠ ${t('imp_blur')}</span>` : r.dirUnsure ? `<span class="imp-w">⚠ ${t('imp_dir')}</span>` : !r.amount ? `<span class="imp-z">${t(st.source === 'contacts' ? 'imp_zero_ct' : 'imp_zero')}</span>` : '';
+        const amber = (r.match && r.choice !== 'new') || r.unclear || r.dirUnsure;
+        const amt = r.amount < 0 ? `<b class="imp-amt adv">${t('imp_shop_owes', { a: fmt(-r.amount) })}</b>` : `<b class="imp-amt baki${r.amount ? '' : ' zero'}">${fmt(r.amount)}</b>`;
+        return `<div class="imp-row${amber ? ' amber' : ''}${r.on ? '' : ' off'}" data-i="${i}"><label class="imp-tick"><input type="checkbox" data-on="${i}" ${r.on ? 'checked' : ''} aria-label="${esc(r.name)}"><i>${li(IMP_IC.tick, 16)}</i></label>
+          <div class="imp-nm"><button type="button" class="imp-nb" data-ed="${i}"><b>${esc(r.name)}</b>${r.phone ? `<small>${esc(showPhone(r.phone))}</small>` : ''}</button>${warn}</div>
+          <button type="button" class="imp-ab${amber && (r.unclear || r.dirUnsure) ? ' warn' : ''}" data-ed="${i}">${amt}</button></div>`;
+      };
+      body.innerHTML = `<div class="imp-sum"><span><b>${t('imp_found', { n: impBn(R.length) })}</b><small>${t('imp_split', { b: impBn(baki.length), a: impBn(adv.length) })}</small></span><b class="imp-tot">${fmt(sum)}</b></div>
+        <div class="imp-list">${R.map(row).join('')}</div>`;
+      foot.innerHTML = `<button type="button" class="imp-go navy" id="impSave" ${on.length ? '' : 'disabled'}>${t('imp_add_n', { n: impBn(on.length) })} ✓</button>`;
+      $$('[data-on]', body).forEach((x) => (x.onchange = () => { const r = R[+x.dataset.on]; r.on = x.checked; if (r.on && r.choice === 'skip') r.choice = 'join'; check(); }));
+      $$('[data-ch]', body).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const r = R[+b.dataset.ch]; r.choice = b.dataset.v; r.on = r.choice !== 'skip'; check(); }));
+      $$('[data-ed]', body).forEach((b) => (b.onclick = (e) => { if (e.target.closest('[data-ch]')) return; impEdit(R[+b.dataset.ed], () => check()); }));
+      $('#impSave', d).onclick = save;
+    };
+    const save = async () => {
+      if (st.busy) return;
+      const pick = st.rows.filter((r) => r.on && r.choice !== 'skip');
+      if (!pick.length) return;
+      st.busy = true; const b = $('#impSave', d); b.disabled = true; b.textContent = t('imp_saving');
+      let res;
+      try { res = await call('svc.importCustomers', { source: st.source, rows: pick.map((r) => ({ name: r.name, phone: r.phone || '', amount: r.amount, joinId: r.match && r.choice === 'join' ? r.match.id : '' })) }, { quiet: true }); }
+      catch (e) { st.busy = false; b.disabled = false; b.textContent = t('imp_add_n', { n: impBn(pick.length) }) + ' ✓'; toast(e.message, 'bad'); return; }
+      st.busy = false;
+      await reloadCustomers();
+      st.done = { res, picked: pick };
+      st.hist = []; show(done, false);
+    };
+    // ---- ৪ done ----
+    const done = () => {
+      title.textContent = t('imp_done_t');
+      const { res, picked } = st.done;
+      const pages = res.ids.filter((x) => !x.joined && x.page != null).map((x) => x.page).sort((a, b) => a - b);
+      const advRows = picked.filter((r) => r.amount < 0), advSum = advRows.reduce((a, r) => a - r.amount, 0);
+      body.innerHTML = `<div class="imp-done"><span class="imp-ok">${li(IMP_IC.tick, 40)}</span><h3>${t('imp_done_h', { n: impBn(res.n) })}</h3><p>${t('imp_done_p')}</p>
+        <ul class="imp-dl">${pages.length ? `<li>${pages.length > 1 ? t('imp_d_pages', { a: locDigits(pages[0]), b: locDigits(pages[pages.length - 1]) }) : t('imp_d_page', { a: locDigits(pages[0]) })}</li>` : ''}
+          <li>${t('imp_d_total', { a: fmt(res.total) })}</li>${advRows.length ? `<li>${t('imp_d_adv', { n: impBn(advRows.length), a: fmt(advSum) })}</li>` : ''}<li>${t('imp_d_fix')}</li></ul></div>`;
+      foot.innerHTML = `<button type="button" class="imp-go amber" id="impSee">${t('imp_d_see')} ›</button><button type="button" class="imp-go outline" id="impRem">${t('imp_d_remind')}</button>`;
+      $('#impSee', d).onclick = () => { close(true); S.khata.q = ''; setTab('khata'); };
+      $('#impRem', d).onclick = () => { close(true); setTab('khata'); impRemindList(res.ids.map((x) => x.id)); };
+      window.__flImpDone = { n: res.n, total: res.total, pages };
+    };
+    const SCR = { choose, shots, file, contacts, check, done };
+    if (first && SCR[first]) { st.source = first; cur = choose; st.hist = [choose]; cur = SCR[first]; cur(); } else show(choose, false);
+    return d;
+  }
+  /** The rows to check: ৳0 not taken (except from contacts), a name or phone already in the khata asked about. */
+  function impPrep(rows, source) {
+    const byKey = new Map(), byPhone = new Map();
+    for (const c of S.customers || []) {
+      if (c.quick || c.deleted) continue;
+      byKey.set(FLImport.key(c.name), c);
+      const n = FLPhone.normalizeBD(c.phone || ''); if (n) byPhone.set(n, c);
+    }
+    return rows.map((r) => {
+      const n = FLPhone.normalizeBD(r.phone || '');
+      const match = (n && byPhone.get(n)) || byKey.get(FLImport.key(r.name)) || null;
+      return { ...r, on: source === 'contacts' ? true : !!r.amount || !!r.unclear, match: match ? { id: match.id, name: match.name } : null, choice: match ? 'join' : 'new' };
+    });
+  }
+  /** Change one row: name, phone, amount, baki or advance. */
+  function impEdit(r, after) {
+    let adv = r.amount < 0;
+    openDialog({ sheet: 'up', html: `<div class="kn imp-ed"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('imp_edit_t')}</h2></div>${txX()}</div>
+      <label><span>${t('name')}</span><input name="name" maxlength="120" autocomplete="off" value="${esc(r.name)}"></label>
+      <label><span>${t('kn_mobile')}</span><input name="phone" inputmode="tel" maxlength="20" autocomplete="off" value="${esc(r.phone || '')}"></label>
+      <label><span>${t('imp_ed_amt')}</span><input name="amount" inputmode="decimal" autocomplete="off" value="${r.amount ? esc(M.toInputString(Math.abs(r.amount))) : ''}" placeholder="৳"></label>
+      <div class="lseg imp-dir" role="radiogroup"><button type="button" role="radio" data-dir="baki" class="${adv ? '' : 'on'}" aria-checked="${!adv}">${t('imp_k_baki')}</button><button type="button" role="radio" data-dir="adv" class="${adv ? 'on' : ''}" aria-checked="${adv}">${t('imp_k_adv')}</button></div>
+      <div class="err" id="impEdErr" role="alert"></div>
+      <button type="button" class="primary big kn-go" id="impEdGo">${t('save')} ✓</button></div>`,
+      onOpen(f) {
+        $$('[data-dir]', f).forEach((b) => (b.onclick = () => { adv = b.dataset.dir === 'adv'; $$('[data-dir]', f).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); }); }));
+        $('#impEdGo', f).onclick = () => {
+          const nm = f.name.value.trim(), a = f.amount.value.trim() ? M.toPaisa(f.amount.value) : 0;
+          if (!nm) { $('#impEdErr', f).textContent = t('name_needed'); return; }
+          if (Number.isNaN(a) || a < 0) { $('#impEdErr', f).textContent = t('bad_number'); return; }
+          r.name = nm.slice(0, 120); r.phone = f.phone.value.trim(); r.amount = adv ? -a : a; r.unclear = false; r.dirUnsure = false; r.on = !!a || r.on;
+          closeDialog(); after();
+        };
+        sheetSwipe(f); setTimeout(() => f.amount.focus(), 250);
+      } });
+  }
+  /** A picture file → a canvas (at most 1440 px wide: the readers scale the letters themselves). */
+  async function impCanvas(f) {
+    try {
+      const bmp = await createImageBitmap(f);
+      const k = Math.min(1, 1440 / bmp.width), c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); if (bmp.close) bmp.close();
+      return c;
+    } catch (e) { return null; }
+  }
+  /** The words on one picture: Latin (ML Kit on the phone, else Tesseract) and Bangla (Tesseract), as one list. */
+  async function impLines(cv, READ) {
+    let latin = [], bangla = [];
+    try { latin = READ ? await READ.lines(cv, 'eng') : []; } catch (e) { latin = []; }
+    const hs = (latin || []).filter((l) => (l.conf || 0) >= 60).map((l) => l.h).sort((a, b) => a - b);
+    try { bangla = READ && READ.available() ? await READ.lines(cv, 'ben', hs.length ? { textHeight: hs[Math.floor(hs.length / 2)] } : {}) : []; } catch (e) { bangla = []; }
+    (window.__flImpRaw = window.__flImpRaw || []).push({ latin: Array.from(latin || []).map((l) => `${Math.round(l.conf)}|${Math.round(l.x)},${Math.round(l.y)},${Math.round(l.w)}x${Math.round(l.h)}|${l.text}`), bangla: Array.from(bangla || []).map((l) => `${Math.round(l.conf)}|${Math.round(l.x)},${Math.round(l.y)},${Math.round(l.w)}x${Math.round(l.h)}|${l.text}`) }); // (tests)
+    return FLImport.mergeReads(Array.from(latin || []), Array.from(bangla || []));
+  }
+  /** The colour a number is printed in: 'red' · 'green' · '' (the letters' pixels against the background). */
+  function impColour(cv, p) {
+    try {
+      const x0 = Math.max(0, Math.floor(p.x)), y0 = Math.max(0, Math.floor(p.y)), w = Math.min(cv.width - x0, Math.ceil(p.w)), h = Math.min(cv.height - y0, Math.ceil(p.h));
+      if (w < 3 || h < 3) return '';
+      const px = cv.getContext('2d', { willReadFrequently: true }).getImageData(x0, y0, w, h).data;
+      const at = (i) => [px[i], px[i + 1], px[i + 2]];
+      const edge = []; for (let x = 0; x < w; x++) { edge.push(at(x * 4), at(((h - 1) * w + x) * 4)); }
+      const bg = [0, 1, 2].map((k) => edge.map((e) => e[k]).sort((a, b) => a - b)[edge.length >> 1]);
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let i = 0; i < px.length; i += 4) { const dd = Math.abs(px[i] - bg[0]) + Math.abs(px[i + 1] - bg[1]) + Math.abs(px[i + 2] - bg[2]); if (dd > 120) { r += px[i]; g += px[i + 1]; b += px[i + 2]; n++; } }
+      if (n < 6) return '';
+      r /= n; g /= n; b /= n;
+      if (r > 120 && r > g * 1.45 && r > b * 1.35) return 'red';
+      if (g > 90 && g > r * 1.2 && g > b * 1.05) return 'green';
+      return '';
+    } catch (e) { return ''; }
+  }
+  /** A report file → rows (CSV / Excel by their header words; a PDF's text by the same rules as a picture). */
+  async function impReadFile(f) {
+    const nm = String(f.name || '').toLowerCase(), buf = new Uint8Array(await f.arrayBuffer());
+    const isPdf = /\.pdf$/.test(nm) || f.type === 'application/pdf' || String.fromCharCode(...buf.subarray(0, 4)) === '%PDF';
+    if (isPdf) {
+      const r = await FLImport.pdf(buf);
+      if (!r.items.length) return null; // (a scanned PDF: pictures, no text)
+      const tb = FLImport.table(impCells(r.items));
+      if (tb && tb.length) return tb;
+      return FLImport.rows(r.items, { width: r.width, plain: true });
+    }
+    if (/\.xlsx$/.test(nm) || (buf[0] === 0x50 && buf[1] === 0x4b)) return FLImport.table(await FLImport.xlsx(buf));
+    if (/\.xls$/.test(nm)) return null; // (the old Excel format: saved again as .xlsx or CSV it reads)
+    return FLImport.table(FLImport.csv(new TextDecoder('utf-8').decode(buf)));
+  }
+  /** A PDF's pieces of text as rows of cells (pieces on one line, left to right), for the header-word reading. */
+  function impCells(items) {
+    const lines = [];
+    for (const it of items.slice().sort((a, b) => a.y - b.y || a.x - b.x)) {
+      const l = lines.find((z) => Math.abs(z.y - it.y) < it.h * 0.5); if (l) l.c.push(it); else lines.push({ y: it.y, c: [it] });
+    }
+    // the header's columns: each later cell goes to the header cell nearest above it (by its left/right edge)
+    const hi = lines.findIndex((l) => l.c.length >= 2 && l.c.some((c) => /(name|নাম|customer|কাস্টমার)/i.test(c.text)));
+    if (hi < 0) return lines.map((l) => l.c.sort((a, b) => a.x - b.x).map((c) => c.text));
+    const cols = lines[hi].c.sort((a, b) => a.x - b.x);
+    const out = [cols.map((c) => c.text)];
+    for (const l of lines.slice(hi + 1)) {
+      const row = cols.map(() => '');
+      for (const c of l.c) {
+        let bi = 0, bd = Infinity;
+        cols.forEach((h, i) => { const dd = Math.min(Math.abs(c.x - h.x), Math.abs(c.x + c.w - (h.x + h.w))); if (dd < bd) { bd = dd; bi = i; } });
+        row[bi] = row[bi] ? row[bi] + ' ' + c.text : c.text;
+      }
+      out.push(row);
+    }
+    return out;
+  }
+  /** "কাগজের খাতা থেকে": the new-customer sheet with its old-baki step, again and again (one paper page each). */
+  function paperKhata() { newCustomerSheet(null, { paper: true }); }
+  /** "বাকিদের মনে করান" after an import: those with baki, most first — call or remind each. */
+  function impRemindList(ids) {
+    const rows = ids.map((id) => S.byId.get(id)).filter((c) => c && c.due > 0).sort((a, b) => b.due - a.due);
+    const total = rows.reduce((a, c) => a + c.due, 0);
+    const row = (c) => `<div class="rt-row" data-rtc="${esc(c.id)}"><button type="button" class="rt-open" data-rto="${esc(c.id)}">${c.page_no ? `<span class="kp-pg"><small>${t('page_word')}</small><b>${locDigits(c.page_no)}</b></span>` : ''}<span class="rt-m"><b>${esc(c.name)}</b><span class="rt-why"><i class="rtw imp">${t('imp_why')}</i></span></span><b class="rt-due">${fmtDue(c.due)}</b></button>
+      <div class="rt-acts"><button type="button" class="rt-call" data-rtk="${esc(c.id)}" ${validMobile(c.phone) ? '' : 'disabled'}>${li(P_PHONE, 18)}<span>${t('call_big')}</span></button><button type="button" class="rt-rem" data-rtr="${esc(c.id)}">${li(KP_BELL, 18)}<span>${t('kp_remind')}</span></button></div></div>`;
+    openDialog({ sheet: 'up', html: `<div class="kn rts imp-rts"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('imp_d_remind')}</h2><p class="muted">${t('rm_n_people', { n: digits(rows.length) })} · ${t('rm_total', { a: fmtDue(total) })}</p></div>${txX()}</div>
+      <div class="rt-list">${rows.length ? rows.map(row).join('') : `<p class="muted rt-none">${t('rm_today_none')}</p>`}</div></div>`,
+      onOpen(f) {
+        $$('[data-rto]', f).forEach((b) => (b.onclick = () => { closeDialog(); showCustomer(b.dataset.rto, false, false); }));
+        $$('[data-rtk]', f).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.rtk); if (c) khCall(c); }));
+        $$('[data-rtr]', f).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.rtr); if (!c) return; closeDialog(); remindSheet(c); }));
+        sheetSwipe(f);
+      } });
+  }
+  /** খাতার নিয়ম: "অন্য জায়গা থেকে আনুন", and "আমদানি ফিরিয়ে নিন" for 24 hours after an import. */
+  async function impSettingsHtml() {
+    if (!canImport()) return '';
+    let info = null; try { info = await fl.call('svc.importInfo'); } catch (e) { info = null; }
+    return `<div class="ks-card imp-ks"><button type="button" class="ks-row imp-ksgo" id="ksImp"><span class="ksr-ic">${li(IMP_IC.file, 20)}</span><span class="ks-t"><b>${t('imp_title')}</b><small>${t('imp_row_s')}</small></span><i class="imp-chev">›</i></button>
+      ${info ? `<button type="button" class="ks-row imp-undo" id="ksImpUndo"><span class="ksr-ic">${li('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.500 5.500 0 0 1 0 11H11"/>', 20)}</span><span class="ks-t"><b>${t('imp_undo')}</b><small>${t('imp_undo_s', { t: (sameDay(info.until, Date.now()) ? '' : t('rm_tomorrow') + ' ') + esc(fmtTime(info.until)), n: impBn(info.n) })}</small></span></button>` : ''}</div>`;
+  }
+  function impSettingsWire(body, redraw) {
+    const g = $('#ksImp', body); if (g) g.onclick = () => importFlow();
+    const u = $('#ksImpUndo', body);
+    if (u) u.onclick = async () => {
+      let info = null; try { info = await fl.call('svc.importInfo'); } catch (e) { info = null; }
+      if (!info) { redraw(); return; }
+      const can2 = info.n - info.blocked.length;
+      openDialog({ html: `<h2>${t('imp_undo')}</h2><p>${t('imp_undo_q', { n: impBn(can2) })}</p>${info.blocked.length ? `<p class="imp-blk">${t('imp_undo_blocked', { names: esc(info.blocked.join(', ')) })}</p>` : ''}${foot(t('imp_undo_go'))}`,
+        onSubmit: async () => {
+          const r = await call('svc.undoImport', {}, { quiet: true });
+          S.current = null; S.detail = null; S.khFor = null; // (a page left open behind More may be one the undo takes away)
+          await reloadCustomers();
+          toast(t('imp_undone', { n: impBn(r.undone) })); redraw();
+        } });
+    };
+  }
+
+  // ---------- টাকা নেওয়ার নম্বর ----------
+  const PAY_KINDS = ['bkash', 'nagad', 'rocket'];
+  const PAY_DEF = { bkash: '', bkashType: 'merchant', nagad: '', nagadType: 'personal', rocket: '', rocketType: 'personal', qr: '', onPage: '', inMsg: '' };
+  const payCfg = () => ({ ...PAY_DEF, ...((S.settings && S.settings.pay) || {}) });
+  /** 01711223344 · "01711-223344" · "+8801711 223344" → "01711223344" ('' when it is not a Bangladeshi mobile). */
+  const payDigits = (v) => { const s = M.bnToAsciiDigits(String(v || '')).replace(/[\s\-().]/g, '').replace(/^\+?88(?=01)/, ''); return /^01[3-9]\d{8}$/.test(s) ? s : ''; };
+  /** Always in English digits (easy to copy and dial), even in Bangla. */
+  const payShow = (v) => { const s = payDigits(v); return s ? s.slice(0, 5) + '-' + s.slice(5) : ''; };
+  function payLines() { const c = payCfg(); return PAY_KINDS.filter((k) => payDigits(c[k])).map((k) => ({ k, label: t('pn_' + k), num: payShow(c[k]), type: c[k + 'Type'] || 'personal' })); }
+  /** Once, when a page is sent and no number is set: put them on the page? (the owner only) */
+  const payHint = () => { if (!can('settings.manage') || payLines().length) return false; try { return localStorage.getItem('fl.payHint') !== '1'; } catch (e) { return false; } };
+  const payShows = (where) => payLines().length > 0 && payCfg()[where] !== 'false';
+  /** The reminder message's line: "বিকাশ: 01711-223344 · নগদ: 01811-556677". */
+  const payMsgLine = () => (payShows('inMsg') ? payLines().map((l) => `${l.label}: ${l.num}`).join(' · ') : '');
+  const payLineText = (l) => `${l.label}: ${l.num}${l.type !== 'personal' ? ` (${t('pn_' + l.type)})` : ''}`;
+  let PAYQR = { src: '', img: null };
+  function payQr() {
+    const q = payCfg().qr; if (!q) return Promise.resolve(null);
+    if (PAYQR.src === q && PAYQR.img) return Promise.resolve(PAYQR.img);
+    return new Promise((res) => { const im = new Image(); im.onload = () => { PAYQR = { src: q, img: im }; res(im); }; im.onerror = () => res(null); im.src = q; });
+  }
+  /** The dashed "বাকি দিতে পাঠান" box on a picture of the page: its height for width (L..R); drawn when x is given. */
+  function payBox(x, F, L, R, y, qr, k = 1) {
+    const lines = payLines(); if (!lines.length) return 0;
+    const pad = 26 * k, qs = qr ? 170 * k : 0, lh = 44 * k, th = 46 * k;
+    const h = Math.max(qr ? qs + 2 * pad : 0, pad * 2 + th + lines.length * lh - 6 * k);
+    if (!x) return h;
+    x.save(); x.strokeStyle = '#1E3A5F'; x.lineWidth = 3 * k; x.setLineDash([14 * k, 9 * k]); x.fillStyle = '#FFFFFF';
+    x.beginPath(); x.roundRect(L, y, R - L, h, 20 * k); x.fill(); x.stroke(); x.restore();
+    let tx = L + pad;
+    if (qr) { x.imageSmoothingEnabled = false; x.drawImage(qr, L + pad, y + (h - qs) / 2, qs, qs); x.imageSmoothingEnabled = true; tx += qs + pad; }
+    let ty = y + pad + 32 * k;
+    x.fillStyle = '#12263F'; x.font = F(800, 34 * k); x.fillText(t('pn_box_t'), tx, ty);
+    x.font = F(500, 30 * k); x.fillStyle = '#12263F';
+    for (const l of lines) { ty += lh; x.fillText(payLineText(l), tx, ty); }
+    return h;
+  }
+  /** For the printed page (and its PDF). */
+  async function payPrint() {
+    if (!payShows('onPage')) return null;
+    return { title: t('pn_box_t'), lines: payLines().map(payLineText), qr: payCfg().qr || '' };
+  }
+  /** More → দোকানের তথ্য: the numbers, the QR, and where they show. */
+  function payHtml() {
+    const c = payCfg(), any = payLines().length > 0;
+    const sw = (id, key) => `<label class="pay-sw"><span>${t('pn_' + key)}</span><input type="checkbox" role="switch" class="sw" id="${id}" ${c[key] !== 'false' ? 'checked' : ''} ${any ? '' : 'disabled'}></label>`;
+    return `<section class="pay-sec" id="paySec"><h3>${t('pn_title')}</h3><p class="muted pay-lead">${t('pn_lead')}</p>
+      <div class="pay-h">${t('pn_nums')}</div>
+      ${PAY_KINDS.map((k) => `<div class="pay-row${payDigits(c[k]) ? ' has' : ''}" data-pk="${k}"><b>${t('pn_' + k)}</b><input inputmode="tel" maxlength="18" autocomplete="off" data-pn="${k}" value="${esc(payShow(c[k]) || c[k] || '')}" placeholder="${t('pn_add')}" aria-label="${t('pn_' + k)}">
+        <select class="pay-type" data-pt="${k}" aria-label="${t('pn_type')}">${['merchant', 'personal', 'agent'].map((v) => `<option value="${v}" ${c[k + 'Type'] === v ? 'selected' : ''}>${t('pn_' + v)}</option>`).join('')}</select></div><small class="pay-err" data-pe="${k}" role="alert"></small>`).join('')}
+      <div class="pay-h">${t('pn_qr')}</div>
+      <div class="pay-qr"><span class="pay-qri">${c.qr ? `<img src="${esc(c.qr)}" alt="QR">` : li(IMP_IC.qr, 40)}</span><span class="pay-qrm"><small>${t('pn_qr_p')}</small><span><button type="button" class="linkbtn" id="payQrPick">${t(c.qr ? 'pn_qr_change' : 'pn_qr_pick')}</button>${c.qr ? `<button type="button" class="linkbtn red" id="payQrRm">${t('pn_qr_rm')}</button>` : ''}</span></span><input type="file" class="hidden" id="payQrIn" accept="image/*"></div>
+      ${sw('payOnPage', 'onPage')}${sw('payInMsg', 'inMsg')}
+      <p class="muted pay-note">${t('pn_note')}</p></section>`;
+  }
+  function payWire(host) {
+    const save = async (v) => { try { S.settings = await call('svc.saveSettings', { key: 'pay', value: v }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return false; } return true; };
+    const redraw = () => { const sec = $('#paySec', host); if (!sec) return; sec.outerHTML = payHtml(); payWire(host); };
+    $$('[data-pn]', host).forEach((inp) => {
+      const k = inp.dataset.pn;
+      inp.onchange = async () => {
+        const raw = inp.value.trim(), er = $(`[data-pe="${k}"]`, host);
+        const n = payDigits(raw);
+        if (raw && !n) { er.textContent = t('pn_bad'); inp.classList.add('bad'); return; }
+        er.textContent = ''; inp.classList.remove('bad');
+        if (await save({ [k]: n })) redraw();
+      };
+    });
+    $$('[data-pt]', host).forEach((s) => (s.onchange = () => save({ [s.dataset.pt + 'Type']: s.value })));
+    const sw = (id, key) => { const e = $('#' + id, host); if (e) e.onchange = () => save({ [key]: String(e.checked) }); };
+    sw('payOnPage', 'onPage'); sw('payInMsg', 'inMsg');
+    const qi = $('#payQrIn', host);
+    $('#payQrPick', host).onclick = () => qi.click();
+    const rm = $('#payQrRm', host); if (rm) rm.onclick = async () => { if (await save({ qr: '' })) redraw(); };
+    qi.onchange = async () => {
+      const f = qi.files && qi.files[0]; qi.value = ''; if (!f) return;
+      const url = await payQrCrop(f);
+      if (!url) { toast(t('pn_qr_bad'), 'bad'); return; }
+      if (await save({ qr: url })) redraw();
+    };
+  }
+  /**
+   * The shop's QR picture: found on the photo (ZXing's finder points) and cut to a square around it, else the middle
+   * square; made black and white and small (a few KB, kept with the shop's settings and backups).
+   */
+  async function payQrCrop(f) {
+    let bmp; try { bmp = await createImageBitmap(f); } catch (e) { return ''; }
+    const W = bmp.width, H = bmp.height, c0 = document.createElement('canvas'); c0.width = W; c0.height = H;
+    const g0 = c0.getContext('2d', { willReadFrequently: true }); g0.drawImage(bmp, 0, 0); if (bmp.close) bmp.close();
+    let box = null;
+    try {
+      const Z = window.ZXing;
+      if (Z && Z.QRCodeReader) {
+        const k = Math.min(1, 1200 / Math.max(W, H)), cw = Math.round(W * k), ch = Math.round(H * k);
+        const c1 = document.createElement('canvas'); c1.width = cw; c1.height = ch; const g1 = c1.getContext('2d', { willReadFrequently: true }); g1.drawImage(c0, 0, 0, cw, ch);
+        const px = g1.getImageData(0, 0, cw, ch).data, lum = new Uint8ClampedArray(cw * ch);
+        for (let i = 0; i < lum.length; i++) lum[i] = (px[i * 4] * 299 + px[i * 4 + 1] * 587 + px[i * 4 + 2] * 114) / 1000;
+        const bb = new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(lum, cw, ch)));
+        const hints = new Map(); hints.set(Z.DecodeHintType.TRY_HARDER, true);
+        const r = new Z.QRCodeReader().decode(bb, hints);
+        const pts = (r.getResultPoints() || []).map((p) => [p.getX() / k, p.getY() / k]);
+        if (pts.length >= 3) {
+          const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+          const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), s = Math.max(x1 - x0, y1 - y0);
+          const m = s * 0.32; box = { x: x0 - m, y: y0 - m, s: s + 2 * m };
+        }
+      }
+    } catch (e) { box = null; }
+    if (!box) { const s = Math.min(W, H); box = { x: (W - s) / 2, y: (H - s) / 2, s }; }
+    box.x = Math.max(0, box.x); box.y = Math.max(0, box.y); box.s = Math.min(box.s, W - box.x, H - box.y);
+    for (const side of [360, 300, 240, 200]) {
+      const c = document.createElement('canvas'); c.width = c.height = side;
+      const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, side, side);
+      g.drawImage(c0, box.x, box.y, box.s, box.s, 0, 0, side, side);
+      const id = g.getImageData(0, 0, side, side), p = id.data;
+      for (let i = 0; i < p.length; i += 4) { const v = (p[i] * 299 + p[i + 1] * 587 + p[i + 2] * 114) / 1000 < 140 ? 0 : 255; p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255; }
+      g.putImageData(id, 0, 0);
+      const url = c.toDataURL('image/png');
+      if (url.length <= 17000) return url; // (the shop's settings are kept small: ≤ 80 KB asked, a few KB here)
+    }
+    return '';
   }
 
   // ---------- start ----------

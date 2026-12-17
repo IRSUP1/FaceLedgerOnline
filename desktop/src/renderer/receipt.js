@@ -65,7 +65,7 @@
   }
 
   /** Full account statement for a customer. */
-  function statement({ detail, shop, t, fmt, fmtDate, qp, adj, nameOf }) {
+  function statement({ detail, shop, t, fmt, fmtDate, qp, adj, nameOf, pay }) {
     const c = detail.customer;
     let body = header(shop) + `<div class="big">${esc(c.name)}</div><div>${esc(c.phone || '')}</div><div>${esc(fmtDate(Date.now()))}</div><br>`;
     body += `<table class="grid"><tr><th>${esc(t('col_date'))}</th><th>${esc(t('col_details'))}</th><th class="num">${esc(t('col_bill'))}</th><th class="num">${esc(t('col_paid'))}</th><th class="num">${esc(t('col_change'))}</th></tr>`;
@@ -86,6 +86,8 @@
       body += `<tr${style}><td>${esc(fmtDate(e.created_at))}</td><td>${detH != null ? detH : esc(det)}${e.voided ? ' (' + esc(t('voided')) + ')' : ''}</td><td class="num">${esc(bill)}</td><td class="num">${esc(paid)}</td><td class="num">${esc((chg > 0 ? '+' : chg < 0 ? '−' : '') + fmt(Math.abs(chg), false))}</td></tr>`;
     }
     body += `</table><br><div class="r big">${esc(t('amount_due'))}: ${esc(fmt(detail.due))}</div>`;
+    // b116: where to send the baki (the shop's bKash / Nagad numbers, its QR) in a dashed box at the bottom
+    if (pay && pay.lines && pay.lines.length) body += `<div class="paybox" style="margin-top:14px;border:2px dashed #1E3A5F;border-radius:10px;padding:10px 12px;display:flex;gap:14px;align-items:center;break-inside:avoid">${pay.qr && /^data:image\//.test(pay.qr) ? `<img src="${esc(pay.qr)}" alt="QR" style="width:96px;height:96px;image-rendering:pixelated">` : ''}<div><div class="b">${esc(pay.title)}</div>${pay.lines.map((l) => `<div>${esc(l)}</div>`).join('')}</div></div>`;
     return page(body, 'A4');
   }
 

@@ -139,7 +139,10 @@
       "except": [
         "m_nagad",
         "cd_digital",
-        "rep_digital"
+        "rep_digital",
+        "pn_nagad",
+        "pn_qr_p",
+        "pn_hint_t"
       ],
       "note": "নগদ is the mobile-money brand Nagad; only 'নগদ বিক্রি' (cash sale, no customer) keeps the word"
     },

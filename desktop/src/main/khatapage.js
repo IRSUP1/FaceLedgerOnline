@@ -32,13 +32,13 @@ module.exports = {
     return e ? { id: e.id, amount: e.amount, at: e.created_at, ...parseOpening(e.note) } : null;
   },
   /** "পুরোনো খাতা থেকে আনুন": set (or correct) the one opening line of a customer's page. */
-  setOpeningBalance({ customerId, amount, at, paperPage, note }) {
+  setOpeningBalance({ customerId, amount, at, paperPage, note, advance }) { // (b116: advance → the shop owes: a negative line)
     const had = this.openingRow(customerId);
     const staff = this.session.require(had ? 'due.adjust' : 'customer.create');
     const c = this.customerOrThrow(customerId);
     if (c.quick) throw err('Give this customer a name first', 'invalid');
-    const amt = Number(amount);
-    if (!money.isValidPaisa(amt) || amt <= 0) throw err('Enter how much was owed', 'invalid');
+    const amt = Math.abs(Number(amount)) * (advance ? -1 : 1);
+    if (!money.isValidPaisa(Math.abs(amt)) || !amt) throw err('Enter how much was owed', 'invalid');
     let when = Number(at) || Date.now();
     if (when > Date.now()) when = Date.now();
     const page = String(paperPage == null ? '' : paperPage).replace(/[|\n]/g, ' ').trim().slice(0, 12);

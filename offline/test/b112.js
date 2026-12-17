@@ -125,7 +125,7 @@ async function main() {
     await p.click('#hdrMenuBtn'); await p.waitForSelector('#hmWrap .hm-row');
     const rows = await p.evaluate(() => [...document.querySelectorAll('#hmWrap .hm-row')].map((r) => r.textContent.trim()));
     must(rows.length >= 4, `${lang}: the menu: ${rows.join(' · ')}`);
-    await p.evaluate(() => [...document.querySelectorAll('#hmWrap .hm-row')].pop().click());
+    await p.evaluate(() => [...document.querySelectorAll('#hmWrap .hm-row')].find((r) => /খাতার নিয়ম|Khata rules/.test(r.textContent)).click()); // (b116: “অন্য জায়গা থেকে আনুন” is now the last row)
     await p.waitForSelector('.ks-row', { timeout: 8000 });
     must(true, `${lang}: the menu works (Khata rules opened)`);
     for (let i = 0; i < 3; i++) { await toTab('reports'); await sleep(300); await toTab('khata'); await sleep(400); must(await p.isVisible('#hdrMenuBtn'), `${lang}: Options after switch ${i + 1}`); }

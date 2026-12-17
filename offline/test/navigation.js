@@ -186,7 +186,7 @@ async function main() {
   must(await p.evaluate(() => !document.querySelector('#dlg').open && !document.querySelector('#v-khata').classList.contains('hidden')), 'Android back closes it (still on খাতা)');
   await p.click('#hdrMenuBtn'); await p.waitForSelector('#hmWrap .hm-row'); // (b065: the অপশন sheet)
   const km = await p.evaluate(() => { const b = document.querySelector('#hdrMenuBtn').getBoundingClientRect(), h = document.querySelector('#lockBtn').getBoundingClientRect(); return { items: [...document.querySelectorAll('#hdrMenuList button')].map((x) => x.textContent.trim()), left: b.right <= h.left + 1, top: b.top < 60 }; });
-  must(km.items.join(' | ') === 'আজ এসেছেন | কমপক্ষে বাকি | যাদের বাকি সবাইকে মেসেজ | বাকির তালিকা ডাউনলোড | খাতার নিয়ম' && km.left && km.top, '⋮ অপশন (top right, left of তালা): ' + km.items.join(' | '));
+  must(km.items.join(' | ') === 'আজ এসেছেন | কমপক্ষে বাকি | যাদের বাকি সবাইকে মেসেজ | বাকির তালিকা ডাউনলোড | খাতার নিয়ম | অন্য জায়গা থেকে আনুন' && km.left && km.top, '⋮ অপশন (top right, left of তালা): ' + km.items.join(' | '));
   await shot('khata-menu');
   await p.click('#hmClose');
   await p.click('#hdrMenuBtn'); await p.click('#hdrMenuList button:nth-child(3)'); await p.waitForSelector('#dlg[open]');

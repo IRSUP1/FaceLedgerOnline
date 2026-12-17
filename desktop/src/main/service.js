@@ -53,13 +53,17 @@ const DEFAULT_SETTINGS = {
   // b101: খাতার নিয়ম — showPages: the small পাতা tag in the khata list ('false' hides it; numbers are kept);
   // autoPage: a new customer gets the smallest free page number unless one is typed.
   khata: { showPages: 'true', autoPage: 'true' },
+  // b116: টাকা নেওয়ার নম্বর — the shop's own bKash / Nagad / Rocket numbers (and kind: merchant | personal | agent), its QR
+  // picture (a small JPEG data URL), and whether they go on the sent khata page / the reminder message ('' = on once a
+  // number is there). The money goes straight to the shop; the app only prints the numbers.
+  pay: { bkash: '', bkashType: 'merchant', nagad: '', nagadType: 'personal', rocket: '', rocketType: 'personal', qr: '', onPage: '', inMsg: '' },
   voicenotes: { staff: 'true' }, // b083: may staff keep voice notes (the owner always may)
   // b093: বাকির রিমাইন্ডার. morningAt 'HH:MM'; longDays: no money for this many days; overLimit: baki over this (paisa);
   // snooze: "পরে" on a notification, minutes ('0' = tomorrow morning). template: the মনে করান message
   // ({নাম} {দোকান} {বাকি} {পাতা}; {বাকি} is the number only, the ৳ is in the text).
   remind: {
     on: 'true', morning: 'true', morningAt: '09:00', longOn: 'true', longDays: '15', overOn: 'true', overLimit: '300000', snooze: '60',
-    template: 'আসসালামু আলাইকুম {নাম} ভাই, {দোকান}-এ আপনার বাকি ৳{বাকি} (পাতা {পাতা})। সুবিধামতো দিয়ে দিবেন। ধন্যবাদ।',
+    template: 'আসসালামু আলাইকুম {নাম} ভাই, {দোকান}-এ আপনার বাকি ৳{বাকি} (পাতা {পাতা})। সুবিধামতো দিয়ে দিবেন।\n{নম্বর}\nধন্যবাদ।',
   },
 };
 
@@ -1810,7 +1814,7 @@ class Service {
     else this.session.require('settings.manage');
     if (!DEFAULT_SETTINGS[key]) throw err('Unknown setting', 'invalid');
     const clean = {};
-    for (const k of Object.keys(DEFAULT_SETTINGS[key])) if (value && value[k] !== undefined) clean[k] = str(value[k], 1000);
+    for (const k of Object.keys(DEFAULT_SETTINGS[key])) if (value && value[k] !== undefined) clean[k] = str(value[k], key === 'pay' && k === 'qr' ? 120000 : 1000); // (b116: the QR picture, ≤ 80 KB)
     if (key === 'privacy' && clean.faceRetentionMonths !== undefined && !RETENTION_CHOICES.includes(clean.faceRetentionMonths)) throw err('Invalid retention period', 'invalid');
     const cur = this.db.getRow('settings', key);
     this.save('settings', { id: key, created_at: cur ? cur.created_at : Date.now(), value: { ...((cur && cur.value) || {}), ...clean } });
@@ -2042,6 +2046,7 @@ Object.assign(Service.prototype, require('./voicenotes')); // b083: ভয়ে
 Object.assign(Service.prototype, require('./txactions')); // b087: হোম থেকে লুকান · পুরোপুরি মুছুন
 Object.assign(Service.prototype, require('./khatapage')); // b090: আগের হিসাব (opening balance), খালি পাতা
 Object.assign(Service.prototype, require('./khataline')); // b091: লাইন লিখুন · ঠিক করুন · কাটুন
-Object.assign(Service.prototype, require('./reminders')); // b093: মনে করান · বাকির রিমাইন্ডার · আজ চাইতে হবে
+Object.assign(Service.prototype, require('./reminders'));
+Object.assign(Service.prototype, require('./importbooks')); // b116: অন্য জায়গা থেকে আনুন // b093: মনে করান · বাকির রিমাইন্ডার · আজ চাইতে হবে
 
 module.exports = { Service, DEFAULT_SETTINGS, productId, allocateBaki };
