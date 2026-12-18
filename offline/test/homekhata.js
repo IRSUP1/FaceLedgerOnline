@@ -125,7 +125,7 @@ async function main() {
   await p.click('#nav [data-tab=reports]');
   await p.waitForSelector('.rep-sales');
   const chips = await p.$$eval('.rep-periods button', (b) => b.map((x) => x.textContent.trim()));
-  must(chips.slice(0, 4).join() === 'Today,Yesterday,Last 7 days,This month', 'period chips: Today / Yesterday / Last 7 days / This month');
+  must(chips.join() === 'Today,Yesterday,7 days,This month', 'period chips (b118: four, short): Today / Yesterday / 7 days / This month');
   must(!!(await p.$('.rep-sales .rep-split')) && /Cash/.test(await p.textContent('.split-key')) && /Baki/.test(await p.textContent('.split-key')), 'sales hero with a cash/credit split bar');
   const cards = await p.$$eval('.rep-tiles .rt span', (s) => s.map((x) => x.textContent));
   must(cards.join() === 'Cash sales,Baki given,Baki received,Total owed' && /Customers/.test(await p.textContent('.rep-cust')), 'tiles: ' + cards.join(', ') + '; customers further down');

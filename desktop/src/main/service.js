@@ -58,6 +58,8 @@ const DEFAULT_SETTINGS = {
   // number is there). The money goes straight to the shop; the app only prints the numbers.
   // b117: the QR kept as what it SAYS (qrText ≤ 512, byte for byte) with its name / city / kind; 'qr' (a picture) only for b116 shops not moved over
   pay: { bkash: '', bkashType: 'merchant', nagad: '', nagadType: 'personal', rocket: '', rocketType: 'personal', qr: '', qrText: '', qrName: '', qrCity: '', qrKind: '', qrAt: '', onPage: '', inMsg: '' },
+  // b118: a guess % for sales typed as an amount (0 = no guess line): 0 · 5 · 8 · 10 · 15
+  profit: { guessPct: '0' },
   voicenotes: { staff: 'true' }, // b083: may staff keep voice notes (the owner always may)
   // b093: বাকির রিমাইন্ডার. morningAt 'HH:MM'; longDays: no money for this many days; overLimit: baki over this (paisa);
   // snooze: "পরে" on a notification, minutes ('0' = tomorrow morning). template: the মনে করান message
@@ -1957,10 +1959,13 @@ class Service {
     // in Products is "no cost price" to the shop, so it must not show as a (zero) profit
     const prodCost = new Map(this.db.all('SELECT id, cost FROM products WHERE deleted = 0').map((r) => [r.id, Number(r.cost) || 0]));
     const dayKey = (ts) => new Date(ts + 6 * 3600e3).toISOString().slice(0, 10); // Bangladesh date
+    const late = this.lateCostMap(); // b118: buying prices given afterwards for sales already made
+    const uncBy = new Map(); // b118: product lines with no buying price (the card's button; no second pass)
+    t.amountSales = 0; // b118: sales typed as an amount (or a name with no product): no buying price can be given
     for (const e of rows) {
       if (voided.has(e.id)) { t.voidedCount++; continue; }
       const st = byStaff.get(e.staff_id) || { id: e.staff_id, name: staffNames[e.staff_id] || '—', sales: 0, billed: 0, collected: 0 };
-      const d = byDay.get(dayKey(e.created_at)) || { day: dayKey(e.created_at), billed: 0, collected: 0, credit: 0 };
+      const d = byDay.get(dayKey(e.created_at)) || { day: dayKey(e.created_at), billed: 0, collected: 0, credit: 0, costedRevenue: 0, cogs: 0, costedDiscount: 0 };
       if (e.type === 'sale') {
         t.sales++; t.billed += e.total; t.cashFromSales += e.paid; t.credit += e.total - e.paid; t.discounts += e.discount || 0; t.roundoff += e.roundoff || 0;
         if (DRAWER(e.method)) t.drawerSales += e.paid; else t.digital += e.paid;
@@ -1970,19 +1975,23 @@ class Service {
         // pure profit, which made the profit figure (and its %) far too high for shops that enter few costs.
         let gross = 0, costed = 0;
         for (const it of e.items || []) {
-          if (it.amount) { gross += Math.round(it.qty * it.price); continue; } // a sale by amount: in the totals, not a product line, no profit
+          if (it.amount) { const a = Math.round(it.qty * it.price); gross += a; t.amountSales += a; continue; } // a sale by amount: in the totals, not a product line, no profit
           const k = it.name.trim();
           const cur = items.get(k) || { name: k, qty: 0, amount: 0, cost: 0, costed: 0, unit: it.unit || '' };
           const known = (it.cost || 0) > 0 && (!it.product_id || (prodCost.get(it.product_id) || 0) > 0);
-          const lineAmt = Math.round(it.qty * it.price), lineCost = known ? Math.round(it.qty * it.cost) : 0;
+          // b118: no cost of its own → a late cost covering the sale's time (newest wins); its own always wins
+          const lateC = !known && !((it.cost || 0) > 0) && it.product_id ? this.lateCostAt(late, it.product_id, e.created_at) : 0;
+          const lineAmt = Math.round(it.qty * it.price), lineCost = known ? Math.round(it.qty * it.cost) : lateC > 0 ? Math.round(it.qty * lateC) : 0;
+          if (!lineCost && (!it.product_id || !prodCost.has(it.product_id))) t.amountSales += lineAmt; // (no product behind it: like an amount)
+          else if (!lineCost) { const u = uncBy.get(it.product_id) || { qty: 0, amount: 0, unit: it.unit || '' }; u.qty += Number(it.qty) || 0; u.amount += lineAmt; uncBy.set(it.product_id, u); }
           cur.qty += it.qty; cur.amount += lineAmt; cur.cost += lineCost;
           gross += lineAmt;
           if (lineCost > 0) { cur.costed += lineAmt; costed += lineAmt; }
           items.set(k, cur);
-          t.cogs += lineCost;
+          t.cogs += lineCost; d.cogs += lineCost;
         }
-        t.costedRevenue += costed;
-        if (gross > 0 && costed > 0) t.costedDiscount += Math.round(((e.discount || 0) - (e.roundoff || 0)) * (costed / gross)); // the bill discount's share
+        t.costedRevenue += costed; d.costedRevenue += costed;
+        if (gross > 0 && costed > 0) { const cd = Math.round(((e.discount || 0) - (e.roundoff || 0)) * (costed / gross)); t.costedDiscount += cd; d.costedDiscount += cd; } // the bill discount's share
       } else if (e.type === 'payment') {
         t.payments += e.amount; t.paymentCount++; st.collected += e.amount; d.collected += e.amount;
         if (DRAWER(e.method)) t.drawerDues += e.amount; else t.digital += e.amount;
@@ -2020,6 +2029,12 @@ class Service {
     return {
       from, to,
       totals: { ...t, collected: cashIn, profit: t.costedRevenue - t.costedDiscount - t.cogs, uncostedRevenue: Math.max(0, t.billed - (t.costedRevenue - t.costedDiscount)), netDueChange: t.credit - t.payments + t.adjustments - (t.returns - t.refunds) },
+      // b118: the guess for sales typed as an amount — its own number, NEVER in totals.profit; guessAll also puts the
+      // guess on the product sales with no buying price (only for the "আন্দাজে…" line)
+      guessPct: this.guessPct(),
+      guessProfit: Math.round((t.amountSales * this.guessPct()) / 100),
+      uncosted: this.uncostedRows(uncBy, t.amountSales),
+      guessAll: Math.round((Math.max(0, t.billed - (t.costedRevenue - t.costedDiscount)) * this.guessPct()) / 100),
       cash: { in: drawerIn, fromSales: t.drawerSales, fromDues: t.drawerDues, refunds: t.refunds, changeBack: t.changeBack, expenses: expensesCash, suppliers: supplierCash, out: cashOut, net: drawerIn - cashOut, digital: t.digital, received: cashIn, suppliersAll: supplierAll },
       dena: this.totalDena(),
       closings: this.dayClosings({ limit: 30 }), // the latest days closed, whatever the period
@@ -2032,7 +2047,7 @@ class Service {
       visitors: visitors.n, visits: visitors.v,
       items: [...items.values()].map((i) => ({ ...i, profit: i.costed - i.cost })).sort((a, b) => b.amount - a.amount).slice(0, 30),
       staff: [...byStaff.values()].sort((a, b) => b.billed - a.billed).map((s) => ({ ...s, photo: (this.db.get('SELECT photo FROM staff WHERE id = ?', s.id || '') || {}).photo || null })),
-      days: [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1)),
+      days: [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1)).map((d) => ({ ...d, profit: d.costedRevenue - d.costedDiscount - d.cogs, uncosted: Math.max(0, d.billed - (d.costedRevenue - d.costedDiscount)) })),
       transactions: rows.map((e) => ({ id: e.id, at: e.created_at, type: e.type, customerId: e.customer_id, cash: e.customer_id === CASH_SALE_ID, customer: custNames[e.customer_id] || '', total: e.total, paid: e.paid, amount: e.amount, items: Array.isArray(e.items) ? e.items.map((i) => i.name) : [], staff: staffNames[e.staff_id] || '', voided: voided.has(e.id), note: e.note, ...bkFields(bk, e) })),
     };
   }
@@ -2081,6 +2096,7 @@ Object.assign(Service.prototype, require('./txactions')); // b087: হোম থ
 Object.assign(Service.prototype, require('./khatapage')); // b090: আগের হিসাব (opening balance), খালি পাতা
 Object.assign(Service.prototype, require('./khataline')); // b091: লাইন লিখুন · ঠিক করুন · কাটুন
 Object.assign(Service.prototype, require('./reminders'));
+Object.assign(Service.prototype, require('./profit')); // b118: কেনা দাম দিন · late costs
 Object.assign(Service.prototype, require('./importbooks')); // b116: অন্য জায়গা থেকে আনুন // b093: মনে করান · বাকির রিমাইন্ডার · আজ চাইতে হবে
 
 module.exports = { Service, DEFAULT_SETTINGS, productId, allocateBaki };

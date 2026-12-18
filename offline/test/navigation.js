@@ -214,7 +214,7 @@ async function main() {
       order: ['.rep-periods', '.rep-sales', '.rep-tiles', '.rep-drawer'].map(top), drawer: (document.querySelector('.rep-drawer') || {}).textContent || '', oldActs: !!document.querySelector('#rShare, #rPrint, #rCsv'),
       cust: top('.rep-cust') > top('.rep-tiles') };
   });
-  must(RO.periods.join(' · ') === 'আজ · গতকাল · ৭ দিন · এই মাস · [cal]', 'periods: ' + RO.periods.join(' · '));
+  must(RO.periods.join(' · ') === 'আজ · গতকাল · ৭ দিন · এই মাস', 'periods: ' + RO.periods.join(' · '));
   must(RO.total === 'মোট বিক্রি · আজ', `"${RO.total}"`);
   must(RO.tiles.join(' | ') === 'good:ক্যাশে বিক্রি | bad:বাকি দিলাম | rcv:বাকি আদায় | bad:মোট পাওনা (সবার কাছে, এখন)', 'tiles: ' + RO.tiles.join(' | '));
   must(RO.order.every((v, i, a) => v > 0 && (!i || v > a[i - 1])) && /ক্যাশ বাক্সে থাকার কথা/.test(RO.drawer) && /দিন শেষ/.test(RO.drawer), 'today: "ক্যাশ বাক্সে থাকার কথা" + the navy "দিন শেষ"');

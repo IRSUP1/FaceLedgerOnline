@@ -270,6 +270,20 @@
         entry_id: { type: 'text', max: 64 }, // b100: a nameless baki's reminder is for that one entry (customer_id = its hidden nameless customer)
       },
     },
+    // b118: "কেনা দাম দিন" with "এই বিক্রিগুলোতেও ধরুন" — a buying price for sales ALREADY made in a period, whose
+    // lines had none. The sales themselves are never changed (entries are append-only): the report uses the newest
+    // row covering a line's time (from_at ≤ created_at < to_at) when the line has no cost of its own. Never edited.
+    // (from_at / to_at: "from" and "to" are SQL words.)
+    late_costs: {
+      appendOnly: true,
+      columns: {
+        product_id: { type: 'text', max: 64, required: true },
+        cost: { type: 'int', required: true },
+        from_at: { type: 'int', required: true },
+        to_at: { type: 'int', required: true },
+        staff_id: { type: 'text', max: 64 },
+      },
+    },
   };
 
   const BASE_COLUMNS = ['id', 'created_at', 'updated_at', 'deleted'];
