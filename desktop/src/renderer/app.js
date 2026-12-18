@@ -9788,13 +9788,20 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   // ================= b118: লাভ — always a card; "কেনা দাম দিন"; from one date to another =================
   const CAL_IC = '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>';
   const repDays = () => Math.max(1, Math.round((S.rep.to - S.rep.from) / DAY));
-  /** "আজ" · "গতকাল" · "৭ দিন" · "এই মাস" · "১৫ দিন" (a range) */
-  const repPeriod = () => (S.rep.preset === 'custom' ? t('rp_ndays', { n: digits(repDays()) }) : t('rp_p_' + S.rep.preset));
+  const oneDay = () => S.rep.preset === 'custom' && repDays() === 1;
+  /** b119: a short date for হিসাব's labels — "১৮ ডিসে" / "18 Dec" (with the year: "১৮ ডিসে ২০২৬") */
+  const BN_MON_S = ['জানু', 'ফেব্রু', 'মার্চ', 'এপ্রি', 'মে', 'জুন', 'জুলাই', 'আগ', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে'];
+  const repShort = (ts, year) => { const d = new Date(ts); return I18N.getLang() === 'bn' ? `${digits(d.getDate())} ${BN_MON_S[d.getMonth()]}${year ? ' ' + digits(d.getFullYear()) : ''}` : fmtDate(ts, year ? { day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' }); };
+  /** "আজ" · "গতকাল" · "৭ দিন" · "এই মাস" · "১৫ দিন" (a range) · "১৮ ডিসে" (b119: a one-day range) */
+  const repPeriod = () => (oneDay() ? repShort(S.rep.from) : S.rep.preset === 'custom' ? t('rp_ndays', { n: digits(repDays()) }) : t('rp_p_' + S.rep.preset));
+  /** b119: the period's "of" form — "আজকের" · "৭ দিনের" · "১৫ দিনের" · "১৮ ডিসে-এর" */
+  const repPeriodOf = () => (oneDay() ? t('rp_of_date', { d: repPeriod() }) : S.rep.preset === 'custom' ? t('rp_of_ndays', { n: digits(repDays()) }) : t('rp_of_' + S.rep.preset));
+  /** b119: a profit percentage, "−" (U+2212) when below 0 like the amounts: "১৩%" · "−২০%" */
+  const pctText = (n) => `${n < 0 ? '−' : ''}${digits(Math.abs(Math.round(n)))}%`;
   /** "১ ডিসে – ১৫ ডিসে ২০২৬" (one day: "১৫ ডিসে ২০২৬") */
   function repRangeLabel(from, to) {
     const a = from, b = to - DAY;
-    const y = { day: 'numeric', month: 'short', year: 'numeric' };
-    return sameDay(a, b) ? fmtDate(a, y) : `${fmtDate(a, new Date(a).getFullYear() === new Date(b).getFullYear() ? { day: 'numeric', month: 'short' } : y)} – ${fmtDate(b, y)}`;
+    return sameDay(a, b) ? fmtDate(a, { day: 'numeric', month: 'long', year: 'numeric' }) : `${repShort(a, new Date(a).getFullYear() !== new Date(b).getFullYear())} – ${repShort(b, true)}`;
   }
   /**
    * The profit card (profit_card ১–৫): a — no sales; b — sales, no buying price on any; c — some known (৳P+, the bar,
@@ -9812,45 +9819,55 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const pct = T.costedRevenue > 0 ? Math.round((T.profit / Math.max(1, T.costedRevenue - T.costedDiscount)) * 100) : null;
     const share = T.billed > 0 ? Math.max(0, Math.min(100, Math.round((known / T.billed) * 100))) : 0;
     const bar = (full) => `<div class="rpc-bar${full ? ' full' : ''}"><i style="width:${full ? 100 : share}%"></i></div>`;
-    const avg = range ? ` · ${t('rp_avg', { a: m(Math.round(T.profit / repDays())) })}` : '';
-    const nProd = unc ? unc.rows.length : 0;
+    const avg = range && repDays() > 1 ? ` · ${t('rp_avg', { a: m(Math.round(T.profit / repDays())) })}` : ''; // (b119: none for one day)
+    // b119: the button — products with no price: "<n>টি পণ্যের…" (only those); all priced, earlier sales not: "আগের বিক্রিতে…";
+    // only typed amounts: the guess ("আন্দাজ বদলান (১০%)" once one is set)
+    const rows = unc ? unc.rows : [], nNo = rows.filter((r) => !r.priced).length, amt = unc ? unc.amountSales : 0;
+    const guessTxt = rep.guessPct > 0 ? t('rp_guess_edit', { n: digits(rep.guessPct) }) : t('rp_guess_go');
+    const goTxt = (first) => (nNo ? (first ? t('rp_give') : t('rp_give_n', { n: digits(nNo) })) : rows.length ? t('rp_apply_prev') : guessTxt);
+    const go = (first) => (canCost ? `<button type="button" class="rpc-go" id="repCost">${goTxt(first)} ›</button>` : '');
     if (T.costedRevenue <= 0) {
       return `<section class="rep-profit st-b amber" id="repProfit">${head(t('rp_unknown'), 'grey')}<p class="rpc-t">${t('rp_none_cost', { a: m(T.billed) })}</p>
         ${bar(false)}<div class="rpc-k"><span>${t('rp_known', { a: m(0) })}</span><span>${t('rp_nocost', { a: m(B) })}</span></div>
-        ${canCost ? `<button type="button" class="rpc-go" id="repCost">${t(nProd ? 'rp_give' : 'rp_guess_go')} ›</button>` : ''}</section>`;
+        ${go(true)}</section>`;
     }
     if (B > 0) {
       const guess = rep.guessPct > 0 ? `<p class="rpc-guess">${t('rp_guess_line', { q: m(T.profit + rep.guessAll), b: m(B), n: digits(rep.guessPct) })}</p>` : '';
+      const glink = canCost && rows.length && amt > 0 ? `<button type="button" class="rpc-link" id="repGuess">${guessTxt} ›</button>` : ''; // (b119: the guess, a second small link)
       return `<section class="rep-profit st-c amber" id="repProfit">${head(m(T.profit) + '+', T.profit < 0 ? 'bad' : 'good')}<p class="rpc-t">${t('rp_atleast', { a: m(T.profit) })}${avg}</p>
         ${bar(false)}<div class="rpc-k"><span>${t('rp_known', { a: m(known) })}</span><span>${t('rp_nocost', { a: m(B) })}</span></div>${guess}
-        ${canCost ? `<button type="button" class="rpc-go" id="repCost">${nProd ? t('rp_give_n', { n: digits(nProd) }) : t('rp_guess_go')} ›</button>` : ''}
-        <button type="button" class="rpc-link" id="repPbp">${t('rp_by_product')} ›</button></section>`;
+        ${go(false)}
+        <div class="rpc-links">${glink}<button type="button" class="rpc-link" id="repPbp">${t('rp_by_product')} ›</button></div></section>`;
     }
     const loss = T.profit < 0;
-    return `<section class="rep-profit st-d" id="repProfit">${head((loss ? '−' : '') + m(Math.abs(T.profit)), loss ? 'bad' : 'good')}<p class="rpc-t">${loss ? `<b class="bad">${t('rp_loss')}</b> · ` : ''}${t('rp_on_sales', { a: m(T.costedRevenue - T.costedDiscount) })}${pct != null ? ' · ' + digits(pct) + '%' : ''}${avg}</p>
+    return `<section class="rep-profit st-d" id="repProfit">${head((loss ? '−' : '') + m(Math.abs(T.profit)), loss ? 'bad' : 'good')}<p class="rpc-t">${loss ? `<b class="bad">${t('rp_loss')}</b> · ` : ''}${t('rp_on_sales', { a: m(T.costedRevenue - T.costedDiscount) })}${pct != null ? ' · ' + pctText(pct) : ''}${avg}</p>
       ${bar(true)}<div class="rpc-k"><span>${t('rp_all_known')}</span><button type="button" class="rpc-link in" id="repPbp">${t('rp_by_product')} ›</button></div></section>`;
   }
   /** "দিন অনুযায়ী লাভ" (a range, ৭ দিন, এই মাস): newest day first; over 62 days → by month. Tap → that day / month. */
   function profitDaysHtml(rep, m) {
     if (!['custom', '7d', 'month'].includes(S.rep.preset) || !rep.totals.sales) return '';
     const atTime = (d) => new Date(d + 'T00:00:00').getTime();
-    let rows = rep.days.filter((d) => d.billed > 0).map((d) => ({ from: atTime(d.day), to: atTime(d.day) + DAY, label: fmtDate(atTime(d.day), { day: 'numeric', month: 'short' }), profit: d.profit, unc: d.uncosted > 0 }));
+    let rows = rep.days.filter((d) => d.billed > 0).map((d) => ({ from: atTime(d.day), to: atTime(d.day) + DAY, label: repShort(atTime(d.day)), profit: d.profit, unc: d.uncosted > 0 }));
     let byMonth = false;
     if (repDays() > 62) {
       byMonth = true;
       const mm = new Map();
       for (const r of rows) {
         const dt = new Date(r.from), k = dt.getFullYear() * 12 + dt.getMonth();
-        const x = mm.get(k) || { from: new Date(dt.getFullYear(), dt.getMonth(), 1).getTime(), to: Math.min(new Date(dt.getFullYear(), dt.getMonth() + 1, 1).getTime(), S.rep.to), label: fmtDate(r.from, { month: 'short', year: 'numeric' }), profit: 0, unc: false };
+        // b119: a month row stays inside the range (the first and last months can be part of one)
+        const ms = new Date(dt.getFullYear(), dt.getMonth(), 1).getTime(), me = new Date(dt.getFullYear(), dt.getMonth() + 1, 1).getTime();
+        const x = mm.get(k) || { from: Math.max(ms, S.rep.from), to: Math.min(me, S.rep.to), part: S.rep.from > ms || S.rep.to < me, label: fmtDate(r.from, { month: 'short', year: 'numeric' }), profit: 0, unc: false };
         x.profit += r.profit; x.unc = x.unc || r.unc; mm.set(k, x);
       }
       rows = [...mm.values()];
+      // the days under a part month, small: "১৫–৩০ নভে"
+      for (const x of rows) if (x.part) x.sub = `${digits(new Date(x.from).getDate())}–${repShort(x.to - DAY)}`;
     }
     rows.sort((a, b) => b.from - a.from);
     if (!rows.length) return '';
     const best = Math.max(1, ...rows.map((r) => r.profit));
     return `<section class="panel rp-days" id="repDays"><div class="panel-h"><h3>${t(byMonth ? 'rp_by_month' : 'rp_by_day')}</h3><small class="muted">${t('rp_newest')}</small></div>
-      ${rows.map((r) => `<button type="button" class="rpd" data-rpd="${r.from}|${r.to}"><span class="rpd-d">${esc(r.label)}</span><span class="rpd-b">${r.profit > 0 ? `<i class="${r.unc ? 'amber' : ''}" style="width:${Math.max(3, Math.round((r.profit / best) * 100))}%"></i>` : ''}</span><b class="rpd-v ${r.profit < 0 ? 'bad' : r.unc ? 'amber' : 'good'}">${r.profit < 0 ? '−' : ''}${m(Math.abs(r.profit))}${r.unc && r.profit >= 0 ? '+' : ''}</b></button>`).join('')}</section>`;
+      ${rows.map((r) => `<button type="button" class="rpd" data-rpd="${r.from}|${r.to}"><span class="rpd-d">${esc(r.label)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</span><span class="rpd-b">${r.profit > 0 ? `<i class="${r.unc ? 'amber' : ''}" style="width:${Math.max(3, Math.round((r.profit / best) * 100))}%"></i>` : ''}</span><b class="rpd-v ${r.profit < 0 ? 'bad' : r.unc ? 'amber' : 'good'}">${r.profit < 0 ? '−' : ''}${m(Math.abs(r.profit))}${r.unc && r.profit >= 0 ? '+' : ''}</b></button>`).join('')}</section>`;
   }
 
   /**
@@ -9861,6 +9878,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const from = S.rep.from, to = S.rep.to;
     let unc; try { unc = await call('svc.uncostedProducts', { from, to }); } catch (e) { return; }
     let showAll = false, guess = unc.guessPct || 0, apply = true;
+    // b119: every row priced → only the period's earlier sales lack it: no tick, always put on them (else saving does nothing)
+    const allPriced = unc.rows.length > 0 && unc.rows.every((r) => r.priced);
     const vals = new Map(unc.rows.filter((r) => r.cost > 0).map((r) => [r.productId, M.toInputString(r.cost).replace(/,/g, "")]));
     const uLab = (u) => { const k = pfUnitOf(u || 'pcs'); return I18N.getLang() === 'bn' ? PF_BN_U[k] || u : k; };
     const per = repPeriod(), unitOf = (r) => esc(uLab(r.unit));
@@ -9868,7 +9887,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       <input class="kd-in" inputmode="decimal" autocomplete="off" placeholder="৳ —" aria-label="${esc(r.name)} · ${t('rp_cost_label')}" value="${vals.has(r.productId) ? esc(vals.get(r.productId)) : ''}"></div><div class="kd-warn hidden" data-cw="${esc(r.productId)}">${t('rp_cost_high')}</div>`;
     const draw = (f) => {
       const list = showAll ? unc.rows : unc.rows.slice(0, 30);
-      $('#csRows', f).innerHTML = list.map(rowHtml).join('') + (!showAll && unc.rows.length > 30 ? `<button type="button" class="linkbtn kd-more" id="csMore">${t('rp_more_n', { n: digits(unc.rows.length - 30) })}</button>` : '');
+      // b119: not priced first; then "দাম আছে, কিন্তু …আগের বিক্রিতে ধরা হয়নি" and the priced rows, their price filled in
+      const k = list.findIndex((r) => r.priced);
+      const ph = `<h4 class="kd-ph">${t('rp_priced_h', { p: esc(repPeriodOf()) })}</h4>`;
+      $('#csRows', f).innerHTML = (k < 0 ? list.map(rowHtml).join('') : list.slice(0, k).map(rowHtml).join('') + ph + list.slice(k).map(rowHtml).join('')) + (!showAll && unc.rows.length > 30 ? `<button type="button" class="linkbtn kd-more" id="csMore">${t('rp_more_n', { n: digits(unc.rows.length - 30) })}</button>` : '');
       wire(f);
     };
     const check = (f, row) => {
@@ -9879,7 +9901,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const gain = r.price - c;
       if (gain < 0) { res.textContent = ''; inp.classList.add('bad'); inp.classList.remove('ok'); w.classList.remove('hidden'); return; }
       inp.classList.remove('bad'); inp.classList.add('ok'); w.classList.add('hidden');
-      res.className = 'kd-res good'; res.textContent = t('rp_gain', { a: fmt(gain), u: uLab(r.unit), n: digits(r.price > 0 ? Math.round((gain / r.price) * 100) : 0) });
+      res.className = 'kd-res good'; res.textContent = t('rp_gain', { a: fmt(gain), u: uLab(r.unit), n: pctText(r.price > 0 ? (gain / r.price) * 100 : 0).replace('%', '') });
     };
     const wire = (f) => {
       $$('.kd-row', f).forEach((row) => { const inp = $('.kd-in', row); inp.oninput = () => check(f, row); if (inp.value) check(f, row); });
@@ -9889,7 +9911,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     openDialog({ sheet: 'up', html: `<div class="kn kd"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('rp_give_t')}</h2><p class="muted">${t('rp_give_sub', { p: esc(per) })}</p></div>${txX()}</div>
       <div id="csRows" class="kd-rows"></div>
       ${unc.amountSales > 0 ? `<div class="kd-amt"><b>${t('rp_amt_t', { a: fmt(unc.amountSales) })}</b><small>${t('rp_amt_p')}</small><div class="kd-chips" role="radiogroup">${chips.map((v) => `<button type="button" role="radio" data-gp="${v}" class="${guess === v ? 'on' : ''}" aria-checked="${guess === v}">${v ? digits(v) + '%' : t('rp_no')}</button>`).join('')}</div></div>` : ''}
-      ${unc.rows.length ? `<label class="check kd-apply"><input type="checkbox" id="csApply" checked> ${t('rp_apply_' + (S.rep.preset === 'custom' ? 'range' : S.rep.preset), { n: digits(repDays()) })}</label>` : ''}
+      ${unc.rows.length && !allPriced ? `<label class="check kd-apply"><input type="checkbox" id="csApply" checked> ${oneDay() ? t('rp_apply_day', { p: esc(repPeriodOf()) }) : t('rp_apply_' + (S.rep.preset === 'custom' ? 'range' : S.rep.preset), { n: digits(repDays()) })}</label>` : ''}
       <div class="err" id="csErr"></div>
       <button type="button" class="kd-save" id="csSave">${t('rp_keep')} ✓</button></div>`,
       onOpen(f) {
@@ -9897,7 +9919,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         $$('[data-gp]', f).forEach((b) => (b.onclick = () => { guess = +b.dataset.gp; $$('[data-gp]', f).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); }); }));
         const ap = $('#csApply', f); if (ap) ap.onchange = () => { apply = ap.checked; };
         $('#csSave', f).onclick = async () => {
-          const rows = [...vals.entries()].map(([productId, v]) => ({ productId, cost: v.trim() ? M.toPaisa(v) : 0 })).filter((r) => r.cost > 0 && !Number.isNaN(r.cost));
+          const byId = new Map(unc.rows.map((r) => [r.productId, r]));
+          const rows = [...vals.entries()].map(([productId, v]) => ({ productId, cost: v.trim() ? M.toPaisa(v) : 0 })).filter((r) => r.cost > 0 && !Number.isNaN(r.cost))
+            .filter((r) => apply || !(byId.get(r.productId) || {}).priced || r.cost !== byId.get(r.productId).cost); // (tick off: a price left as it was is not saved again)
           const b = $('#csSave', f); b.disabled = true;
           let res;
           try { res = await call('svc.saveCosts', { rows, from, to, apply, guessPct: unc.amountSales > 0 ? guess : undefined }, { quiet: true }); }
@@ -9918,7 +9942,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   function rangeSheet() {
     const d0 = new Date(); d0.setHours(0, 0, 0, 0); const today = d0.getTime();
     const day = (y, mo, d) => new Date(y, mo, d).getTime();
-    let boxed = false, a = S.rep.preset === 'custom' ? S.rep.from : null, b = S.rep.preset === 'custom' ? S.rep.to - DAY : null, pick = a == null ? 'from' : 'to';
+    let boxed = false, a = S.rep.preset === 'custom' ? S.rep.from : null, b = S.rep.preset === 'custom' ? S.rep.to - DAY : null, pick = 'from'; // (b119: the first tap is always the start)
     let view = new Date(b || today); view = new Date(view.getFullYear(), view.getMonth(), 1);
     const n = () => (a != null && b != null ? Math.round((b - a) / DAY) + 1 : 0);
     const long = { day: 'numeric', month: 'long', year: 'numeric' };
@@ -10040,7 +10064,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <div class="spd">${cs.bars.map((b, i) => `<div class="spd-b${i === peak && b.v > 0 ? ' best' : ''}" title="${esc(b.tip)} — ${fmt(b.v, false)}"><i style="height:${Math.max(2, Math.round((b.v / maxBar) * 100))}%"></i><span>${esc(b.lab)}</span></div>`).join('')}</div></section>` : '';
     const isToday = S.rep.preset === 'today';
     let dc = null; if (isToday && can('day.close')) { try { dc = await fl.call('svc.dayCash', {}); } catch (e) { dc = null; } }
-    const profitCard = hasFeature('profit') ? profitCardHtml(rep, unc, m) + profitDaysHtml(rep, m) : ''; // b118
+    // b119: the card right under "মোট বিক্রি" (on the first screen); the day/month list after the tiles
+    const profitCard = hasFeature('profit') ? profitCardHtml(rep, unc, m) : '', profitDays = hasFeature('profit') ? profitDaysHtml(rep, m) : '';
     const isRange = S.rep.preset === 'custom';
     el.innerHTML = `<div class="rep-tools"><div class="rep-periods four" role="tablist">${presets.map((p) => `<button data-p="${p}" class="${S.rep.preset === p ? 'on' : ''}" role="tab" aria-selected="${S.rep.preset === p}">${t('rp_p_' + p)}</button>`).join('')}</div>
         ${isRange ? `<div class="rp-range on"><button type="button" class="rr-open" id="repRange">${li(CAL_IC, 20)}<b>${esc(repRangeLabel(from, to))}</b></button><button type="button" class="rr-x" id="repRangeX" aria-label="${t('rp_range_clear')}">✕</button></div>`
@@ -10049,13 +10074,14 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <div class="rep-sales-b"><div class="rep-salesbig">${m(T.billed)}<small>${t('rep_sales_n', { n: fmtNum(T.sales) })}</small></div>${bigW(T.billed)}
         <div class="rep-split"><i class="good" style="width:${Math.round((cashPart / splitTotal) * 100)}%"></i><i class="bad" style="width:${Math.round((creditPart / splitTotal) * 100)}%"></i></div>
         <div class="split-key"><span><b class="kdot good"></b>${t('cash')} ${m(cashPart, false)}</span><span><b class="kdot bad"></b>${t('baki')} ${m(creditPart, false)}</span></div></div></section>
+      ${profitCard}
       <div class="rep-tiles">
-        ${isRange ? `<div class="rt good"><span>${t('rep_total_sales')}</span><b>${m(T.billed)}</b></div>` : `<div class="rt good"><span>${t('cash_sales')}</span><b>${m(cashPart)}</b></div>`}
+        <div class="rt good"><span>${t('cash_sales')}</span><b>${m(cashPart)}</b></div>
         <div class="rt bad"><span>${t('sold_on_credit')}</span><b>${m(T.credit)}</b></div>
         <div class="rt rcv"><span>${t('due_received')}</span><b>${m(T.payments)}</b></div>
         <div class="rt bad"><span>${t('total_due_now')}</span><b>${m(rep.outstanding)}</b><small>${t('owed_by_all_now')}</small></div>
       </div>
-      ${profitCard}
+      ${profitDays}
       ${isToday && dc ? `<div class="rep-drawer"><div><span>${t('cd_should_be')}</span><b>${m(dc.closed ? dc.closed.expected : dc.expected)}</b></div><button type="button" class="big navy" id="repCloseDay">${t(dc.closed ? 'day_closed_short' : 'close_day')}</button></div>` : ''}
       ${T.voidedCount ? `<p class="muted"><small>${t('rep_voided', { n: T.voidedCount })}</small></p>` : ''}
       <section class="panel"><div class="panel-h"><h3>${t('rep_items')}</h3></div>${!rep.items.length ? none : `<div class="ri-list"><div class="ri ri-head"><span></span><span></span><span class="ri-q">${t('th_qty')}</span><span class="ri-a">${t('th_sales')}</span></div>${rep.items.map((i) => `<div class="ri"><span class="ri-th">${prodPic(prodOf(i), i.name, 'ri-pic')}</span><div class="ri-m"><b>${esc(i.name)}</b><div class="bar"><i style="width:${(i.amount / maxItem) * 100}%"></i></div></div><span class="ri-q">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</span><span class="ri-a">${fmt(i.amount, false)}</span></div>`).join('')}</div>`}</section>
@@ -10104,6 +10130,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     // b118: the profit card, the range; a chip's word never breaks — a long one ("Yesterday" at 320dp) gets smaller
     $$('.rep-periods.four button', el).forEach((b) => { let fs = parseFloat(getComputedStyle(b).fontSize) || 14; let n = 0; while (b.scrollWidth > b.clientWidth + 1 && fs > 10.5 && n++ < 12) { fs -= 0.5; b.style.fontSize = fs + 'px'; } });
     const rcs = $('#repCost'); if (rcs) rcs.onclick = costSheet;
+    const rgs = $('#repGuess'); if (rgs) rgs.onclick = costSheet;
     $$('#repPbp', el).forEach((b) => (b.onclick = () => { const d = $('details.rep-more', el); if (d) d.open = true; const pn = $('#repPbpPanel', el); if (pn) setTimeout(() => pn.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60); }));
     $('#repRange').onclick = rangeSheet;
     const rx = $('#repRangeX'); if (rx) rx.onclick = () => { S.rep.preset = 'today'; S.rep.cache = null; renderReports(); };

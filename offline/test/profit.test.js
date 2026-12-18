@@ -189,3 +189,80 @@ test('staff without reports.view cannot read or save', () => {
   assert.throws(() => svc.uncostedProducts({ from, to }));
   assert.throws(() => svc.saveCosts({ rows: [], from, to }));
 });
+
+/** the card's button (app.js profitCardHtml, b119) from the report's rows */
+const buttonText = (r) => {
+  const rows = r.uncosted.rows, nNo = rows.filter((x) => !x.priced).length;
+  const guess = r.guessPct > 0 ? `আন্দাজ বদলান (${r.guessPct}%)` : 'আন্দাজে লাভ ধরুন';
+  if (r.totals.costedRevenue <= 0) return nNo ? 'কেনা দাম দিন' : rows.length ? 'আগের বিক্রিতে কেনা দাম ধরুন' : guess;
+  return nNo ? `${nNo}টি পণ্যের কেনা দাম দিন` : rows.length ? 'আগের বিক্রিতে কেনা দাম ধরুন' : guess;
+};
+test('b119 · a price given with the tick off → priced rows → "আগের বিক্রিতে কেনা দাম ধরুন" → save → d (c with typed amounts)', () => {
+  const { svc, db } = shop();
+  const from = dayStart(2026, 12, 12), to = dayStart(2026, 12, 19);
+  const rice = prod(svc, 'Rice', 8000, 0), oil = prod(svc, 'Oil', 20000, 0), dal = prod(svc, 'Dal', 13000, 11000);
+  sell(svc, from + 3600e3, rice, 4); sell(svc, from + DAY, oil, 1); sell(svc, from + 2 * DAY, dal, 1);
+  let r = svc.report({ from, to });
+  assert.equal(buttonText(r), '2টি পণ্যের কেনা দাম দিন');
+  svc.saveCosts({ rows: [{ productId: rice.id, cost: 7000 }], from, to, apply: false }); // the tick off
+  r = svc.report({ from, to });
+  const u = svc.uncostedProducts({ from, to });
+  assert.deepEqual(u.rows.map((x) => [x.name, x.priced, x.cost]), [['Oil', false, 0], ['Rice', true, 7000]], 'not priced first; Rice priced, still listed with its price');
+  assert.deepEqual(r.uncosted.rows.map((x) => [x.name, x.priced]), [['Oil', false], ['Rice', true]], 'the report carries the same rows');
+  assert.equal(buttonText(r), '1টি পণ্যের কেনা দাম দিন', 'n counts only the rows NOT priced');
+  svc.saveProduct({ id: oil.id, nameEn: 'Oil', nameBn: 'Oil', cost: 18000 });
+  r = svc.report({ from, to });
+  assert.ok(r.uncosted.rows.every((x) => x.priced));
+  assert.equal(buttonText(r), 'আগের বিক্রিতে কেনা দাম ধরুন', 'all priced');
+  assert.equal(state(r), 'c');
+  const h0 = entriesHash(db);
+  // every row priced → the sheet always puts them on the period's sales
+  svc.saveCosts({ rows: [{ productId: rice.id, cost: 7000 }, { productId: oil.id, cost: 18000 }], from, to, apply: true });
+  assert.equal(entriesHash(db), h0);
+  r = svc.report({ from, to });
+  assert.equal(state(r), 'd'); assert.equal(r.uncosted.rows.length, 0);
+  assert.equal(r.totals.profit, 4 * 1000 + 2000 + 2000);
+  // with a sale typed as an amount it stays c, the button the guess
+  sellAmount(svc, from + 3 * DAY, 5000);
+  r = svc.report({ from, to });
+  assert.equal(state(r), 'c'); assert.equal(buttonText(r), 'আন্দাজে লাভ ধরুন');
+  svc.saveCosts({ rows: [], from, to, apply: true, guessPct: 10 });
+  assert.equal(buttonText(svc.report({ from, to })), 'আন্দাজ বদলান (10%)');
+  // a late cost reaching into the period counts as priced too
+  const salt = prod(svc, 'Salt', 4000, 0);
+  sell(svc, from + 4 * DAY, salt, 1); sell(svc, from + 5 * DAY, salt, 1);
+  svc.saveCosts({ rows: [{ productId: salt.id, cost: 3000 }], from: from + 4 * DAY, to: from + 5 * DAY, apply: true });
+  svc.saveProduct({ id: salt.id, nameEn: 'Salt', nameBn: 'Salt', cost: 0 });
+  const us = svc.uncostedProducts({ from, to }).rows.find((x) => x.name === 'Salt');
+  assert.equal(us.qty, 1); assert.equal(us.priced, true);
+});
+
+/** the month rows (app.js profitDaysHtml, b119): each stays inside the range */
+function monthRows(from, to, dayStarts) {
+  const mm = new Map();
+  for (const ts of dayStarts) {
+    const dt = new Date(ts), k = dt.getFullYear() * 12 + dt.getMonth();
+    const ms = new Date(dt.getFullYear(), dt.getMonth(), 1).getTime(), me = new Date(dt.getFullYear(), dt.getMonth() + 1, 1).getTime();
+    if (!mm.has(k)) mm.set(k, { from: Math.max(ms, from), to: Math.min(me, to), part: from > ms || to < me });
+  }
+  return [...mm.values()];
+}
+test('b119 · month rows stay inside the range: 15 Nov – 18 Dec → November 15 Nov–1 Dec, December 1–19 Dec', () => {
+  const { svc } = shop();
+  const rice = prod(svc, 'Rice', 8000, 7000);
+  const from = dayStart(2026, 11, 15), to = dayStart(2026, 12, 19);
+  sell(svc, dayStart(2026, 11, 2) + 3600e3, rice, 1); // before the range: not in it
+  for (const d of [15, 20, 30]) sell(svc, dayStart(2026, 11, d) + 3600e3, rice, 1);
+  for (const d of [1, 18]) sell(svc, dayStart(2026, 12, d) + 3600e3, rice, 1);
+  const r = svc.report({ from, to });
+  assert.equal(r.totals.sales, 5);
+  const days = r.days.filter((d) => d.billed > 0).map((d) => new Date(d.day + 'T00:00:00').getTime());
+  const [nov, dec] = monthRows(from, to, days);
+  assert.equal(nov.from, dayStart(2026, 11, 15)); assert.equal(nov.to, dayStart(2026, 12, 1)); assert.ok(nov.part);
+  assert.equal(dec.from, dayStart(2026, 12, 1)); assert.equal(dec.to, dayStart(2026, 12, 19)); assert.ok(dec.part);
+  const s2 = monthRows(dayStart(2026, 10, 1), dayStart(2026, 11, 1), [dayStart(2026, 10, 5)]);
+  assert.equal(s2[0].part, false, 'a whole month: no days line');
+  const src = fs.readFileSync(path.join(__dirname, '../../desktop/src/renderer/app.js'), 'utf8');
+  assert.ok(src.includes('from: Math.max(ms, S.rep.from), to: Math.min(me, S.rep.to), part: S.rep.from > ms || S.rep.to < me'), 'the app uses the same rule');
+  assert.ok(src.includes("const pctText = (n) => `${n < 0 ? '−' : ''}"), 'pctText: "−" (U+2212)');
+});

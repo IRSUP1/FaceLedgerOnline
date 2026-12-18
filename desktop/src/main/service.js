@@ -2033,7 +2033,7 @@ class Service {
       // guess on the product sales with no buying price (only for the "আন্দাজে…" line)
       guessPct: this.guessPct(),
       guessProfit: Math.round((t.amountSales * this.guessPct()) / 100),
-      uncosted: this.uncostedRows(uncBy, t.amountSales),
+      uncosted: this.uncostedRows(uncBy, t.amountSales, from, to, late),
       guessAll: Math.round((Math.max(0, t.billed - (t.costedRevenue - t.costedDiscount)) * this.guessPct()) / 100),
       cash: { in: drawerIn, fromSales: t.drawerSales, fromDues: t.drawerDues, refunds: t.refunds, changeBack: t.changeBack, expenses: expensesCash, suppliers: supplierCash, out: cashOut, net: drawerIn - cashOut, digital: t.digital, received: cashIn, suppliersAll: supplierAll },
       dena: this.totalDena(),

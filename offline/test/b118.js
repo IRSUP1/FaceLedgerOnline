@@ -88,13 +88,13 @@ async function main() {
   /** sells in the page with the clock at ts (the service runs in the page) */
   const sellAt = (ts, a) => p.evaluate(async ([t0, x]) => { const real = Date.now; Date.now = () => t0; try { return await window.fl.call('svc.createSale', x); } finally { Date.now = real; } }, [ts, a]);
   const hashEntries = () => p.evaluate(async () => { const rows = await window.fl.call('svc.history', { from: 0 }); return JSON.stringify(rows.rows.map((r) => [r.id, r.total, r.at, JSON.stringify(r.items || '')])); });
-  const card = () => p.evaluate(() => { const c = document.querySelector('#repProfit'); if (!c) return null; return { cls: c.className, t: c.innerText.replace(/\s+/g, ' ').trim(), v: (c.querySelector('.rpc-v') || {}).textContent, vc: (c.querySelector('.rpc-v') || { className: '' }).className, go: (c.querySelector('#repCost') || {}).textContent || '', pbp: !!c.querySelector('#repPbp'), afterTiles: c.previousElementSibling && c.previousElementSibling.classList.contains('rep-tiles'), bar: (c.querySelector('.rpc-bar i') || { style: {} }).style.width || '' }; });
+  const card = () => p.evaluate(() => { const c = document.querySelector('#repProfit'); if (!c) return null; return { cls: c.className, t: c.innerText.replace(/\s+/g, ' ').trim(), v: (c.querySelector('.rpc-v') || {}).textContent, vc: (c.querySelector('.rpc-v') || { className: '' }).className, go: (c.querySelector('#repCost') || {}).textContent || '', pbp: !!c.querySelector('#repPbp'), afterTiles: c.previousElementSibling && c.previousElementSibling.classList.contains('rep-sales') && c.nextElementSibling.classList.contains('rep-tiles'), bar: (c.querySelector('.rpc-bar i') || { style: {} }).style.width || '' }; });
   const d0 = new Date(); d0.setHours(0, 0, 0, 0); const TODAY = d0.getTime();
 
-  step('A · the card is always there, right after the four tiles');
+  step('A · the card is always there, between "মোট বিক্রি" and the four tiles (b119)');
   await toReports();
   let C = await card();
-  must(C && C.afterTiles, 'one card #repProfit, right after the tiles');
+  must(C && C.afterTiles, 'one card #repProfit, under "মোট বিক্রি", above the tiles');
   must(/st-b/.test(C.cls) && /amber/.test(C.cls) && C.v === 'জানা নেই' && /৳৬৫ বিক্রির কোনোটারই কেনা দাম দেওয়া নেই/.test(C.t) && /লাভ · আজ/.test(C.t), `b · a sale typed as an amount only: "${C.t}"`);
   must(!(await sel('#repAddCost')), 'the old "add a buying price" link is gone');
   await chip('yesterday');
@@ -176,7 +176,7 @@ async function main() {
   must(/২টি পণ্যের কেনা দাম রাখা হলো/.test(toastT), `toast: "${toastT.trim()}"`);
   must((await hashEntries()) === H0, 'the sales are unchanged (append-only)');
   C = await card();
-  must(/st-c/.test(C.cls) && C.go === 'আন্দাজে লাভ ধরুন ›', `only the typed-amount sales lack a price: "${C.go}"`);
+  must(/st-c/.test(C.cls) && C.go === 'আন্দাজ বদলান (১০%) ›', `only the typed-amount sales lack a price, a guess set: "${C.go}"`);
   must(/আন্দাজে মোট লাভ প্রায় ৳[০-৯,]+ \(বাকি ৳২৬৫-এ ১০% ধরে\)/.test(C.t), 'the guess line: ' + (C.t.match(/আন্দাজে মোট লাভ[^)]*\)/) || [''])[0]);
   const R7 = await p.evaluate(async () => { const n = Date.now(); const s = new Date(n); s.setHours(0, 0, 0, 0); return window.fl.call('svc.report', { from: s.getTime() - 6 * 86400000, to: s.getTime() + 86400000 }); });
   must(R7.guessProfit === 2650 && R7.totals.uncostedRevenue === 26500, `guessProfit ৳${R7.guessProfit / 100}, not in the profit`);
@@ -233,14 +233,15 @@ async function main() {
   await p.click('#rsGo'); await p.waitForSelector('.rp-range.on'); await sleep(500);
   const RG = await p.evaluate(() => ({ lab: document.querySelector('.rp-range.on b').textContent, x: !!document.querySelector('#repRangeX'), on: document.querySelectorAll('#v-reports .rep-periods .on').length, tile: document.querySelector('.rep-tiles .rt span').textContent, h3: document.querySelector('.rep-sales h3').textContent, days: [...document.querySelectorAll('#repDays .rpd')].map((b) => b.innerText.replace(/\s+/g, ' ')), dh: (document.querySelector('#repDays h3') || {}).textContent, card: document.querySelector('#repProfit').innerText.replace(/\s+/g, ' ') }));
   must(/^[০-৯]+ [^\s]+ – [০-৯]+ [^\s]+ [০-৯]{4}$/.test(RG.lab) && RG.x && RG.on === 0, `"${RG.lab}" ✕; no chip selected`);
-  must(RG.tile === 'মোট বিক্রি' && RG.h3 === 'মোট বিক্রি · ৩০ দিন', `first tile "${RG.tile}"; "${RG.h3}"`);
+  must(RG.tile === 'ক্যাশে বিক্রি' && RG.h3 === 'মোট বিক্রি · ৩০ দিন', `first tile "${RG.tile}" (b119: no double total); "${RG.h3}"`);
   must(/লাভ · ৩০ দিন/.test(RG.card) && /দিনে গড়ে −?৳/.test(RG.card), 'the card: "লাভ · ৩০ দিন" … "দিনে গড়ে ৳…"' + RG.card);
   must(RG.dh === 'দিন অনুযায়ী লাভ' && RG.days.length >= 10, `"${RG.dh}": ${RG.days.length} days; ${RG.days.slice(0, 2).join(' ‖ ')}`);
   const DP = await p.evaluate(() => { const r = [...document.querySelectorAll('#repDays .rpd')]; return { firstNewest: +r[0].dataset.rpd.split('|')[0] > +r[1].dataset.rpd.split('|')[0], amber: r.some((x) => x.querySelector('.rpd-b i.amber') && /\+$/.test(x.querySelector('.rpd-v').textContent)), loss: r.some((x) => x.querySelector('.rpd-v.bad') && !x.querySelector('.rpd-b i')) }; });
   must(DP.firstNewest && DP.amber && DP.loss, 'newest first; an amber bar + "৳P+" with costs missing; a loss red, no bar');
   await p.click('#repDays .rpd >> nth=1'); await sleep(700);
-  const one = await p.evaluate(() => ({ lab: document.querySelector('.rp-range.on b').textContent, h3: document.querySelector('.rep-sales h3').textContent, days: !!document.querySelector('#repDays .rpd') }));
-  must(one.h3 === 'মোট বিক্রি · ১ দিন' && !/–/.test(one.lab), `tap a day → that day: "${one.lab}"`);
+  const one = await p.evaluate(() => ({ card: document.querySelector('#repProfit').innerText.replace(/\s+/g, ' '), lab: document.querySelector('.rp-range.on b').textContent, h3: document.querySelector('.rep-sales h3').textContent, days: !!document.querySelector('#repDays .rpd') }));
+  must(/^মোট বিক্রি · [০-৯]+ [^\s]+$/.test(one.h3) && /^[০-৯]+ [^\s]+ [০-৯]{4}$/.test(one.lab) && !/–/.test(one.lab), `tap a day → that day: "${one.lab}" · "${one.h3}"`);
+  must(one.card.startsWith('লাভ · ' + one.h3.replace('মোট বিক্রি · ', '')) && !/দিনে গড়ে/.test(one.card), `one day: "${one.card.slice(0, 40)}", no "দিনে গড়ে"`);
   await p.click('#repRangeX'); await sleep(600);
   must(await p.evaluate(() => document.querySelector('#v-reports .rep-periods [data-p="today"]').classList.contains('on') && !document.querySelector('.rp-range.on')), '✕ → আজ');
 

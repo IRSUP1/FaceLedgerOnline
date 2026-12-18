@@ -6208,3 +6208,12 @@ html[data-theme="dark"] .rg-nav{color:#C9D5E3!important}
 html[data-theme="dark"] .rg-d.mid{background:#4A3B16!important}
 html[data-theme="dark"] .rg-d.end{background:#8CB8FF!important;color:#0D1520!important}
 html[data-theme="dark"] .rg-d:disabled{color:#4A5566!important}
+/* b119 */
+.rpc-links{display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
+.rpc-links .rpc-link{align-self:auto;margin-left:auto}
+.rpc-links .rpc-link#repGuess{margin-left:0;text-align:left}
+.rpd-d small{display:block;font-size:12px;font-weight:500;color:var(--muted,#5B6879);line-height:1.2}
+.kd-ph{margin:14px 0 2px;padding-top:12px;border-top:1px dashed #C9D3DF;font-size:14px;font-weight:700;color:var(--muted,#5B6879);line-height:1.4}
+.kd-ph + .kd-row{border-top:0}
+html[data-theme="dark"] .kd-ph{border-color:#2B3A4D}
+.kd-ph:first-child{border-top:0;margin-top:2px;padding-top:0}

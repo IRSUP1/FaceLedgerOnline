@@ -32,23 +32,34 @@ module.exports = {
   },
 
   /**
-   * "কেনা দাম দিন": the products sold in the period whose lines had no buying price, that still have none (and no
-   * late cost covers them) — most sold first; and the period's sales typed as an amount.
-   * → { rows: [{ productId, name, unit, qty, amount, price }], amountSales, guessPct }
+   * b119: the product has a buying price NOW — its own price, or a late cost reaching into the period — although some
+   * of the period's sales still have none (e.g. the price was given with the tick off).
    */
-  /** report()'s product lines with no buying price → the sheet's rows (names, prices, the price now), most sold first */
-  uncostedRows(uncBy, amountSales) {
+  pricedNow(p, late, from, to) {
+    if ((Number(p.cost) || 0) > 0) return true;
+    return (late.get(p.id) || []).some((r) => r.cost > 0 && r.from < to && r.to > from);
+  },
+  /** b119: the sheet's order — not priced first, then most sold first */
+  sortUncosted(rows) { return rows.sort((a, b) => (a.priced - b.priced) || (b.amount - a.amount)); },
+
+  /** report()'s product lines with no buying price → the sheet's rows (names, prices, the price now, priced) */
+  uncostedRows(uncBy, amountSales, from, to, late) {
     const rows = [];
     if (uncBy.size) {
       const prods = new Map(this.db.all('SELECT id, name, name_en, name_bn, price, cost, unit FROM products WHERE deleted = 0').map((p) => [p.id, p]));
       for (const [id, u] of uncBy) {
         const p = prods.get(id); if (!p) continue;
-        rows.push({ productId: p.id, name: p.name, nameEn: p.name_en || '', nameBn: p.name_bn || '', unit: p.unit || u.unit || '', qty: u.qty, amount: u.amount, price: Number(p.price) || 0, cost: Number(p.cost) || 0 });
+        rows.push({ productId: p.id, name: p.name, nameEn: p.name_en || '', nameBn: p.name_bn || '', unit: p.unit || u.unit || '', qty: u.qty, amount: u.amount, price: Number(p.price) || 0, cost: Number(p.cost) || 0, priced: this.pricedNow(p, late || new Map(), from, to) });
       }
     }
-    return { rows: rows.sort((a, b) => b.amount - a.amount), amountSales, guessPct: this.guessPct() };
+    return { rows: this.sortUncosted(rows), amountSales, guessPct: this.guessPct() };
   },
 
+  /**
+   * "কেনা দাম দিন": the products sold in the period with lines that have no buying price (no late cost covers them)
+   * — not priced first, most sold first (b119: `priced` = it has a price now); and the sales typed as an amount.
+   * → { rows: [{ productId, name, unit, qty, amount, price, cost, priced }], amountSales, guessPct }
+   */
   uncostedProducts({ from, to } = {}) {
     this.session.require('reports.view');
     from = Number(from); to = Number(to);
@@ -68,12 +79,12 @@ module.exports = {
         if ((Number(it.cost) || 0) > 0 && pc > 0) continue; // (its own buying price: the report counts it)
         if (this.lateCostAt(late, it.product_id, e.created_at) > 0) continue;
         // (a product with a price now but sold before it — the tick was off — is listed again, its price filled in)
-        const cur = by.get(p.id) || { productId: p.id, name: p.name, nameEn: p.name_en || '', nameBn: p.name_bn || '', unit: p.unit || it.unit || '', qty: 0, amount: 0, price: Number(p.price) || 0, cost: pc };
+        const cur = by.get(p.id) || { productId: p.id, name: p.name, nameEn: p.name_en || '', nameBn: p.name_bn || '', unit: p.unit || it.unit || '', qty: 0, amount: 0, price: Number(p.price) || 0, cost: pc, priced: this.pricedNow(p, late, from, to) };
         cur.qty += Number(it.qty) || 0; cur.amount += amt;
         by.set(p.id, cur);
       }
     }
-    return { rows: [...by.values()].sort((a, b) => b.amount - a.amount), amountSales, guessPct: this.guessPct() };
+    return { rows: this.sortUncosted([...by.values()]), amountSales, guessPct: this.guessPct() };
   },
 
   /**

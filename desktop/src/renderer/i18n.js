@@ -2043,6 +2043,16 @@
     rp_pick_days: "Pick the days",
     act_product_late_cost: "Buying price for sales already made",
     rp_keep: "Keep",
+    rp_apply_prev: "Put buying prices on earlier sales",
+    rp_guess_edit: "Change the guess ({n}%)",
+    rp_priced_h: "Priced, but not yet on {p} earlier sales",
+    rp_of_today: "today's",
+    rp_of_yesterday: "yesterday's",
+    rp_of_7d: "these 7 days'",
+    rp_of_month: "this month's",
+    rp_of_ndays: "these {n} days'",
+    rp_of_date: "{d}'s",
+    rp_apply_day: "Use these buying prices for {p} sales too",
     // b055 (en) end
   };
 
@@ -4082,6 +4092,16 @@
     rp_pick_days: "দিন বাছুন",
     act_product_late_cost: "আগের বিক্রিতে কেনা দাম",
     rp_keep: "রাখুন",
+    rp_apply_prev: "আগের বিক্রিতে কেনা দাম ধরুন",
+    rp_guess_edit: "আন্দাজ বদলান ({n}%)",
+    rp_priced_h: "দাম আছে, কিন্তু {p} আগের বিক্রিতে ধরা হয়নি",
+    rp_of_today: "আজকের",
+    rp_of_yesterday: "গতকালের",
+    rp_of_7d: "৭ দিনের",
+    rp_of_month: "এই মাসের",
+    rp_of_ndays: "{n} দিনের",
+    rp_of_date: "{d}-এর",
+    rp_apply_day: "{p} এই বিক্রিগুলোতেও এই কেনা দাম ধরুন",
     // b055 (bn) end
   };
 
