@@ -198,7 +198,7 @@ async function main() {
     script(read(path.join(NM, '@zxing', 'library', 'umd', 'index.min.js'))),
     ...(await Promise.all(['money.js', 'matcher.js', 'phone.js', 'productmatch.js', 'productscan.js', 'textmatch.js', 'bnvoice.js', 'starter.js', 'calc.js', 'paymsg.js', 'emvqr.js'].map(async (f) => script(await minify(read(path.join(DESK, 'shared', f))))))),
     script(engine),
-    ...(await Promise.all(['i18n.js', 'vision.js', 'producteye.js', 'packreader.js', 'importread.js', 'receipt.js', 'app.js'].map(async (f) => script(await minify(read(path.join(DESK, 'renderer', f)).replace('__WA_LOGO_DATA__', waLogoData())))))),
+    ...(await Promise.all(['i18n.js', 'vision.js', 'producteye.js', 'packreader.js', 'importread.js', 'receipt.js', 'illus.js', 'app.js'].map(async (f) => script(await minify(read(path.join(DESK, 'renderer', f)).replace('__WA_LOGO_DATA__', waLogoData())))))),
     '</body>',
     '</html>',
   ].join('\n');

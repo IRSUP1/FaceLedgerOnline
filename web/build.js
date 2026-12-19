@@ -49,7 +49,7 @@ async function main() {
   copy(require.resolve('@sqlite.org/sqlite-wasm/package.json').replace('package.json', 'dist/sqlite3.wasm'), path.join(OUT, 'sqlite3.wasm'));
 
   // 2. screens + helpers (same files as the desktop app)
-  for (const f of ['app.js', 'vision.js', 'i18n.js', 'receipt.js', 'styles.css']) copy(path.join(DESK, 'src', 'renderer', f), path.join(OUT, f));
+  for (const f of ['app.js', 'vision.js', 'i18n.js', 'receipt.js', 'illus.js', 'styles.css']) copy(path.join(DESK, 'src', 'renderer', f), path.join(OUT, f));
   for (const f of ['money.js', 'matcher.js', 'phone.js']) copy(path.join(DESK, 'src', 'shared', f), path.join(OUT, 'shared', f));
   await esbuild.build({ entryPoints: [path.join(__dirname, 'src', 'fl-web.js')], outfile: path.join(OUT, 'fl-web.js'), minify: true, target: ['chrome100'], logLevel: 'warning' });
   copyDir(path.join(__dirname, 'public'), OUT);

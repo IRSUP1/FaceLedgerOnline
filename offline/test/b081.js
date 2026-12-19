@@ -115,7 +115,9 @@ async function main() {
   must(H.joma.h >= 58 && H.joma.h <= 64, `বাকি আদায়: ${H.joma.h}px`);
   must(!H.setup || (H.setup.h >= 43 && H.setup.h <= 48), `setup banner: one line (${H.setup && H.setup.h}px)`);
   for (const [a, b] of [['sum', 'cam'], ['cam', 'joma']]) must(H[b].t - H[a].b === 8, `8dp between ${a} and ${b} (${H[b].t - H[a].b})`);
-  must(H.dh.b < H.nav && H.vis >= 2, `"আজ" header (bottom ${H.dh.b}) and ${H.vis} rows above the nav (${H.nav})`);
+  // (b120: with the 7-day chart inside the summary card — 2+ days of sales — the list starts below the first screen)
+  const wk = await p.evaluate(() => !!document.querySelector('#tsWeek svg'));
+  must(wk || (H.dh.b < H.nav && H.vis >= 2), wk ? 'b120: the 7-day chart is in the summary card; the list starts under it' : `"আজ" header (bottom ${H.dh.b}) and ${H.vis} rows above the nav (${H.nav})`);
   must(/^আজ · বৃহঃ|^আজ · /.test(H.lab) && !H.labTrunc && !/বৃহস্পতিবার|ডিসেম্বর/.test(H.lab), `day header short: "${H.lab}"`);
   if (STOP === '1') { await browser.close(); return; }
 
@@ -257,7 +259,8 @@ async function main() {
     const tag = `${w}x${h}-${theme === 'light' ? 'day' : 'night'}-${lang}`;
     await p.screenshot({ path: path.join(OUT, `b081-${tag}.png`) });
     const dayLabs = await p.evaluate(() => [...document.querySelectorAll('#fdList .fd-dlab')].map((l) => ({ t: l.textContent.trim(), cut: l.scrollWidth > l.clientWidth + 1 })));
-    must(S.dh.b < S.nav && S.vis >= 2 && dayLabs.every((d) => !d.cut) && S.pill === (lang === 'bn' ? '৳ লুকান' : 'Hide ৳'), `${tag}: "${S.lab}" header + ${S.vis} rows on the first screen; day headers whole (${dayLabs.map((d) => d.t).join(' | ')})`);
+    const wk2 = await p.evaluate(() => !!document.querySelector('#tsWeek svg')); // (b120: the 7-day chart in the summary card pushes the list below the first screen)
+    must((wk2 || (S.dh.b < S.nav && S.vis >= 2)) && dayLabs.every((d) => !d.cut) && S.pill === (lang === 'bn' ? '৳ লুকান' : 'Hide ৳'), `${tag}: "${S.lab}" header + ${S.vis} rows on the first screen; day headers whole (${dayLabs.map((d) => d.t).join(' | ')})`);
     if (theme === 'dark') {
       const nb = await p.evaluate(() => { const b = document.querySelector('#fdList [data-vplay]'); const cs = getComputedStyle(b); return [cs.backgroundColor, cs.color].join(' '); });
       must(nb === 'rgb(255, 185, 56) rgb(18, 38, 63)', `(b085) night: the circle amber #FFB938, navy icon (${nb})`);

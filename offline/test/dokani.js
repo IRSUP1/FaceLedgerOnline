@@ -135,17 +135,17 @@ async function main() {
   must(disp.ex.replace(/\s/g, '') === '৫০+১২০+৬০' && disp.tot === '৳২৩০' && parseFloat(disp.size) >= 40 && disp.keyH >= 54, `display "${disp.ex}" = ${disp.tot} (${disp.size}), keys ${disp.keyH}px`);
   await p.screenshot({ path: path.join(OUT, 'dk-amount.png') });
   await p.click('#sellCash'); taps++;
-  await p.waitForSelector('.toast.undo', { timeout: 5000 });
+  await p.waitForSelector('.feel-ov.sale', { timeout: 5000 }); // (b120: a sale's toast is now the ✓ moment card)
   const cashMs = Date.now() - t0;
-  const toastTxt = await p.textContent('.toast.undo');
-  must(/৳২৩০ ক্যাশ বিক্রি হয়েছে/.test(toastTxt) && /ফেরত নিন/.test(toastTxt), `ক্যাশ in one tap: "${toastTxt.trim()}" (${taps} taps, ${cashMs} ms here)`);
+  const toastTxt = (await p.textContent('.feel-ov.sale')).replace(/\s+/g, ' ');
+  must(/৳২৩০ বিক্রি হলো/.test(toastTxt) && /ক্যাশ/.test(toastTxt) && /ফেরত নিন/.test(toastTxt), `ক্যাশ in one tap: "${toastTxt.trim()}" (${taps} taps, ${cashMs} ms here)`);
   must(await p.evaluate(() => document.querySelector('#dlg').open && document.querySelector('#amtTotal').textContent === '৳০'), 'the keypad clears and the sheet stays open for the next sale');
   await p.waitForFunction(() => (window.__flTung || 0) > 0, null, { timeout: 3000 }).catch(() => {});
   must(await p.evaluate(() => (window.__flTung || 0) > 0), '"টুং" played after the save (sound on by default)');
   // Undo
   await tapKeys('99'); await p.click('#sellCash');
-  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /৳৯৯/.test(x.textContent)), null, { timeout: 5000 });
-  await p.evaluate(() => [...document.querySelectorAll('.toast.undo')].find((x) => /৳৯৯/.test(x.textContent)).querySelector('.t-undo').click()); await p.waitForTimeout(800);
+  await p.waitForFunction(() => [...document.querySelectorAll('.feel-ov.sale')].some((x) => /৳৯৯/.test(x.textContent)), null, { timeout: 5000 });
+  await p.evaluate(() => [...document.querySelectorAll('.feel-ov.sale')].find((x) => /৳৯৯/.test(x.textContent)).querySelector('.feel-undo').click()); await p.waitForTimeout(800);
   must(await p.evaluate(() => [...document.querySelectorAll('.toast')].some((x) => /ফেরত নেওয়া হলো/.test(x.textContent))), '"ফেরত নিন" takes a sale back');
   // baki by tapping a photo; one customer "just recognised"
   await p.evaluate((id) => { window.__fl && window.__fl.markSeen ? window.__fl.markSeen(id) : null; }, seed.C[4]);
@@ -163,12 +163,13 @@ async function main() {
   if (W.just) ok('just recognised, first, amber ring: ' + W.just.replace(/\s+/g, ' ').trim());
   await p.screenshot({ path: path.join(OUT, 'dk-who.png') });
   await p.click(`.who-card[data-wid="${seed.C[0]}"]`); taps++;
-  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /বাকি · রহিমা/.test(x.textContent)), null, { timeout: 5000 });
+  await p.waitForFunction(() => [...document.querySelectorAll('.feel-ov.sale')].some((x) => /৳৪৬৫ বিক্রি হলো/.test(x.textContent) && /বাকি/.test(x.textContent)), null, { timeout: 5000 });
+  must(await p.evaluate(async (id) => (await window.fl.call('svc.listCustomers')).find((c) => c.id === id).due >= 46500, seed.C[0]), 'saved on রহিমা বেগম\'s khata');
   const bakiMs = Date.now() - t1;
   ok(`বাকি: tap the photo → saved on রহিমা বেগম's khata (${taps} taps after the keypad opened, ${bakiMs} ms here)`);
   // নাম ছাড়া বাকি
   await tapKeys('80'); await p.click('#sellBaki'); await p.waitForSelector('#whoQuick'); await p.click('#whoQuick');
-  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /৳৮০ বাকি/.test(x.textContent)), null, { timeout: 5000 });
+  await p.waitForFunction(() => [...document.querySelectorAll('.feel-ov.sale')].some((x) => /৳৮০ বিক্রি হলো/.test(x.textContent) && /বাকি/.test(x.textContent)), null, { timeout: 5000 });
   ok('"নাম ছাড়া বাকি" saves a quick baki sale');
   await p.evaluate(() => document.querySelector('#dlg').close()); await p.waitForTimeout(300);
   const after = await p.evaluate(() => window.fl.call('svc.homeToday', { from: new Date().setHours(0, 0, 0, 0), to: Date.now() + 1 }));

@@ -168,9 +168,10 @@ async function main() {
   await toTab('settings'); await p.click('[data-st="cameras"]'); await p.waitForSelector('#recForm input[name=confirmSave]');
   await p.click('#recForm input[name=confirmSave]'); await p.click('#recForm button.primary'); await p.waitForTimeout(600);
   await toTab('counter');
-  await openSell2('amount'); await keys('30'); await p.click('#sellBaki'); await pickWho('জামাল'); await p.waitForTimeout(800);
-  const T = await p.evaluate(() => { const x = [...document.querySelectorAll('#toasts .toast.undo')].pop(); return { card: !!document.querySelector('#savedDlg'), text: x && x.querySelector('span').textContent, undo: x && x.querySelector('.t-undo').textContent }; });
-  must(!T.card && T.text === '৳৩০ বাকি লেখা হলো — জামাল উদ্দিন' || (!T.card && /৳৩০/.test(T.text || '') && T.undo === 'ফেরত নিন'), `off: no card; the toast "${T.text}" [${T.undo}]`);
+  await openSell2('amount'); await keys('30'); await p.click('#sellBaki'); await pickWho('জামাল'); await p.waitForTimeout(400);
+  // (b120: a sale's toast is now the ✓ moment card — with ফেরত নিন)
+  const T = await p.evaluate(() => { const x = document.querySelector('.feel-ov.sale'); return { card: !!document.querySelector('#savedDlg'), text: x && x.querySelector('.feel-amt').textContent, line: x && x.querySelector('.feel-line').textContent, undo: x && x.querySelector('.feel-undo').textContent }; });
+  must(!T.card && T.text === '৳৩০ বিক্রি হলো' && /বাকি/.test(T.line || '') && T.undo === 'ফেরত নিন', `off: no customer card; the sale moment "${T.text}" · ${T.line} [${T.undo}]`);
   await p.evaluate(async () => { await window.fl.call('local.set', { confirmAfterSave: true, speakAloud: true }); });
 
   step('a build without clips and no Bangla voice: the card, silent, no error');

@@ -122,7 +122,7 @@ async function main() {
   must(menu.join(' | ') === 'বড় পাতায় রেকর্ড | সব নোট | এখন লুকান' && !(await fab()).rec, `hold: ${menu.join(' · ')} (nothing recorded)`);
   await p.click('.vnf-menu [data-vm="big"]');
   await p.waitForSelector('#dlg[open] .vn-rec', { timeout: 10000 }); await p.waitForTimeout(1500);
-  let R = await p.evaluate(() => ({ lab: document.querySelector('#vnrLab').textContent, time: document.querySelector('#vnrTime').textContent, bars: [...document.querySelectorAll('#vnrWave i')].filter((i) => parseFloat(i.style.height) > 13).length, hint: document.querySelector('.vnr-hint').textContent, fab: !document.querySelector('#vnFab').classList.contains('hidden') }));
+  let R = await p.evaluate(() => ({ lab: document.querySelector('#vnrLab').textContent, time: document.querySelector('#vnrTime').textContent, bars: [...document.querySelectorAll('#vnrWave i')].filter((i) => parseFloat(i.style.height) > 13 || parseFloat((/scaleY\(([\d.]+)\)/.exec(i.style.transform) || [])[1]) > 0.13).length, /* (b120: scaleY, not height) */ hint: document.querySelector('.vnr-hint').textContent, fab: !document.querySelector('#vnFab').classList.contains('hidden') }));
   must(R.lab === 'রেকর্ড হচ্ছে' && R.time !== '০:০০' && /^বলুন:/.test(R.hint) && !R.fab, `the sheet: "${R.lab}" ${R.time}, a hint, the bubble hidden behind it`);
   must(R.bars > 3, `the waveform moves with the voice (${R.bars} bars up)`);
   await p.screenshot({ path: path.join(OUT, 'b083-3-sheet.png') });

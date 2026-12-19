@@ -99,7 +99,7 @@ async function main() {
   await p.fill('#whoQ', 'Shirin'); await p.waitForTimeout(200);
   await p.click('.who-card[data-wid]');
   await p.waitForFunction(async () => true);
-  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /Shirin/.test(x.textContent)), null, { timeout: 10000 });
+  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo, .feel-ov.sale')].some((x) => /Shirin/.test(x.textContent)), null, { timeout: 10000 });
   must((await p.evaluate(async () => (await window.fl.call('svc.listCustomers')).find((c) => c.name === 'Shirin Akter').due)) === 13000, 'the baki sale added ৳130 to Shirin’s account');
   await p.evaluate(() => document.querySelector('#dlg').close());
 

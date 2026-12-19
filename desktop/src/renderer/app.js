@@ -210,6 +210,7 @@
     const pref = (S.app && S.app.local && S.app.local.theme) || 'auto';
     const dark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    applyMotionClass(); // b120: কম নড়াচড়া
     const ts = (S.app && S.app.local && S.app.local.textSize) || 'm';
     { const nts = ['s', 'm', 'l'].includes(ts) ? ts : 'm'; if (document.documentElement.dataset.ts !== nts) { document.documentElement.dataset.ts = nts; if (typeof vnSettle === 'function') vnSettle(); } } // text size: everything scales, tap targets too (b102: the mic is placed again)
     if (NATIVE) { // Android: paint the window behind the page in the same colour (no black before the page draws)
@@ -300,7 +301,7 @@
   const OI = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const OB_ICON = {
     book: OI('<path d="M4 19.5A2.500 2.500 0 0 1 6.500 17H20"/><path d="M6.500 2H20v20H6.500A2.500 2.500 0 0 1 4 19.500v-15A2.500 2.500 0 0 1 6.500 2z"/><path d="M9 7h7M9 11h5"/>'),
-    face: OI('<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 14s1.500 2 4 2 4-2 4-2"/><path d="M9 9h.01"/><path d="M15 9h.01"/>'),
+    camscan: OI('<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7.600 10h1.700l1-1.500h3.400l1 1.500h1.700a1 1 0 0 1 1 1v4.500a1 1 0 0 1-1 1H7.600a1 1 0 0 1-1-1V11a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.200" r="1.900"/>'), // b120: scan corners + a camera (no face)
     call: OI('<path d="M22 16.920v3a2 2 0 0 1-2.180 2 19.790 19.790 0 0 1-8.630-3.070 19.500 19.500 0 0 1-6-6 19.790 19.790 0 0 1-3.070-8.670A2 2 0 0 1 4.110 2h3a2 2 0 0 1 2 1.720c.127.960.361 1.903.700 2.810a2 2 0 0 1-.450 2.110L8.090 9.910a16 16 0 0 0 6 6l1.270-1.270a2 2 0 0 1 2.110-.450c.907.339 1.850.573 2.810.700A2 2 0 0 1 22 16.920z"/>'),
     mobile: OI('<rect x="6" y="2" width="12" height="20" rx="2.500"/><path d="M11 18h2"/>'),
     headset: OI('<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>'),
@@ -421,11 +422,11 @@
   // ---- welcome: the first screen when not logged in ----
   function renderWelcomeScreen() {
     const acc = S.app.account || {};
-    const benefit = (icon, key) => `<li><span class="ob-tile">${OB_ICON[icon]}</span><span>${t(key)}</span></li>`;
+    const benefit = (icon, key) => `<li><span class="ob-tile${icon === 'camscan' ? ' amber' : ''}">${OB_ICON[icon]}</span><span>${t(key)}</span></li>`;
     const choice = (id, cls, icon, title, sub) => `<button type="button" class="ob-choice ${cls}" id="${id}"><span class="ob-ci">${OB_ICON[icon]}</span><span class="ob-ct"><b>${t(title)}</b><small>${t(sub)}</small></span><span class="ob-cc">${OB_ICON.chev}</span></button>`;
     obMount(`<header class="ob-top">${lockupHtml('ob-lockup')}${obLang()}</header>
       <h1 class="ob-h1">${t('ob_headline')}</h1><p class="ob-sub">${t('ob_subline')}</p>
-      <ul class="ob-benefits">${benefit('book', 'ob_b1')}${benefit('face', 'ob_b2')}${benefit('call', 'ob_b3')}</ul>
+      <ul class="ob-benefits">${benefit('book', 'ob_b1')}${benefit('camscan', 'ob_b2')}${benefit('call', 'ob_b3')}</ul>
       ${acc.signedOut === 'revoked' ? `<p class="ob-note bad" id="olNotice">${t('ol_removed')}</p>` : ''}
       ${S.authNotice ? `<p class="ob-note bad" id="obNotice">${esc(S.authNotice)}</p>` : ''}
       <div class="ob-choices">
@@ -1008,14 +1009,19 @@
     }
     if (from === 'counter' && to !== 'counter' && !S.feed.keep && (S.feed.limit || 0) > FEED_IDLE) { S.feed.limit = FEED_IDLE; drawFeed(); }
   }
+  /** b120: a screen's light frame while its content is built: grey skeleton rows (.skel) */
+  const tabSkel = () => `<div class="tab-skel" aria-hidden="true">${'<div class="ts-row"><i class="skel"></i><i class="skel"></i></div>'.repeat(5)}</div>`;
   function setTab(tab) {
+    const prevTab = S.tab;
     if (S.sel && S.tab !== tab) selEnd(); // (b114: a selection belongs to the list it was made on)
-    if (S.tab && S.tab !== tab) trimLists(S.tab, tab);
+    if (S.tab && S.tab !== tab) { const f = S.tab; setTimeout(() => { if (S.tab !== f) trimLists(f, tab); }, 320); } // (b120: the screen left is trimmed after the motion)
     vpStop(); // (b081: leaving a screen stops a voice note)
     if (S.tour && tab !== 'counter') endTour();
     if (PHONE && tab === 'customers' && (!S.custOpen || !S.current)) { S.custOpen = false; tab = 'khata'; } // (one list of customers: খাতা — b065: the old list is gone)
     if (tab === 'reports' && !can('reports.view')) tab = 'counter';
-    S.tab = tab; vnSettle(); // (b102: the mic is placed again once the new screen has laid out)
+    // (b102: the mic is placed again once the new screen has laid out — b120: on a phone's tab change, after the motion)
+    const tabMove = PHONE && prevTab && prevTab !== tab && S.screen === 'main';
+    S.tab = tab; if (tabMove) { clearTimeout(S.micT); S.micT = setTimeout(() => { if (S.app) { renderBanners(); vnSettle(); } }, 280); } else vnSettle();
     if (tab !== 'customers') kpLayout(false); // (b097: the khata page's fixed layout belongs to that page only)
     document.documentElement.dataset.tab = tab; // CSS keys Home-only pieces (the setup banner) on this
     for (const v of ['counter', 'khata', 'customers', 'reports', 'settings', 'history', 'notes']) $('#v-' + v).classList.toggle('hidden', v !== tab);
@@ -1027,16 +1033,46 @@
     setHeaderMenu(null); // (each screen sets its own)
     chipWatch(); // (b111)
     if (tab !== 'customers') S.custBackHist = false;
+    // b120: frame first, fill after — the screen slides in as it was last drawn (or as a light frame of grey rows the
+    // first time); its lists and numbers are built once the motion has ended (animationend, or --t-sheet), so the
+    // first frames never wait for them. (A tab tapped again, the first screen and wide screens: at once, as before.)
+    const view = $('#v-' + tab);
+    clearTimeout(S.tabFillT);
+    // the long lists below the first rows are laid out once the motion has ended (content-visibility)
+    if (tabMove && view) { $$('.view.ff').forEach((x) => x.classList.remove('ff')); view.classList.add('ff'); clearTimeout(S.ffViewT); S.ffViewT = setTimeout(() => view.classList.remove('ff'), 280); }
+    // warm (drawn ahead, nothing changed): at once — it only shows what is there
+    const warm = (tab === 'khata' && S.khata.key && S.khata.key === khKey() && Date.now() - (S.khata.at || 0) < 60000 && $('#khList', view))
+      || (tab === 'reports' && S.rep.drawnK && S.rep.drawnK === repKey() && view && view.querySelector('.rep-sales'));
+    if (PHONE && prevTab && prevTab !== tab && view && S.screen === 'main' && !warm && ['counter', 'khata', 'reports', 'settings'].includes(tab) && ['counter', 'khata', 'reports', 'settings'].includes(prevTab)) { // (the bottom tabs; a khata page opened from a row draws at once, as before)
+      const empty = !view.firstElementChild;
+      if (empty) view.innerHTML = tabSkel();
+      view.scrollTop = 0; backGuard();
+      let done = false;
+      const onEnd = (e) => { if (e.target === view) go(); };
+      const go = () => {
+        if (done) return; done = true; clearTimeout(S.tabFillT); view.removeEventListener('animationend', onEnd);
+        if (S.tab !== tab) return;
+        tabFill(tab, false, 'after');
+        if (empty) { view.classList.remove('fill-in'); void view.offsetWidth; view.classList.add('fill-in'); } // (swapped in with a short fade)
+      };
+      void onEnd; // (the motion is --t-sheet at most: fill just after it, so the first frames stay light)
+      S.tabFillT = setTimeout(go, calmMotion() ? 90 : 270);
+      return;
+    }
+    tabFill(tab, tabMove);
+  }
+  /** what a screen draws when it is shown (setTab) */
+  function tabFill(tab, later, fill) { // later: the banners and the mic wait for the motion to end (setTab has set that up)
     try {
       if (tab === 'history') renderHistory();
       if (tab === 'notes') renderNotes(); else VN.id = '';
-      if (tab === 'reports') renderReports();
+      if (tab === 'reports') renderReports({ show: true });
       if (tab === 'settings') renderSettings();
       if (tab === 'khata') renderKhata({ show: true }); // (b103: kept as drawn when nothing on it changed)
       if (tab === 'counter') { updateTodayStrip(); maybeTour(); }
       if (tab === 'customers') { renderCustomerList(); if (S.detailStale && S.current) { S.detailStale = false; reloadDetail(); } else renderDetail(); }
-      if (PHONE) { const v = $('#v-' + tab); if (v) v.scrollTop = 0; backGuard(); }
-    } finally { if (S.app) renderBanners(); if (S.app) vnFab(); } // always re-draw: the setup banner belongs to Home only
+      if (PHONE && fill !== 'after') { const v = $('#v-' + tab); if (v) v.scrollTop = 0; backGuard(); } // (b120: filled after the motion — a scroll made meanwhile stays)
+    } finally { if (S.app && !later) { renderBanners(); vnFab(); } } // always re-draw: the setup banner belongs to Home only
   }
 
   // ---------- Android back button / browser back: close what is open instead of leaving the app ----------
@@ -1231,7 +1267,7 @@
     if (stream) stream.getTracks().forEach((tr) => tr.stop());
     dlg.close(); dlg.remove();
     S.scanPause = false; applyCameras();
-    if (code) { try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) { /* no vibration */ } }
+    if (code) { haptic(60); }
     return code;
   }
 
@@ -1383,7 +1419,7 @@
           const slow = EYE.ms > 1500; // a slow phone: one picture has to do
           if (r.empty || slow || feats.length >= 3 || (r.decision === 'sure' && feats.length >= 2)) {
             look = m.encode(avg);
-            try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) { /* no vibration */ }
+            haptic(40);
             if (r.empty) picker(t('see_first_title')); else show(r);
           }
         }
@@ -1426,7 +1462,7 @@
         const look = m.encode(await EYE.look(c)), next = PM.addLook(looks, look);
         const same = next.length === looks.length;
         looks = next; busy = false;
-        try { if (!same && navigator.vibrate) navigator.vibrate(40); } catch (e) { /* no vibration */ }
+        if (!same) haptic(40);
         draw(same ? t('teach_same') : '');
       } catch (e) { busy = false; draw(t('see_unavailable')); }
     };
@@ -1638,7 +1674,7 @@
     const gotCode = (raw) => {
       const code = PS.productCode(raw);
       if (!code || R.barcode || !open) return;
-      R.barcode = code; try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) { /* none */ }
+      R.barcode = code; haptic(40);
       draw(); lookup(code);
     };
     if (R.barcode) lookup(R.barcode);
@@ -1747,7 +1783,7 @@
         const feat = await lookOf(sq), m = EYE.matcher;
         if (force || !lastFeat || m.alike(lastFeat, feat) < 0.92) {
           const next = PM.addLook(R.looks, m.encode(feat));
-          if (next.length > R.looks.length && R.looks.length < 4) { R.looks = next; lastFeat = feat; try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) { /* none */ } }
+          if (next.length > R.looks.length && R.looks.length < 4) { R.looks = next; lastFeat = feat; haptic(30); }
         }
         if (R.looks.length >= 4) { R.cameraKnows = true; if (phase === 'teach') { phase = teachOnly ? 'teach' : 'review'; if (teachOnly) setTimeout(() => finish('done'), 400); else showReview(); } }
         draw();
@@ -2573,7 +2609,31 @@
   const ICON_USER = '<svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.6-4 3.6-6 7.5-6s6.9 2 7.5 6"/></svg>';
   const ICON_SEARCH = '<svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.500 4.500"/></svg>';
   const ICON_DOOR = '<svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 21V4.500A1.500 1.500 0 0 1 7.500 3h9A1.500 1.500 0 0 1 18 4.500V21"/><path d="M3.500 21h17"/><path d="M14.500 12v.1"/></svg>';
-  const ICON_FACE = '<svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5.500A1.500 1.500 0 0 1 5.500 4H8"/><path d="M16 4h2.500A1.500 1.500 0 0 1 20 5.500V8"/><path d="M20 16v2.500a1.500 1.500 0 0 1-1.500 1.500H16"/><path d="M8 20H5.500A1.500 1.500 0 0 1 4 18.500V16"/><path d="M9 10v.1"/><path d="M15 10v.1"/><path d="M9 14.500c.8.9 1.800 1.300 3 1.300s2.200-.4 3-1.300"/></svg>';
+  // b120: no drawn faces — the four scan corners with an open khata inside
+  /**
+   * b120: one empty-state block — a drawing (illus.js), a bold title, one grey line, an optional amber button and an
+   * optional text link. btn / link: { label, attr } (attr = the data- attribute that a click handler looks for).
+   * It keeps class "empty" (lists check for it) and adds data-es.
+   */
+  function emptyState({ art, title, text, btn, link, cls }) {
+    const ill = (window.FL_ILLUS || {})[art] || '';
+    return `<div class="empty${cls ? ' ' + cls : ''}" data-es="${art}"><span class="es-art">${ill}</span>${title ? `<b class="es-t">${title}</b>` : ''}${text ? `<p class="es-p">${text}</p>` : ''}${btn ? `<button type="button" class="es-btn" ${btn.attr}>${btn.label}</button>` : ''}${link ? `<button type="button" class="linkish es-link" ${link.attr}>${link.label}</button>` : ''}</div>`;
+  }
+  /** "খাতা এখনো খালি" + "+ প্রথম কাস্টমার যোগ করুন" + "অন্য অ্যাপ থেকে খাতা আনুন ›" (the import, when this login may) */
+  const esFirstCustomer = () => emptyState({ art: 'khata', title: t('es_khata_t'), text: t('es_khata_p'), btn: can('customer.create') ? { label: t('es_first_cust'), attr: 'data-es-addcust' } : null, link: typeof canImport === 'function' && canImport() ? { label: t('es_import') + ' ›', attr: 'data-es-import' } : null });
+  /** খাতা with nobody owing: no customers at all → "খাতা এখনো খালি"; else "কারো বাকি নেই" */
+  const esKhataEmpty = () => (S.customers.some((c) => !c.quick) ? emptyState({ art: 'khata', title: t('es_nodues_t') }) : esFirstCustomer());
+  // the empty states' buttons, wherever they are drawn
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-es-addcust], [data-es-import], [data-es-addprod]');
+    if (!b) return;
+    e.stopPropagation();
+    if (b.hasAttribute('data-es-addcust')) registerDialog(null, true);
+    else if (b.hasAttribute('data-es-import')) importFlow();
+    else { const a = $('#addProd'); if (a) a.click(); else productForm(null); }
+  });
+  const esNoMatch = (extra) => emptyState({ art: 'search', title: t('es_none_t'), text: t('es_none_p'), link: extra || null });
+  const ICON_SCAN_KHATA = '<svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5.500A1.500 1.500 0 0 1 5.500 4H8"/><path d="M16 4h2.500A1.500 1.500 0 0 1 20 5.500V8"/><path d="M20 16v2.500a1.500 1.500 0 0 1-1.500 1.500H16"/><path d="M8 20H5.500A1.500 1.500 0 0 1 4 18.500V16"/><path d="M12 9.300C10.900 8.500 9.500 8.100 7.800 8.100v7.400c1.700 0 3.100.4 4.200 1.200 1.100-.8 2.500-1.200 4.200-1.200V8.100c-1.700 0-3.100.4-4.200 1.200z"/><path d="M12 9.300v7.400"/></svg>';
   const fmtDateTime = (ts) => fmtDate(ts, { day: 'numeric', month: 'short', year: 'numeric' }) + ' ' + fmtTime(ts);
   async function setRecordings(body) {
     body.innerHTML = `<h2>${t('set_recordings')}</h2><p class="muted">${t('rec_loading')}</p>`;
@@ -2787,7 +2847,7 @@
     const m = (p) => (!T ? sk('4.5ch') : amountsHidden() ? '•••' : fmt(p));
     // b081: a text pill (no eye icon anywhere): "৳ লুকান" / "৳ দেখান"
     return `<button type="button" class="ts-eye ts-pill81" data-tseye aria-pressed="${amountsHidden()}">${t(amountsHidden() ? 'amt_show_t' : 'amt_hide_t')}</button><div class="ts-hero"><span>${PHONE ? (!T ? t('todays_sales') : t('todays_sales_n', { n: fmtNum(T.sales) })) : t('todays_sales')}</span><b>${!T ? sk('6ch') : m(T.billed)}</b>${PHONE ? '' : `<small>${!T ? sk('7ch') : t('sales_n', { n: fmtNum(T.sales) })}</small>`}
-        <div class="ts-pills"><span class="ts-pill cash">${t('cash')} ${T ? m(T.cashFromSales) : m()}</span><span class="ts-pill baki">${t('baki')} ${T ? m(T.credit) : m()}</span><span class="ts-pill joma">${t('hs_tag_received')} ${T ? m(T.payments) : m()}</span></div></div>
+        <div class="ts-pills"><span class="ts-pill cash">${t('cash')} ${T ? m(T.cashFromSales) : m()}</span><span class="ts-pill baki">${t('baki')} ${T ? m(T.credit) : m()}</span><span class="ts-pill joma">${t('hs_tag_received')} ${T ? m(T.payments) : m()}</span></div>${weekOn() ? `<div class="ts-week${wkReserve()}" id="tsWeek"></div>` : ''}</div>
         ${failed ? `<button type="button" class="ts-retry" data-tsretry>${t('try_again')}</button>` : ''}
         ${PHONE ? '' : `<div class="ts-tiles">
           <div class="ts-tile good"><span>${t('cash_in')}</span><b>${T ? m(T.cashFromSales + T.payments) : m()}</b></div>
@@ -2795,12 +2855,106 @@
           <div class="ts-tile good"><span>${t('collected')}</span><b>${T ? m(T.payments) : m()}</b></div>
         </div>`}`;
   }
+  /**
+   * b120: once per app open, while Home is idle, খাতা and হিসাব are drawn ahead (hidden), so opening them the first
+   * time only shows what is there (no freeze, no wait). Later visits after a change: shown as last drawn, then filled.
+   */
+  function warmTabs() {
+    if (!PHONE || S.warmDone || S.warmBusy) return;
+    S.warmBusy = true;
+    const idle = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 2500 }) : setTimeout(f, 600));
+    idle(async () => {
+      try { if (S.tab !== 'khata' && $('#v-khata')) await renderKhata(); } catch (e) { /* drawn when opened */ }
+      idle(async () => {
+        try { if (S.tab !== 'reports' && can('reports.view') && $('#v-reports')) await renderReports(); } catch (e) { /* drawn when opened */ }
+        S.warmBusy = false; S.warmDone = true;
+      });
+    });
+  }
+  // ---------- b120: Home — the last 7 days' sales (bars) and profit (line), inside the "আজকের বিক্রি" card ----------
+  const weekOn = () => can('reports.view') && hasFeature('profit');
+  /** while the chart is read, its place is kept (as tall as it was last time), so the list under it never jumps */
+  const wkReserve = () => { if (S.weekCache) return ''; let m = ''; try { m = localStorage.getItem('fl.wkMode') || ''; } catch (e) { m = ''; } return m === 'chart' ? ' wk-res' : m === 'need' ? ' wk-res-n' : ''; };
+  const wkMode = (m) => { try { localStorage.setItem('fl.wkMode', m); } catch (e) { /* */ } };
+  const dayStartOf = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  /** the report's day key ("YYYY-MM-DD", Bangladesh) for a local day */
+  const bdKey = (ts) => new Date(ts + 18 * 3600e3).toISOString().slice(0, 10);
+  const WK_BN = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহ', 'শুক্র', 'শনি'], WK_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  function weekChart(el) {
+    const box = el.querySelector('#tsWeek'); if (!box) return;
+    const d0 = dayStartOf(Date.now());
+    if (S.weekCache && S.weekCache.day === d0) { drawWeek(box, S.weekCache); return; }
+    box.classList.add('wk-wait');
+    if (S.weekLoading) return;
+    S.weekLoading = true;
+    // after Home's first paint: the phone is idle (or 300 ms)
+    const go = async () => {
+      let rep = null; try { rep = await fl.call('svc.report', { from: d0 - 6 * DAY, to: d0 + DAY }); } catch (e) { rep = null; }
+      S.weekLoading = false;
+      if (!rep) return;
+      S.weekCache = { day: d0, rep };
+      const b = $('#tsWeek'); if (b) drawWeek(b, S.weekCache);
+    };
+    if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 1200 }); else setTimeout(go, 300);
+  }
+  function drawWeek(box, wc) {
+    box.classList.remove('wk-wait');
+    const rep = wc.rep, T = rep.totals, by = new Map((rep.days || []).map((d) => [d.day, d]));
+    const days = Array.from({ length: 7 }, (_, i) => { const ts = wc.day - (6 - i) * DAY; const d = by.get(bdKey(ts)) || { billed: 0, profit: 0, uncosted: 0 }; return { ts, billed: d.billed || 0, profit: d.profit || 0, part: (d.uncosted || 0) > 0 }; });
+    const withSales = days.filter((d) => d.billed > 0).length;
+    box.classList.remove('wk-res', 'wk-res-n');
+    if (withSales < 2) { box.innerHTML = `<p class="wk-need">${t('wk_need2')}</p>`; wkMode('need'); vnSettle(); return; }
+    wkMode('chart');
+    const bn = I18N.getLang() === 'bn', partial = days.some((d) => d.billed > 0 && d.part);
+    const W = Math.max(240, Math.round(box.clientWidth || 300)), H = 120, top = 8, base = 94, slot = W / 7, bw = Math.min(30, slot * 0.56);
+    const maxB = Math.max(...days.map((d) => d.billed)), maxP = Math.max(0, ...days.map((d) => d.profit));
+    // the bars grow the first time per app open (and carry on through a redraw of the card meanwhile)
+    if (!S.weekGrown) { S.weekGrown = true; S.weekGrownAt = Date.now(); }
+    const growAge = Date.now() - S.weekGrownAt, grow = !calmMotion() && growAge < 260;
+    // (few nodes: the bars are two paths — the other days and today — the dots two stroked paths per kind; a tap finds its day by x)
+    const barD = (i) => { const d = days[i], h = d.billed > 0 ? Math.max(3, (d.billed / maxB) * (base - top)) : 2, x = slot * (i + 0.5) - bw / 2, y = base - h, r = Math.min(4, h / 2, bw / 2); return `M${x.toFixed(1)} ${base}V${(y + r).toFixed(1)}a${r} ${r} 0 0 1 ${r} ${-r}h${(bw - 2 * r).toFixed(1)}a${r} ${r} 0 0 1 ${r} ${r}V${base}Z`; };
+    const bars = `<path class="wk-b" d="${days.slice(0, 6).map((_, i) => barD(i)).join('')}"/><path class="wk-b now" d="${barD(6)}"/>`;
+    const pts = days.map((d, i) => (d.billed > 0 ? { x: slot * (i + 0.5), y: base - (maxP > 0 ? (Math.max(0, d.profit) / maxP) * (base - top - 14) : 0) - 6, part: d.part } : null)).filter(Boolean);
+    const line = pts.length > 1 ? `<path class="wk-l" d="${pts.map((q, i) => `${i ? 'L' : 'M'}${q.x.toFixed(1)} ${q.y.toFixed(1)}`).join('')}"/>` : '';
+    const dotD = (list) => list.map((q) => `M${q.x.toFixed(1)} ${q.y.toFixed(1)}h0`).join('');
+    const full = pts.filter((q) => !q.part), part = pts.filter((q) => q.part);
+    const dots = (full.length ? `<path class="wk-d" d="${dotD(full)}"/>` : '') + (part.length ? `<path class="wk-d part" d="${dotD(part)}"/>` : '') + `<path class="wk-dc" d="${dotD(pts)}"/>`;
+    const labels = days.map((d, i) => `<text x="${(slot * (i + 0.5)).toFixed(1)}" y="${H - 6}" class="wk-t${i === 6 ? ' now' : ''}">${i === 6 ? t('today') : (bn ? WK_BN : WK_EN)[new Date(d.ts).getDay()]}</text>`).join('');
+    box.innerHTML = `<button type="button" class="linkish wk-go" data-wkgo>${t('nav_reports')} ›</button><p class="wk-top">${t('wk_top', { s: `<b>${fmt(T.billed)}</b>`, p: `${fmt(T.profit)}${partial ? '+' : ''}` })}</p>
+      <svg class="wk-svg${grow ? ' wk-grow' : ''}"${grow && growAge > 0 ? ` style="--wk-d:-${growAge}ms"` : ''} viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="${esc(t('wk_aria'))}">${bars}${line}${dots}${labels}</svg>
+      <div class="wk-leg" data-tap="${esc(t('wk_tap'))}"><span class="lg-b">${t('wk_sales')}</span><span class="lg-l">${t('wk_profit')}</span></div>`;
+    box.__wkDays = days;
+    vnSettle(); // (Home grew: the mic is placed again)
+    const svgEl = box.querySelector('svg');
+    svgEl.onclick = (e) => { const r = svgEl.getBoundingClientRect(); const i = Math.max(0, Math.min(6, Math.floor(((e.clientX - r.left) / r.width) * 7))); const ts = days[i].ts; S.rep = { ...S.rep, preset: 'custom', from: ts, to: ts + DAY, cache: null }; setTab('reports'); };
+    const g = box.querySelector('[data-wkgo]'); if (g) g.onclick = () => { S.rep = { ...S.rep, preset: '7d', cache: null }; setTab('reports'); };
+  }
+  /** b120: after a sale, Home's total counts up, "+৳…" floats up and out, a baki chip pulses once */
+  function homeSaleMoment(el, prev, T) {
+    const fs = S.feelSale; S.feelSale = null;
+    if (fs && Date.now() - fs.at <= 5000 && prev != null && !amountsHidden() && T.billed > prev) {
+      countUp(() => el.querySelector('.ts-hero b'), prev, T.billed, T_COUNT, (v) => fmt(v));
+      S.homeMoment = { at: Date.now(), amount: fs.amount, baki: fs.baki };
+    }
+    // the "+৳…" and the pulse stay through a redraw of the card meanwhile (they carry on from where they were)
+    const hm = S.homeMoment; if (!hm || calmMotion()) return;
+    const age = Date.now() - hm.at;
+    const hero = el.querySelector('.ts-hero');
+    if (hero && age < 900 && !hero.querySelector('.ts-plusp')) { const pl = document.createElement('span'); pl.className = 'ts-plusp'; pl.textContent = '+' + fmt(hm.amount); pl.style.animationDelay = `-${age}ms`; hero.appendChild(pl); setTimeout(() => pl.remove(), 900 - age); }
+    if (hm.baki && age < 260) { const b = el.querySelector('.ts-pill.baki'); if (b && !b.classList.contains('pulse')) { b.style.animationDelay = `-${age}ms`; b.classList.add('pulse'); } }
+    if (age >= 900) S.homeMoment = null;
+  }
   async function renderTodaySum() {
     const el = $('#todaySum'); if (!el) return;
     if (!el.innerHTML) el.innerHTML = todaySumHtml(null);
     try {
       const r = await loadToday();
+      const prev = S.tsBilled;
       el.innerHTML = todaySumHtml(r.totals);
+      S.tsBilled = r.totals.billed;
+      homeSaleMoment(el, prev, r.totals);
+      weekChart(el);
+      warmTabs();
     } catch (e) { el.innerHTML = todaySumHtml('failed'); const b = el.querySelector('[data-tsretry]'); if (b) b.onclick = () => { todayFails = 0; updateTodayStrip(); }; }
     wireTodayMenu(el);
     renderCloseDayBtn();
@@ -3238,7 +3392,7 @@
     m.querySelector('[data-vm="big"]').onclick = () => { close(); vnTapRecord(true); };
     m.querySelector('[data-vm="all"]').onclick = () => { close(); openNotes(); };
     m.querySelector('[data-vm="hide"]').onclick = () => { close(); vnHide(); };
-    if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) { /* */ } }
+    haptic(15);
   }
 
   // ---------- b086: hidden = a slim amber tab on the same edge, at the same height; a tap or a drag out brings it back ----------
@@ -3357,7 +3511,7 @@
     return false;
   }
   function vnBeep(up) {
-    if (navigator.vibrate) { try { navigator.vibrate(35); } catch (e) { /* */ } }
+    haptic(35);
     try {
       const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
       const ctx = new C(), o = ctx.createOscillator(), g = ctx.createGain();
@@ -3452,7 +3606,7 @@
     $('.vn-rec').classList.toggle('paused', p);
     $('#vnrPi').textContent = p ? '▶' : '⏸'; $('#vnrPl').textContent = t(p ? 'vn_resume' : 'vn_pause');
     const bars = $$('#vnrWave i'), a = VN.amps.slice(-bars.length);
-    bars.forEach((b, i) => { const v = a[i - (bars.length - a.length)] || 0; b.style.height = Math.round(12 + Math.min(1, v) * 88) + '%'; });
+    bars.forEach((b, i) => { const v = a[i - (bars.length - a.length)] || 0; b.style.transform = `scaleY(${((12 + Math.min(1, v) * 88) / 100).toFixed(2)})`; }); // (b120: scaleY, not height)
   }
 
   // ---------- Home: "Nটি নোট শোনা বাকি" (after the বাকি আদায় card, only when there are some) ----------
@@ -3684,7 +3838,7 @@
         row.classList.remove('pressing');
         $$('#v-notes .vnr-wrap.open').forEach((w) => { if (w !== wrap) w.classList.remove('open'); });
         wrap.classList.add('open'); row.dataset.swiped = '1'; setTimeout(() => { delete row.dataset.swiped; }, 700);
-        try { if (navigator.vibrate) navigator.vibrate(15); } catch (x) { /* */ }
+        haptic(15);
       }, 500);
     });
     row.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - sx) > 8 || Math.abs(e.clientY - sy) > 8) cancel(); });
@@ -3937,7 +4091,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const list = $('#fdList'); if (!list) return;
     const groups = feedGroups();
     S.feed.rows = new Map(); for (const g of groups) for (const x of g.rows) S.feed.rows.set(x.id, x);
-    if (!groups.length) { list.innerHTML = `<div class="empty fd-empty">${t(S.feed.q.trim() || S.feed.type !== 'all' ? 'fd_none' : 'no_entries_today')}</div>`; S.feed.html = {}; drawFeedEnd(); return; }
+    if (!groups.length) { list.innerHTML = `<div class="empty fd-empty" data-es="${S.feed.q.trim() || S.feed.type !== 'all' ? 'search' : 'sales'}"><span class="es-art">${FL_ILLUS[S.feed.q.trim() || S.feed.type !== 'all' ? 'search' : 'sales']}</span><b class="es-t">${t(S.feed.q.trim() || S.feed.type !== 'all' ? 'fd_none' : 'no_entries_today')}</b></div>`; S.feed.html = {}; drawFeedEnd(); return; }
     const empty = list.querySelector('.fd-empty, .skel-row'); if (empty) list.innerHTML = '';
     // b103: whole days, newest first, until the row budget is reached (today always)
     const lim = S.feed.limit || FEED_FIRST, shown = [];
@@ -4014,7 +4168,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         const k = S.feed.keep; S.feed.keep = null;
         const v = $('#v-counter'); let n = 0, moved = false;
         const stop = () => { moved = true; }; if (v) { v.addEventListener('touchstart', stop, { once: true, passive: true }); v.addEventListener('wheel', stop, { once: true, passive: true }); }
-        const put = () => { if (!v || moved || S.tab !== 'counter') return; if (Math.abs(v.scrollTop - k.scroll) > 1) v.scrollTop = k.scroll; if (++n < 12) setTimeout(put, 100); };
+        // (b120: also stops when the list was scrolled some other way since the last time it was put back)
+        let was = null;
+        const put = () => { if (!v || moved || S.tab !== 'counter') return; if (was != null && Math.abs(v.scrollTop - was) > 40 && Math.abs(v.scrollTop - k.scroll) > 40) return; if (Math.abs(v.scrollTop - k.scroll) > 1) v.scrollTop = k.scroll; was = v.scrollTop; if (++n < 12) setTimeout(put, 100); };
         requestAnimationFrame(put);
       }
   }
@@ -4095,7 +4251,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     try {
       const r = host ? await (async () => { const [from, to] = todayRange(); return fl.call('svc.homeToday', { from, to }); })() : await loadToday();
       const list = r.transactions.slice().reverse();
-      el.innerHTML = list.length ? list.map(txRow).join('') : `<div class="empty"><span class="ico">${li('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>', 32)}</span>${t('no_entries_today')}</div>`;
+      el.innerHTML = list.length ? list.map(txRow).join('') : emptyState({ art: 'sales', title: t('no_entries_today') });
       $$('[data-open]', el).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.open); if (c && c.quick) { if ($('#dlg').open) closeDialog(); quickDetails(c); } else showCustomer(b.dataset.open, false, false); }));
       // b073: a baki row: open → the আদায় sheet; paid off → who it was
       $$('[data-bkrow]', el).forEach((b) => (b.onclick = () => {
@@ -4335,11 +4491,11 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     if (!S.hideGettingStarted && steps.some((x) => !x.done && !x.task)) {
       const step = (x, n) => `<div class="gs-step ${x.done ? 'done' : ''}"><div class="gs-num">${x.done ? '✓' : digits(n)}</div>
         <div class="b"><b>${x.title}</b><small>${x.sub}</small></div>${x.done ? `<span class="chip clear">${t('gs_done_lbl')}</span>` : x.task ? `<button data-setup-open>${t('gs_open')}</button>` : x.row ? `<button data-goto="${x.row}">${t('gs_open')}</button>` : ''}</div>`;
-      return `<div class="gs"><div style="text-align:center"><span class="ico">${ICON_FACE}</span><h2>${t('gs_title')}</h2><p class="sub">${t('gs_sub')}</p></div>
+      return `<div class="gs"><div style="text-align:center"><span class="ico">${ICON_SCAN_KHATA}</span><h2>${t('gs_title')}</h2><p class="sub">${t('gs_sub')}</p></div>
         ${steps.map((x, i) => step(x, i + 1)).join('')}
         <div class="gs-hide"><button data-gs-dismiss>${t('gs_hide')}</button></div></div>`;
     }
-    return `<div class="empty"><span class="ico">${ICON_FACE}</span><b>${t('waiting')}</b><br>${t('waiting_hint')}</div>`;
+    return `<div class="empty"><span class="ico">${ICON_SCAN_KHATA}</span><b>${t('waiting')}</b><br>${t('waiting_hint')}</div>`;
   }
   // ---------- first-run tour: 3 steps, a spotlight on each (dim + white ring + a tip card with an arrow) ----------
   const tourOn = () => { try { return localStorage.getItem('fl.tourForce') === '1' || !!(window.FLAssets && FLAssets.has('tour')); } catch (e) { return false; } };
@@ -4725,8 +4881,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       <span class="chip ${c.due > 0 ? 'owes' : 'clear'}">${c.due > 0 ? fmtDue(c.due) : t('no_dues_list')}</span>
       ${avoidMode && can('sms.send') ? `<button type="button" class="ccall" data-remind1="${esc(c.id)}" title="${t('due_reminder')}" aria-label="${t('due_reminder')}">${li(P_MSG, 19)}</button>` : `<button type="button" class="ccall" data-ccall="${esc(c.id)}" title="${t('call_word')}" aria-label="${t('call_word')}">${li(P_PHONE, 19)}</button>`}</div>`;
     }).join('') + (list.length > 300 ? `<div class="empty">+${digits(list.length - 300)}</div>` : '')
-      : !all.length ? `<div class="empty cempty"><span class="ico">${ICON_USER}</span><b>${t('no_customers_yet')}</b>${can('customer.create') ? `<button type="button" class="primary" data-addcust>${t('add_customer_fab')}</button>` : ''}</div>`
-        : `<div class="empty cempty"><span class="ico">${ICON_SEARCH}</span><b>${avoidMode && !q && f === 'all' ? t('avoid_none') : t('no_customers_match')}</b>${filtered ? `<button type="button" class="linkish" data-clear>${t('clear_filter')}</button>` : ''}</div>`;
+      : !all.length ? esFirstCustomer()
+        : avoidMode && !q && f === 'all' ? emptyState({ art: 'search', title: t('avoid_none'), cls: 'cempty', link: filtered ? { label: t('clear_filter'), attr: 'data-clear' } : null })
+          : emptyState({ art: 'search', title: t('es_none_t'), text: t('es_none_p'), cls: 'cempty', link: filtered ? { label: t('clear_filter'), attr: 'data-clear' } : null });
   }
 
   function updateHeldBadge() {
@@ -4807,16 +4964,15 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     if (S.tour) endTour(); // a sheet over Home ends the tour
     dlg._beforeClose = null;
     if (dlg.open) { const c = dlgClose; dlgClose = null; dlg.classList.remove('closing'); dlg.close(); if (c) { try { c(); } catch (e) { /* the old dialog's clean-up */ } } }
-    if (sheetAnims) { sheetAnims.forEach((a) => a.cancel()); sheetAnims = null; }
+    sheetAnims = null; clearTimeout(sheetCloseT);
     dlg.className = (wide ? 'wide' : '') + (sheet ? ' sheet' : '') + (sheet === 'morph' ? ' morph' : '');
     if (S.dockRO) { S.dockRO.disconnect(); S.dockRO = null; }
-    if (sheet === 'morph') { // the sheet grows out of the + button: remember where that button sits
+    if (sheet === 'morph') { // the + button's spot (the sell dock's × sits there)
       const fab = $('#nav .sellfab .ni'), r = fab && fab.getBoundingClientRect();
-      let fb = r && r.width ? Math.round((window.innerHeight - r.bottom) * 100) / 100 : 22; // (b066: to the fraction of a pixel, so the circle lands exactly on the +)
-      if (!(fb >= 6 && fb <= 72)) fb = 22; // the button is off-screen or hidden: use the usual spot
+      let fb = r && r.width ? Math.round((window.innerHeight - r.bottom) * 100) / 100 : 22;
+      if (!(fb >= 6 && fb <= 72)) fb = 22;
       dlg.style.setProperty('--fab-b', fb + 'px');
-      // b066: the amber + that the circle grows out of and shrinks back into (as in b063); only for the motion
-      if (!dlg.querySelector('.morph-fab')) { const g = document.createElement('span'); g.className = 'morph-fab'; g.setAttribute('aria-hidden', 'true'); g.innerHTML = NAV_ICONS.sell; dlg.appendChild(g); }
+      const g = dlg.querySelector('.morph-fab'); if (g) g.remove(); // (b120: no clip-path morph — one slide-up for every sheet)
     }
     // a fresh form each time, so listeners from an earlier dialog never leak into this one
     const f = document.createElement('form');
@@ -4838,90 +4994,57 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         if (el) el.textContent = err.message; else toast(err.message, 'bad');
       } finally { if (btn) btn.disabled = false; }
     });
-    dlg.showModal();
-    { const g = dlg.querySelector('.morph-fab'); if (g && sheet === 'morph') { const fb = parseFloat(dlg.style.getPropertyValue('--fab-b')) || 22, bb = parseFloat(getComputedStyle(dlg).borderBottomWidth) || 0; g.style.bottom = (fb - bb) + 'px'; } } // (b066: the night sheet's 1px border — the + still lands exactly on the bar's +)
-    { const ae = document.activeElement; if (ae && ae.matches && ae.matches('.sh-x, [data-close]') && f.contains(ae)) ae.blur(); } // (b065: the × is not focused on open)
-    if (sheet) sheetOpenAnim(sheet === 'morph' ? 'morph' : 'up');
-    if (PHONE) backGuard();
-    $$('[data-close]', f).forEach((b) => (b.onclick = () => closeDialog()));
-    const sx = f.querySelector('.sheet-x');
-    if (sx) { // the ×/+ button reacts on touch-down; a tap while closing turns the sheet around
-      let downAt = 0;
-      const act = () => (dlg.classList.contains('closing') ? reopenSheet() : closeDialog());
-      sx.addEventListener('pointerdown', (e) => { if (e.button > 0) return; downAt = Date.now(); act(); });
-      sx.onclick = (e) => { e.preventDefault(); if (Date.now() - downAt < 800) return; act(); }; // keyboard / no pointer
-    }
-    const dock = f.querySelector('.sell-dock');
-    if (dock && window.ResizeObserver) { // the list's bottom padding follows the dock's real height
-      const put = () => dlg.style.setProperty('--dock-h', Math.ceil(dock.getBoundingClientRect().height) + 'px');
-      S.dockRO = new ResizeObserver(put); S.dockRO.observe(dock); put();
-    }
-    if (onOpen) onOpen(f);
-    addAmountMics(f);
-    const first = f.querySelector('[autofocus]') || (noFocus ? null : f.querySelector('input:not([type=hidden]):not([type=checkbox]):not([readonly]),select,textarea'));
-    if (first) setTimeout(() => { if (!f.contains(document.activeElement)) first.focus(); }, 30);
-    if (noFocus) setTimeout(() => { const a = document.activeElement; if (a && f.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.blur(); }, 0);
-  }
-  // ---- sheet motion (Web Animations). Open: the + button's circle grows into the sheet (unchanged).
-  // Close: the same element along the same path back into the button, the × turning back to + and the
-  // scrim fading on the same clock. Every change of direction starts from where the sheet is right now,
-  // so a tap mid-way turns it around without a jump. ----
-  let sheetAnims = null, sheetKind = null;
-  // close: ease-in that moves from the very first frame; turning around mid-way: a soft ease-out
-  const SHEET_OPEN_EASE = 'cubic-bezier(.22,1,.36,1)', SHEET_CLOSE_EASE = 'cubic-bezier(.38,.14,1,1)', SHEET_TURN_EASE = 'cubic-bezier(.3,.3,.4,1)';
-  const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  function sheetEnds(kind, open) {
-    if (kind === 'morph') {
-      const fb = parseFloat(dlg.style.getPropertyValue('--fab-b')) || 22;
-      return open ? { clip: 'inset(0px 0px 0px 0px round 22px 22px 0px 0px)', rot: 45, bd: 1, fo: 0 }
-        : { clip: `inset(calc(100% - ${fb + 54}px) calc(50% - 27px) ${fb}px calc(50% - 27px) round 27px 27px 27px 27px)`, rot: 0, bd: 0, fo: 1 };
-    }
-    return open ? { tr: 'translateY(0px)', bd: 1 } : { tr: 'translateY(100%)', bd: 0 };
-  }
-  function sheetNow() { // the sheet's current shape, × angle and scrim, as painted
-    const cs = getComputedStyle(dlg), x = dlg.querySelector('.morph-fab') || dlg.querySelector('.sheet-x');
-    let rot = 45, fo = 0;
-    if (x) { const xs = getComputedStyle(x), m = xs.transform.match(/matrix\(([^,]+),\s*([^,]+)/); if (m) rot = Math.atan2(+m[2], +m[1]) * 180 / Math.PI; fo = +xs.opacity || 0; }
-    let bd = 1; try { bd = +getComputedStyle(dlg, '::backdrop').opacity; } catch (e) { /* no backdrop styles */ }
-    return { clip: cs.clipPath && cs.clipPath !== 'none' ? cs.clipPath : null, tr: cs.transform && cs.transform !== 'none' ? cs.transform : 'translateY(0px)', rot, fo, bd: Number.isFinite(bd) ? Math.min(1, Math.max(0, bd)) : 1 };
-  }
-  function sheetRun(kind, from, to, ms, easing) {
-    const opts = { duration: reduceMotion() ? 1 : Math.max(1, Math.round(ms)), easing, fill: 'both' };
-    const list = [];
-    try {
-      if (kind === 'morph') {
-        list.push(dlg.animate([{ clipPath: from.clip || to.clip }, { clipPath: to.clip }], opts));
-        const x = dlg.querySelector('.morph-fab');
-        if (x) {
-          list.push(x.animate([{ transform: `rotate(${from.rot}deg)` }, { transform: `rotate(${to.rot}deg)` }], opts));
-          // the + stays solid while the circle is small, and gives way to the sheet as it opens (back again on close)
-          const fo0 = from.fo == null ? 1 - to.fo : from.fo, fo1 = to.fo;
-          list.push(x.animate(fo1 < fo0 ? [{ opacity: fo0 }, { opacity: fo0, offset: 0.55 }, { opacity: fo1 }] : [{ opacity: fo0 }, { opacity: fo1, offset: 0.35 }, { opacity: fo1 }], opts));
-        }
-      } else {
-        list.push(dlg.animate([{ transform: from.tr }, { transform: to.tr }], opts));
+    // b120: the tall sell sheet is put up one frame after the tap (the tap's frame stays light: the form is built, then shown)
+    const showNow = () => {
+    if (dlgForm !== f) return; // (another dialog took its place meanwhile)
+      dlg.showModal();
+      { const ae = document.activeElement; if (ae && ae.matches && ae.matches('.sh-x, [data-close]') && f.contains(ae)) ae.blur(); } // (b065: the × is not focused on open)
+      if (sheet) sheetOpenAnim();
+      // b120: frame first, fill after — the sell sheet slides up with its head and dock; the list area is laid out and
+      // painted once the slide has ended (content-visibility), then fades in. Taps wait for it like for any button.
+      clearTimeout(S.ffT);
+      // b120: the screen behind the tall sell sheet keeps only what shows above it (its long lists skip layout while it is up)
+      $$('.view.under-sheet').forEach((x) => x.classList.remove('under-sheet'));
+      if (sheet === 'morph') { const v = $('#v-' + S.tab); if (v) v.classList.add('under-sheet'); }
+      if (sheet === 'morph' && !calmMotion()) { dlg.classList.add('ff'); S.ffT = setTimeout(() => { dlg.classList.remove('ff'); dlg.classList.add('ff-in'); S.ffT = setTimeout(() => dlg.classList.remove('ff-in'), 160); }, 270); }
+      if (PHONE) backGuard();
+      $$('[data-close]', f).forEach((b) => (b.onclick = () => closeDialog()));
+      const sx = f.querySelector('.sheet-x');
+      if (sx) { // the ×/+ button reacts on touch-down; a tap while closing turns the sheet around
+        let downAt = 0;
+        const act = () => (dlg.classList.contains('closing') ? reopenSheet() : closeDialog());
+        sx.addEventListener('pointerdown', (e) => { if (e.button > 0) return; downAt = Date.now(); act(); });
+        sx.onclick = (e) => { e.preventDefault(); if (Date.now() - downAt < 800) return; act(); }; // keyboard / no pointer
       }
-      try { list.push(dlg.animate([{ opacity: from.bd }, { opacity: to.bd }], { ...opts, pseudoElement: '::backdrop' })); } catch (e) { /* older WebView */ }
-    } catch (e) { list.forEach((a) => a.cancel()); return null; }
-    return list;
+      const dock = f.querySelector('.sell-dock');
+      if (dock && window.ResizeObserver) { // the list's bottom padding follows the dock's real height
+        const put = () => dlg.style.setProperty('--dock-h', Math.ceil(dock.getBoundingClientRect().height) + 'px');
+        S.dockRO = new ResizeObserver(put); S.dockRO.observe(dock); put();
+      }
+      if (onOpen) onOpen(f);
+      addAmountMics(f);
+      const first = f.querySelector('[autofocus]') || (noFocus ? null : f.querySelector('input:not([type=hidden]):not([type=checkbox]):not([readonly]),select,textarea'));
+      if (first) setTimeout(() => { if (!f.contains(document.activeElement)) first.focus(); }, 30);
+      if (noFocus) setTimeout(() => { const a = document.activeElement; if (a && f.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.blur(); }, 0);
+    };
+    if (sheet === 'morph') { S.dlgPending = f; requestAnimationFrame(() => setTimeout(() => { if (S.dlgPending === f) { S.dlgPending = null; showNow(); } }, 0)); } else showNow();
   }
-  function sheetOpenAnim(kind) {
-    sheetKind = kind;
-    sheetAnims = sheetRun(kind, sheetEnds(kind, false), sheetEnds(kind, true), kind === 'morph' ? 300 : 240, SHEET_OPEN_EASE);
-  }
+  // ---- b120: ONE sheet motion, in CSS (styles.css @keyframes sheetIn / sheetOut): every sheet slides up (--t-sheet)
+  // with the scrim fading in; closing — a tap, the × or the phone's Back — slides it down (--t-fast). ----
+  let sheetAnims = null, sheetCloseT = 0; // (a sheet is up: true)
+  const reduceMotion = () => calmMotion();
+  function sheetOpenAnim() { sheetAnims = true; }
   function finishSheetClose() {
-    const anims = sheetAnims; sheetAnims = null;
+    clearTimeout(sheetCloseT); sheetAnims = null;
+    $$('.view.under-sheet').forEach((x) => x.classList.remove('under-sheet'));
     dlg.classList.remove('sheet', 'morph', 'closing');
-    dlg.close();                                   // reset only after the last frame…
-    if (anims) anims.forEach((a) => a.cancel());   // …then drop the animations (nothing is painted between)
+    dlg.close();
   }
-  /** A tap on the button while the sheet is closing: turn around and grow back from where it is. */
+  /** A tap on the button while the sheet is closing: it slides back up. */
   function reopenSheet() {
     if (!sheetAnims || !dlg.classList.contains('closing')) return;
-    const now = sheetNow();
-    sheetAnims.forEach((a) => a.cancel());
+    clearTimeout(sheetCloseT);
     dlg.classList.remove('closing');
-    sheetAnims = sheetRun(sheetKind, now, sheetEnds(sheetKind, true), Math.max(170, (sheetKind === 'morph' ? 300 : 240) * (1 - now.bd)), SHEET_TURN_EASE);
   }
   function closeDialog(force) {
     if (!dlg.open) return;
@@ -4930,20 +5053,12 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     vpStop(); // (b081: closing a sheet stops a voice note)
     if (dlg.classList.contains('sheet') && sheetAnims) {
       if (dlg.classList.contains('closing')) return;
-      const now = sheetNow();                  // starts on this same tap, from where the sheet is now
-      sheetAnims.forEach((a) => a.cancel());
-      dlg.classList.add('closing');
+      dlg.classList.add('closing'); // → sheetOut
       const a = document.activeElement; if (a && dlg.contains(a) && a.blur) a.blur();
-      const anims = sheetRun(sheetKind, now, sheetEnds(sheetKind, false), (sheetKind === 'morph' ? 280 : 220) * Math.max(0.35, now.bd), SHEET_CLOSE_EASE);
-      if (!anims) { finishSheetClose(); return; }
-      // the content fades out in the first 80 ms, so only the empty sheet shrinks into the button
-      if (sheetKind === 'morph') {
-        const parts = [...dlg.querySelectorAll('#dlgForm > *:not(.sell-dock), #dlgForm > .sell-dock > *:not(.sheet-x)')];
-        for (const el of parts) { try { anims.push(el.animate([{ opacity: getComputedStyle(el).opacity }, { opacity: 0 }], { duration: reduceMotion() ? 1 : 80, easing: 'linear', fill: 'both' })); } catch (e) { /* older WebView */ } }
-      }
-      sheetAnims = anims;
-      // close one frame later, so the last frame (sheet = the button, scrim clear) is always painted first
-      anims[0].onfinish = () => requestAnimationFrame(() => { if (sheetAnims === anims && dlg.classList.contains('closing')) finishSheetClose(); });
+      const onEnd = (e) => { if (e.target === dlg && e.animationName === 'sheetOut') done(); };
+      const done = () => { dlg.removeEventListener('animationend', onEnd); clearTimeout(sheetCloseT); if (dlg.classList.contains('closing')) finishSheetClose(); };
+      dlg.addEventListener('animationend', onEnd);
+      sheetCloseT = setTimeout(done, calmMotion() ? 100 : 180); // (no animationend when motion is off)
       return;
     }
     dlg.close();
@@ -4956,7 +5071,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) closeDialog();
   });
   // (a close queued while another dialog already opened in its place belongs to the old one: its clean-up ran then)
-  dlg.addEventListener('close', () => { if (dlg.open) return; const c = dlgClose; dlgClose = null; if (c) c(); });
+  dlg.addEventListener('close', () => { if (dlg.open) return; $$('.view.under-sheet').forEach((x) => x.classList.remove('under-sheet')); const c = dlgClose; dlgClose = null; if (c) c(); });
   const foot = (label = t('save')) => `<div class="err"></div><div class="dlg-foot"><button type="button" data-close>${t('cancel')}</button><button class="primary" type="submit">${label}</button></div>`;
   const fail = (msg) => { const e = new Error(msg); throw e; };
 
@@ -5110,7 +5225,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           try { st = await call('svc.customerStatement', { id: c.id, from, to }, { quiet: true }); } catch (e) { $('#stPreview').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
           const line = (e) => { const amt = dueDeltaUI(e); const det = e.type === 'sale' ? ((e.items || []).some((i) => itemQP(i)) ? (e.items || []).map((i) => [itemName({ n: i.name, p: i.product_id }), itemQPText(i)].filter(Boolean).join(' · ')).concat(saleAdjLines(e)).join(' | ') : (e.items || []).map((i) => `${i.name}×${fmtNum(i.qty)}`).join(', ')) : e.type === 'payment' ? t('tx_payment') : e.type === 'return' ? t('tx_return') : (e.note || t('tx_adjust')); return `<tr><td>${fmtDate(e.created_at, { day: 'numeric', month: 'short' })}</td><td>${esc(det)}</td><td class="num ${amt < 0 ? 'plus' : ''}">${(amt < 0 ? '−' : '') + fmt(Math.abs(amt), false)}</td></tr>`; };
           $('#stPreview').innerHTML = `<div class="st-sum"><span>${t('opening')}: <b>${fmt(st.opening)}</b></span><span>${t('rep_billed')}: <b>${fmt(st.billed)}</b></span><span>${t('rep_collected')}: <b>${fmt(st.paid)}</b></span><span class="${st.closing > 0 ? 'owes' : ''}">${t('amount_due')}: <b>${fmt(st.closing)}</b></span></div>
-            ${st.rows.length ? `<div class="scroll" style="max-height:220px"><table>${st.rows.map(line).join('')}</table></div>` : `<div class="empty">${t('no_tx_month')}</div>`}`;
+            ${st.rows.length ? `<div class="scroll" style="max-height:220px"><table>${st.rows.map(line).join('')}</table></div>` : emptyState({ art: 'sales', title: t('no_tx_month') })}`;
         };
         f.month.onchange = load; load();
         $('#stPrint').onclick = async () => { if (st) printHtml(Receipts.statement({ pay: await payPrint(dueOf(c, null)), detail: d, shop: S.settings.shop, t, fmt, fmtDate, qp: (i) => itemQPText(i), adj: saleAdjLines, nameOf: (i) => itemName({ n: i.name, p: i.product_id }) }), 'A4'); }; // (b110: quantity × price under each item)
@@ -5274,9 +5389,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     };
     $$('[data-ak]', f).forEach((b) => (b.onclick = () => press(b.dataset.ak)));
     const noteOf = () => { const n = $('#amtNote', f).value.trim(); const e = /[+-]/.test(ex) ? locDigits(ex.replace(/([+-])/g, ' $1 ')) : ''; return [e, n].filter(Boolean).join(' · '); };
-    const done = (msg, entryId, conf) => {
+    const done = (msg, entryId, conf, moment) => {
       if (init && init.onSaved) { const cb = init.onSaved; init.onSaved = null; try { cb(entryId); } catch (e) { /* */ } } // (b083: linked back to the note)
-      afterSave(msg, entryId, conf, async () => { try { await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await reloadCustomers(); updateTodayStrip(); } catch (e) { toast(e.message, 'bad'); } });
+      afterSave(msg, entryId, conf, async () => { try { await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await reloadCustomers(); updateTodayStrip(); } catch (e) { toast(e.message, 'bad'); } }, moment);
       if (f.isConnected) { ex = ''; $('#amtNote', f).value = ''; show(); }
       reloadCustomers(); if (S.tab === 'khata') renderKhata(); else updateTodayStrip();
     };
@@ -5285,16 +5400,16 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const b = $('#sellCash', f); if (b) b.disabled = true;
       try {
         const r = await call('svc.createSale', { customerId: CASH_ID, amount: p, amountName: t('amount_sale'), note: noteOf(), paid: p, method: 'cash' }, { quiet: true });
-        done(t('amt_cash_saved', { amt: fmt(p) }), r.id);
+        done(t('amt_cash_saved', { amt: fmt(p) }), r.id, null, { kind: 'sale', amount: p, method: 'cash' });
       } catch (e) { toast(e.message, 'bad'); show(); }
     };
     const baki = () => {
       const p = exprTotal(ex); if (!(p > 0)) return;
       const save = async (c, quick, extra) => {
         try {
-          if (quick) { const r = await call('svc.createQuickBaki', { amountSale: true, amount: p, amountName: t('amount_sale'), paid: 0, note: noteOf(), tag: quick === true ? '' : quick, ...quickExtra(extra) }, { quiet: true }); voiceNote(extra, r); done(t('amt_baki_saved', { amt: fmt(p), name: quick === true || !quick ? t('quick_baki') : quick }), r.entryId, { kind: 'baki', customerId: r.id, amount: p, note: noteOf() }); return; }
+          if (quick) { const r = await call('svc.createQuickBaki', { amountSale: true, amount: p, amountName: t('amount_sale'), paid: 0, note: noteOf(), tag: quick === true ? '' : quick, ...quickExtra(extra) }, { quiet: true }); voiceNote(extra, r); done(t('amt_baki_saved', { amt: fmt(p), name: quick === true || !quick ? t('quick_baki') : quick }), r.entryId, { kind: 'baki', customerId: r.id, amount: p, note: noteOf() }, { kind: 'sale', amount: p, method: 'baki', who: quick === true || !quick ? t('quick_baki') : quick }); return; }
           let lim = null; try { lim = await fl.call('svc.checkLimit', { customerId: c.id, add: p }); } catch (e) { lim = null; }
-          const go = async (overOk) => { const r = await call('svc.createSale', { customerId: c.id, amount: p, amountName: t('amount_sale'), note: noteOf(), paid: 0, overLimit: !!overOk }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: c.name }), r.id, { kind: 'baki', customerId: c.id, amount: p, note: noteOf() }); };
+          const go = async (overOk) => { const r = await call('svc.createSale', { customerId: c.id, amount: p, amountName: t('amount_sale'), note: noteOf(), paid: 0, overLimit: !!overOk }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: c.name }), r.id, { kind: 'baki', customerId: c.id, amount: p, note: noteOf() }, { kind: 'sale', amount: p, method: 'baki', who: c.name }); };
           if (lim && lim.over > 0) { limitSheet(f, lim, { cash: () => cash(), anyway: () => go(true) }); return; }
           await go(false);
         } catch (e) { toast(e.message, 'bad'); }
@@ -5306,11 +5421,11 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     show();
     return { cash, baki, total: () => exprTotal(ex) };
   }
-  /** "টুং" + a short vibration after every successful save (More › দেখতে সুবিধা can turn it off). */
+  /** "টুং" + a short vibration after every successful save (More › দেখতে সুবিধা can turn it off). b120: a moment buzzes itself. */
   let tungUrl = null;
-  function saveFeedback() {
+  function saveFeedback(noBuzz) {
     if (S.app.local.saveSound === false) return;
-    try { if (navigator.vibrate) navigator.vibrate(50); } catch (e) { /* no vibrator */ }
+    if (!noBuzz) haptic(50);
     (async () => {
       try {
         if (!tungUrl && window.FLAssets && FLAssets.has('sounds/tung')) tungUrl = await FLAssets.blobUrl('sounds/tung.wav', 'audio/wav');
@@ -5524,19 +5639,129 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     return true;
   }
   /** After a baki or payment: the confirmation card (setting on), else today's toast with ফেরত নিন. */
-  function afterSave(msg, entryId, conf, undo) {
-    saveFeedback();
-    if (conf && entryId && confirmOn() && conf.amount > 0) {
-      savedConfirm({ ...conf, entryId, undo }).then((ok) => { if (!ok) toastUndo(msg, undo); }).catch(() => toastUndo(msg, undo));
+  function afterSave(msg, entryId, conf, undo, moment) {
+    saveFeedback(!!(moment && entryId));
+    // b120: the customer's card (More › … "after a save") stays; the moment then only moves the numbers. A full pay-off has its own card.
+    if (conf && entryId && confirmOn() && conf.amount > 0 && !(moment && moment.kind === 'paidoff')) {
+      const fb = () => (moment ? feel(moment.kind, { ...moment, undo, msg }) : toastUndo(msg, undo));
+      savedConfirm({ ...conf, entryId, undo }).then((ok) => { if (!ok) fb(); else if (moment) feel(moment.kind, { ...moment, undo, msg, noCard: true }); }).catch(fb);
       return;
     }
     if (!entryId) { toast(msg); return; }
+    if (moment) { feel(moment.kind, { ...moment, undo, msg }); return; }
     toastUndo(msg, undo);
   }
   /** After an everyday save: "টুং", and the message with ফেরত নিন (Undo) for 5 s — no "are you sure?" first. */
-  function savedUndo(msg, entryId, conf) {
-    afterSave(msg, entryId, conf, async () => { try { await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await reloadCustomers(); if (S.tab === 'khata') renderKhata(); else updateTodayStrip(); } catch (e) { toast(e.message, 'bad'); } });
+  function savedUndo(msg, entryId, conf, moment) {
+    afterSave(msg, entryId, conf, async () => { try { await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await reloadCustomers(); if (S.tab === 'khata') renderKhata(); else updateTodayStrip(); } catch (e) { toast(e.message, 'bad'); } }, moment);
   }
+  // ================= b120: one motion system — haptic(), feel() (sale · pay · paid off), count-ups, কম নড়াচড়া =================
+  const uiPref = () => ({ lessMotion: 'auto', haptics: true, ...((S.app && S.app.local && S.app.local.ui) || {}) });
+  /** the phone's RAM in GB when it is 2 or less (navigator.deviceMemory), else 0 */
+  const lowRam = () => { const m = navigator.deviceMemory; return typeof m === 'number' && m > 0 && m <= 2 ? m : 0; };
+  const lessMotionOn = () => { const v = uiPref().lessMotion; return v === 'on' || (v === 'auto' && !!lowRam()); };
+  /** কম নড়াচড়া, or the phone asks for less motion: numbers jump, nothing bounces */
+  const calmMotion = () => lessMotionOn() || !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function applyMotionClass() { document.documentElement.classList.toggle('less-motion', lessMotionOn()); }
+  /** a short buzz, if কাঁপুনি is on (More › দেখতে-শুনতে) */
+  function haptic(pattern) { if (uiPref().haptics === false) return; try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* no vibrator */ } }
+  const T_COUNT = 600;
+  /** a number that counts from `from` to `to` (ease-out, Bangla digits on every step); el() is asked each frame (the screen may be drawn anew) */
+  function countUp(el, from, to, ms, show) {
+    const put = (v) => { const e = el(); if (e) e.textContent = show(v); };
+    if (calmMotion() || from === to) { put(to); return; }
+    const t0 = performance.now(), d = ms || T_COUNT;
+    const step = (now) => { const k = Math.min(1, (now - t0) / d), e = 1 - Math.pow(1 - k, 3); put(Math.round(from + (to - from) * e)); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+  const FEEL_TICK = '<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 12.5 4 4 8-9"/></svg>';
+  let feelOff = null;
+  /** removes a moment's card at once (a new sale, any tap) */
+  function feelClose() { if (feelOff) { const f = feelOff; feelOff = null; f(); } }
+  /**
+   * The moment after a save. kind: 'sale' { amount, method, items } · 'pay' { amount, customer, dueBefore, dueAfter, entryId }
+   * · 'paidoff' { customer, amount } (a payment that took the due from > 0 to ≤ 0: in place of 'pay'). opts.undo: ফেরত নিন.
+   * opts.noCard: the customer's own card is up — only the numbers move.
+   */
+  function feel(kind, o = {}) {
+    feelClose();
+    S.weekCache = null; // (the Home chart: drawn again with this sale or payment)
+    // the sheet the save came from may be closing right now (a payment form): the card goes over what stays open
+    const hostNow = () => [...document.querySelectorAll('dialog[open]')].filter((d) => !d.classList.contains('closing')).pop() || document.body;
+    const card = (cls, inner, ms) => {
+      feelClose(); // (one card at a time: the newest)
+      const host = hostNow();
+      const ov = document.createElement('div');
+      ov.className = 'feel-ov ' + cls; ov.setAttribute('role', 'status');
+      ov.innerHTML = `<div class="feel-card">${inner}${o.undo ? `<button type="button" class="feel-undo">${t('undo')}</button>` : ''}</div>`;
+      host.appendChild(ov);
+      let tm = 0;
+      // any tap anywhere closes it — and goes through (the card lets taps pass; only ফেরত নিন is a button)
+      const tap = (e) => { if (e.target.closest && e.target.closest('.feel-undo')) return; feelClose(); };
+      const off = () => { clearTimeout(tm); document.removeEventListener('pointerdown', tap, true); ov.classList.add('out'); setTimeout(() => ov.remove(), 120); };
+      feelOff = off;
+      document.addEventListener('pointerdown', tap, true);
+      tm = setTimeout(() => { if (feelOff === off) feelClose(); }, ms);
+      const u = ov.querySelector('.feel-undo');
+      if (u) u.onclick = (e) => { e.stopPropagation(); feelClose(); o.undo(); };
+      return ov;
+    };
+    if (kind === 'sale') {
+      haptic(25);
+      S.feelSale = { amount: o.amount, baki: o.method === 'baki', at: Date.now() };
+      if (o.noCard) return;
+      const its = (o.items || []).map((it) => it.name).filter(Boolean);
+      // (a baki names whose khata it went on, as the toast did)
+      const line = [t(o.method === 'baki' ? 'baki' : 'cash'), o.method === 'baki' ? o.who || '' : '', its.length ? its.slice(0, 2).join(', ') + (its.length > 2 ? ` +${digits(its.length - 2)}` : '') : ''].filter(Boolean).join(' · ');
+      setTimeout(() => card('sale', `<span class="feel-ring">${FEEL_TICK}</span><b class="feel-amt">${t('fl_sale_done', { a: fmt(o.amount) })}</b><small class="feel-line">${esc(line)}</small>`, 1100), 0);
+      return;
+    }
+    if (kind === 'pay' || kind === 'paidoff') {
+      if (o.customer) S.payAnim = { customerId: o.customer.id, from: o.dueBefore, to: o.dueAfter, entryId: o.entryId, at: Date.now() };
+      if (S.payAnim) payAnimRun();
+    }
+    if (kind === 'pay') {
+      haptic(25);
+      if (o.noCard) return;
+      setTimeout(() => { const h = hostNow(); toastUndo(t('fl_pay_done', { a: fmt(o.amount) }), o.undo || (() => {}), 5000, h === document.body ? null : h, 'pay-ok'); }, 0);
+      return;
+    }
+    if (kind === 'paidoff') {
+      haptic([30, 60, 30]);
+      const name = (o.customer && (o.customer.name || (o.customer.notes || '').trim())) || t('quick_baki');
+      const dots = calmMotion() ? '' : Array.from({ length: 8 }, (_, i) => `<i class="fd fd${i}"></i>`).join('');
+      setTimeout(() => card('paidoff', `<span class="feel-ring">${dots}${FEEL_TICK}</span><b class="feel-amt good">${t('fl_paidoff_t', { name: esc(name) })}</b><small class="feel-line">${t('fl_paidoff_p', { a: fmt(o.amount) })}</small>`, 1600), 0);
+    }
+  }
+  /** On the open khata page: the due counts down, the old one struck through for 2 s, the red bar shrinks; the new row slides in. */
+  function payAnimRun() {
+    const a = S.payAnim; if (!a) return;
+    const t0 = Date.now();
+    const dueEl = () => document.querySelector(`#kpg[data-kid="${CSS.escape(a.customerId)}"] .kpg-due b`) || (S.cur === a.customerId ? document.querySelector('#v-customers .due-box strong') : null);
+    let started = false;
+    const look = () => {
+      if (S.payAnim !== a || Date.now() - t0 > 2500) return;
+      const e = dueEl();
+      if (!e || amountsHidden()) { requestAnimationFrame(look); return; }
+      if (!started) {
+        started = true;
+        const box = e.parentElement;
+        if (!box.querySelector('.pay-old')) {
+          const old = document.createElement('s'); old.className = 'pay-old'; old.textContent = fmt(Math.abs(a.from)); box.insertBefore(old, e);
+          const bar = document.createElement('span'); bar.className = 'pay-bar'; bar.innerHTML = '<i></i>'; box.appendChild(bar);
+          const share = a.from > 0 ? Math.max(0, a.to) / a.from : 0;
+          requestAnimationFrame(() => { const i = bar.querySelector('i'); if (i) i.style.transform = `scaleX(${share})`; });
+          setTimeout(() => { old.classList.add('out'); bar.classList.add('out'); setTimeout(() => { old.remove(); bar.remove(); }, 200); }, 2000);
+        }
+        countUp(dueEl, Math.abs(a.from), Math.max(0, a.to), 500, (v) => fmt(v));
+      }
+      const row = a.entryId && document.querySelector(`[data-ke="${CSS.escape(a.entryId)}"]`);
+      if (row && !row.classList.contains('row-new')) row.classList.add('row-new');
+      if (!row) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }
+  window.__flFeel = (k, o) => feel(k, o); // (tests)
   /** A toast with an Undo button (5 s), instead of asking "are you sure?" before everyday saves. */
   function toastUndo(msg, onUndo, ms, host, cls) {
     const el = document.createElement('div');
@@ -5609,7 +5834,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         const quick = people.filter((c) => c.quick && m(c)).sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
         // b103: the first 40 cards now, more as the end comes near; the nameless ones after every named one is in
         const body = w.querySelector('#whoBody');
-        if (!named.length && !quick.length) { body.innerHTML = `<div class="empty">${t('no_match')}</div>`; return; }
+        if (!named.length && !quick.length) { body.innerHTML = esNoMatch(); return; }
         body.innerHTML = named.length ? `<div class="who-h">${t('who_owing')}</div><div class="who-grid"></div>` : '';
         const wire = (ns) => ns.forEach((b) => { if (b.dataset.wid) b.onclick = () => { const c = S.byId.get(b.dataset.wid); if (c) pick(c); }; });
         const photos = (ns) => { const need = ns.map((b) => S.byId.get(b.dataset.wid)).filter((c) => c && !c.quick && c.has_photo !== 0 && !getPhoto(c)).map((c) => c.id); if (need.length) fl.call('svc.photos', { ids: need }).then((res) => { for (const [id, v] of Object.entries(res || {})) { S.photos.set(id, v); const b = w.querySelector(`[data-wid="${id}"] .who-av`); if (b && v.photo) b.outerHTML = `<img class="who-av" src="${esc(v.photo)}" alt="">`; } }).catch(() => {}); };
@@ -5623,7 +5848,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         const often = people.filter((c) => !recent(c)).sort((a, b) => (opts.owingOnly ? (b.due || 0) - (a.due || 0) : 0) || (b.visits || 0) - (a.visits || 0) || (b.last_tx || 0) - (a.last_tx || 0)).slice(0, Math.max(9, 12 - just.length));
         list = just.concat(often); head = `<div class="who-h">${t(opts.owingOnly ? 'who_owing' : 'who_seen_often')}</div>`;
       }
-      w.querySelector('#whoBody').innerHTML = list.length ? `${head}<div class="who-grid">${list.map(card).join('')}</div>` : `<div class="empty">${t('no_match')}</div>`;
+      w.querySelector('#whoBody').innerHTML = list.length ? `${head}<div class="who-grid">${list.map(card).join('')}</div>` : esNoMatch();
       $$('[data-wid]', w).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.wid); if (c) pick(c); }));
       // pictures not loaded yet: fetch, then put them in
       const need = list.filter((c) => c.has_photo !== 0 && !getPhoto(c)).map((c) => c.id);
@@ -5837,8 +6062,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         };
         const showErr = (e) => { const er = f.querySelector('.err'); if (er) er.textContent = e.message || String(e); toast(e.message || String(e), 'bad'); };
         // after a save: clear the bill (the sheet stays open for the next customer), টুং + ফেরত নিন
-        const billDone = (msg, entryId, print, conf) => {
-          savedUndo(msg, entryId, conf);
+        const billDone = (msg, entryId, print, conf, moment) => {
+          savedUndo(msg, entryId, conf, moment);
           if (print && entryId) printEntry(entryId);
           cart = []; drawCart(); f.discount.value = ''; f.paid.value = ''; f.note.value = ''; setXp(); scan.value = ''; draw(); afterChange();
           if (!c || c.id === CASH_ID) { cur = null; renderCust(); }
@@ -5854,7 +6079,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           busy = true;
           try {
             const r = await call('svc.createSale', { customerId: cur ? cur.id : CASH_ID, items: a.items, paid: a.total, discount: a.discount, note: a.note, method: a.method }, { quiet: true });
-            billDone(got > a.total ? t('cash_saved_change', { amount: fmt(got - a.total) }) : t('amt_cash_saved', { amt: fmt(a.total) }), r.id, a.print);
+            billDone(got > a.total ? t('cash_saved_change', { amount: fmt(got - a.total) }) : t('amt_cash_saved', { amt: fmt(a.total) }), r.id, a.print, null, { kind: 'sale', amount: a.total, method: 'cash', items: a.items });
           } catch (e) { showErr(e); } finally { busy = false; }
         };
         /** বাকি on the bill: to c0 (after the baki-limit warning), or as নাম ছাড়া বাকি with an optional tag. */
@@ -5867,7 +6092,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           try {
             if (!c0) {
               const r = await call('svc.createQuickBaki', { items: a.items, paid, discount: a.discount, note: a.note, method: a.method, tag: tag || '', phone: '', ...quickExtra(extra) }, { quiet: true }); voiceNote(extra, r);
-              billDone(t('amt_baki_saved', { amt: fmt(Math.max(0, a.total - paid)), name: tag || t('quick_baki') }), r.entryId, a.print, { kind: 'baki', customerId: r.id, amount: Math.max(0, a.total - paid), note: billNote(a) });
+              billDone(t('amt_baki_saved', { amt: fmt(Math.max(0, a.total - paid)), name: tag || t('quick_baki') }), r.entryId, a.print, { kind: 'baki', customerId: r.id, amount: Math.max(0, a.total - paid), note: billNote(a) }, { kind: 'sale', amount: a.total, method: 'baki', items: a.items, who: tag || t('quick_baki') });
               return;
             }
             if (a.total - paid > 0 && !overOk) {
@@ -5875,7 +6100,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
               if (lim && lim.over > 0) { busy = false; limitSheet(f, lim, { cash: () => saveCash(), anyway: () => saveBaki(c0, '', true) }); return; }
             }
             const r = await call('svc.createSale', { customerId: c0.id, items: a.items, paid, discount: a.discount, note: a.note, method: a.method, overLimit: !!overOk }, { quiet: true });
-            billDone(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : t('amt_baki_saved', { amt: fmt(r.due), name: c0.name }), r.id, a.print, r.changeOwed > 0 ? null : { kind: 'baki', customerId: c0.id, amount: Math.max(0, a.total - paid), note: billNote(a) });
+            billDone(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : t('amt_baki_saved', { amt: fmt(r.due), name: c0.name }), r.id, a.print, r.changeOwed > 0 ? null : { kind: 'baki', customerId: c0.id, amount: Math.max(0, a.total - paid), note: billNote(a) }, { kind: 'sale', amount: a.total, method: a.total - paid > 0 ? 'baki' : 'cash', items: a.items, who: c0.name });
           } catch (e) { showErr(e); } finally { busy = false; }
         };
         const askWho = () => {
@@ -6325,7 +6550,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         // two or three chips that nearly fit: tighter padding first, so all of them show whole
         const chipFit = () => { const row = camSug.querySelector('.cs-chips'); if (!row) return; camSug.classList.remove('tight'); if (row.children.length <= 3 && row.scrollWidth > row.clientWidth) camSug.classList.add('tight'); chipCue(); };
         const beep = () => {
-          try { if (navigator.vibrate) navigator.vibrate(35); } catch (e) { /* no vibration */ }
+          haptic(35);
           try { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; const ac = S.beepCtx || (S.beepCtx = new A()); const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 1320; g.gain.setValueAtTime(0.0001, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.06, ac.currentTime + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.09); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.1); } catch (e) { /* no sound */ }
         };
         /** The camera saw p (by its code or its look): add 1, unless it is the same thing still in view. */
@@ -6472,10 +6697,11 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
 
         // the product list may have changed since it was last read (another phone, a restore): read it again,
         // with the shop's most-sold products and the stock
-        Promise.all([listProductsL().catch(() => null), fl.call('svc.sellPicks', { days: 30, limit: 6 }).catch(() => null)]).then(([list, pk]) => {
+        // (b120: read once the sheet has slid up — the first frames stay light; the list shows from S.catalog meanwhile)
+        setTimeout(() => { if (!f.isConnected) return; Promise.all([listProductsL().catch(() => null), fl.call('svc.sellPicks', { days: 30, limit: 6 }).catch(() => null)]).then(([list, pk]) => {
           if (list) S.catalog = list; if (pk) picks = pk;
           if (f.isConnected && !newOpen) draw();
-        });
+        }); }, S.catalog ? 280 : 0);
         f.addEventListener('input', (e) => { if (['discount', 'paid'].includes(e.target.name)) recalc(); });
         if (preset && preset.editOf) { // editing an earlier sale: same customer (or cash), same number
           f.classList.add('editing');
@@ -6687,10 +6913,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   /** Record it: one payment for this entry; light tick, the voice line, "✓ ৳৫০ আদায় হয়েছে — <who>" with ফেরত নিন for 6 s. */
   async function collectPay(o, amount) {
     let r;
+    const cust = o.customer || null, dueBefore = cust ? (S.byId.get(cust.id) || cust).due || 0 : 0;
     try { r = await call('svc.createPayment', { entryId: o.entryId, amount, method: 'cash' }, { quiet: true }); }
     catch (e) { toast(e.message, 'bad'); return; }
     closeDialog();
-    try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) { /* no vibration */ }
     if (speakOn()) {
       const tk = (p) => Math.round(Math.max(0, p) / 100), bn = (S.lang || I18N.getLang()) === 'bn';
       const text = t('say_pay', { amt: locDigits(tk(r.amount)), rest: locDigits(tk(r.left)) });
@@ -6698,10 +6924,15 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     }
     const redraw = async () => { await reloadCustomers(); updateTodayStrip(); if (S.tab === 'khata') renderKhata(); };
     await redraw();
-    toastUndo(`✓ ${t('bk_paid_toast', { a: fmt(r.amount), name: o.title })}`, async () => {
+    const undo = async () => {
       try { await call('svc.undoPayment', { id: r.id }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; }
       await redraw();
-    }, 6000, null, 'bkpay');
+    };
+    // b120: a full pay-off gets its moment; else the toast as before (it names who), with the buzz and the count-down
+    if (cust && dueBefore > 0 && dueBefore - r.amount <= 0) { feel('paidoff', { customer: cust, amount: r.amount, dueBefore, dueAfter: dueBefore - r.amount, entryId: r.id, undo }); return; }
+    haptic(15);
+    if (cust) { S.weekCache = null; S.payAnim = { customerId: cust.id, from: dueBefore, to: dueBefore - r.amount, entryId: r.id, at: Date.now() }; payAnimRun(); }
+    toastUndo(`✓ ${t('bk_paid_toast', { a: fmt(r.amount), name: o.title })}`, undo, 6000, null, 'bkpay');
   }
   /** The sheet for a list row that carries a baki entry (Home, History, a customer's khata). */
   function collectFromRow(x, detail) {
@@ -6878,7 +7109,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           if (due > 0 && amt < due && at) await fl.call('svc.setPromise', { id: c.id, at, amount: due - amt, note: '' });
           else if (hadPromise && due > 0 && amt >= due) await fl.call('svc.clearPromise', { id: c.id, reason: 'kept' });
         } catch (e) { toast(e.message, 'bad'); }
-        savedUndo(t('payment_saved', { amt: fmt(amt) }), r.id, { kind: 'pay', customerId: c.id, amount: amt, method: f.method.value });
+        savedUndo(t('payment_saved', { amt: fmt(amt) }), r.id, { kind: 'pay', customerId: c.id, amount: amt, method: f.method.value }, { kind: due > 0 && due - amt <= 0 ? 'paidoff' : 'pay', amount: amt, customer: c, dueBefore: due, dueAfter: due - amt, entryId: r.id });
         if (f.print.checked) printEntry(r.id);
       },
     });
@@ -7186,7 +7417,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const lv = S.lastVisit.get(c.id);
     const visitId = lv && Date.now() - lv.at < 15 * 60000 ? lv.visitId : null;
     const list = (q) => S.customers.filter((x) => x.id !== c.id && (!q || FLTextMatch.matchPerson(q, x.name, x.phone))).slice(0, 30)
-      .map((x) => `<button type="button" class="pick-row" data-right="${esc(x.id)}">${avatar(x)}<span><b>${esc(x.name)}</b><br><small class="muted">${esc(x.phone || '')}</small></span></button>`).join('') || `<div class="empty">${t('no_matches')}</div>`;
+      .map((x) => `<button type="button" class="pick-row" data-right="${esc(x.id)}">${avatar(x)}<span><b>${esc(x.name)}</b><br><small class="muted">${esc(x.phone || '')}</small></span></button>`).join('') || esNoMatch();
     const done = async (rightId) => {
       try {
         const r = await call('svc.correctRecognition', { wrongId: c.id, rightId: rightId || null, visitId, learned: info.learned, code: info.code, kind: info.kind });
@@ -7702,7 +7933,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     { const hc = $('#hvTypes [data-ht="hidden"]'); if (hc) { hc.textContent = t('tx_hidden_chip', { n: digits(H.hiddenCount || 0) }); hc.classList.toggle('hidden', !(H.hiddenCount > 0) && H.type !== 'hidden'); } } // (b087)
     if (!H.rows.length) {
       const filtered = H.type !== 'all' || H.q || H.staff;
-      list.innerHTML = `<div class="empty hv-empty"><span class="ico">${li(ICON_SRCH, 44)}</span><b>${t('hs_empty')}</b>
+      list.innerHTML = `<div class="empty hv-empty" data-es="sales"><span class="es-art">${FL_ILLUS.sales}</span><b class="es-t">${t('hs_empty')}</b>
         <div class="row-btns">${filtered ? `<button type="button" class="outline" id="hvClear">${t('hs_clear')}</button>` : ''}${H.q && H.range !== 'all' ? `<button type="button" class="ghost" id="hvAll">${t('hs_search_all')}</button>` : ''}</div></div>`;
       const cl = $('#hvClear'); if (cl) cl.onclick = () => { H.type = 'all'; H.q = ''; H.staff = ''; renderHistory(); };
       const al = $('#hvAll'); if (al) al.onclick = () => { H.range = 'custom'; H.from = 0; H.to = Date.now() + DAY; renderHistory(); };
@@ -8052,7 +8283,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   function selStart(where, id) {
     const inf = selInfo(where, id); if (!inf || inf.voided) return;
     S.sel = { where, ids: new Set([id]) };
-    try { if (navigator.vibrate) navigator.vibrate(18); } catch (e) { /* no vibration */ }
+    haptic(18);
     document.documentElement.classList.add('selmode');
     document.documentElement.dataset.selwhere = where;
     $$('.act-bar').forEach((b) => b.remove());
@@ -8553,7 +8784,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     // b103: shown again with nothing on it changed (the same data, language, ৳ hidden, day, reminders, settings;
     // drawn under a minute ago) → it stays as drawn: nothing fetched, nothing drawn again
     if (PHONE && opt.show && S.khata.key && S.khata.key === khKey() && Date.now() - (S.khata.at || 0) < 60000 && $('#khList', el)) {
-      if (S.khata.menu) setHeaderMenu(S.khata.menu); // (b112: the header's Options come back with it — the tab change had cleared them)
+      if (S.khata.menu && S.tab === 'khata') setHeaderMenu(S.khata.menu); // (b112: the header's Options come back with it — the tab change had cleared them)
       Promise.resolve().then(() => khScrollBack(el)); return;
     }
     const gen = S.khata.gen = (S.khata.gen || 0) + 1;
@@ -8644,7 +8875,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <span class="kh-m"><b>${pageBadge(c)}${esc(c.name)}</b><small>${esc(second(c))}</small></span>
         <span class="kh-r">${c.due > 0 ? `<b class="kh-due pill">${fmtDue(c.due)}</b>` : `<b class="kh-clear pill">${t('no_baki')}</b>`}${c.due > 0 && overLimit(c) ? `<small class="kh-over">${t('over_limit_tag')}</small>` : ''}</span>
         ${canCall && c.phone ? `<button type="button" class="kh-call" data-kcall="${esc(c.id)}" aria-label="${t('call_word')}">${li(P_PHONE, 18)}</button>` : ''}</div>`).join('')
-        : `<div class="empty"><span class="ico">${ICON_USER}</span>${t(S.khata.q || S.khata.min || S.khata.today ? 'no_matches' : S.khata.sort === 'long' ? 'kf_long_none' : 'khata_none')}</div>`;
+        : S.khata.q || S.khata.min || S.khata.today ? esNoMatch() : S.khata.sort === 'long' ? `<div class="empty"><span class="ico">${ICON_USER}</span>${t('kf_long_none')}</div>` : esKhataEmpty();
       $$('[data-open]', box).forEach((b) => { b.onclick = (e) => { if (e.target.closest('[data-kcall]')) return; showCustomer(b.dataset.open, false, false); }; b.onkeydown = (e) => { if (e.key === 'Enter') b.click(); }; });
       $$('[data-kcall]', box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.kcall); if (c) callCustomer(c); }));
     };
@@ -8698,7 +8929,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           <td style="white-space:nowrap"><a class="btnlink wa-btn" target="_blank" rel="noopener" data-remind="${esc(r.id)}" data-via="wa" href="${esc(waLink(r.phone, r.text))}">${waLogo()}<span>${t('wa_send')}</span></a> <a class="btnlink" data-remind="${esc(r.id)}" data-via="sms" href="${esc(smsLink(r.phone, r.text))}">${t('sms_send')}</a></td></tr>`).join('')}</tbody></table>
           <div class="dlg-foot"><button type="button" data-close>${t('close')}</button></div>` }), 0) });
     };
-    setHeaderMenu(S.khata.menu = [
+    (S.tab === 'khata' ? setHeaderMenu : () => {})(S.khata.menu = [
       { label: t(S.khata.today ? 'kh_today_off' : 'kh_today_menu'), icon: '<circle cx="12" cy="8" r="3.500"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/>', run: () => { S.khata.today = !S.khata.today; renderKhata(); } },
       { label: t('kh_min_menu'), icon: '<path d="M4 6h16M7 12h10M10 18h4"/>', run: minDue },
       ...(can('sms.send') ? [{ label: t('sms_all_menu'), icon: '<path d="M4 5h16v11H8l-4 3.500z"/>', run: smsAll }] : []),
@@ -8862,10 +9093,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <span class="kp-hit-r">${hit.due > 0 ? `<strong>${fmtDue(hit.due)}</strong>` : `<span class="kp-clear2">${t('no_baki')}</span>`}<small>${t('kp_open_short')} ›</small></span></button>`;
       else if (num) html += `<div class="kp-hit empty"><span class="kp-hit-q">${t('kp_page_empty_q', { n: digits(num) })}</span>${can('customer.create') ? `<button type="button" class="kp-new2 sm" data-knew="${num}">+ ${t('kp_new_short')}</button>` : ''}</div>`;
       if (matches.length) html += (num ? `<div class="kp-mlabel">${t('kp_match_label')}</div>` : '');
-      if (!hit && !num && !matches.length) html = `<div class="empty"><span class="ico">${ICON_USER}</span>${t('no_matches')}</div>`;
+      if (!hit && !num && !matches.length) html = esNoMatch();
       if (num || hit) foot = `<p class="kp-snote">${t('kp_search_note')}</p>`;
     }
-    if (!q && !list.length) html = `<div class="empty"><span class="ico">${ICON_USER}</span>${t(S.khata.min || S.khata.today ? 'no_matches' : 'khata_none')}</div>`;
+    if (!q && !list.length) html = S.khata.min || S.khata.today ? esNoMatch() : esKhataEmpty();
     const wire = (root) => {
       const all = (sel) => (root.matches && root.matches(sel) ? [root] : []).concat($$(sel, root));
       all('[data-open]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); if (e.target.closest('[data-kcall]')) return; showCustomer(b.dataset.open, false, false); }; if (b.tagName !== 'BUTTON') b.onkeydown = (e) => { if (e.key === 'Enter') b.click(); }; });
@@ -9586,7 +9817,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const row = (x) => `<div class="rt-row" data-rtc="${esc(x.id)}"><button type="button" class="rt-open" data-rto="${esc(x.id)}">${x.page ? `<span class="kp-pg"><small>${t('page_word')}</small><b>${locDigits(x.page)}</b></span>` : ''}<span class="rt-m"><b>${esc(x.name)}</b><span class="rt-why">${x.why.map((w) => `<i class="rtw ${w.k}">${esc(rmReason(w))}</i>`).join('')}</span></span><strong class="rt-due">${fmtDue(x.due)}</strong></button>
       <div class="rt-acts"><button type="button" class="rt-call" data-rtk="${esc(x.id)}" ${validMobile(x.phone) ? '' : 'disabled'}>${li(P_PHONE, 18)}<span>${t('call_big')}</span></button><button type="button" class="rt-rem" data-rtr="${esc(x.id)}">${li(KP_BELL, 18)}<span>${t('kp_remind')}</span></button>${x.rid ? `<button type="button" class="rt-done" data-rtd="${esc(x.id)}" aria-label="${t('rm_drop')}">✓</button>` : ''}</div></div>`;
     openDialog({ sheet: 'up', html: `<div class="kn rts"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('rm_today_t')}</h2><p class="muted">${t('rm_n_people', { n: digits(r.rows.length) })} · ${t('rm_total', { a: fmtDue(r.total) })}</p></div>${txX()}</div>
-      <div class="rt-list">${r.rows.length ? r.rows.map(row).join('') : `<p class="muted rt-none">${t('rm_today_none')}</p>`}</div></div>`,
+      <div class="rt-list">${r.rows.length ? r.rows.map(row).join('') : emptyState({ art: 'bell', title: t('es_rem_t'), cls: 'rt-none' })}</div></div>`,
       onOpen(f) {
         const cOf = (id) => S.byId.get(id) || r.rows.find((x) => x.id === id);
         $$('[data-rto]', f).forEach((b) => (b.onclick = () => { closeDialog(); setTab('khata'); showCustomer(b.dataset.rto, false, false); }));
@@ -10009,12 +10240,17 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     }
   }
   const toDateInput = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-  async function renderReports() {
+  /** b120: the key of what হিসাব shows (period, data, login) — the same key: nothing to work out or draw again */
+  const repKey = () => { const [from, to] = rangeFor(S.rep.preset); return [from, to, S.dv || 0, sessKey(), hasFeature('analytics') ? 1 : 0, I18N.getLang(), amountsHidden() ? 1 : 0].join('|'); };
+  async function renderReports(opt = {}) {
     const el = $('#v-reports');
+    // b120: shown again (or drawn ahead while Home was idle) with nothing changed → it stays as drawn
+    if (opt.show && S.rep.drawnK && S.rep.drawnK === repKey() && el.querySelector('.rep-sales')) { if (S.rep.menu && S.tab === 'reports') setHeaderMenu(S.rep.menu); return; }
     if (!S.rep.from) { const [a, b] = rangeFor('today'); S.rep.from = a; S.rep.to = b; }
     const [from, to] = rangeFor(S.rep.preset);
     S.rep.from = from; S.rep.to = to;
     let rep, stock, anal;
+    const drawK = repKey();
     // b103: worked out once per period, used again until the data changes
     const rk = [from, to, S.dv || 0, sessKey(), hasFeature('analytics') ? 1 : 0].join('|');
     if (S.rep.cache && S.rep.cache.k === rk) ({ rep, stock, anal } = S.rep.cache);
@@ -10061,7 +10297,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     }
     const maxBar = Math.max(1, ...cs.bars.map((b) => b.v)), peak = cs.bars.reduce((mi, b, i, a) => (b.v > a[mi].v ? i : mi), 0);
     const chart = cs.bars.length > 1 && cs.bars.some((b) => b.v > 0) ? `<section class="panel"><div class="panel-h"><h3>${esc(cs.title)}</h3></div>
-        <div class="spd">${cs.bars.map((b, i) => `<div class="spd-b${i === peak && b.v > 0 ? ' best' : ''}" title="${esc(b.tip)} — ${fmt(b.v, false)}"><i style="height:${Math.max(2, Math.round((b.v / maxBar) * 100))}%"></i><span>${esc(b.lab)}</span></div>`).join('')}</div></section>` : '';
+        <div class="spd">${cs.bars.map((b, i) => `<div class="spd-b${i === peak && b.v > 0 ? ' best' : ''}" title="${esc(b.tip)} — ${fmt(b.v, false)}"><i style="--h:${(Math.max(2, Math.round((b.v / maxBar) * 100)) / 100).toFixed(2)}"></i><span>${esc(b.lab)}</span></div>`).join('')}</div></section>` : '';
     const isToday = S.rep.preset === 'today';
     let dc = null; if (isToday && can('day.close')) { try { dc = await fl.call('svc.dayCash', {}); } catch (e) { dc = null; } }
     // b119: the card right under "মোট বিক্রি" (on the first screen); the day/month list after the tiles
@@ -10151,11 +10387,13 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const txt = `${(S.settings.shop && S.settings.shop.name) || 'FaceLedger'} · ${isRange ? repRangeLabel(from, to) : t('rep_' + S.rep.preset)}\n${t('rep_total_sales')}: ${fmt(T.billed)}\n${t('cash_sales')}: ${fmt(cashPart)}\n${t('sold_on_credit')}: ${fmt(T.credit)}\n${t('due_received')}: ${fmt(T.payments)}\n${t('total_due_now')}: ${fmt(rep.outstanding)}`;
       try { if (navigator.share) await navigator.share({ text: txt }); else { await navigator.clipboard.writeText(txt); toast(t('copied')); } } catch (e) { /* cancelled */ }
     };
-    setHeaderMenu([
+    S.rep.drawnK = drawK;
+    S.rep.menu = ([
       { label: t('share'), icon: '<circle cx="18" cy="5" r="2.500"/><circle cx="6" cy="12" r="2.500"/><circle cx="18" cy="19" r="2.500"/><path d="m8.200 10.800 7.600-4.400M8.200 13.200l7.600 4.400"/>', run: repShare },
       { label: t('rep_print'), icon: '<path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/>', run: repPrint },
       { label: t('file_download'), icon: '<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/>', run: repCsv },
     ]);
+    if (S.tab === 'reports') setHeaderMenu(S.rep.menu); // (b120: drawn ahead on Home → not Home's header)
     loadProdPhotos(el);
   }
 
@@ -10163,7 +10401,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
 
   // ---------- settings ----------
   function settingsTabs() {
-    const tabs = [['account', 'set_account', isOnline()], ['see', 'set_see', true], ['look', 'set_look', true], ['about', 'set_about', true], ['help', 'help', true], ['history', 'hs_title', can('customer.view')], ['shop', 'set_shop_info', can('settings.manage')], ['voicenotes', 'vn_title', !!(VN.info && VN.info.allowed)], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('purchase.create') && hasFeature('inventory')], ['reorder', 'reorder_list', can('customer.view') && hasFeature('inventory')], ['cameras', 'set_cam_face', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
+    const tabs = [['account', 'set_account', isOnline()], ['see', 'set_see', true], ['feel', 'set_feel', true], ['look', 'set_look', true], ['about', 'set_about', true], ['help', 'help', true], ['history', 'hs_title', can('customer.view')], ['shop', 'set_shop_info', can('settings.manage')], ['voicenotes', 'vn_title', !!(VN.info && VN.info.allowed)], ['products', 'set_products', can('product.manage')], ['suppliers', 'set_suppliers', can('purchase.create') && hasFeature('inventory')], ['reorder', 'reorder_list', can('customer.view') && hasFeature('inventory')], ['cameras', 'set_cam_face', can('cameras.manage')], ['privacy', 'set_privacy', true], ['background', 'set_background', NATIVE && can('cameras.manage')], ['recordings', 'set_recordings', NATIVE && can('cameras.manage')],
       ['staff', 'set_staff', can('staff.manage')], ['sms', 'set_sms', can('settings.manage')], ['printer', 'set_printer', can('cameras.manage')], ['backup', 'set_backup', can('backup.manage')], ['summary', 'set_summary', true], ['remind', 'rm_set_t', can('customer.view')], ['khrules', 'ks_title', PHONE && can('customer.view')], ['activity', 'set_activity', can('settings.manage')], ['pay', 'pn_page', can('settings.manage')]];
     return tabs.filter((x) => x[2]);
   }
@@ -10177,13 +10415,14 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     account: sIcon('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.6-3.6 3.3-5.6 7-5.6s6.4 2 7 5.6"/>'),
     about: sIcon('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6v.1"/>'),
     help: sIcon('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 1c0 1.8-2.5 2.2-2.5 3.6"/><path d="M12 17.2v.1"/>'), // (b065: a question mark, not the ⓘ of অ্যাপের তথ্য)
+    feel: sIcon('<rect x="8" y="3.5" width="8" height="17" rx="2"/><path d="M11 17.5h2"/><path d="M4.5 9v6M19.5 9v6M2 10.5v3M22 10.5v3"/>'), // b120: a phone that buzzes
     see: sIcon('<path d="M3 19 8.500 5h1L15 19"/><path d="M5.200 14h7.600"/><path d="M15.500 19l3-7.500h.5L22 19"/><path d="M16.500 16.500h4"/>'), // (b081: text size, not an eye)
     look: sIcon('<path d="M4 5h9"/><path d="M8.5 3v2c0 4-2 7-4.5 8.5"/><path d="M6 9c1 2 3 3.6 5.5 4.5"/><path d="M12.5 21l4-9.5 4 9.5"/><path d="M14 17.5h5"/>'),
     shop: sIcon('<path d="M4 9.5 5.2 4h13.6L20 9.5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 12v8h13v-8"/><path d="M10 20v-4.5h4V20"/>'),
     products: sIcon('<path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="m4 7 8 4 8-4"/><path d="M12 11v10"/><path d="m8 5 8 4"/>'),
     suppliers: sIcon('<path d="M2.5 6h11v10h-11z"/><path d="M13.5 9.5h4l3.5 3.5v3h-7.5"/><circle cx="7" cy="17.5" r="1.9"/><circle cx="17" cy="17.5" r="1.9"/>'),
     cameras: sIcon('<path d="M3.5 8h3.2l1.6-2.5h7.4L17.3 8h3.2v11h-17z"/><circle cx="12" cy="13.2" r="3.4"/>'),
-    recognition: sIcon('<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8"/><path d="M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8"/><path d="M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16"/><path d="M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M9 10v.1"/><path d="M15 10v.1"/><path d="M9 14.5c.8.9 1.8 1.3 3 1.3s2.200-.4 3-1.300"/>'),
+    recognition: sIcon('<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8"/><path d="M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8"/><path d="M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16"/><path d="M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M8 10.5h1.5l.9-1.3h3.2l.9 1.3H16a.8.8 0 0 1 .8.8v3.9a.8.8 0 0 1-.8.8H8a.8.8 0 0 1-.8-.8v-3.9a.8.8 0 0 1 .8-.8z"/><circle cx="12" cy="13.2" r="1.6"/>'), // b120: a camera in the scan corners (no face)
     privacy: sIcon('<path d="M12 3 5 5.8v5.7c0 4.300 2.900 7.500 7 9 4.100-1.500 7-4.700 7-9V5.800z"/><path d="m9.200 12 2 2 3.600-3.800"/>'),
     staff: sIcon('<circle cx="10" cy="7.3" r="3.2"/><path d="M4 19c.4-3.2 2.8-5 6-5 .5 0 1 .05 1.5.15"/><circle cx="17.3" cy="16.6" r="2.3"/><path d="M17.3 13.5v-1.1M17.3 20.7v-1.1M20.4 16.6h-1.1M15.3 16.6h-1.1M19.5 14.4l-.8.8M16 18l-.8.8M19.5 18.8l-.8-.8M16 15.2l-.8-.8"/>'),
     sms: sIcon('<path d="M4 5h16v11.5H9.500L5 20v-3.500H4z"/><path d="M8 9.500h8"/><path d="M8 12.700h5"/>'),
@@ -10214,7 +10453,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     // b080: every row sits in a group by what it is for (no long "আরও সেটিং" list at the end)
     const GROUPS = [['set_grp_shop', ['shop', 'voicenotes', 'products', 'suppliers', 'reorder']], ['set_grp_records', ['history', 'remind', 'khrules', 'summary', 'sms']],
       ['set_grp_people', ['staff', 'activity', 'account']], ['set_grp_devices', ['cameras', 'recordings', 'background', 'printer']],
-      ['set_grp_data', ['backup', 'privacy']], ['set_grp_app', ['look', 'see', 'help', 'about']]];
+      ['set_grp_data', ['backup', 'privacy']], ['set_grp_app', ['look', 'see', 'feel', 'help', 'about']]];
     const grouped = new Set(GROUPS.flatMap(([, ks]) => ks));
     const navHtml = GROUPS.map(([gl, ks]) => { const present = ks.filter((k) => label[k]); return present.length ? `<div class="snav-h">${t(gl)}</div>${present.map(btn).join('')}` : ''; }).join('')
       + tabs.filter(([k]) => !grouped.has(k) && k !== 'pay').map(([k]) => btn(k)).join(''); // (b117: টাকা নেওয়ার নম্বর opens from দোকানের তথ্য)
@@ -10236,7 +10475,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       bar.onclick = () => { if (S.settingsTab === 'pay') { S.settingsTab = 'shop'; renderSettings(); return; } S.settingsOpen = false; renderSettings(); };
       body.before(bar);
     }
-    const fn = { pay: setPay, remind: setRemind, khrules: setKhRules, see: setSee, look: setLook, reorder: setReorder, summary: setSummary, account: setAccount, about: setAbout, shop: setShop, products: setProducts, suppliers: setSuppliers, cameras: setCamFace, background: setBackground, recordings: setRecordings, recognition: setRecognition, privacy: setPrivacy, fingerprint: setFingerprint, staff: setStaff, sms: setSms, printer: setPrinter, backup: setBackup, activity: setActivity }[S.settingsTab];
+    const fn = { pay: setPay, remind: setRemind, khrules: setKhRules, see: setSee, feel: setFeel, look: setLook, reorder: setReorder, summary: setSummary, account: setAccount, about: setAbout, shop: setShop, products: setProducts, suppliers: setSuppliers, cameras: setCamFace, background: setBackground, recordings: setRecordings, recognition: setRecognition, privacy: setPrivacy, fingerprint: setFingerprint, staff: setStaff, sms: setSms, printer: setPrinter, backup: setBackup, activity: setActivity }[S.settingsTab];
     try { await fn(body); } catch (e) { body.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
   }
   // ---------- b101: আরও → খাতার নিয়ম (also the khata list's ⋮) ----------
@@ -10263,6 +10502,16 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     };
     S.ksRedraw = () => { if (S.tab === 'settings' && S.settingsTab === 'khrules' && $('#sbody')) draw(); };
     await draw();
+  }
+  // ---------- b120: More > দেখতে-শুনতে: কম নড়াচড়া and কাঁপুনি (this phone only) ----------
+  function setFeel(body) {
+    const u = uiPref(), on = lessMotionOn(), ram = lowRam();
+    body.innerHTML = `<h2>${t('set_feel')}</h2><div class="look-sec feel-set">
+      <label class="vnfs-row"><span class="vnfs-t"><b>${t('lm_t')}</b><small class="muted">${t('lm_sub')}${u.lessMotion === 'auto' && on ? ' ' + t('lm_auto', { n: digits(ram) }) : ''}</small></span><input type="checkbox" role="switch" class="sw" id="feelLess" ${on ? 'checked' : ''}></label>
+      <label class="vnfs-row"><span class="vnfs-t"><b>${t('hp_t')}</b><small class="muted">${t('hp_sub')}</small></span><input type="checkbox" role="switch" class="sw" id="feelHap" ${u.haptics !== false ? 'checked' : ''}></label></div>`;
+    const save = async (ch) => { try { S.app.local = await fl.call('local.set', { ui: { ...uiPref(), ...ch } }); } catch (e) { S.app.local.ui = { ...uiPref(), ...ch }; } applyMotionClass(); setFeel(body); };
+    $('#feelLess', body).onchange = (e) => save({ lessMotion: e.target.checked ? 'on' : 'off' });
+    $('#feelHap', body).onchange = (e) => { save({ haptics: e.target.checked }); if (e.target.checked) haptic(25); };
   }
   // ---------- More > দেখতে সুবিধা: text size (with a live preview) and the sound after a save ----------
   function setSee(body) {
@@ -10843,7 +11092,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       ${needsN ? `<button type="button" class="needs-chip" id="needsBtn">${t('needs_name_n', { n: digits(needsN) })} ›</button>` : ''}
       ${list.length ? '' : `<p class="muted">${t('products_hint')}</p>`}
       ${list.length ? `<div class="sbox psearch"><svg class="sbox-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="pSearch" placeholder="${t('search_products')}" autocomplete="off" inputmode="search" aria-label="${t('search_products')}"></div>` : ''}
-      ${!list.length ? `<div class="empty">${t('no_products_yet')}</div>` : [...groups.entries()].map(([cat, ps]) => `<section class="pgroup"><h3 class="pgroup-h">${esc(cat)} <span class="muted">${digits(ps.length)}</span></h3>
+      ${!list.length ? emptyState({ art: 'shelf', title: t('no_products_yet'), btn: { label: t('es_add_prod'), attr: 'data-es-addprod' } }) : [...groups.entries()].map(([cat, ps]) => `<section class="pgroup"><h3 class="pgroup-h">${esc(cat)} <span class="muted">${digits(ps.length)}</span></h3>
         <div class="pcards">${ps.map((p) => {
           const tracked = !!(S.stock && Object.prototype.hasOwnProperty.call(S.stock, p.id)), stk = tracked ? S.stock[p.id] : 0;
           // stock: none or below zero = red with a tag; at or under the re-order level = amber
@@ -11220,7 +11469,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       setTimeout(loop, 120);
     };
     const found = async (code) => {
-      got = code; try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) { /* none */ }
+      got = code; haptic(40);
       $b('#pfbF').classList.remove('hidden'); $b('#pfbCode').textContent = code; $b('.pfb-cam').classList.add('ok');
       let info = null; try { info = await fl.call('svc.barcodeInfo', { code }); } catch (e) { info = null; }
       if (!box.isConnected) return;
@@ -11447,7 +11696,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           <span class="sp-nm"><b>${esc(bnL ? r.bn : r.en)}</b><small>${esc(bnL ? r.en : r.bn)}${r.loose ? ` · ${t('sp_per', { u: unitText(r.unit) })}` : ''}</small></span>
           ${r.added ? `<span class="sp-have">${t('sp_added')}</span>` : `<span class="sp-pr"><span class="prwrap"><span class="cur">৳</span><input class="spp" inputmode="decimal" placeholder="${t('price')}" value="${r.price ? esc(locDigits(r.price)) : ''}"></span>${r.usual ? `<small class="sp-usual">${t('sp_usual')}</small>` : ''}</span>`}</div>`;
         const shown = () => rows.filter((r) => (cat === 'all' || r.cat === cat) && (!q || TM.score(q, r.keys) > 0));
-        const draw = () => { const l = shown(); list.innerHTML = l.length ? l.map(rowHtml).join('') : `<div class="empty">${t('no_matches')}</div>`; };
+        const draw = () => { const l = shown(); list.innerHTML = l.length ? l.map(rowHtml).join('') : esNoMatch(); };
         const count = () => { const n = rows.filter((r) => r.on).length; const b = $('#spAdd'); b.textContent = t('sp_add_n', { n: digits(n) }); b.disabled = !n; window.__flStarterOn = n; };
         const byId = (id) => rows.find((r) => r.id === id);
         list.addEventListener('change', (e) => { const row = e.target.closest('.sp-row'); if (!row || e.target.type !== 'checkbox') return; const r = byId(row.dataset.i); r.on = e.target.checked; row.classList.toggle('on', r.on); if (r.on && !r.price) { const inp = row.querySelector('.spp'); if (inp) inp.focus(); } count(); });
@@ -11489,7 +11738,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   // ---- b106: one barcode reader for every camera scanner ----
   const CODE_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'];
   function codeBeep() {
-    try { if (navigator.vibrate) navigator.vibrate(35); } catch (e) { /* no vibration */ }
+    haptic(35);
     try { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; const ac = S.beepCtx || (S.beepCtx = new A()); const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 1320; g.gain.setValueAtTime(0.0001, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.06, ac.currentTime + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.09); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.1); } catch (e) { /* no sound */ }
   }
   /**
@@ -11907,7 +12156,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const total = active.reduce((s, x) => s + Math.max(0, x.owed), 0);
     body.innerHTML = `<div class="prod-head"><h2>${t('set_suppliers')}</h2>${can('product.manage') ? `<button class="primary" id="addSup">+ ${t('add_supplier')}</button>` : ''}</div>
       ${active.length ? `<div class="dena-total"><span>${t('total_dena')}</span><b class="${total > 0 ? 'plus' : ''}">${fmt(total)}</b></div>` : `<p class="muted">${t('suppliers_hint')}</p>`}
-      ${!active.length ? `<div class="empty">${t('no_suppliers_yet')}</div>` : `<div class="sup-list">
+      ${!active.length ? emptyState({ art: 'truck', title: t('no_suppliers_yet') }) : `<div class="sup-list">
         ${active.map((s) => `<button type="button" class="sup-row" data-sup="${esc(s.id)}"><span class="av sm">${esc(initials(s.name))}</span>
           <span class="sup-m"><b>${esc(s.name)}</b><small class="muted">${esc([s.visit, s.phone].filter(Boolean).join(' · ')) || '&nbsp;'}</small></span>
           <span class="sup-r">${s.owed > 0 ? `<b class="plus">${fmt(s.owed)}</b><small class="muted">${t('dena')}</small>` : `<small class="muted">${t('no_dena')}</small>`}</span><i class="chev">›</i></button>`).join('')}</div>`}`;
@@ -12163,7 +12412,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const qty = S.reorderQty || (S.reorderQty = {});
     for (const g of r.groups) for (const i of g.items) { i.name = pname(i) || i.name; if (qty[i.id] == null) qty[i.id] = i.suggest; }
     body.innerHTML = `<h2>${t('reorder_list')}</h2><p class="muted">${t('reorder_hint')}</p>
-      ${!r.groups.length ? `<div class="empty"><span class="ico">✓</span>${t('reorder_none')}</div>` : r.groups.map((g, gi) => `<section class="ro-g" data-g="${gi}">
+      ${!r.groups.length ? emptyState({ art: 'shelf', title: t('reorder_none') }) : r.groups.map((g, gi) => `<section class="ro-g" data-g="${gi}">
         <div class="ro-h"><b>${esc(g.name || t('no_supplier'))}</b><small class="muted">${t('n_items', { n: digits(g.items.length) })}</small></div>
         ${g.items.map((i) => { const cls = i.stock <= 0 ? 'out' : 'low'; const step = i.pack > 0 ? i.pack : 1;
           return `<div class="ro-row" data-id="${esc(i.id)}" data-step="${step}">${prodPic((S.catalog || []).find((p) => p.id === i.id), i.name, 'qs th40')}<span class="ro-m"><b>${esc(i.name)}</b><span class="stk ${cls}">${t('n_left', { n: qtyFmt(i.stock) + (i.unit && !/^(pcs|pc|piece)$/i.test(i.unit) ? ' ' + unitText(i.unit) : '') })}</span>${i.sold14 > 0 ? `<small class="muted">${t('sold_14', { n: qtyFmt(i.sold14) })}</small>` : ''}</span>
@@ -12200,7 +12449,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   async function pickSupplierDialog(then) {
     const list = (await fl.call('svc.listSuppliers').catch(() => [])).filter((s) => s.active !== 0);
     openDialog({
-      html: `<h2>${t('pick_supplier')}</h2><div class="sup-list">${list.map((s) => `<button type="button" class="sup-row" data-sid="${esc(s.id)}"><span class="av sm">${esc(initials(s.name))}</span><span class="sup-m"><b>${esc(s.name)}</b></span><i class="chev">›</i></button>`).join('') || `<div class="empty">${t('no_suppliers_yet')}</div>`}</div>
+      html: `<h2>${t('pick_supplier')}</h2><div class="sup-list">${list.map((s) => `<button type="button" class="sup-row" data-sid="${esc(s.id)}"><span class="av sm">${esc(initials(s.name))}</span><span class="sup-m"><b>${esc(s.name)}</b></span><i class="chev">›</i></button>`).join('') || emptyState({ art: 'truck', title: t('no_suppliers_yet') })}</div>
         ${can('product.manage') ? `<button type="button" class="linkish" id="psNew">+ ${t('add_supplier')}</button>` : ''}<div class="dlg-foot"><span></span><button type="button" data-close>${t('cancel')}</button></div>`,
       onOpen() {
         $$('[data-sid]').forEach((b) => (b.onclick = () => then(b.dataset.sid)));
@@ -13521,7 +13770,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const row = (c) => `<div class="rt-row" data-rtc="${esc(c.id)}"><button type="button" class="rt-open" data-rto="${esc(c.id)}">${c.page_no ? `<span class="kp-pg"><small>${t('page_word')}</small><b>${locDigits(c.page_no)}</b></span>` : ''}<span class="rt-m"><b>${esc(c.name)}</b><span class="rt-why"><i class="rtw imp">${t('imp_why')}</i></span></span><b class="rt-due">${fmtDue(c.due)}</b></button>
       <div class="rt-acts"><button type="button" class="rt-call" data-rtk="${esc(c.id)}" ${validMobile(c.phone) ? '' : 'disabled'}>${li(P_PHONE, 18)}<span>${t('call_big')}</span></button><button type="button" class="rt-rem" data-rtr="${esc(c.id)}">${li(KP_BELL, 18)}<span>${t('kp_remind')}</span></button></div></div>`;
     openDialog({ sheet: 'up', html: `<div class="kn rts imp-rts"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('imp_d_remind')}</h2><p class="muted">${t('rm_n_people', { n: digits(rows.length) })} · ${t('rm_total', { a: fmtDue(total) })}</p></div>${txX()}</div>
-      <div class="rt-list">${rows.length ? rows.map(row).join('') : `<p class="muted rt-none">${t('rm_today_none')}</p>`}</div></div>`,
+      <div class="rt-list">${rows.length ? rows.map(row).join('') : emptyState({ art: 'bell', title: t('es_rem_t'), cls: 'rt-none' })}</div></div>`,
       onOpen(f) {
         $$('[data-rto]', f).forEach((b) => (b.onclick = () => { closeDialog(); showCustomer(b.dataset.rto, false, false); }));
         $$('[data-rtk]', f).forEach((b) => (b.onclick = () => { const c = S.byId.get(b.dataset.rtk); if (c) khCall(c); }));
@@ -14012,7 +14261,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           if (mode === 'pick' && keepNum && r.sender && !custByNumber(r.sender).some((x) => x.id === sel)) { try { await fl.call('svc.addCustomerPhone', { customerId: sel, phone: r.sender }); } catch (e) { /* the payment is in */ } }
           closeDialog();
           await reloadCustomers();
-          savedUndo(t('payment_saved', { amt: fmt(r.amount) }), res.id, { kind: 'pay', customerId: sel, amount: r.amount, method: r.provider || 'other' });
+          { const before = c ? c.due || 0 : 0; savedUndo(t('payment_saved', { amt: fmt(r.amount) }), res.id, { kind: 'pay', customerId: sel, amount: r.amount, method: r.provider || 'other' }, c ? { kind: before > 0 && before - r.amount <= 0 ? 'paidoff' : 'pay', amount: r.amount, customer: c, dueBefore: before, dueAfter: before - r.amount, entryId: res.id } : null); }
           window.__flPmSaved = { id: res.id, customerId: sel, name: c && c.name }; // (tests)
         };
         draw(); sheetSwipe(f);

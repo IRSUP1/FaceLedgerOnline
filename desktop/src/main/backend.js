@@ -20,6 +20,7 @@ const DEFAULT_LOCAL = {
   lang: 'bn',
   langChosen: false,
   textSize: 'm', // 's' | 'm' | 'l' (More › দেখতে সুবিধা): all text and tap targets
+  ui: { lessMotion: 'auto', haptics: true }, // b120 (More › দেখতে-শুনতে): কম নড়াচড়া 'auto' | 'on' | 'off' (auto: on with 2 GB RAM or less) · কাঁপুনি. This phone only.
   saveSound: true, // a short "টুং" + 50 ms buzz after every successful save
   vnFab: true, // b083: the floating ভয়েস নোট button (More › দেখতে সুবিধা › ভাসমান নোট বোতাম)
   vnFabPos: null, // b083: where it was left: {side: 'l' | 'r', bottom: px from the bottom}
@@ -153,6 +154,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
       // visits: 10 minutes was the old default; every visit is now recorded (2 minutes out of sight)
       recognition: ((r) => ({ ...r, ...(r.visitGapMin === 10 && !r.gapReviewed ? { visitGapMin: 2 } : {}), ...(r.minFace === 60 ? { minFace: 45 } : {}) }))({ ...DEFAULT_LOCAL.recognition, ...(s.recognition || {}) }),
       background: { ...DEFAULT_LOCAL.background, ...(s.background || {}) },
+      ui: { ...DEFAULT_LOCAL.ui, ...(s.ui || {}) },
       printer: { ...DEFAULT_LOCAL.printer, ...(s.printer || {}) },
       bridgeHost: { ...DEFAULT_LOCAL.bridgeHost, ...(s.bridgeHost || {}) },
     };
@@ -249,6 +251,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
         cur[k] = a[k];
       }
       cur.hideAmounts = !!cur.hideAmounts;
+      { const u = cur.ui || {}; cur.ui = { lessMotion: ['auto', 'on', 'off'].includes(u.lessMotion) ? u.lessMotion : 'auto', haptics: u.haptics !== false }; } // b120
       if (Array.isArray(cur.cameras)) {
         cur.cameras = cur.cameras.slice(0, 8).map((c) => ({
           id: String(c.id || newId()), name: String(c.name || 'Camera').slice(0, 60), kind: c.kind === 'stream' ? 'stream' : 'webcam',

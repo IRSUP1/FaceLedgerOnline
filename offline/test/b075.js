@@ -177,7 +177,7 @@ async function main() {
   // (b114: "↑ আজ" sits at the bottom centre, above + Sell)
   must(pill.above && !pill.mic && Math.abs(pill.left - pill.right) <= 2, `above the nav at the bottom centre, clear of the 🎙 ` + JSON.stringify(pill));
   await p.screenshot({ path: path.join(OUT, 'b075-3-end.png') });
-  await p.click('#fdTop'); await p.waitForFunction(() => document.querySelector('#v-counter').scrollTop < 5, null, { timeout: 5000 });
+  await p.evaluate(() => document.querySelector('#fdTop').click()); /* (b120: a tap where it is — Playwright's scroll-into-view moves the feed under a fixed button) */ await p.waitForFunction(() => document.querySelector('#v-counter').scrollTop < 5, null, { timeout: 5000 });
   must(!(await p.isVisible('#fdTop')), '"↑ আজ" → back at the top (the pill hides)');
   await A.ctx.close();
 
@@ -235,7 +235,7 @@ async function main() {
   const night = await q.evaluate(() => { const h = document.querySelector('.fd-dh'); return { bg: getComputedStyle(h).backgroundColor, l: getComputedStyle(h.querySelector('.fd-dl')).color, d: getComputedStyle(h.querySelector('.fd-dd') || h.querySelector('.fd-dl')).color, t: h.innerText.replace(/\s+/g, ' ') }; });
   must(night.bg === 'rgb(30, 51, 84)' && night.l === 'rgb(244, 247, 251)' && night.d === 'rgb(180, 194, 211)', `night band #1E3354, label #F4F7FB, date #B4C2D3 ("${night.t}")`);
   await q.screenshot({ path: path.join(OUT, 'b075-4-night-en.png') });
-  await q.click('#fdTop'); await q.waitForFunction(() => document.querySelector('#v-counter').scrollTop < 2, null, { timeout: 10000 }); await q.waitForTimeout(300); // (b103: back up a longer list — wait for the top, not a fixed time)
+  await q.evaluate(() => document.querySelector('#fdTop').click()); await q.waitForFunction(() => document.querySelector('#v-counter').scrollTop < 2, null, { timeout: 10000 }); await q.waitForTimeout(300); // (b103: back up a longer list — wait for the top, not a fixed time)
   const enHead = await q.evaluate(() => document.querySelector('.fd-title').textContent + ' | ' + [...document.querySelectorAll('.fd-chips .kchip')].map((c) => c.textContent).join(' ') + ' | ' + document.querySelector('.fd-dh1').innerText.replace(/\s+/g, ' '));
   must(/^All transactions \| All Sales Baki Collected \| Today · /.test(enHead), `English: ${enHead}`);
   await q.screenshot({ path: path.join(OUT, 'b075-5-night-en-top.png') });

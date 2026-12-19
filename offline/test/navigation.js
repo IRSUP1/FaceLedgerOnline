@@ -119,18 +119,18 @@ async function main() {
   if (!(await p.evaluate(() => document.querySelector('#dlg form').classList.contains('amt-mode')))) await p.click('[data-smode="amt"]');
   await shot('sell');
   await tapKeys('150'); await p.click('#sellCash');
-  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /৳১৫০/.test(x.textContent)), null, { timeout: 5000 });
+  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo, .feel-ov.sale')].some((x) => /৳১৫০/.test(x.textContent)), null, { timeout: 5000 });
   ok('cash sale ৳১৫০');
   await tapKeys('465'); await p.click('#sellBaki'); await p.waitForSelector('.who-wrap .who-card');
   const who = await p.evaluate(() => [...document.querySelectorAll('.who-card .who-av')].map((a) => a.textContent.trim()));
   await shot('who');
   await p.click(`.who-card[data-wid="${C[1]}"]`);
-  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /৳৪৬৫ বাকি/.test(x.textContent)), null, { timeout: 5000 });
+  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo, .feel-ov.sale')].some((x) => /৳৪৬৫ বিক্রি হলো/.test(x.textContent) && /বাকি/.test(x.textContent)), null, { timeout: 5000 });
   ok('baki sale ৳৪৬৫ for ক্ষিতিশ দাস (by tapping the picture)');
   await tapKeys('300'); await p.click('#sellBaki'); await p.waitForSelector('.who-card'); await p.click(`.who-card[data-wid="${C[0]}"]`);
-  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /৳৩০০ বাকি/.test(x.textContent)), null, { timeout: 5000 });
+  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo, .feel-ov.sale')].some((x) => /৳৩০০ বিক্রি হলো/.test(x.textContent) && /বাকি/.test(x.textContent)), null, { timeout: 5000 });
   await tapKeys('80'); await p.click('#sellBaki'); await p.waitForSelector('#whoQuick'); await p.click('#whoQuick');
-  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /৳৮০ বাকি/.test(x.textContent)), null, { timeout: 5000 });
+  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo, .feel-ov.sale')].some((x) => /৳৮০ বিক্রি হলো/.test(x.textContent) && /বাকি/.test(x.textContent)), null, { timeout: 5000 });
   ok('baki ৳৩০০ for রহিমা বেগম and a নাম ছাড়া বাকি ৳৮০');
   // Android back closes the sheet first
   await p.evaluate(() => history.back()); await p.waitForTimeout(500);

@@ -159,7 +159,7 @@ async function main() {
   step('ক্যাশ: ONE tap');
   const before = await p.evaluate(() => window.fl.call('svc.homeToday', { from: new Date().setHours(0, 0, 0, 0), to: Date.now() + 1 }));
   await p.click('#sellCash');
-  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /ক্যাশ বিক্রি হয়েছে/.test(x.textContent) && /ফেরত নিন/.test(x.textContent)), null, { timeout: 5000 });
+  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo, .feel-ov.sale')].some((x) => /বিক্রি হলো/.test(x.textContent) && /ক্যাশ/.test(x.textContent) && /ফেরত নিন/.test(x.textContent)), null, { timeout: 5000 });
   const after = await p.evaluate(() => window.fl.call('svc.homeToday', { from: new Date().setHours(0, 0, 0, 0), to: Date.now() + 1 }));
   must(after.totals.cashFromSales - before.totals.cashFromSales > 0 && await p.evaluate(() => window.__flSell.cart().length === 0 && document.querySelector('#dlg').open), 'saved as a cash sale (টুং + ফেরত নিন); the bill clears, the sheet stays for the next one');
 
@@ -175,17 +175,17 @@ async function main() {
   must(W.tag === 'যেমন: লাল গেঞ্জি' && W.go === 'লিখুন' && W.cap === 'ভয়েস, এলাকা, ট্যাগ — সবই ঐচ্ছিক। ক্যামেরা থাকলে ছবিও রাখা হবে।' && W.links.join(' | ') === '+ নতুন কাস্টমার | ‹ ফিরে যান' && !W.second, 'the নাম ছাড়া বাকি card (tag + লিখুন), "+ নতুন কাস্টমার" and "‹ ফিরে যান"; no second sheet');
   await p.screenshot({ path: path.join(OUT, 'sb-who.png') });
   await p.click(`.who-card[data-wid="${seed.C[1]}"]`);
-  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /বাকি · ক্ষিতিশ দাস/.test(x.textContent)), null, { timeout: 5000 });
+  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo, .feel-ov.sale')].some((x) => /বাকি · ক্ষিতিশ দাস/.test(x.textContent)), null, { timeout: 5000 });
   must(await p.evaluate(async (id) => (await window.fl.call('svc.listCustomers')).find((c) => c.id === id).due > 0, seed.C[1]) && await p.evaluate(() => !document.querySelector('.who-wrap')), 'tap the photo → saved on ক্ষিতিশ দাস\'s khata at once (ফেরত নিন), no second sheet');
 
   step('নাম ছাড়া বাকি with a tag; a new customer; ‹ ফিরে যান');
   await p.click('.sell2 .qp >> nth=2'); await p.click('#sellBaki'); await p.waitForSelector('#whoTag');
   await p.fill('#whoTag', 'লাল গেঞ্জি'); await p.click('#whoQuick');
-  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /লাল গেঞ্জি/.test(x.textContent)), null, { timeout: 5000 });
+  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo, .feel-ov.sale')].some((x) => /লাল গেঞ্জি/.test(x.textContent)), null, { timeout: 5000 });
   must(await p.evaluate(async () => (await window.fl.call('svc.listCustomers')).some((c) => c.quick && c.notes === 'লাল গেঞ্জি' && c.due > 0)), 'saved as নাম ছাড়া বাকি, tagged "লাল গেঞ্জি"');
   await p.click('.sell2 .qp >> nth=3'); await p.click('#sellBaki'); await p.waitForSelector('#whoNew');
   await p.click('#whoNew'); await p.fill('#whoNewName', 'হাবিব'); await p.click('#whoNewOk');
-  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /বাকি · হাবিব/.test(x.textContent)), null, { timeout: 5000 });
+  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo, .feel-ov.sale')].some((x) => /বাকি · হাবিব/.test(x.textContent)), null, { timeout: 5000 });
   ok('"+ নতুন কাস্টমার": typed right there, then the baki is saved on হাবিব');
   await p.click('.sell2 .qp >> nth=4'); const n0 = await p.evaluate(async () => (await window.fl.call('svc.history', { type: 'all', limit: 5, offset: 0 })).count);
   await p.click('#sellBaki'); await p.waitForSelector('#whoBack'); await p.click('#whoBack'); await p.waitForTimeout(300);
@@ -203,7 +203,7 @@ async function main() {
   await p.click('#sellBaki'); await p.waitForSelector('.who-wrap .who-qcard');
   must(await p.evaluate(() => document.querySelectorAll('.who-wrap').length === 1 && document.querySelector('#whoH').textContent === 'কার বাকি?' && /৫০/.test(document.querySelector('.who-amt').textContent)), 'টাকা › বাকি opens the same screen');
   await p.click(`.who-card[data-wid="${seed.C[0]}"]`);
-  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo')].some((x) => /৳৫০ বাকি · রহিমা/.test(x.textContent)), null, { timeout: 5000 });
+  await p.waitForFunction(() => [...document.querySelectorAll('.toast.undo, .feel-ov.sale')].some((x) => /৳৫০ বিক্রি হলো/.test(x.textContent) && /বাকি · রহিমা/.test(x.textContent)), null, { timeout: 5000 });
   ok('৳৫০ বাকি on রহিমা বেগম: 2 taps after the amount');
   // the khata: a নাম ছাড়া বাকি's "link to a customer" is the same screen too
   await p.evaluate(() => { document.querySelector('#dlg').close(); [...document.querySelectorAll('#nav button')].find((b) => b.dataset.tab === 'khata').click(); }); await p.waitForTimeout(700);
