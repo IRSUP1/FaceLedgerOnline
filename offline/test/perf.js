@@ -168,6 +168,41 @@ async function main() {
   m = await measure('who', `document.querySelector('#homeReceive').click()`, `!!document.querySelector('.who-grid .who-card, .who-wrap .who-card')`);
   console.log(`      "কে বাকি শোধ করছেন?" ${Math.round(m.done)} ms (block ${Math.round(m.block)})`);
   dom('কে বাকি শোধ করছেন?', m.dom);
+  await p.evaluate(() => { const d = document.querySelector('#dlg'); if (d.open) { d._beforeClose = null; d.classList.remove('closing'); d.close(); } });
+
+  // ---- b121: saving a sale from the sell sheet (ক্যাশ) on Home — the chart moves today's bar only (after the DOM counts: its sales add rows) ----
+  {
+    await p.evaluate(() => [...document.querySelectorAll('#nav button')].find((b) => b.dataset.tab === 'counter').click());
+    await p.waitForTimeout(2500);
+    const sellOnce = async (k) => {
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+      await p.evaluate(() => document.querySelectorAll('.feel-ov').forEach((x) => x.remove()));
+      await p.click('#nav .sellfab'); await p.waitForSelector('#dlg[open] .sell2'); await p.waitForTimeout(800);
+      if (!(await p.evaluate(() => document.querySelector('#dlg form').classList.contains('amt-mode')))) { await p.click('[data-smode="amt"]'); await p.waitForTimeout(300); }
+      for (const ch of String(40 + k)) await p.click(`#amtPane [data-ak="${ch}"]`);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: RATE });
+      const r = await measure('save-sale', `document.querySelector('#sellCash').click()`, `!!document.querySelector('.feel-ov.sale')`, { tail: 1800, calm: 300 });
+      const lt = await p.evaluate(() => window.__lt.slice());
+      return { ...r, lt };
+    };
+    const runs = [];
+    for (let k = 0; k < 3; k++) {
+      const t0 = await p.evaluate(() => performance.now());
+      const r = await sellOnce(k);
+      const mine = r.lt.filter(([st]) => st >= t0 + 1);
+      // (the long tasks from the tap to 1.8 s after the card: before the chart's quiet-time refresh)
+      runs.push({ blocked: r.lt.filter(([st]) => st >= t0).reduce((a, [, d]) => a + d, 0), block: r.block, ready: r.ready, mine: mine.length });
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+      await p.evaluate(() => { const d = document.querySelector('#dlg'); if (d.open) { d._beforeClose = null; d.classList.remove('closing'); d.close(); } document.querySelectorAll('.feel-ov').forEach((x) => x.remove()); });
+      await p.waitForTimeout(3000);
+    }
+    const med = (a) => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];
+    console.log(`      runs: ${runs.map((r) => `blocked ${Math.round(r.blocked)} / longest ${Math.round(r.block)} / card ${Math.round(r.ready)} ms`).join(' · ')}`);
+    line('Save a sale · blocked (median)', med(runs.map((r) => r.blocked)), 441);
+    line('Save a sale · longest task (median)', med(runs.map((r) => r.block)), 101);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: RATE });
+  }
+
 
   // ---- b104: a sale is stored at once (its journal record, "strict"), whatever the shop's size ----
   await p.evaluate(() => [...document.querySelectorAll('#nav button')].find((b) => b.dataset.tab === 'counter').click());

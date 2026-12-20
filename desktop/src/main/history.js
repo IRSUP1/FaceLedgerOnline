@@ -230,16 +230,18 @@ module.exports = {
    * moved further back past any empty stretch. rows: newest first, as History has them (with the baki
    * status); days: each day's FULL totals (whatever the filter), from one grouped query.
    * type: all | sales | bakisales | received; q: History's search (names, tags, products, amounts).
+   * b121: days = 1 → just the day ending at `to` (after a sale, Home redraws today's rows only).
    */
-  homeFeed({ to, type = 'all', q } = {}) {
+  homeFeed({ to, type = 'all', q, days: nDays } = {}) {
     this.session.require('customer.view');
     const DAYMS = 86400000, BDMS = 6 * 3600000;
     const dayStart = (ts) => Math.floor((ts + BDMS) / DAYMS) * DAYMS - BDMS;
     let end = Number(to) || dayStart(Date.now()) + DAYMS;
     const oldest = this.db.get("SELECT MIN(created_at) t FROM entries WHERE deleted = 0 AND type != 'void'").t;
     const kind = { all: 'all', sales: 'sales', baki: 'bakisales', bakisales: 'bakisales', received: 'received', pay: 'received' }[type] || 'all';
-    let start = end - 30 * DAYMS, h = { rows: [] };
-    for (let i = 0; i < 60; i++) { // (skip months with nothing in them, up to the very first record)
+    const one = Number(nDays) === 1;
+    let start = end - (one ? 1 : 30) * DAYMS, h = { rows: [] };
+    for (let i = 0; i < (one ? 1 : 60); i++) { // (skip months with nothing in them, up to the very first record)
       h = this.history({ from: start, to: end, type: kind, q, all: true, tz: -360, home: true });
       if (h.rows.length || oldest == null || start <= oldest) break;
       end = start; start = end - 30 * DAYMS;

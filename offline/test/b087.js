@@ -173,7 +173,7 @@ async function main() {
   await sheet(seed.sale); await p.click('#edDel'); await p.waitForSelector('#dlg[open] .txd'); await p.waitForTimeout(300);
   const D = await p.evaluate(() => ({ t: document.querySelector('.txd').innerText.replace(/\s+/g, ' '), pv: window.__flTxPreview }));
   must(/পুরোপুরি মুছে দেবেন\?/.test(D.t) && /করিম উদ্দিন · ৳৫৭৫/.test(D.t) && /বাকি বিক্রি/.test(D.t), 'title + the summary card');
-  must(/যা বদলাবে/.test(D.t) && /আজকের বিক্রি ৳[০-৯,]+ → ৳[০-৯,]+/.test(D.t) && /করিম উদ্দিন-এর বাকি ৳৪,�353 → ৳০|করিম উদ্দিন-এর বাকি ৳[০-৯,]+ → ৳[০-৯,]+/.test(D.t), `effects: ${D.t.slice(D.t.indexOf('যা বদলাবে'), D.t.indexOf('যা বদলাবে') + 170)}`);
+  must(/যা বদলাবে/.test(D.t) && /আজকের বিক্রি ৳[০-৯,]+ → ৳[০-৯,]+/.test(D.t) && /করিম উদ্দিনের বাকি ৳৪,�353 → ৳০|করিম উদ্দিনের বাকি ৳[০-৯,]+ → ৳[০-৯,]+/.test(D.t), `effects: ${D.t.slice(D.t.indexOf('যা বদলাবে'), D.t.indexOf('যা বদলাবে') + 170)}`);
   must(D.pv.sales.before - D.pv.sales.after === 57500 && D.pv.due.before === 57500 - 11000 - 3000 && D.pv.due.after === 0, 'sales −৳৫৭৫; the due ৳৪৩৫ → ৳০ (the ৳৩০ আদায় goes too)');
   must(/স্টক চাল ৫ কেজি, তেল ১ ফেরত যাবে/.test(D.t) && /এই বাকির ৳৩০ আদায়ও মুছে যাবে/.test(D.t), 'stock "চাল ৫ কেজি, তেল ১ ফেরত যাবে"; "এই বাকির ৳৩০ আদায়ও মুছে যাবে"');
   must(/হোম, ‘সব দেখুন’, খাতা, রিপোর্ট — কোথাও থাকবে না। শুধু ‘কাজের ইতিহাস’-এ লেখা থাকবে কে কখন মুছেছেন।/.test(D.t) && /হ্যাঁ, মুছে দিন/.test(D.t) && /না, রেখে দিন/.test(D.t), 'the red note; হ্যাঁ, মুছে দিন / না, রেখে দিন');

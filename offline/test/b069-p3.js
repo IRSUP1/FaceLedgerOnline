@@ -107,7 +107,7 @@ async function main() {
   await openWhoNew(); B = await box();
   must(B.page === '২', `next free: "${B.page}"`);
   await p.fill('#whoNewPage', '১'); await p.waitForTimeout(500); B = await box();
-  must(B.err === 'পাতা ১ আগেই করিম শেখ-এর' && await p.evaluate(() => document.querySelector('#whoNewPage').classList.contains('bad')), `typing ১: "${B.err}"`);
+  must(B.err === 'পাতা ১ আগেই করিম শেখের' && await p.evaluate(() => document.querySelector('#whoNewPage').classList.contains('bad')), `typing ১: "${B.err}"`);
   await p.fill('#whoNewName', 'নতুন একজন'); await p.click('#whoNewOk'); await p.waitForTimeout(700);
   must(await p.evaluate(() => !!document.querySelector('#whoNewBox:not(.hidden)')) && !(await p.evaluate(async () => (await window.fl.call('svc.listCustomers')).some((c) => c.name === 'নতুন একজন'))), 'save is blocked (no customer made)');
   const eng = await p.evaluate(async () => { try { await window.fl.call('svc.createCustomer', { name: 'x', pageNo: 1 }); return 'made'; } catch (e) { return e.code + ' / ' + e.message; } });

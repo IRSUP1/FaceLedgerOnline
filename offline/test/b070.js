@@ -164,7 +164,7 @@ async function main() {
   await p.evaluate(() => [...document.querySelectorAll('.cdq-card.open .cdq-chip[data-to]')].find((b) => /করিম/.test(b.textContent)).click()); await p.waitForTimeout(700);
   const T = await p.evaluate(() => { const x = [...document.querySelectorAll('.toasts-in .toast.undo')].pop(); return x && { t: x.querySelector('span').textContent, u: x.querySelector('.t-undo').textContent }; });
   let K = await cust(ids.karim);
-  must(T && T.t === 'করিম শেখ-এর পাতায় গেল' && T.u === 'ফেরত নিন' && K.due === karim0 + 6000 && (await p.evaluate(() => document.querySelectorAll('.cdq-card').length)) === n0 - 1, `merged: "${T && T.t}" [${T && T.u}]; করিম ৳${karim0 / 100} → ৳${K.due / 100}`);
+  must(T && T.t === 'করিম শেখের পাতায় গেল' && T.u === 'ফেরত নিন' && K.due === karim0 + 6000 && (await p.evaluate(() => document.querySelectorAll('.cdq-card').length)) === n0 - 1, `merged: "${T && T.t}" [${T && T.u}]; করিম ৳${karim0 / 100} → ৳${K.due / 100}`);
   await p.waitForTimeout(4500);
   const vis5 = await p.evaluate(() => { const x = document.querySelector('.toasts-in .toast.undo'); if (!x) return null; const r = x.querySelector('.t-undo').getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { op: +getComputedStyle(x).opacity, hit: !!(top && top.closest('.t-undo')) }; });
   must(vis5 && vis5.op > 0.9 && vis5.hit, `after 5 s the toast is still showing (opacity ${vis5 && vis5.op}) and ফেরত নিন is on top, tappable`);

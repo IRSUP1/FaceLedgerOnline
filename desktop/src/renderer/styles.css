@@ -6269,31 +6269,31 @@ tr.row-new > td::after{content:'';position:absolute;inset:0;background:rgba(34,1
 @keyframes rowIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
 @keyframes tintOut{from{opacity:1}to{opacity:0}}
 /* Home: the 7-day chart */
-.ts-week{margin-top:12px;--wk-bar:#C9D6E6}
+.ts-week{position:relative;margin-top:8px;--wk-bar:#C9D6E6;--wk-now:#F5C25E}
 .ts-week.wk-wait{min-height:0}
-[data-theme="dark"] .ts-week{--wk-bar:#3A5578}
-.ts-week{position:relative}
-.wk-top{margin:0;padding:8px 84px 0 0;min-height:36px;font-size:14px;color:var(--muted);line-height:1.4}
-.wk-top b{color:var(--ink)}
-.wk-go{position:absolute;right:0;top:0;font-weight:700;min-height:36px}
-.wk-svg{display:block;width:100%;height:120px;margin-top:4px;overflow:visible}
+[data-theme="dark"] .ts-week{--wk-bar:#3A5578;--wk-now:rgba(245,165,36,.7)}
+/* b121: one line on top — "৭ দিনে ৳… · লাভ ৳…" left, "হিসাব ›" right (the whole line opens হিসাব) */
+.wk-top{display:block;position:relative;width:100%;min-height:30px!important;margin:0;padding:5px 76px 5px 0!important;border:0!important;background:none!important;color:var(--muted)!important;font:inherit;font-size:13.5px;font-weight:400!important;text-decoration:none!important;text-align:left;white-space:normal!important;line-height:1.35}
+.wk-top::after{content:attr(data-go);position:absolute;right:0;top:50%;transform:translateY(-50%);font-weight:700;color:var(--navy,#1E3A5F)}
+[data-theme="dark"] .wk-top::after{color:#8CB8FF}
+.wk-top b{color:var(--ink);margin:0 .1em}
+.wk-top b.wk-p{color:#1A8A4A}
+[data-theme="dark"] .wk-top b.wk-p{color:#4CD28A}
+.wk-svg{display:block;width:100%;margin-top:0;overflow:visible;cursor:pointer}
 .wk-b{fill:var(--wk-bar)}
-.wk-b.now{fill:#F5A524}
-.wk-grow .wk-b{transform-box:fill-box;transform-origin:bottom;animation:wkGrow var(--t-sheet) var(--ease) var(--wk-d,0ms) both}
+.wk-b.now{fill:var(--wk-now)}
+.wk-pf{fill:#22A060}
+.wk-pf.part{fill:url(#wkStripe)}
+.wk-loss{fill:none;stroke:#E04848;stroke-width:3}
+.wk-grow .wk-b,.wk-grow .wk-pf{transform-box:fill-box;transform-origin:bottom;animation:wkGrow var(--t-sheet) var(--ease) var(--wk-d,0ms) both}
 @keyframes wkGrow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
-.wk-l{fill:none;stroke:#22A060;stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round}
-.wk-d{fill:none;stroke:#22A060;stroke-width:9.4;stroke-linecap:round}
-.wk-dc{fill:none;stroke:#fff;stroke-width:4.8;stroke-linecap:round}
-.wk-d.part{stroke:#F5A524}
-.wk-svg{cursor:pointer}
-.wk-t{font-size:12px;fill:var(--muted);text-anchor:middle}
+.wk-t{font-size:11.5px;fill:var(--muted);text-anchor:middle}
+html[data-ts="l"] .wk-t{font-size:13px}
 .wk-t.now{font-weight:800;fill:var(--ink)}
-.wk-leg{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;color:var(--muted)}
-.wk-leg span{display:inline-flex;align-items:center;gap:5px}
-.wk-leg::after{content:attr(data-tap);margin-left:auto;font-size:12.5px}
-.lg-b::before{content:'';width:10px;height:10px;border-radius:2px;background:var(--wk-bar)}
-.lg-l::before{content:'';width:14px;height:3px;border-radius:2px;background:#22A060}
-.wk-need{margin:10px 0 0;font-size:13.5px;color:var(--muted)}
+.wk-need{margin:8px 0 0;font-size:13.5px;color:var(--muted)}
+.wk-lab{position:absolute;z-index:3;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:6px 10px!important;min-height:0!important;border:0!important;border-radius:10px;background:#1E3A5F!important;color:#fff!important;font:inherit;font-size:12.5px;line-height:1.35;text-align:left;white-space:nowrap!important;box-shadow:0 4px 12px rgba(0,0,0,.2);animation:fade-in var(--t-fast) var(--ease)}
+.wk-lab b{font-weight:600;font-size:12px;opacity:.9}
+.wk-hint{margin:4px 0 0;font-size:12.5px;color:var(--muted);animation:fade-in var(--t-fast) var(--ease)}
 /* settings */
 .feel-set .vnfs-row + .vnfs-row{border-top:1px solid var(--line2);padding-top:12px;margin-top:12px}
 /* b120: frame first, fill after — a screen's grey rows while it is built, then a short fade */
@@ -6306,8 +6306,24 @@ dialog#dlg.sheet.ff .sell-body{content-visibility:hidden}
 dialog#dlg.sheet.ff-in .sell-body{animation:fade-in var(--t-fast) var(--ease)}
 /* b120: long lists lay out only the rows on screen (showing a screen again stays light) */
 html.phone .kh-list > .kp-row,html.phone .kq-rows > .kq-row{content-visibility:auto;contain-intrinsic-size:auto 68px}
-.ts-week.wk-res{min-height:calc(160px + 2.6em)}
+.ts-week.wk-res{min-height:calc(78px + 30px)}
+html[data-ts="l"] .ts-week.wk-res{min-height:calc(94px + 36px)}
 .ts-week.wk-res-n{min-height:1.9em}
 .view.ff #homeFeed,.view.ff #khList,.view.ff .kh-quick,.view.ff .rep-more{content-visibility:hidden;contain-intrinsic-size:auto 2400px} /* (keeps its last height: the lists' scroll sentinels stay put) */
 .view.under-sheet #homeFeed,.view.under-sheet #khList,.view.under-sheet .kh-quick,.view.under-sheet .rep-more{content-visibility:hidden;contain-intrinsic-size:auto 2400px} /* (keeps its last height: the lists' scroll sentinels stay put) */
 #homeFeed,#khList,.kh-quick,.rep-more{contain-intrinsic-size:auto 2400px} /* (remembered while drawn; used only while skipped above) */
+
+/* ---------- b121: today's list back on the first screen (the 7-day chart stays; fonts never shrink) ---------- */
+html.phone .today-sum .ts-hero{padding:10px 12px}
+.ts-pill{min-height:28px!important;padding:0 7px!important}
+/* the camera and বাকি আদায় cards: one line each */
+html.phone .cam-drawer.cd81 .cd-handle{min-height:48px}
+html.phone .home-actions .home-big.joma{min-height:48px;padding:4px 12px}
+html.phone .home-big.joma .hb-ic{width:34px;height:34px;border-radius:10px}
+html.phone .home-big.joma .hb-ic svg{width:20px;height:20px}
+html.phone .home-big.joma .hb-t{flex-direction:row;flex-wrap:wrap;align-items:baseline;column-gap:8px;row-gap:0}
+html.phone .home-big.joma .hb-t b{flex:none;white-space:nowrap!important}
+/* (an amount is never cut: what does not fit beside the title goes under it, as before) */
+html.phone .home-big.joma .hb-t small{flex:0 1 auto;min-width:0;white-space:normal!important}
+.rg-blank{visibility:hidden;height:44px;padding:0;border:0!important;background:none!important;pointer-events:none}
+.rg-blank.rg-off{display:none}

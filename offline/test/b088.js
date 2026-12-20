@@ -230,7 +230,7 @@ async function main() {
   must(/^বিক্রি #[০-৯]+-এর বিস্তারিত$/.test(C.title) && C.chip.join('|') === 'কিছু দিয়েছে' && C.head === 'rgb(30, 58, 95)', `"${C.title}", chip কিছু দিয়েছে, navy header`);
   must(C.cols.join(' | ') === 'মোট ৳৫৭৫ | দিয়েছে ৳৩১০ | বাকি আছে ৳২৬৫' && khata.bk.left === 26500, `numbers: ${C.cols.join(' · ')} (the খাতা: ৳${khata.bk.left / 100} left)`);
   must(C.items.length === 2 && /^চাল \(মিনিকেট\) ৫ কেজি × ৳৭৮ ৳৩৯০$/.test(C.items[0]) && /^তীর সয়াবিন তেল ১লি ১ × ৳১৮৫ ৳১৮৫$/.test(C.items[1]), `items: ${C.items.join(' | ')}`);
-  must(C.ev.length === 3 && /^বাকি বিক্রি .*৳১১০ দিয়েছে ক্যাশ.*৳৫৮০$/.test(C.ev[0]) && /^বদলানো হয়েছে: তীর সয়াবিন তেল ১লি-এর দাম ৳১৯০ → ৳১৮৫/.test(C.ev[1]) && /^বাকি আদায় .*ক্যাশ.*\+৳২০০$/.test(C.ev[2]), `timeline: ${C.ev.join(' ‖ ')}`);
+  must(C.ev.length === 3 && /^বাকি বিক্রি .*৳১১০ দিয়েছে ক্যাশ.*৳৫৮০$/.test(C.ev[0]) && /^বদলানো হয়েছে: তীর সয়াবিন তেল ১লির দাম ৳১৯০ → ৳১৮৫/.test(C.ev[1]) && /^বাকি আদায় .*ক্যাশ.*\+৳২০০$/.test(C.ev[2]), `timeline: ${C.ev.join(' ‖ ')}`);
   must(C.cards.every((r) => r === '16px'), 'white cards, 16dp');
   must(C.main === '✓ বাকিটা পেলাম ৳২৬৫' && C.btns.join('|') === 'বদলান|ফেরত|লুকান|মুছুন', `bar: "${C.main}" · ${C.btns.join(' · ')}`);
   await p.screenshot({ path: path.join(OUT, 'b088-5-details-sale.png') });

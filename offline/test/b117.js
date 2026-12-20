@@ -130,7 +130,7 @@ async function main() {
   must(/01812-345678 নম্বরটা কারো সাথে মেলেনি/.test(S2.warn) && /সালমা বেগম/.test(S2.first) && S2.eq && S2.go, `amber “…মেলেনি”; first: ${S2.first} (its baki = the amount, highlighted); the button waits`);
   await p.fill('#pmQ', 'সাল'); await sleep(150);
   await p.click(`.pm-list [data-pc="${C.salma}"]`); await sleep(150);
-  must(await p.evaluate(() => document.querySelector('#pmKeep').checked && /এই নম্বরটা সালমা বেগম-এর দ্বিতীয় নম্বর হিসেবে রাখুন/.test(document.querySelector('.pm-keep').textContent)), 'the tick, on: “এই নম্বরটা সালমা বেগম-এর দ্বিতীয় নম্বর হিসেবে রাখুন”');
+  must(await p.evaluate(() => document.querySelector('#pmKeep').checked && /এই নম্বরটা সালমা বেগমের দ্বিতীয় নম্বর হিসেবে রাখুন/.test(document.querySelector('.pm-keep').textContent)), 'the tick, on: “এই নম্বরটা সালমা বেগমের দ্বিতীয় নম্বর হিসেবে রাখুন”');
   await p.screenshot({ path: path.join(OUT, 'b117-3-pick.png') });
   await p.evaluate(() => { window.__flPmSaved = null; }); await p.click('#pmGo'); await p.waitForFunction(() => window.__flPmSaved, null, { timeout: 8000 }); await sleep(400);
   const sal = await p.evaluate(async (id) => (await window.fl.call('svc.listCustomers')).find((c) => c.id === id), C.salma);
@@ -149,7 +149,7 @@ async function main() {
   must(await p.evaluate(() => getComputedStyle(document.querySelector('#payPaste')).borderStyle.includes('dashed')), 'a dashed “পেমেন্ট মেসেজ পেস্ট করুন” button');
   await p.click('#payPaste'); await p.waitForSelector('#dlg .pm-ask');
   const P1 = await p.evaluate(() => ({ amt: document.querySelector('#payAmt').value, m: document.querySelector('#dlg [name=method]').value, ask: document.querySelector('.pm-ask').innerText.replace(/\s+/g, ' '), off: document.querySelector('#paySave').disabled }));
-  must(P1.amt.replace(/[^0-9০-৯]/g, '') && P1.m === 'bkash' && /এটা করিম উদ্দিন-এর নম্বর থেকে এসেছে। তবুও রহিম স্টোর-এর খাতায় লিখবেন\?/.test(P1.ask) && P1.off, `filled ${P1.amt} · ${P1.m}; asks: ${P1.ask}`);
+  must(P1.amt.replace(/[^0-9০-৯]/g, '') && P1.m === 'bkash' && /এটা করিম উদ্দিনের নম্বর থেকে এসেছে। তবুও রহিম স্টোরের খাতায় লিখবেন\?/.test(P1.ask) && P1.off, `filled ${P1.amt} · ${P1.m}; asks: ${P1.ask}`);
   await p.screenshot({ path: path.join(OUT, 'b117-4-paste.png') });
   await p.click('[data-pa="yes"]'); await sleep(150);
   await p.click('#paySave'); await sleep(900);

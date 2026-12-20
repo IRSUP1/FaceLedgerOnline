@@ -198,7 +198,7 @@ async function main() {
   await p.fill('#payAmt', '700'); await sleep(200); await p.click('#paySave');
   await p.waitForSelector('.feel-ov.paidoff', { timeout: 5000 });
   const PO = await p.evaluate(() => ({ t: document.querySelector('.feel-ov.paidoff').innerText.replace(/\s+/g, ' '), dots: document.querySelectorAll('.feel-ov.paidoff .fd').length }));
-  must(/সালমা-এর বাকি শোধ!/.test(PO.t) && /শেষ ৳৭০০ পাওয়া গেল · খাতা এখন ৳০/.test(PO.t) && PO.dots === 8, `paid off: "${PO.t.slice(0, 60)}" with 8 dots`);
+  must(/সালমার বাকি শোধ!/.test(PO.t) && /শেষ ৳৭০০ পাওয়া গেল · খাতা এখন ৳০/.test(PO.t) && PO.dots === 8, `paid off: "${PO.t.slice(0, 60)}" with 8 dots`);
   await p.screenshot({ path: path.join(OUT, 'b120-paidoff.png') });
   await sleep(1900);
   const seenPO = await p.evaluate(() => window.__feelSeen.filter((x) => /paidoff/.test(x.cls)).length);
@@ -214,18 +214,23 @@ async function main() {
   await toTab('khata'); await toTab('counter'); await p.waitForSelector('#tsWeek svg', { timeout: 8000 });
   const W = await p.evaluate(async () => {
     const d = new Date(); d.setHours(0, 0, 0, 0); const rep = await window.fl.call('svc.report', { from: d.getTime() - 6 * 86400000, to: d.getTime() + 86400000 });
-    const box = document.querySelector('#tsWeek');
-    return { top: box.querySelector('.wk-top').innerText.replace(/\s+/g, ' ').trim() + ' ' + box.querySelector('.wk-go').innerText.trim(), billed: rep.totals.billed, profit: rep.totals.profit, bars: (box.querySelector('.wk-b:not(.now)').getAttribute('d').match(/M/g) || []).length + 1, now: box.querySelectorAll('.wk-b.now').length, part: box.querySelector('.wk-d.part') ? (box.querySelector('.wk-d.part').getAttribute('d').match(/M/g) || []).length : 0, dots: box.querySelectorAll('.wk-d').length, labels: [...box.querySelectorAll('.wk-t')].map((x) => x.textContent), grow: window.__grew > 0, leg: box.querySelector('.wk-leg').innerText.replace(/\s+/g, ' ') + ' ' + box.querySelector('.wk-leg').dataset.tap, h: box.querySelector('svg').getBoundingClientRect().height };
+    const box = document.querySelector('#tsWeek'), svg = box.querySelector('svg');
+    return { top: box.querySelector('.wk-top').innerText.replace(/\s+/g, ' ').trim(), go: box.querySelector('.wk-top').dataset.go, billed: rep.totals.billed, profit: rep.totals.profit,
+      bars: (svg.querySelector('path.wk-b').getAttribute('d').match(/M/g) || []).length + svg.querySelectorAll('rect.wk-b.now').length, h: Math.round(svg.getBoundingClientRect().height),
+      labels: [...svg.querySelectorAll('.wk-t')].map((x) => x.textContent), part: !!svg.querySelector('.wk-pf.part'), grow: window.__grew > 0 };
   });
-  must(W.top.startsWith(`৭ দিনে ${tk(W.billed)} বিক্রি · লাভ ${tk(W.profit)}+`) && /হিসাব ›$/.test(W.top), `"${W.top}" = svc.report's 7 days (partial → "+")`);
-  must(W.bars === 7 && W.now === 1 && W.h === 120 && W.labels[6] === 'আজ' && W.part === 2 && W.grow, `7 bars (today amber), 120px, day names ${W.labels.join(' ')}; a hollow amber dot for each day with sales lacking a buying price (${W.part}); the bars grow the first time` + ` ${JSON.stringify({ b: W.bars, n: W.now, h: W.h, part: W.part, g: W.grow })}`);
-  must(/বিক্রি/.test(W.leg) && /লাভ/.test(W.leg) && /বার চাপলে সেই দিনের হিসাব/.test(W.leg), 'the legend: বিক্রি / লাভ · "বার চাপলে সেই দিনের হিসাব"');
+  // (b121: one scale — the bar is the day's sales, its green foot the profit; one top line; no legend)
+  must(W.top === `৭ দিনে ${tk(W.billed)} · লাভ ${tk(W.profit)}+` && W.go === 'হিসাব ›', `"${W.top}" · "${W.go}" = svc.report's 7 days (partial → "+")`);
+  must(W.bars === 7 && W.h === 78 && W.labels[6] === 'আজ' && W.part && W.grow, `7 bars (today amber), 78px, day names ${W.labels.join(' ')}; striped green for a day lacking a buying price; the bars grow the first time`);
   await p.screenshot({ path: path.join(OUT, 'b120-home-chart.png') });
-  // a tap on the bar of 3 days ago → হিসাব for that one day
-  { const r = await p.evaluate(() => { const b = document.querySelector('#tsWeek svg').getBoundingClientRect(); return { x: b.left + (b.width / 7) * 3.5, y: b.top + b.height / 2 }; }); await p.mouse.click(r.x, r.y); }
+  // a tap on the bar of 3 days ago → its label; again → হিসাব for that one day
+  const bar3 = () => p.evaluate(() => { const b = document.querySelector('#tsWeek svg').getBoundingClientRect(); return { x: b.left + (b.width / 7) * 3.5, y: b.top + b.height / 2 }; }).then((r) => p.mouse.click(r.x, r.y));
+  await bar3(); await sleep(150);
+  must(!!(await p.$('#tsWeek .wk-lab')), 'a bar → its label');
+  await bar3();
   await p.waitForSelector('.rp-range.on', { timeout: 5000 }); await sleep(600);
   const one = await p.evaluate(() => ({ h3: document.querySelector('.rep-sales h3').textContent, n: window.__fl.S.rep.to - window.__fl.S.rep.from }));
-  must(one.n === DAY && /^মোট বিক্রি · [০-৯]+ /.test(one.h3), `a bar → হিসাব for that one day ("${one.h3}")`);
+  must(one.n === DAY && /^মোট বিক্রি · [০-৯]+ /.test(one.h3), `the same bar again → হিসাব for that one day ("${one.h3}")`);
   await toTab('counter'); await p.waitForSelector('#tsWeek svg');
   must(!(await p.evaluate(() => document.querySelector('#tsWeek svg').classList.contains('wk-grow'))), 'the bars grow only the first time per app open');
   await p.click('#tsWeek [data-wkgo]'); await sleep(700);
@@ -275,7 +280,7 @@ async function main() {
       if (!e.closest('svg') && e.children.length === 0 && e.textContent.trim() && e.scrollWidth > e.clientWidth + 1 && e.clientWidth && getComputedStyle(e).overflow !== 'visible') out.push(`${e.className} cut`);
     }
     const mic = document.querySelector('.vnfab:not(.hidden) .vnf-b');
-    if (mic) { const m = mic.getBoundingClientRect(); for (const e of document.querySelectorAll('#todaySum button, #todaySum b, #tsWeek .wk-go')) { const q = e.getBoundingClientRect(); if (q.width && !(q.right <= m.left || q.left >= m.right || q.bottom <= m.top || q.top >= m.bottom)) out.push('mic over ' + (e.className || e.textContent.trim().slice(0, 12))); } }
+    if (mic) { const m = mic.getBoundingClientRect(); for (const e of document.querySelectorAll('#todaySum button, #todaySum b, #tsWeek .wk-top')) { const q = e.getBoundingClientRect(); if (q.width && !(q.right <= m.left || q.left >= m.right || q.bottom <= m.top || q.top >= m.bottom)) out.push('mic over ' + (e.className || e.textContent.trim().slice(0, 12))); } }
     return out.slice(0, 6);
   });
   for (const [lang, theme, w, ts] of [['bn', 'light', 360, 'm'], ['bn', 'dark', 360, 'm'], ['en', 'light', 320, 'm'], ['bn', 'light', 360, 'l'], ['en', 'dark', 320, 'l']]) {

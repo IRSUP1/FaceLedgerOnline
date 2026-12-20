@@ -6,12 +6,12 @@
  * Also: with কম নড়াচড়া (less-motion) and with prefers-reduced-motion, no animation or transition over 80 ms
  * (getAnimations() during a tab change and a sale).
  *   node test/motion.test.js   (each action 5 times; the median run must have no frame over 50 ms — this machine's
- *   timer noise and a cold first run vary a lot; every run's worst gap is printed)
+ *   timer noise varies a lot; every run's worst gap is printed). b121: and no run over 80 ms (the first, cold run too).
  */
 'use strict';
 const { openShop } = require('./perf-seed');
 
-const RATE = 4, WINDOW = 260, LIMIT = +(process.env.MOTION_LIMIT || 50), RUNS = +(process.env.MOTION_RUNS || 5);
+const RATE = 4, WINDOW = 260, LIMIT = +(process.env.MOTION_LIMIT || 50), RUN_MAX = +(process.env.MOTION_RUN_MAX || 80), RUNS = +(process.env.MOTION_RUNS || 5);
 const ok = (m) => console.log('  ✓ ' + m);
 const must = (c, m) => { if (!c) throw new Error('FAILED: ' + m); ok(m); };
 
@@ -54,7 +54,7 @@ const must = (c, m) => { if (!c) throw new Error('FAILED: ' + m); ok(m); };
     }
     const sorted = worst.map((x) => x.worst).sort((a, b) => a - b), med = sorted[Math.floor(sorted.length / 2)];
     console.log(`  ${label.padEnd(24)} median run's worst gap ${Math.round(med)} ms · worst of all ${Math.round(sorted[sorted.length - 1])} ms · runs: ${worst.map((x) => Math.round(x.worst)).join(' / ')}`);
-    return med;
+    return { med, max: sorted[sorted.length - 1] };
   }
   const res = {};
   const closeAll = () => p.evaluate(() => { document.querySelectorAll('.feel-ov').forEach((x) => x.remove()); const d = document.querySelector('#dlg'); if (d && d.open) { d._beforeClose = null; d.classList.remove('closing'); d.close(); } });
@@ -68,7 +68,7 @@ const must = (c, m) => { if (!c) throw new Error('FAILED: ' + m); ok(m); };
   res['range sheet'] = await gapsOf('date-range sheet', '#repRange', async () => { await toTab('reports'); });
   await p.evaluate(() => { const d = document.querySelector('#dlg'); if (d.open) d.close(); });
   console.log('');
-  for (const [k, v] of Object.entries(res)) must(v <= LIMIT, `${k}: no frame over ${LIMIT} ms in the first ${WINDOW} ms (worst ${Math.round(v)} ms)`);
+  for (const [k, v] of Object.entries(res)) must(v.med <= LIMIT && v.max <= RUN_MAX, `${k}: no frame over ${LIMIT} ms in the first ${WINDOW} ms in the median run (${Math.round(v.med)} ms), none over ${RUN_MAX} ms in any run (${Math.round(v.max)} ms)`);
 
   // ---- কম নড়াচড়া / reduced motion: nothing longer than 80 ms ----
   const longAnims = () => p.evaluate(() => document.getAnimations().map((a) => { const t = a.effect && a.effect.getTiming ? a.effect.getTiming() : {}; const d = typeof t.duration === 'number' ? t.duration : 0; const it = t.iterations; return { d, inf: it === Infinity, name: a.animationName || a.transitionProperty || a.constructor.name, el: (a.effect && a.effect.target && (a.effect.target.id || a.effect.target.className || a.effect.target.tagName)) || '' }; }).filter((a) => a.d > 80 && !a.inf));

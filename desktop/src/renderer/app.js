@@ -1063,6 +1063,7 @@
   }
   /** what a screen draws when it is shown (setTab) */
   function tabFill(tab, later, fill) { // later: the banners and the mic wait for the motion to end (setTab has set that up)
+    if (tab === 'counter' && S.weekStale) { S.weekStale = false; clearTimeout(S.weekStaleT); S.weekForce = true; } // (b121: Home opened again — the chart is worked out again)
     try {
       if (tab === 'history') renderHistory();
       if (tab === 'notes') renderNotes(); else VN.id = '';
@@ -2859,7 +2860,32 @@
    * b120: once per app open, while Home is idle, খাতা and হিসাব are drawn ahead (hidden), so opening them the first
    * time only shows what is there (no freeze, no wait). Later visits after a change: shown as last drawn, then filled.
    */
+  // ---------- b121: the sell sheet and the date-range sheet are built ahead, when the phone is idle after Home's first paint ----------
+  /** the prebuilt sell form, if it was built from this very HTML (the language, the printer setting … unchanged) */
+  function sellTake(html) {
+    const pre = S.sellPre; S.sellPre = null;
+    sheetsPrewarm(); // (the next one, at idle again)
+    return pre && pre.html === html ? pre.f : null;
+  }
+  function sheetsPrewarm() {
+    if (!PHONE || S.prewarmT) return;
+    const idle = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 600));
+    S.prewarmT = 1;
+    idle(() => {
+      S.prewarmT = 0;
+      if (S.screen !== 'main' || !S.app || S.app.locked) return;
+      try {
+        if (!S.sellPre && can('sale.create')) {
+          const html = saleDialog(cashCustomer(), null, null, { prewarm: true });
+          const f = document.createElement('form'); f.innerHTML = html;
+          S.sellPre = { html, f };
+        }
+      } catch (e) { S.sellPre = null; }
+      try { if (can('reports.view')) rangeBody(); } catch (e) { /* built when opened */ }
+    });
+  }
   function warmTabs() {
+    sheetsPrewarm();
     if (!PHONE || S.warmDone || S.warmBusy) return;
     S.warmBusy = true;
     const idle = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 2500 }) : setTimeout(f, 600));
@@ -2880,11 +2906,22 @@
   /** the report's day key ("YYYY-MM-DD", Bangladesh) for a local day */
   const bdKey = (ts) => new Date(ts + 18 * 3600e3).toISOString().slice(0, 10);
   const WK_BN = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহ', 'শুক্র', 'শনি'], WK_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  function weekChart(el) {
+  // ---------- b121: the chart on ONE scale — each bar is the day's sales, its green foot the day's profit ----------
+  /** the chart's days from a 7-day report (the weekday comes from the Bangladesh date, never a fixed order) */
+  function weekFrom(rep, d0) {
+    const by = new Map((rep.days || []).map((d) => [d.day, d]));
+    const days = Array.from({ length: 7 }, (_, i) => { const ts = d0 - (6 - i) * DAY, key = bdKey(ts), d = by.get(key) || {}; return { ts, key, wd: new Date(key + 'T00:00:00Z').getUTCDay(), billed: d.billed || 0, profit: d.profit || 0, part: (d.uncosted || 0) > 0 }; });
+    return { day: d0, days, billed: (rep.totals && rep.totals.billed) || 0, profit: (rep.totals && rep.totals.profit) || 0 };
+  }
+  const wkDrawKey = () => [I18N.getLang(), amountsHidden() ? 1 : 0, (S.app && S.app.local && S.app.local.textSize) || 'm'].join('|');
+  function weekChart(el, force, todayBilled) {
     const box = el.querySelector('#tsWeek'); if (!box) return;
     const d0 = dayStartOf(Date.now());
-    if (S.weekCache && S.weekCache.day === d0) { drawWeek(box, S.weekCache); return; }
-    box.classList.add('wk-wait');
+    const wc = S.weekCache;
+    // (a sale edited or removed elsewhere: today's bar no longer matches today's total → worked out again)
+    if (wc && todayBilled != null && !S.weekStale && wc.day === d0 && wc.days[6].billed !== todayBilled) S.weekForce = true;
+    if (wc && wc.day === d0 && !force && !S.weekForce) { if (!box.querySelector('svg, .wk-need') || box.dataset.k !== wkDrawKey()) drawWeek(box, wc); return; }
+    if (!box.querySelector('svg, .wk-need')) box.classList.add('wk-wait');
     if (S.weekLoading) return;
     S.weekLoading = true;
     // after Home's first paint: the phone is idle (or 300 ms)
@@ -2892,42 +2929,143 @@
       let rep = null; try { rep = await fl.call('svc.report', { from: d0 - 6 * DAY, to: d0 + DAY }); } catch (e) { rep = null; }
       S.weekLoading = false;
       if (!rep) return;
-      S.weekCache = { day: d0, rep };
+      S.weekCache = weekFrom(rep, d0); S.weekForce = false;
       const b = $('#tsWeek'); if (b) drawWeek(b, S.weekCache);
     };
     if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 1200 }); else setTimeout(go, 300);
   }
+  /** after a sale: the chart is worked out again only once the phone has had 2 s with no tap or key (or Home is opened again) */
+  function weekStale() {
+    S.weekStale = true;
+    const arm = () => { clearTimeout(S.weekStaleT); S.weekStaleT = setTimeout(weekRefresh, 2000); };
+    arm();
+    if (!S.weekIdleWired) { S.weekIdleWired = true; for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => { if (S.weekStale) arm(); }, true); }
+  }
+  function weekRefresh() {
+    if (!S.weekStale) return;
+    if (S.tab !== 'counter' || !$('#tsWeek')) { S.weekCache = null; S.weekStale = false; return; } // (read again when Home is opened)
+    S.weekStale = false;
+    const el = $('#todaySum'); if (el) weekChart(el, true);
+  }
+  /** b121: a sale adds to today's bar at once — its amount, and the profit of its lines that have a buying price */
+  function weekAddSale(o) {
+    const wc = S.weekCache; if (!wc || wc.day !== dayStartOf(Date.now())) return;
+    const items = o.items || [];
+    let profit = 0, part = !items.length;
+    for (const it of items) {
+      const pr = (S.catalog || []).find((x) => (it.productId && x.id === it.productId) || (!it.productId && x.name === it.name));
+      const cost = pr ? Number(pr.cost) || 0 : 0, qty = Number(it.qty) || 0, price = Number(it.price) || 0;
+      if (cost > 0) profit += Math.round((price - cost) * qty); else part = true;
+    }
+    const d = wc.days[6];
+    d.billed += o.amount || 0; d.profit += profit; d.part = d.part || part;
+    wc.billed += o.amount || 0; wc.profit += profit;
+    weekStale();
+    const box = $('#tsWeek'); if (box) weekPaintToday(box);
+  }
+  /** the chart's sizes: 64 px of bars + 14 px of day names (large text: 78 + 16) */
+  const wkSize = () => (S.app && S.app.local && S.app.local.textSize === 'l' ? { hb: 78, hl: 16, fs: 13 } : { hb: 64, hl: 14, fs: 11.5 });
+  /** one bar's numbers: the bar (sales) and its foot (profit, never taller than the bar) */
+  function wkBar(d, maxB, hb) {
+    const h = d.billed > 0 ? Math.max(3, (d.billed / maxB) * (hb - 2)) : 2;
+    const ph = d.billed > 0 && d.profit > 0 ? Math.min(h, (d.profit / d.billed) * h) : 0;
+    return { h, ph };
+  }
   function drawWeek(box, wc) {
-    box.classList.remove('wk-wait');
-    const rep = wc.rep, T = rep.totals, by = new Map((rep.days || []).map((d) => [d.day, d]));
-    const days = Array.from({ length: 7 }, (_, i) => { const ts = wc.day - (6 - i) * DAY; const d = by.get(bdKey(ts)) || { billed: 0, profit: 0, uncosted: 0 }; return { ts, billed: d.billed || 0, profit: d.profit || 0, part: (d.uncosted || 0) > 0 }; });
-    const withSales = days.filter((d) => d.billed > 0).length;
-    box.classList.remove('wk-res', 'wk-res-n');
+    box.classList.remove('wk-wait', 'wk-res', 'wk-res-n');
+    box.dataset.k = wkDrawKey();
+    const days = wc.days, withSales = days.filter((d) => d.billed > 0).length;
     if (withSales < 2) { box.innerHTML = `<p class="wk-need">${t('wk_need2')}</p>`; wkMode('need'); vnSettle(); return; }
     wkMode('chart');
-    const bn = I18N.getLang() === 'bn', partial = days.some((d) => d.billed > 0 && d.part);
-    const W = Math.max(240, Math.round(box.clientWidth || 300)), H = 120, top = 8, base = 94, slot = W / 7, bw = Math.min(30, slot * 0.56);
-    const maxB = Math.max(...days.map((d) => d.billed)), maxP = Math.max(0, ...days.map((d) => d.profit));
+    const bn = I18N.getLang() === 'bn', partial = days.some((d) => d.billed > 0 && d.part), mv = (v) => (amountsHidden() ? '•••' : fmt(v));
+    const { hb, hl } = wkSize();
+    const W = Math.max(240, Math.round(box.clientWidth || 300)), H = hb + hl, base = hb, slot = W / 7, bw = Math.min(30, slot * 0.56);
+    const maxB = Math.max(1, ...days.map((d) => d.billed));
     // the bars grow the first time per app open (and carry on through a redraw of the card meanwhile)
     if (!S.weekGrown) { S.weekGrown = true; S.weekGrownAt = Date.now(); }
     const growAge = Date.now() - S.weekGrownAt, grow = !calmMotion() && growAge < 260;
-    // (few nodes: the bars are two paths — the other days and today — the dots two stroked paths per kind; a tap finds its day by x)
-    const barD = (i) => { const d = days[i], h = d.billed > 0 ? Math.max(3, (d.billed / maxB) * (base - top)) : 2, x = slot * (i + 0.5) - bw / 2, y = base - h, r = Math.min(4, h / 2, bw / 2); return `M${x.toFixed(1)} ${base}V${(y + r).toFixed(1)}a${r} ${r} 0 0 1 ${r} ${-r}h${(bw - 2 * r).toFixed(1)}a${r} ${r} 0 0 1 ${r} ${r}V${base}Z`; };
-    const bars = `<path class="wk-b" d="${days.slice(0, 6).map((_, i) => barD(i)).join('')}"/><path class="wk-b now" d="${barD(6)}"/>`;
-    const pts = days.map((d, i) => (d.billed > 0 ? { x: slot * (i + 0.5), y: base - (maxP > 0 ? (Math.max(0, d.profit) / maxP) * (base - top - 14) : 0) - 6, part: d.part } : null)).filter(Boolean);
-    const line = pts.length > 1 ? `<path class="wk-l" d="${pts.map((q, i) => `${i ? 'L' : 'M'}${q.x.toFixed(1)} ${q.y.toFixed(1)}`).join('')}"/>` : '';
-    const dotD = (list) => list.map((q) => `M${q.x.toFixed(1)} ${q.y.toFixed(1)}h0`).join('');
-    const full = pts.filter((q) => !q.part), part = pts.filter((q) => q.part);
-    const dots = (full.length ? `<path class="wk-d" d="${dotD(full)}"/>` : '') + (part.length ? `<path class="wk-d part" d="${dotD(part)}"/>` : '') + `<path class="wk-dc" d="${dotD(pts)}"/>`;
-    const labels = days.map((d, i) => `<text x="${(slot * (i + 0.5)).toFixed(1)}" y="${H - 6}" class="wk-t${i === 6 ? ' now' : ''}">${i === 6 ? t('today') : (bn ? WK_BN : WK_EN)[new Date(d.ts).getDay()]}</text>`).join('');
-    box.innerHTML = `<button type="button" class="linkish wk-go" data-wkgo>${t('nav_reports')} ›</button><p class="wk-top">${t('wk_top', { s: `<b>${fmt(T.billed)}</b>`, p: `${fmt(T.profit)}${partial ? '+' : ''}` })}</p>
-      <svg class="wk-svg${grow ? ' wk-grow' : ''}"${grow && growAge > 0 ? ` style="--wk-d:-${growAge}ms"` : ''} viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="${esc(t('wk_aria'))}">${bars}${line}${dots}${labels}</svg>
-      <div class="wk-leg" data-tap="${esc(t('wk_tap'))}"><span class="lg-b">${t('wk_sales')}</span><span class="lg-l">${t('wk_profit')}</span></div>`;
-    box.__wkDays = days;
+    const x = (i) => slot * (i + 0.5) - bw / 2, f = (n) => n.toFixed(1);
+    const G = { W, H, base, slot, bw, maxB, hb };
+    // (few nodes: the other six days are one path per kind; today is its own two rects, so a sale can move them)
+    const { g, sales6, prof6, part6 } = wkPaths(days, G);
+    const loss = days.map((d, i) => (d.billed > 0 && d.profit < 0 ? `M${f(x(i))} ${base + 2.5}h${f(bw)}` : '')).join('');
+    const td = days[6];
+    const labels = days.map((d, i) => `<text x="${f(slot * (i + 0.5))}" y="${H - 2}" class="wk-t${i === 6 ? ' now' : ''}">${i === 6 ? t('today') : (bn ? WK_BN : WK_EN)[d.wd]}</text>`).join('');
+    box.innerHTML = `<button type="button" class="linkish wk-top" data-wkgo data-go="${esc(t('nav_reports'))} ›">${t('wk_top2', { s: `<b class="wk-s">${mv(wc.billed)}</b>`, p: `<b class="wk-p">${mv(wc.profit)}${partial ? '+' : ''}</b>` })}</button>
+      <svg class="wk-svg${grow ? ' wk-grow' : ''}"${grow && growAge > 0 ? ` style="--wk-d:-${growAge}ms"` : ''} viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="${esc(t('wk_aria'))}">${partial ? WK_STRIPE : ''}<path class="wk-b" d="${sales6}"/><rect class="wk-b now" x="${f(x(6))}" y="${f(base - g[6].h)}" width="${f(bw)}" height="${f(g[6].h)}" rx="${Math.min(4, g[6].h / 2)}"/>${prof6 ? `<path class="wk-pf" d="${prof6}"/>` : ''}${part6 ? `<path class="wk-pf part" d="${part6}"/>` : ''}${g[6].ph > 0 ? `<rect class="wk-pf now${td.part ? ' part' : ''}" x="${f(x(6))}" y="${f(base - g[6].ph)}" width="${f(bw)}" height="${f(g[6].ph)}"/>` : ''}${loss ? `<path class="wk-loss" d="${loss}"/>` : ''}${labels}</svg>`;
+    S.weekGeo = G;
     vnSettle(); // (Home grew: the mic is placed again)
     const svgEl = box.querySelector('svg');
-    svgEl.onclick = (e) => { const r = svgEl.getBoundingClientRect(); const i = Math.max(0, Math.min(6, Math.floor(((e.clientX - r.left) / r.width) * 7))); const ts = days[i].ts; S.rep = { ...S.rep, preset: 'custom', from: ts, to: ts + DAY, cache: null }; setTab('reports'); };
-    const g = box.querySelector('[data-wkgo]'); if (g) g.onclick = () => { S.rep = { ...S.rep, preset: '7d', cache: null }; setTab('reports'); };
+    if (grow) setTimeout(() => svgEl.classList.remove('wk-grow'), 300 - growAge + 120); // (the chart is kept as drawn: no second grow)
+    svgEl.onclick = (e) => { const r = svgEl.getBoundingClientRect(); wkTap(box, Math.max(0, Math.min(6, Math.floor(((e.clientX - r.left) / r.width) * 7)))); };
+    const go = box.querySelector('[data-wkgo]'); if (go) go.onclick = () => { S.rep = { ...S.rep, preset: '7d', cache: null }; setTab('reports'); };
+  }
+  /** the "+" days' green: 45° stripes, #22A060 on #9ED7B5 (only in the chart when a day needs it) */
+  const WK_STRIPE = '<defs><pattern id="wkStripe" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#9ED7B5"/><rect width="2.6" height="6" fill="#22A060"/></pattern></defs>';
+  /** the six other days' bars and green feet as path data, on one scale */
+  function wkPaths(days, G) {
+    const { slot, bw, base, maxB, hb } = G, f = (n) => n.toFixed(1), x = (i) => slot * (i + 0.5) - bw / 2;
+    const round = (i, h) => { const r = Math.min(4, h / 2, bw / 2), y = base - h; return `M${f(x(i))} ${base}V${f(y + r)}a${r} ${r} 0 0 1 ${r} ${-r}h${f(bw - 2 * r)}a${r} ${r} 0 0 1 ${r} ${r}V${base}Z`; };
+    const box6 = (i, ph) => `M${f(x(i))} ${base}V${f(base - ph)}h${f(bw)}V${base}Z`;
+    const g = days.map((d) => wkBar(d, maxB, hb));
+    return { g,
+      sales6: days.slice(0, 6).map((d, i) => round(i, g[i].h)).join(''),
+      prof6: days.slice(0, 6).map((d, i) => (g[i].ph > 0 && !d.part ? box6(i, g[i].ph) : '')).join(''),
+      part6: days.slice(0, 6).map((d, i) => (g[i].ph > 0 && d.part ? box6(i, g[i].ph) : '')).join('') };
+  }
+  /** after a local sale: today's two rects and the top line move — no new SVG, no report */
+  function weekPaintToday(box) {
+    const wc = S.weekCache, G = S.weekGeo, svg = box.querySelector('svg');
+    if (!wc || !G || !svg) { const el = $('#todaySum'); if (el) weekChart(el); return; }
+    const td = wc.days[6];
+    if (td.billed > G.maxB) {
+      // (today is now the highest day: the scale changes — the six other bars are reshaped in place)
+      G.maxB = td.billed;
+      const P = wkPaths(wc.days, G), set = (sel, d) => { const e = svg.querySelector(sel); if (e) e.setAttribute('d', d); };
+      set('path.wk-b', P.sales6); set('path.wk-pf:not(.part)', P.prof6); set('path.wk-pf.part', P.part6);
+    }
+    const { h, ph } = wkBar(td, G.maxB, G.hb);
+    const bar = svg.querySelector('.wk-b.now');
+    let pf = svg.querySelector('.wk-pf.now');
+    if (!pf && ph > 0 && bar) { bar.insertAdjacentHTML('afterend', `<rect class="wk-pf now" x="${bar.getAttribute('x')}" width="${bar.getAttribute('width')}"/>`); pf = svg.querySelector('.wk-pf.now'); }
+    if (bar) { bar.setAttribute('y', (G.base - h).toFixed(1)); bar.setAttribute('height', h.toFixed(1)); }
+    if (td.part && !svg.querySelector('#wkStripe')) svg.insertAdjacentHTML('afterbegin', WK_STRIPE);
+    if (pf) { pf.setAttribute('y', (G.base - ph).toFixed(1)); pf.setAttribute('height', ph.toFixed(1)); pf.classList.toggle('part', !!td.part); }
+    const mv = (v) => (amountsHidden() ? '•••' : fmt(v)), partial = wc.days.some((d) => d.billed > 0 && d.part);
+    const sb = box.querySelector('.wk-s'), pb = box.querySelector('.wk-p');
+    if (sb) sb.textContent = mv(wc.billed);
+    if (pb) pb.textContent = mv(wc.profit) + (partial ? '+' : '');
+  }
+  /** a tap on a bar: a small label over it for 2 s (date · sales · profit); the label, or the same bar again → that day's হিসাব */
+  function wkTap(box, i) {
+    const wc = S.weekCache, G = S.weekGeo; if (!wc || !G) return;
+    const openDay = () => { const ts = wc.days[i].ts; S.rep = { ...S.rep, preset: 'custom', from: ts, to: ts + DAY, cache: null }; setTab('reports'); };
+    const old = box.querySelector('.wk-lab');
+    if (old && +old.dataset.i === i) { openDay(); return; }
+    if (old) old.remove();
+    clearTimeout(S.wkLabT);
+    const d = wc.days[i], bn = I18N.getLang() === 'bn', mv = (v) => (amountsHidden() ? '•••' : fmt(v));
+    const dt = new Date(d.key + 'T00:00:00Z'), date = bn ? `${digits(dt.getUTCDate())} ${BN_MON_S[dt.getUTCMonth()]}` : `${dt.getUTCDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][dt.getUTCMonth()]}`;
+    const lab = document.createElement('button');
+    lab.type = 'button'; lab.className = 'wk-lab'; lab.dataset.i = i;
+    lab.innerHTML = `<b>${esc((bn ? WK_BN : WK_EN)[d.wd])} ${esc(date)}</b><span>${esc(t('wk_lab', { s: mv(d.billed), p: mv(d.profit) + (d.part && d.billed > 0 ? '+' : '') }))}</span>`;
+    lab.onclick = (e) => { e.stopPropagation(); openDay(); };
+    box.appendChild(lab);
+    // over the bar, inside the card (flipped to fit at the first and last bars)
+    // (in screen px, then back to the page's own px — large text zooms the page)
+    const svg = box.querySelector('svg'), sr = svg.getBoundingClientRect(), br = box.getBoundingClientRect(), k = sr.width / G.W, z = box.offsetWidth ? br.width / box.offsetWidth : 1;
+    const lr = lab.getBoundingClientRect(), w = lr.width, hgt = lr.height;
+    const cx = sr.left - br.left + G.slot * (i + 0.5) * k;
+    const barTop = sr.top - br.top + (G.base - wkBar(d, G.maxB, G.hb).h) * k;
+    lab.style.left = Math.round(Math.max(0, Math.min(br.width - w, cx - w / 2)) / z) + 'px';
+    lab.style.top = Math.round(Math.max(0, barTop - hgt - 4) / z) + 'px';
+    S.wkLabT = setTimeout(() => lab.remove(), 2000);
+    // the first tap on this phone: how to read the bars, for 4 s
+    if (!(S.app && S.app.local && S.app.local.chartHint)) {
+      const hint = document.createElement('p'); hint.className = 'wk-hint'; hint.textContent = t('wk_hint');
+      box.appendChild(hint); setTimeout(() => hint.remove(), 4000);
+      fl.call('local.set', { chartHint: true }).then((l) => { if (l) S.app.local = l; }).catch(() => { if (S.app && S.app.local) S.app.local.chartHint = true; });
+    }
   }
   /** b120: after a sale, Home's total counts up, "+৳…" floats up and out, a baki chip pulses once */
   function homeSaleMoment(el, prev, T) {
@@ -2950,10 +3088,13 @@
     try {
       const r = await loadToday();
       const prev = S.tsBilled;
+      const keep = el.querySelector('#tsWeek'); // (b121: the chart is kept as drawn — a sale moves today's bar itself)
       el.innerHTML = todaySumHtml(r.totals);
+      if (keep && keep.querySelector('svg, .wk-need')) { const ph = el.querySelector('#tsWeek'); if (ph) ph.replaceWith(keep); }
       S.tsBilled = r.totals.billed;
+      if ((S.todaySales || 0) < 2 !== (r.totals.sales || 0) < 2) { S.todaySales = r.totals.sales || 0; renderSetupCard(); } else S.todaySales = r.totals.sales || 0;
       homeSaleMoment(el, prev, r.totals);
-      weekChart(el);
+      weekChart(el, false, r.totals.billed);
       warmTabs();
     } catch (e) { el.innerHTML = todaySumHtml('failed'); const b = el.querySelector('[data-tsretry]'); if (b) b.onclick = () => { todayFails = 0; updateTodayStrip(); }; }
     wireTodayMenu(el);
@@ -4142,6 +4283,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         S.feed.pages = [pg]; S.feed.atStart = pg.atStart; if (pg.rem) S.remMap = pg.rem; // (b100)
         S.feed.limit = FEED_FIRST; S.feed.key = key;
         if (reset) { const l = $('#fdList'); if (l) l.innerHTML = ''; S.feed.html = {}; }
+      } else if (S.feed.quickAt && Date.now() - S.feed.quickAt < 3000 && await feedToday(gen, key)) {
+        if (gen !== S.feed.gen) return;
       } else {
         // the newest page from now (a new day may have begun), the rest with the same windows
         const first = await fl.call('svc.homeFeed', feedArgs());
@@ -4160,6 +4303,23 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const l = $('#fdList'); if (l && (reset || !l.querySelector('.fd-day'))) { if (reset) { S.feed.pages = []; S.feed.html = {}; } l.innerHTML = `<div class="empty fd-fail"><button type="button" class="linkish" id="fdRetry">${t('fd_load_fail')}</button></div>`; drawFeedEnd(); } // (a new filter that did not load: not the old filter's rows under it)
       const r = $('#fdRetry'); if (r) r.onclick = () => feedRefresh(true);
     }
+  }
+  /**
+   * b121: just after a sale, only today's rows are read again (one day, not the page's 30) and put in place of
+   * today's — the older days cannot have changed. false → the whole refresh.
+   */
+  async function feedToday(gen, key) {
+    const p0 = S.feed.pages[0];
+    const one = await fl.call('svc.homeFeed', { ...feedArgs(), days: 1 });
+    if (gen !== S.feed.gen) return true;
+    if (!p0 || one.to !== p0.to) return false; // (a new day began, or the first page reaches further back)
+    const keep = p0.rows.filter((r) => r.at < one.from);
+    const days = { ...p0.days }; for (const k of Object.keys(days)) if (Date.parse(k + 'T00:00:00Z') - 6 * 3600e3 >= one.from) delete days[k];
+    const hidden = { ...(p0.hidden || {}) }; for (const k of Object.keys(hidden)) if (Date.parse(k + 'T00:00:00Z') - 6 * 3600e3 >= one.from) delete hidden[k];
+    S.feed.pages = [{ ...p0, rows: [...one.rows, ...keep], days: { ...days, ...one.days }, hidden: { ...hidden, ...(one.hidden || {}) } }, ...S.feed.pages.slice(1)];
+    if (one.rem) S.remMap = one.rem;
+    S.feed.key = key;
+    return true;
   }
   /** Back on Home (from History): the same place again. */
   function feedRestore() {
@@ -4960,7 +5120,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     });
   }
 
-  function openDialog({ html, onSubmit, onOpen, onClose, wide, sheet, noFocus }) {
+  function openDialog({ html, onSubmit, onOpen, onClose, wide, sheet, noFocus, pre }) {
     if (S.tour) endTour(); // a sheet over Home ends the tour
     dlg._beforeClose = null;
     if (dlg.open) { const c = dlgClose; dlgClose = null; dlg.classList.remove('closing'); dlg.close(); if (c) { try { c(); } catch (e) { /* the old dialog's clean-up */ } } }
@@ -4975,9 +5135,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const g = dlg.querySelector('.morph-fab'); if (g) g.remove(); // (b120: no clip-path morph — one slide-up for every sheet)
     }
     // a fresh form each time, so listeners from an earlier dialog never leak into this one
-    const f = document.createElement('form');
+    // (b121: a sheet built ahead at idle comes ready — no parsing in the tap's frame)
+    const f = pre || document.createElement('form');
     f.id = 'dlgForm'; f.method = 'dialog'; f.noValidate = true;
-    f.innerHTML = html;
+    if (!pre) f.innerHTML = html;
     dlgForm.replaceWith(f);
     dlgForm = f;
     dlgClose = onClose;
@@ -5668,14 +5829,23 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   const T_COUNT = 600;
   /** a number that counts from `from` to `to` (ease-out, Bangla digits on every step); el() is asked each frame (the screen may be drawn anew) */
   function countUp(el, from, to, ms, show) {
-    const put = (v) => { const e = el(); if (e) e.textContent = show(v); };
+    let node = null;
+    const put = (v) => { if (!node || !node.isConnected) node = el(); if (node) node.textContent = show(v); };
     if (calmMotion() || from === to) { put(to); return; }
     const t0 = performance.now(), d = ms || T_COUNT;
     const step = (now) => { const k = Math.min(1, (now - t0) / d), e = 1 - Math.pow(1 - k, 3); put(Math.round(from + (to - from) * e)); if (k < 1) requestAnimationFrame(step); };
     requestAnimationFrame(step);
   }
   const FEEL_TICK = '<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 12.5 4 4 8-9"/></svg>';
-  let feelOff = null;
+  let feelOff = null, feelTpl = null;
+  function feelSaleTpl() {
+    if (feelTpl && feelTpl.lang === I18N.getLang()) return feelTpl.el;
+    const ov = document.createElement('div');
+    ov.className = 'feel-ov sale'; ov.setAttribute('role', 'status');
+    ov.innerHTML = `<div class="feel-card"><span class="feel-ring">${FEEL_TICK}</span><b class="feel-amt"></b><small class="feel-line"></small><button type="button" class="feel-undo"></button></div>`;
+    feelTpl = { lang: I18N.getLang(), el: ov };
+    return ov;
+  }
   /** removes a moment's card at once (a new sale, any tap) */
   function feelClose() { if (feelOff) { const f = feelOff; feelOff = null; f(); } }
   /**
@@ -5685,15 +5855,19 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
    */
   function feel(kind, o = {}) {
     feelClose();
-    S.weekCache = null; // (the Home chart: drawn again with this sale or payment)
+    if (o.undo) { const u0 = o.undo; o = { ...o, undo: (...a) => { S.weekForce = true; return u0(...a); } }; } // (an undone sale: the chart is read again)
+    if (kind === 'sale') { weekAddSale(o); if (o.method === 'baki' || !o.who) S.feed.quickAt = Date.now(); } // (b121: today's bar moves at once; the chart is worked out again after 2 s idle; Home's list reads today only)
     // the sheet the save came from may be closing right now (a payment form): the card goes over what stays open
     const hostNow = () => [...document.querySelectorAll('dialog[open]')].filter((d) => !d.classList.contains('closing')).pop() || document.body;
     const card = (cls, inner, ms) => {
       feelClose(); // (one card at a time: the newest)
       const host = hostNow();
-      const ov = document.createElement('div');
-      ov.className = 'feel-ov ' + cls; ov.setAttribute('role', 'status');
-      ov.innerHTML = `<div class="feel-card">${inner}${o.undo ? `<button type="button" class="feel-undo">${t('undo')}</button>` : ''}</div>`;
+      let ov;
+      if (typeof inner === 'string') {
+        ov = document.createElement('div');
+        ov.className = 'feel-ov ' + cls; ov.setAttribute('role', 'status');
+        ov.innerHTML = `<div class="feel-card">${inner}${o.undo ? `<button type="button" class="feel-undo">${t('undo')}</button>` : ''}</div>`;
+      } else { ov = inner; if (!o.undo) { const u0 = ov.querySelector('.feel-undo'); if (u0) u0.remove(); } }
       host.appendChild(ov);
       let tm = 0;
       // any tap anywhere closes it — and goes through (the card lets taps pass; only ফেরত নিন is a button)
@@ -5713,7 +5887,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const its = (o.items || []).map((it) => it.name).filter(Boolean);
       // (a baki names whose khata it went on, as the toast did)
       const line = [t(o.method === 'baki' ? 'baki' : 'cash'), o.method === 'baki' ? o.who || '' : '', its.length ? its.slice(0, 2).join(', ') + (its.length > 2 ? ` +${digits(its.length - 2)}` : '') : ''].filter(Boolean).join(' · ');
-      setTimeout(() => card('sale', `<span class="feel-ring">${FEEL_TICK}</span><b class="feel-amt">${t('fl_sale_done', { a: fmt(o.amount) })}</b><small class="feel-line">${esc(line)}</small>`, 1100), 0);
+      // (b121: the card is built once and copied — the frame that puts it up does no parsing and reads no layout)
+      setTimeout(() => { const ov = feelSaleTpl().cloneNode(true); ov.querySelector('.feel-amt').textContent = t('fl_sale_done', { a: fmt(o.amount) }); ov.querySelector('.feel-line').textContent = line; ov.querySelector('.feel-undo').textContent = t('undo'); card('sale', ov, 1100); }, 0);
       return;
     }
     if (kind === 'pay' || kind === 'paidoff') {
@@ -5918,7 +6093,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     draw();
   }
   function startSell(customer) { saleDialog(customer && customer.id !== CASH_ID ? customer : cashCustomer()); }
-  function saleDialog(c, prefill, preset) {
+  function saleDialog(c, prefill, preset, opt = {}) {
     let cur = c && c.id !== CASH_ID ? c : null; // the chosen customer (null = a cash sale)
     let cash = !cur;                             // current mode; the Cash / Baki toggle flips it
     const catOf = (name) => (S.catalog || []).find((x) => x.name.toLowerCase() === String(name).trim().toLowerCase());
@@ -5944,9 +6119,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const P_CASH = '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.600"/><path d="M6.500 9.500v5M17.500 9.500v5"/>';
     const P_BAKI = '<path d="M5 4h11l3 3v13H5z"/><path d="M8.500 10h7M8.500 14h7M8.500 18h4"/>';
     const editing = !!(preset && preset.editOf);
-    openDialog({
-      sheet: 'morph', noFocus: true,
-      html: `<div class="sell-body sell2">
+    const html = `<div class="sell-body sell2">
         <div class="sheet-head"><h2>${t('sell_title')}</h2><span class="sheet-count" id="sellCount">${t('n_items', { n: digits(0) })}</span><button type="button" class="sh-x" data-close aria-label="${t('close')}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
         <div class="sell-modes" role="tablist">${['amt', 'items'].map((m) => `<button type="button" role="tab" data-smode="${m}"><span class="sm-ic" aria-hidden="true">${m === 'amt' ? li('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M11 11h2M14 11h2M8 14h2M11 14h2M14 14h2M8 17h2M11 17h2M14 17h2"/>', 20) : li('<path d="M3 4h2l2.400 11.200a1 1 0 0 0 1 .800h8.800a1 1 0 0 0 1-.800L20 8H6"/><circle cx="9" cy="20" r="1.300"/><circle cx="17" cy="20" r="1.300"/>', 20)}</span><span>${t(m === 'amt' ? 'smode_amt' : 'smode_items')}</span></button>`).join('')}</div>
         ${amountPaneHtml()}
@@ -5989,7 +6162,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         ${editing ? `<div class="d2-go one"><button type="submit" class="d2-save" id="sellSave">${t('save')}</button></div>`
           : `<div class="d2-go"><button type="button" class="d2-cash off" id="sellCash" aria-disabled="true">${li(P_CASH, 24)}<span><b>${t('cash')}</b><small>${t('cash_got')}</small></span></button><button type="button" class="d2-baki off" id="sellBaki" aria-disabled="true">${li(P_BAKI, 24)}<span><b>${t('baki')}</b><small>${t('baki_later')}</small></span></button></div>`}
         ${editing ? '' : `<button type="button" class="d2-hold" id="holdBill">${t('hold_keep')}</button>`}
-      </div>`,
+      </div>`;
+    if (opt.prewarm) return html; // (b121: the sheet built ahead at idle — the same HTML)
+    openDialog({
+      sheet: 'morph', noFocus: true, html, pre: sellTake(html),
       onOpen(f) {
         // two ways to sell: 🧮 টাকা (just the amount, like a calculator) and 🛒 পণ্য (item by item).
         // The last one used is remembered; a shop with no products starts in টাকা; a bill being edited is items.
@@ -6931,7 +7107,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     // b120: a full pay-off gets its moment; else the toast as before (it names who), with the buzz and the count-down
     if (cust && dueBefore > 0 && dueBefore - r.amount <= 0) { feel('paidoff', { customer: cust, amount: r.amount, dueBefore, dueAfter: dueBefore - r.amount, entryId: r.id, undo }); return; }
     haptic(15);
-    if (cust) { S.weekCache = null; S.payAnim = { customerId: cust.id, from: dueBefore, to: dueBefore - r.amount, entryId: r.id, at: Date.now() }; payAnimRun(); }
+    if (cust) { S.payAnim = { customerId: cust.id, from: dueBefore, to: dueBefore - r.amount, entryId: r.id, at: Date.now() }; payAnimRun(); }
     toastUndo(`✓ ${t('bk_paid_toast', { a: fmt(r.amount), name: o.title })}`, undo, 6000, null, 'bkpay');
   }
   /** The sheet for a list row that carries a baki entry (Home, History, a customer's khata). */
@@ -10170,6 +10346,29 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
    * "তারিখ থেকে তারিখ" (profit_range ২): our own calendar — first tap the start, then the end (swapped if earlier;
    * the same day twice = one day); quick chips; at most 366 days; future days greyed. → a range on হিসাব.
    */
+  /**
+   * b121: the sheet's body — the two boxes, the quick chips, the month header, the week row and a 42-day grid — is
+   * built once (at idle, or on the first open) and used again; a month change only re-labels the days.
+   */
+  function rangeBody() {
+    const lang = I18N.getLang();
+    if (S.rgBody && S.rgBody.lang === lang) return S.rgBody.el;
+    const el = document.createElement('div'); el.id = 'rsBody';
+    el.innerHTML = `<div class="rg-boxes"><button type="button" class="rg-box" data-pick="from"><small>${t('rp_from')}</small><b></b></button><button type="button" class="rg-box" data-pick="to"><small>${t('rp_to')}</small><b></b></button></div>
+      <div class="rg-quick">${['last_month', 'last_30', 'this_year', 'last_year'].map((k) => `<button type="button" data-q="${k}">${t('rp_q_' + k)}</button>`).join('')}</div>
+      <div class="rg-cal"><div class="rg-mh"><button type="button" class="rg-nav" id="rsPrev" aria-label="${t('rp_prev_month')}">‹</button><b class="rg-mt"></b><button type="button" class="rg-nav" id="rsNext" aria-label="${t('rp_next_month')}">›</button></div>
+        <div class="rg-wk">${['dow_sun', 'dow_mon', 'dow_tue', 'dow_wed', 'dow_thu', 'dow_fri', 'dow_sat'].map((k) => `<span>${t(k)}</span>`).join('')}</div>
+        <div class="rg-grid">${'<button type="button" class="rg-d"></button>'.repeat(42)}</div></div>
+      <p class="rg-err hidden" role="alert">${t('rp_max_year')}</p>
+      <button type="button" class="kd-save rg-go" id="rsGo"></button>`;
+    el.addEventListener('click', (e) => { if (el._click) el._click(e); });
+    S.rgBody = { lang, el };
+    return el;
+  }
+  /**
+   * "তারিখ থেকে তারিখ" (profit_range ২): our own calendar — first tap the start, then the end (swapped if earlier;
+   * the same day twice = one day); quick chips; at most 366 days; future days greyed. → a range on হিসাব.
+   */
   function rangeSheet() {
     const d0 = new Date(); d0.setHours(0, 0, 0, 0); const today = d0.getTime();
     const day = (y, mo, d) => new Date(y, mo, d).getTime();
@@ -10177,51 +10376,57 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     let view = new Date(b || today); view = new Date(view.getFullYear(), view.getMonth(), 1);
     const n = () => (a != null && b != null ? Math.round((b - a) / DAY) + 1 : 0);
     const long = { day: 'numeric', month: 'long', year: 'numeric' };
-    openDialog({ sheet: 'up', html: `<div class="kn rg"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('rp_range_t')}</h2><p class="muted">${t('rp_range_sub')}</p></div>${txX()}</div><div id="rsBody"></div></div>`,
+    const body = rangeBody();
+    openDialog({ sheet: 'up', html: `<div class="kn rg"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('rp_range_t')}</h2><p class="muted">${t('rp_range_sub')}</p></div>${txX()}</div><div id="rsSlot"></div></div>`,
       onOpen(f) {
-        const body = $('#rsBody', f);
+        const slot = $('#rsSlot', f); if (slot) slot.replaceWith(body);
+        const boxes = $$('[data-pick]', body), cells = $$('.rg-grid > button', body), mt = $('.rg-mt', body), nx = $('#rsNext', body), go = $('#rsGo', body), er = $('.rg-err', body);
         const draw = () => {
           const y = view.getFullYear(), mo = view.getMonth(), first = new Date(y, mo, 1).getDay(), dim = new Date(y, mo + 1, 0).getDate();
-          const cells = []; for (let i = 0; i < first; i++) cells.push('<span></span>');
-          for (let d = 1; d <= dim; d++) {
-            const ts = day(y, mo, d), fut = ts > today;
-            const lo = a != null && b != null ? Math.min(a, b) : a, hi = a != null && b != null ? Math.max(a, b) : a;
-            const end = ts === a || ts === b, mid = lo != null && hi != null && ts > lo && ts < hi;
-            cells.push(`<button type="button" class="rg-d${end ? ' end' : ''}${mid ? ' mid' : ''}${ts === today ? ' now' : ''}" data-d="${ts}" ${fut ? 'disabled' : ''}>${digits(d)}</button>`);
+          const lo = a != null && b != null ? Math.min(a, b) : a, hi = a != null && b != null ? Math.max(a, b) : a;
+          for (let i = 0; i < 42; i++) {
+            const c = cells[i], d = i - first + 1;
+            if (d < 1 || d > dim) { c.className = d < 1 ? 'rg-blank' : 'rg-blank rg-off'; c.disabled = true; c.textContent = ''; delete c.dataset.d; continue; }
+            const ts = day(y, mo, d), end = ts === a || ts === b, mid = lo != null && hi != null && ts > lo && ts < hi;
+            c.className = 'rg-d' + (end ? ' end' : '') + (mid ? ' mid' : '') + (ts === today ? ' now' : '');
+            c.dataset.d = ts; c.disabled = ts > today; c.textContent = digits(d);
           }
+          boxes[0].classList.toggle('on', pick === 'from'); boxes[1].classList.toggle('on', pick === 'to');
+          boxes[0].querySelector('b').textContent = a != null ? fmtDate(a, long) : '—';
+          boxes[1].querySelector('b').textContent = b != null ? fmtDate(b, long) : '—';
+          mt.textContent = fmtDate(day(y, mo, 1), { month: 'long', year: 'numeric' });
+          nx.disabled = !(day(y, mo + 1, 1) <= today);
           const tooLong = n() > 366;
-          const canNext = day(y, mo + 1, 1) <= today;
-          body.innerHTML = `<div class="rg-boxes"><button type="button" class="rg-box${pick === 'from' ? ' on' : ''}" data-pick="from"><small>${t('rp_from')}</small><b>${a != null ? esc(fmtDate(a, long)) : '—'}</b></button><button type="button" class="rg-box${pick === 'to' ? ' on' : ''}" data-pick="to"><small>${t('rp_to')}</small><b>${b != null ? esc(fmtDate(b, long)) : '—'}</b></button></div>
-            <div class="rg-quick">${['last_month', 'last_30', 'this_year', 'last_year'].map((k) => `<button type="button" data-q="${k}">${t('rp_q_' + k)}</button>`).join('')}</div>
-            <div class="rg-cal"><div class="rg-mh"><button type="button" class="rg-nav" id="rsPrev" aria-label="${t('rp_prev_month')}">‹</button><b>${esc(fmtDate(day(y, mo, 1), { month: 'long', year: 'numeric' }))}</b><button type="button" class="rg-nav" id="rsNext" aria-label="${t('rp_next_month')}" ${canNext ? '' : 'disabled'}>›</button></div>
-              <div class="rg-wk">${['dow_sun', 'dow_mon', 'dow_tue', 'dow_wed', 'dow_thu', 'dow_fri', 'dow_sat'].map((k) => `<span>${t(k)}</span>`).join('')}</div>
-              <div class="rg-grid">${cells.join('')}</div></div>
-            ${tooLong ? `<p class="rg-err" role="alert">${t('rp_max_year')}</p>` : ''}
-            <button type="button" class="kd-save rg-go" id="rsGo" ${n() && !tooLong ? '' : 'disabled'}>${n() ? t('rp_see_n', { n: digits(n()) }) : t('rp_pick_days')} ›</button>`;
-          $$('[data-pick]', body).forEach((x) => (x.onclick = () => { pick = x.dataset.pick; boxed = true; draw(); }));
-          $$('[data-d]', body).forEach((x) => (x.onclick = () => {
+          er.classList.toggle('hidden', !tooLong);
+          go.disabled = !(n() && !tooLong);
+          go.textContent = (n() ? t('rp_see_n', { n: digits(n()) }) : t('rp_pick_days')) + ' ›';
+          window.__flRange = { a, b, n: n(), pick }; // (tests)
+        };
+        body._click = (e) => {
+          const x = e.target.closest('button'); if (!x || !body.contains(x) || x.disabled) return;
+          if (x.dataset.pick) { pick = x.dataset.pick; boxed = true; draw(); return; }
+          if (x.dataset.d) {
             const ts = +x.dataset.d;
             if (pick === 'from') { a = ts; if (!boxed) b = null; else if (b != null && b < a) [a, b] = [b, a]; pick = 'to'; }
             else if (a == null) { a = ts; pick = 'to'; }
             else { b = ts; if (b < a) [a, b] = [b, a]; pick = 'from'; }
-            boxed = false; draw();
-          }));
-          $$('[data-q]', body).forEach((x) => (x.onclick = () => {
+            boxed = false; draw(); return;
+          }
+          if (x.dataset.q) {
             const now = new Date(today), Y = now.getFullYear(), Mo = now.getMonth();
             if (x.dataset.q === 'last_month') { a = day(Y, Mo - 1, 1); b = day(Y, Mo, 0); }
             else if (x.dataset.q === 'last_30') { a = today - 29 * DAY; b = today; }
             else if (x.dataset.q === 'this_year') { a = day(Y, 0, 1); b = today; }
             else { a = day(Y - 1, 0, 1); b = day(Y - 1, 11, 31); }
-            view = new Date(new Date(b).getFullYear(), new Date(b).getMonth(), 1); pick = 'from'; boxed = false; draw();
-          }));
-          $('#rsPrev', body).onclick = () => { view = new Date(y, mo - 1, 1); draw(); };
-          const nx = $('#rsNext', body); nx.onclick = () => { if (canNext) { view = new Date(y, mo + 1, 1); draw(); } };
-          $('#rsGo', body).onclick = () => {
+            view = new Date(new Date(b).getFullYear(), new Date(b).getMonth(), 1); pick = 'from'; boxed = false; draw(); return;
+          }
+          if (x.id === 'rsPrev') { view = new Date(view.getFullYear(), view.getMonth() - 1, 1); draw(); return; }
+          if (x.id === 'rsNext') { view = new Date(view.getFullYear(), view.getMonth() + 1, 1); draw(); return; }
+          if (x.id === 'rsGo') {
             if (!n() || n() > 366) return;
             S.rep.preset = 'custom'; S.rep.from = a; S.rep.to = day(new Date(b).getFullYear(), new Date(b).getMonth(), new Date(b).getDate() + 1); S.rep.cache = null;
             closeDialog(); renderReports();
-          };
-          window.__flRange = { a, b, n: n(), pick }; // (tests)
+          }
         };
         draw(); sheetSwipe(f);
       } });
@@ -10905,7 +11110,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   function renderSetupCard() {
     const host = $('#setupCard'); if (!host) return;
     let off = false; try { off = localStorage.getItem('fl.setupCardOff') === '1'; } catch (e) { /* storage off */ }
-    const left = PHONE && S.app.permissions && !S.app.locked && !off ? setupSteps().filter((x) => !x.done).length : 0;
+    // (b121: on a day with 2+ sales it steps aside, so today's list is on the first screen)
+    const left = PHONE && S.app.permissions && !S.app.locked && !off && !((S.todaySales || 0) >= 2) ? setupSteps().filter((x) => !x.done).length : 0;
     host.innerHTML = left ? `<div class="setup-card"><button type="button" class="sc-go" id="setupGo">${li('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9z"/><path d="m8.500 11 1.300 1.300L12 10"/><path d="M14 11.200h2"/><path d="m8.500 16 1.300 1.300L12 15"/><path d="M14 16.200h2"/>', 22)}<span>${t(left === 1 ? 'setup_card_1' : 'setup_card', { n: digits(left) })}</span><i>›</i></button><button type="button" class="sc-x" id="setupX" aria-label="${t('close')}">✕</button></div>` : '';
     if (!left) return;
     $('#setupGo').onclick = setupSheet;

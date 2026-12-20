@@ -35,6 +35,7 @@ const DEFAULT_LOCAL = {
   bioAllowStaff: false, // phone app, this device only: staff (not just the owner) may unlock with a fingerprint
   printer: { deviceName: '', silent: false, paper: '80mm', autoPrint: false },
   bridgeHost: { enabled: false }, // desktop only: share this PC's CCTV cameras with phones/tablets
+  chartHint: false, // b121: the Home chart's one-time hint ("পুরো বার = বিক্রি · নিচের সবুজ = লাভ") was shown on this phone
   hideAmounts: false, // device-only: don't show due amounts on screen, so onlookers can't read them
   theme: 'auto', // 'light' | 'dark' | 'auto' (follow the phone)
   // phone app: keep watching the counter with the app in the background / screen off
@@ -251,6 +252,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
         cur[k] = a[k];
       }
       cur.hideAmounts = !!cur.hideAmounts;
+      cur.chartHint = !!cur.chartHint;
       { const u = cur.ui || {}; cur.ui = { lessMotion: ['auto', 'on', 'off'].includes(u.lessMotion) ? u.lessMotion : 'auto', haptics: u.haptics !== false }; } // b120
       if (Array.isArray(cur.cameras)) {
         cur.cameras = cur.cameras.slice(0, 8).map((c) => ({

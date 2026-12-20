@@ -2066,10 +2066,6 @@
     fl_pay_done: "{a} received — written down",
     fl_paidoff_t: "{name}'s baki is paid off!",
     fl_paidoff_p: "Last {a} received · the khata is now ৳0",
-    wk_top: "{s} sold in 7 days · profit {p}",
-    wk_sales: "Sales",
-    wk_profit: "Profit",
-    wk_tap: "Tap a bar for that day's report",
     wk_need2: "The chart shows after 2 days of sales",
     wk_aria: "Sales and profit, the last 7 days",
     set_feel: "Look & feel",
@@ -2079,6 +2075,9 @@
     lm_auto: "Turned on by itself on this phone ({n} GB RAM).",
     hp_t: "Vibration",
     hp_sub: "A tiny buzz for a sale or money received",
+    wk_top2: "7 days: {s} · profit {p}",
+    wk_lab: "Sales {s} · profit {p}",
+    wk_hint: "Whole bar = sales · green bottom = profit",
     // b055 (en) end
   };
 
@@ -4141,10 +4140,6 @@
     fl_pay_done: "{a} পেলাম লেখা হলো",
     fl_paidoff_t: "{name}-এর বাকি শোধ!",
     fl_paidoff_p: "শেষ {a} পাওয়া গেল · খাতা এখন ৳০",
-    wk_top: "৭ দিনে {s} বিক্রি · লাভ {p}",
-    wk_sales: "বিক্রি",
-    wk_profit: "লাভ",
-    wk_tap: "বার চাপলে সেই দিনের হিসাব",
     wk_need2: "চার্ট দেখাবে ২ দিনের বিক্রির পর",
     wk_aria: "গত ৭ দিনের বিক্রি ও লাভ",
     set_feel: "দেখতে-শুনতে",
@@ -4154,6 +4149,9 @@
     lm_auto: "এই ফোনে নিজে চালু হয়েছে ({n} GB RAM)।",
     hp_t: "কাঁপুনি (ভাইব্রেশন)",
     hp_sub: "বিক্রি বা টাকা পেলে ছোট্ট কাঁপুনি",
+    wk_top2: "৭ দিনে {s} · লাভ {p}",
+    wk_lab: "বিক্রি {s} · লাভ {p}",
+    wk_hint: "পুরো বার = বিক্রি · নিচের সবুজ = লাভ",
     // b055 (bn) end
   };
 
@@ -4305,9 +4303,24 @@
   }
   let lang = 'bn';
   const missing = new Set();
+  /**
+   * b121: "<name>-এর" the way it is spoken — a name ending in a vowel (or a vowel sign) takes "র" (রহিমা → রহিমার),
+   * one ending in a Bangla consonant takes "ের" (রহিম → রহিমের), anything else (Latin, a digit) keeps "-এর".
+   */
+  const BN_VOWEL_END = /[\u09BE-\u09C4\u09C7\u09C8\u09CB\u09CC\u0985-\u0994]$/;
+  const BN_CONS_END = /[\u0995-\u09B9\u09CE\u09DC\u09DD\u09DF][\u09CD\u0982\u0983\u0981\u09BC]*$/;
+  function bnPossessive(name) {
+    const n = String(name == null ? '' : name).trim();
+    if (!n) return n;
+    if (BN_VOWEL_END.test(n)) return n + 'র';
+    if (BN_CONS_END.test(n)) return n.replace(/\u09CD$/, '') + 'ের';
+    return n + '-এর';
+  }
   function t(key, vars) {
     let s = (dict[lang] && dict[lang][key]) || en[key];
     if (s === undefined) { if (!missing.has(key)) { missing.add(key); console.warn('[i18n] missing', key); } s = key; }
+    // (a person's name before "-এর" is joined as it is said: রহিমের, রহিমার)
+    if (vars && lang === 'bn' && s.indexOf('}-এর') >= 0) s = s.replace(/\{(name|other|who)\}-এর/g, (m, k) => (typeof vars[k] === 'string' && vars[k] ? bnPossessive(vars[k]).replace(/\{/g, '\u0000') : m)).replace(/\u0000/g, '{');
     if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined ? (lang === 'bn' && typeof vars[k] === 'number' ? FLMoney.asciiToBnDigits(String(vars[k])) : vars[k]) : m));
     return s;
   }
@@ -4391,5 +4404,5 @@
     return [cr ? digits(cr) + ' ' + W.cr : '', lk ? digits(lk) + ' ' + W.lk : '', th ? digits(th) + ' ' + W.th : ''].filter(Boolean).join(' ');
   }
   const has = (key) => !!((dict[lang] && dict[lang][key]) || en[key]); // (b102: the activity log asks before naming an action)
-  root.I18N = { t, has, tErr, errBn, errBnPat, setLang, getLang, ago, fmtDate, fmtTime, fmtStamp, relDay, okTs, fmtNum, count, bigWords, digits, locale, missing, dict };
+  root.I18N = { t, bnPossessive, has, tErr, errBn, errBnPat, setLang, getLang, ago, fmtDate, fmtTime, fmtStamp, relDay, okTs, fmtNum, count, bigWords, digits, locale, missing, dict };
 })(window);
