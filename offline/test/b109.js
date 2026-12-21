@@ -185,8 +185,10 @@ async function main() {
   step('C · b108 leftovers at 320dp, large text');
   for (const lang of ['bn', 'en']) {
     await setTS('l', 320, 640, lang, 'light'); await toTab('counter'); await sleep(500);
-    const O = await p.evaluate(() => { const e = document.querySelector('#hbOwe'), lh = parseFloat(getComputedStyle(e).lineHeight) || 18; return { t: e.innerText, lines: Math.round(e.getBoundingClientRect().height / lh), cut: e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1 }; });
-    must(!O.cut && O.lines <= 2 && /১৪ জন|14 (people|customers)/.test(O.t), `${lang}: "${O.t}" in ${O.lines} line(s), not clipped`);
+    const O = await p.evaluate(() => { const e = document.querySelector('#hbOwe'), lh = parseFloat(getComputedStyle(e).lineHeight) || 18; return { t: e.innerText, left: getComputedStyle(e).visibility === 'hidden', all: e.textContent, lines: Math.round(e.getBoundingClientRect().height / lh), cut: e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1, card: Math.round(document.querySelector('#homeReceive').getBoundingClientRect().height) }; });
+    // (b122: with large text the card is one line — its line is left out, never cut, when it does not fit beside the title)
+    if (O.left) must(/১৪ জন|14 (people|customers)/.test(O.all) && O.card <= 64, `${lang}: large text: the card on one line (${O.card}px); "${O.all}" left out, not cut`);
+    else must(!O.cut && O.lines <= 2 && /১৪ জন|14 (people|customers)/.test(O.t), `${lang}: "${O.t}" in ${O.lines} line(s), not clipped`);
     await p.evaluate(() => document.querySelector('#fdSeeAll, #seeAllTx').click()); await p.waitForFunction(() => !document.querySelector('#v-history').classList.contains('hidden') && document.querySelector('#v-history .hrow')); await sleep(400);
     const S2 = await p.evaluate(() => { const r = [...document.querySelectorAll('#v-history .hrow')].find((x) => /লাক্স|Lux|সাবান/.test(x.textContent)); const tm = r.querySelector('.hr-tm'), x = r.querySelector('.hr-x'), m = r.querySelector('.hr-m').getBoundingClientRect(), tr = tm.getBoundingClientRect();
       return { time: tm.textContent, whole: tm.scrollWidth <= tm.clientWidth + 1 && tr.right <= m.right + 0.5 && tr.width > 20, ell: getComputedStyle(x).textOverflow, xs: x.scrollWidth > x.clientWidth }; });

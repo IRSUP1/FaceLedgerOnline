@@ -6327,3 +6327,11 @@ html.phone .home-big.joma .hb-t b{flex:none;white-space:nowrap!important}
 html.phone .home-big.joma .hb-t small{flex:0 1 auto;min-width:0;white-space:normal!important}
 .rg-blank{visibility:hidden;height:44px;padding:0;border:0!important;background:none!important;pointer-events:none}
 .rg-blank.rg-off{display:none}
+
+/* ---------- b122: the chip rows' end mark (an IntersectionObserver tells the fade from it; it takes no room: 0 wide, −gap) ---------- */
+html body :is(.kh-sort,.fd-chips,#hvRange,#hvTypes)>.chip-end{flex:none;display:block;width:0;height:0;margin-left:-10px;margin-right:2px;padding:0;border:0;pointer-events:none;visibility:hidden}
+/* ---------- b122: large text — the বাকি আদায় card on one line: the title, and its line as a short right-hand label
+   only when it fits beside it (else it is left out: renderHomeOwe marks the card .hb-one) ---------- */
+html.phone[data-ts="l"] .home-big.joma .hb-t{flex-wrap:wrap;align-items:center;row-gap:0}
+html.phone[data-ts="l"] .home-big.joma .hb-t small{margin-left:auto;white-space:nowrap!important;flex:none}
+html.phone[data-ts="l"] .home-big.joma .hb-t.hb-one small{visibility:hidden;position:absolute;pointer-events:none}

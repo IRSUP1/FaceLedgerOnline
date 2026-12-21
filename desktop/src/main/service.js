@@ -153,6 +153,41 @@ function bkFields(m, e) {
   return { bk: { orig: b.orig, left: b.left, collected: b.collected, lastAt: b.lastAt, debtId: b.debtId, customerId: b.customerId } };
 }
 
+/** The customers list's query: every customer, or (one) only the customer given 5 times as its parameters. */
+function customersSql(one) {
+  const one1 = one ? ' AND customer_id = ?' : '';
+  return `
+      WITH voided AS (SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL),
+      dues AS (
+        SELECT customer_id,
+          SUM(CASE type WHEN 'sale' THEN total - paid WHEN 'payment' THEN -amount WHEN 'adjust' THEN amount WHEN 'return' THEN -(amount - COALESCE(refunded, 0)) ELSE 0 END) AS due,
+          MAX(created_at) AS last_tx
+        FROM entries WHERE deleted = 0 AND type != 'void' AND id NOT IN (SELECT ref_id FROM voided)${one1}
+        GROUP BY customer_id),
+      vis AS (SELECT customer_id, COUNT(*) AS n, MAX(at) AS last FROM visits WHERE deleted = 0${one1} GROUP BY customer_id),
+      -- last time money was actually received (a payment, or a sale with something paid)
+      paid AS (
+        SELECT customer_id, MAX(created_at) AS last_paid FROM entries
+        WHERE deleted = 0 AND id NOT IN (SELECT ref_id FROM voided) AND ((type = 'payment' AND amount > 0) OR (type = 'sale' AND paid > 0))${one1}
+        GROUP BY customer_id),
+      -- times the camera saw the customer after their last dealing with the shop (sale, payment, due entry;
+      -- 30 minutes' grace for the same stay): seen, but did not come to pay
+      seen AS (
+        SELECT v.customer_id, COUNT(*) AS n, SUM(CASE WHEN COALESCE(v.kind, 'pass') = 'pass' THEN 1 ELSE 0 END) AS passed
+        FROM visits v LEFT JOIN dues p ON p.customer_id = v.customer_id
+        WHERE v.deleted = 0 AND v.at > COALESCE(p.last_tx, 0) + 1800000${one ? ' AND v.customer_id = ?' : ''} GROUP BY v.customer_id)
+      SELECT c.id, c.name, c.phone, c.phones2, c.notes, c.sms_opt_out, c.credit_limit, c.tags, c.updated_at, c.created_at, COALESCE(c.quick, 0) AS quick,
+        MAX(CASE WHEN c.descriptors IS NULL OR c.descriptors IN ('null', '[]') THEN 0 ELSE json_array_length(c.descriptors) END,
+            CASE WHEN c.sface IS NULL OR c.sface IN ('null', '[]') THEN 0 ELSE json_array_length(c.sface) END) AS faces,
+        CASE WHEN c.photo IS NULL OR c.photo = '' THEN 0 ELSE 1 END AS has_photo,
+        COALESCE(d.due, 0) AS due, d.last_tx, COALESCE(v.n, 0) AS visits, v.last AS last_visit,
+        pd.last_paid, COALESCE(sn.n, 0) AS seen_since, COALESCE(sn.passed, 0) AS passed_since,
+        c.promise_at, c.promise_amount, c.promise_set_at, c.reminded_at, c.no_answer_at, c.page_no, c.area, c.voice_ms
+      FROM customers c LEFT JOIN dues d ON d.customer_id = c.id LEFT JOIN vis v ON v.customer_id = c.id
+        LEFT JOIN paid pd ON pd.customer_id = c.id LEFT JOIN seen sn ON sn.customer_id = c.id
+      WHERE c.deleted = 0${one ? ' AND c.id = ?' : ''}`;
+}
+
 class Service {
   /**
    * @param {LocalDB} db
@@ -249,36 +284,16 @@ class Service {
   // ---------- customers ----------
   listCustomers() {
     this.session.requireWatch('customer.view');
-    return this.db.all(`
-      WITH voided AS (SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL),
-      dues AS (
-        SELECT customer_id,
-          SUM(CASE type WHEN 'sale' THEN total - paid WHEN 'payment' THEN -amount WHEN 'adjust' THEN amount WHEN 'return' THEN -(amount - COALESCE(refunded, 0)) ELSE 0 END) AS due,
-          MAX(created_at) AS last_tx
-        FROM entries WHERE deleted = 0 AND type != 'void' AND id NOT IN (SELECT ref_id FROM voided)
-        GROUP BY customer_id),
-      vis AS (SELECT customer_id, COUNT(*) AS n, MAX(at) AS last FROM visits WHERE deleted = 0 GROUP BY customer_id),
-      -- last time money was actually received (a payment, or a sale with something paid)
-      paid AS (
-        SELECT customer_id, MAX(created_at) AS last_paid FROM entries
-        WHERE deleted = 0 AND id NOT IN (SELECT ref_id FROM voided) AND ((type = 'payment' AND amount > 0) OR (type = 'sale' AND paid > 0))
-        GROUP BY customer_id),
-      -- times the camera saw the customer after their last dealing with the shop (sale, payment, due entry;
-      -- 30 minutes' grace for the same stay): seen, but did not come to pay
-      seen AS (
-        SELECT v.customer_id, COUNT(*) AS n, SUM(CASE WHEN COALESCE(v.kind, 'pass') = 'pass' THEN 1 ELSE 0 END) AS passed
-        FROM visits v LEFT JOIN dues p ON p.customer_id = v.customer_id
-        WHERE v.deleted = 0 AND v.at > COALESCE(p.last_tx, 0) + 1800000 GROUP BY v.customer_id)
-      SELECT c.id, c.name, c.phone, c.phones2, c.notes, c.sms_opt_out, c.credit_limit, c.tags, c.updated_at, c.created_at, COALESCE(c.quick, 0) AS quick,
-        MAX(CASE WHEN c.descriptors IS NULL OR c.descriptors IN ('null', '[]') THEN 0 ELSE json_array_length(c.descriptors) END,
-            CASE WHEN c.sface IS NULL OR c.sface IN ('null', '[]') THEN 0 ELSE json_array_length(c.sface) END) AS faces,
-        CASE WHEN c.photo IS NULL OR c.photo = '' THEN 0 ELSE 1 END AS has_photo,
-        COALESCE(d.due, 0) AS due, d.last_tx, COALESCE(v.n, 0) AS visits, v.last AS last_visit,
-        pd.last_paid, COALESCE(sn.n, 0) AS seen_since, COALESCE(sn.passed, 0) AS passed_since,
-        c.promise_at, c.promise_amount, c.promise_set_at, c.reminded_at, c.no_answer_at, c.page_no, c.area, c.voice_ms
-      FROM customers c LEFT JOIN dues d ON d.customer_id = c.id LEFT JOIN vis v ON v.customer_id = c.id
-        LEFT JOIN paid pd ON pd.customer_id = c.id LEFT JOIN seen sn ON sn.customer_id = c.id
-      WHERE c.deleted = 0`);
+    return this.db.all(customersSql(false));
+  }
+  /**
+   * b122: one row of the customers list — the same columns and values as listCustomers() gives for this customer
+   * (null if it is gone). After an everyday save on this phone, the app reads only the customer it changed.
+   */
+  customerRow({ id } = {}) {
+    this.session.requireWatch('customer.view');
+    const cid = String(id || '');
+    return this.db.get(customersSql(true), cid, cid, cid, cid, cid) || null;
   }
   photos({ ids }) {
     this.session.require('customer.view');

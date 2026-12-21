@@ -1063,7 +1063,7 @@
   }
   /** what a screen draws when it is shown (setTab) */
   function tabFill(tab, later, fill) { // later: the banners and the mic wait for the motion to end (setTab has set that up)
-    if (tab === 'counter' && S.weekStale) { S.weekStale = false; clearTimeout(S.weekStaleT); S.weekForce = true; } // (b121: Home opened again — the chart is worked out again)
+    if (tab === 'counter' && S.weekStale) { S.weekStale = false; quietCancel('week'); S.weekForce = true; } // (b121: Home opened again — the chart is worked out again)
     try {
       if (tab === 'history') renderHistory();
       if (tab === 'notes') renderNotes(); else VN.id = '';
@@ -2385,12 +2385,27 @@
   setInterval(storageCheck, DAY);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; let last = 0; try { last = +localStorage.getItem('fl.spaceCheck') || 0; } catch (x) { /* */ } if (Date.now() - last > DAY) storageCheck(); });
   fl.on('data-changed', (tables) => {
+    // b122: the customers list stays current through a change this phone made and refreshes itself (the light path)
+    const mine = lcCovers(tables);
+    S.custChain = mine && (S.custChain || S.custOk === S.dv);
     S.dv = (S.dv || 0) + 1; // b103: what was drawn before this is out of date (see viewKey)
     tables.forEach((x) => pendingTables.add(x));
     clearTimeout(dataTimer);
     dataTimer = setTimeout(async () => {
       const tb = pendingTables; pendingTables = new Set();
       if (S.screen !== 'main') return;
+      const lc = S.localChange;
+      if (lc && lcCovers(tb)) {
+        S.localChange = null;
+        if (lc.handled) { await lc.handled; return; } // (the save itself already refreshed what it changed)
+        try { await lightRefresh(lc, tb); return; } catch (e) { console.warn('[b122] light refresh failed — the full one', e); }
+      }
+      S.custChain = false;
+      await fullRefresh(tb);
+    }, 250);
+  });
+  /** The full refresh after a change (sync, another phone, anything but an everyday save on this phone) — as before b122. */
+  async function fullRefresh(tb) {
       const jobs = [];
       if (['customers', 'entries', 'visits', 'sms'].some((x) => tb.has(x))) jobs.push(reloadCustomers());
       if (['customers', 'entries', 'reminders', 'settings'].some((x) => tb.has(x))) { pushRemindPlan(); if (S.tab === 'khata') rmTodayCard(); } // b093
@@ -2406,8 +2421,132 @@
       if (tb.has('staff') && S.tab === 'settings' && S.settingsTab === 'staff') renderSettings();
       if (S.tab === 'reports' && ['entries', 'expenses', 'customers'].some((x) => tb.has(x))) renderReports();
       if (['entries', 'expenses', 'purchases', 'day_closings'].some((x) => tb.has(x))) updateTodayStrip(); // Home's Today card, even when not on view
-    }, 250);
-  });
+  }
+  // ================= b122: an everyday save made on THIS phone refreshes only what it changed =================
+  /**
+   * What each everyday save may change ('sale' with a customer also marks a visit; a nameless baki makes its
+   * customer). A change whose tables all fall under the save just made (< 3 s ago) takes the light path.
+   */
+  const LC_TABLES = {
+    cash: ['entries', 'products', 'stock_moves'],
+    sale: ['entries', 'products', 'stock_moves', 'customers', 'visits'],
+    pay: ['entries', 'customers', 'visits'],
+    undo: ['entries', 'stock_moves', 'products', 'customers'],
+  };
+  /** Right before the save's svc call: what this phone is about to change. Saves close together add up. */
+  function markLocal(kind, customerId, extra = {}) {
+    const cid = customerId && customerId !== CASH_ID ? customerId : null;
+    const k = kind === 'sale' && !cid && !extra.quick ? 'cash' : kind;
+    const now = Date.now(), old = S.localChange && !S.localChange.handled && now - S.localChange.at < 3000 ? S.localChange : null;
+    const lc = old || { ids: new Set(), tables: new Set(), items: [] };
+    lc.kind = kind; lc.customerId = cid; lc.entryId = extra.entryId || null; lc.at = now;
+    if (cid) lc.ids.add(cid);
+    for (const x of LC_TABLES[k]) lc.tables.add(x);
+    if (extra.items) lc.items.push(...extra.items);
+    if (extra.at) (lc.days || (lc.days = new Set())).add(extra.at); // (a payment on an older row: that day of Home's list too)
+    if (extra.wholeList) lc.wholeList = true; // (a payment on the khata may settle rows on any day: Home's whole list)
+    S.localChange = lc;
+    return lc;
+  }
+  /** The customer a save made (a nameless baki): known only once the save is back. */
+  function markLocalId(id) { if (id && id !== CASH_ID && S.localChange) S.localChange.ids.add(id); }
+  const lcCovers = (tb) => { const lc = S.localChange; if (!lc || Date.now() - lc.at > 3000) return false; for (const x of tb) if (!lc.tables.has(x)) return false; return true; };
+  /** For a save that wants its own screen current at once (a payment's paid-off moment): the light refresh now. */
+  function localRefresh() {
+    const lc = S.localChange;
+    if (!lc || Date.now() - lc.at > 3000) return updateTodayStrip();
+    if (!lc.handled) lc.handled = lightRefresh(lc, new Set(lc.tables)).catch(() => fullRefresh(new Set(lc.tables)));
+    return lc.handled;
+  }
+  /** Replace one customer's row in S.customers / S.byId with svc.customerRow (gone → taken out). */
+  async function customerPatch(id) {
+    const row = await fl.call('svc.customerRow', { id });
+    const list = S.customers || [], i = list.findIndex((c) => c.id === id);
+    if (!row) { if (i >= 0) list.splice(i, 1); S.byId.delete(id); return; }
+    if (i >= 0) list[i] = row; else list.push(row);
+    S.byId.set(id, row);
+  }
+  /**
+   * The light path: the customers it touched (one row each), today's group of Home's list, the Today card and
+   * the chart's bar — at once; reminders after 10 s of quiet (or when the app goes to the background); the full
+   * Home list and the products after 3 s of quiet. A cash sale with no customer touches no customer at all.
+   */
+  async function lightRefresh(lc, tb) {
+    S.lightN = (S.lightN || 0) + 1; // (tests)
+    const ids = [...lc.ids];
+    const chain = S.custChain; S.custChain = false;
+    for (const id of ids) await customerPatch(id);
+    if (chain) S.custOk = S.dv; // (the list was current before; with these rows it is current now)
+    else if (S.custOk !== S.dv) quietAfter(3000, () => reloadCustomers(), 'cust'); // (it was behind already: read whole, later)
+    if (ids.length) {
+      renderArrivals(); renderCustomerList();
+      if (S.tab === 'khata' && S.khDraw) S.khDraw();
+      if (S.app) renderBanners();
+      pushRemindPlan('quiet');
+      quietAfter(10000, () => { refreshRemMap(); if (S.tab === 'khata') rmTodayCard(); }, 'remmap', { onHide: true });
+      if (S.current && ids.includes(S.current)) { if (PHONE && S.tab !== 'customers') S.detailStale = true; else await reloadDetail(); }
+    }
+    if (tb.has('products') || tb.has('stock_moves')) {
+      // the sell sheet counts with the stock in memory, less what was just sold; read again after 3 s of quiet
+      if (S.stock) for (const it of lc.items) if (it.productId && Object.prototype.hasOwnProperty.call(S.stock, it.productId)) S.stock[it.productId] = (Number(S.stock[it.productId]) || 0) - (Number(it.qty) || 0);
+      lc.items = [];
+      quietAfter(3000, () => { reloadProducts(); refreshReorderBadge(); }, 'prod');
+    }
+    if (tb.has('entries')) {
+      if (S.tab === 'history') loadHistory(true);
+      if (S.tab === 'reports') renderReports();
+      await homeLight(lc);
+    }
+  }
+  /** Home after a local save: the Today card, the বাকি আদায় line, and today's group of the list (older days as drawn). */
+  async function homeLight(lc = {}) {
+    const owe = $('#hbOwe'); if (owe) { const was = owe.textContent; renderHomeOweText(owe); if (owe.textContent !== was) renderHomeOwe(); }
+    const jobs = [renderTodaySum()];
+    const feedNow = !(PHONE && S.screen === 'main' && S.tab !== 'counter');
+    if (feedNow && $('#homeFeed') && S.feed.pages.length && !S.feed.busy) {
+      jobs.push((async () => {
+        if (lc.wholeList) { S.feed.key = ''; await feedRefresh(false); return; }
+        const gen = ++S.feed.gen, older = [...(lc.days || [])].filter((at) => dhakaDay(at) !== dhakaDay(Date.now()));
+        let ok = await feedToday(gen, feedKey());
+        for (const at of older) if (ok && gen === S.feed.gen) ok = await feedDay(gen, feedKey(), at);
+        await new Promise((r) => setTimeout(r, 0)); // (the read and the drawing in tasks of their own: the screen answers between)
+        if (gen !== S.feed.gen) return;
+        if (!ok) { S.feed.key = ''; await feedRefresh(false); } else if (older.length) drawFeed(); else drawFeedToday();
+      })());
+      quietAfter(3000, () => { if (S.screen === 'main' && S.tab === 'counter' && $('#fdList')) { S.feed.key = ''; feedRefresh(false); } }, 'feed');
+    } else if (feedNow) jobs.push(renderTodayTx());
+    await Promise.all(jobs);
+  }
+  /** Today's group only: its HTML swapped in place (the first sale of the day puts it on top). */
+  function drawFeedToday() {
+    const list = $('#fdList'); if (!list) return;
+    const groups = feedGroups(), g = groups[0];
+    const node = g && list.querySelector(`:scope > .fd-day[data-day="${g.day}"]`);
+    if (!g || !node || list.firstElementChild !== node) { drawFeed(); return; }
+    for (const x of g.rows) S.feed.rows.set(x.id, x);
+    const html = feedDayHtml(g.day, g.rows, g.tot);
+    if (S.feed.html[g.day] !== html) { node.innerHTML = html; S.feed.html[g.day] = html; }
+    rmApplyFlash();
+    if (S.sel && S.sel.where === 'home') selPaint();
+  }
+  // ---------- one quiet timer for the work that waits: run after <ms> with no tap or key (each one starts it again) ----------
+  const QUIET = new Map();
+  function quietAfter(ms, fn, key, opt = {}) {
+    const old = QUIET.get(key); if (old) clearTimeout(old.t);
+    const q = { ms, hide: !!opt.onHide, run: () => { if (QUIET.get(key) === q) QUIET.delete(key); try { fn(); } catch (e) { console.warn(e); } } };
+    q.t = setTimeout(q.run, ms);
+    QUIET.set(key, q);
+    if (!quietAfter.wired) {
+      quietAfter.wired = true;
+      const again = () => { for (const x of QUIET.values()) { clearTimeout(x.t); x.t = setTimeout(x.run, x.ms); } };
+      document.addEventListener('pointerdown', again, true);
+      document.addEventListener('keydown', again, true);
+      // going to the background: what must not be late (the reminders Android shows) runs now
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'hidden') return; for (const x of [...QUIET.values()]) if (x.hide) { clearTimeout(x.t); x.run(); } });
+    }
+  }
+  function quietCancel(key) { const q = QUIET.get(key); if (q) { clearTimeout(q.t); QUIET.delete(key); } }
+  window.__flQuiet = () => [...QUIET.keys()]; // (tests)
   fl.on('state', (st) => { const prevLang = S.app && S.app.local.lang; S.app = st; I18N.setLang(st.local.lang); if (prevLang !== st.local.lang) localizeProducts(S.catalog); applyTheme(); if (prevLang && prevLang !== st.local.lang && S.screen === 'main') { S.screen = ''; } route(); if (S.screen === 'main') vnInfo(); else { const f = $('#vnFab'); if (f) f.classList.add('hidden'); } });
   fl.on('sync-status', (s) => { if (S.app) { S.app.sync = s; renderSyncPill(); renderBanners(); } });
   fl.on('update', (u) => { S.update = u; renderBanners(); });
@@ -2937,9 +3076,7 @@
   /** after a sale: the chart is worked out again only once the phone has had 2 s with no tap or key (or Home is opened again) */
   function weekStale() {
     S.weekStale = true;
-    const arm = () => { clearTimeout(S.weekStaleT); S.weekStaleT = setTimeout(weekRefresh, 2000); };
-    arm();
-    if (!S.weekIdleWired) { S.weekIdleWired = true; for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => { if (S.weekStale) arm(); }, true); }
+    quietAfter(2000, weekRefresh, 'week');
   }
   function weekRefresh() {
     if (!S.weekStale) return;
@@ -3451,21 +3588,43 @@
     const done = () => { const was = tip.isConnected; tip.remove(); try { localStorage.setItem('fl.vnTip', '1'); } catch (e) { /* */ } if (was && S.app) setTimeout(() => vnFab(), 0); };
     setTimeout(done, 7000); document.addEventListener('pointerdown', done, { once: true, capture: true }); // (any tap dismisses it; it never blocks one)
   }
-  /** b111: a chip row that does not fit scrolls sideways; a soft fade on its right edge while there is more */
+  /**
+   * b111: a chip row that does not fit scrolls sideways; a soft fade on its right edge while there is more.
+   * b122: told by an IntersectionObserver watching a mark at the row's end (0 wide) — no layout is ever read, and a
+   * save (which never changes a chip row) does no work here at all.
+   */
   const CHIP_ROWS = '.kh-sort, .fd-chips, #hvRange, #hvTypes';
-  function chipFades() {
-    for (const r of document.querySelectorAll(CHIP_ROWS)) { const more = r.scrollWidth - r.clientWidth - r.scrollLeft > 2; if (more !== r.classList.contains('fade-r')) r.classList.toggle('fade-r', more); }
+  const chipIO = window.IntersectionObserver ? new IntersectionObserver((list) => {
+    for (const e of list) { const r = e.target.parentElement; if (!r) continue; const more = !e.isIntersecting; if (more !== r.classList.contains('fade-r')) r.classList.toggle('fade-r', more); }
+  }, { threshold: 0 }) : null;
+  /** each chip row gets its end mark once (again only if the row was drawn anew) */
+  function chipMark() {
+    if (!chipIO) return;
+    for (const r of document.querySelectorAll(CHIP_ROWS)) {
+      const last = r.lastElementChild;
+      if (last && last.classList.contains('chip-end')) continue;
+      if (r._chipEnd) chipIO.unobserve(r._chipEnd);
+      const m = document.createElement('i'); m.className = 'chip-end'; m.setAttribute('aria-hidden', 'true');
+      r.appendChild(m); r._chipEnd = m;
+      // (the observer's root is the page: rows scroll sideways inside it, so the mark leaves its row's box)
+      chipIO.observe(m);
+    }
   }
-  function chipSoon() { if (!chipSoon.raf) chipSoon.raf = requestAnimationFrame(() => { chipSoon.raf = 0; chipFades(); }); }
-  /** (on each tab change) watch the screens with chip rows — never the camera or the sheets — and look again now */
+  /** (on each tab change) the screens with chip rows get their marks; a row drawn anew gets one in the next frame (no layout read) */
   function chipWatch() {
-    const c = chipWatch.c || (chipWatch.c = { mo: new MutationObserver(() => chipSoon()), seen: new WeakSet() });
+    // (only when a chip row itself was added: a list's rows or a number counting up are passed over at once)
+    const LISTS = '#fdList, #khList, #hvList, .kp-list, #todaySum';
+    const hasRow = (list) => {
+      for (const m of list) {
+        const tg = m.target; if (!m.addedNodes.length || tg.nodeType !== 1 || tg.closest(LISTS)) continue; // (inside a list: never a chip row)
+        for (const n of m.addedNodes) if (n.nodeType === 1 && !n.matches(LISTS) && (n.matches(CHIP_ROWS) || (n.firstElementChild && n.querySelector(CHIP_ROWS)))) return true;
+      }
+      return false;
+    };
+    const c = chipWatch.c || (chipWatch.c = { mo: new MutationObserver((list) => { if (!c.raf && hasRow(list)) c.raf = requestAnimationFrame(() => { c.raf = 0; chipMark(); }); }), seen: new WeakSet(), raf: 0 });
     for (const id of ['v-counter', 'v-khata', 'v-history']) { const v = document.getElementById(id); if (v && !c.seen.has(v)) { c.seen.add(v); c.mo.observe(v, { childList: true, subtree: true }); } }
-    chipSoon();
+    chipMark();
   }
-  { const soon = chipSoon;
-    document.addEventListener('scroll', (e) => { if (e.target && e.target.matches && e.target.matches(CHIP_ROWS)) soon(); }, { capture: true, passive: true });
-    window.addEventListener('resize', soon); }
   function vnWireFab(el) {
     const btn = $('#vnfBtn', el);
     let holdT = null, moved = false, sx = 0, sy = 0, st = null, held = false;
@@ -4283,8 +4442,6 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         S.feed.pages = [pg]; S.feed.atStart = pg.atStart; if (pg.rem) S.remMap = pg.rem; // (b100)
         S.feed.limit = FEED_FIRST; S.feed.key = key;
         if (reset) { const l = $('#fdList'); if (l) l.innerHTML = ''; S.feed.html = {}; }
-      } else if (S.feed.quickAt && Date.now() - S.feed.quickAt < 3000 && await feedToday(gen, key)) {
-        if (gen !== S.feed.gen) return;
       } else {
         // the newest page from now (a new day may have begun), the rest with the same windows
         const first = await fl.call('svc.homeFeed', feedArgs());
@@ -4308,15 +4465,22 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
    * b121: just after a sale, only today's rows are read again (one day, not the page's 30) and put in place of
    * today's — the older days cannot have changed. false → the whole refresh.
    */
-  async function feedToday(gen, key) {
-    const p0 = S.feed.pages[0];
-    const one = await fl.call('svc.homeFeed', { ...feedArgs(), days: 1 });
+  async function feedToday(gen, key) { return feedDay(gen, key, Date.now()); }
+  /**
+   * b122: one day of Home's list read again (the day of <at>) and put in place of that day's rows in the page that
+   * holds it — the other days cannot have changed. false → the whole refresh.
+   */
+  async function feedDay(gen, key, at) {
+    const DAYMS = 86400000, BD = 6 * 3600e3, ds = Math.floor((at + BD) / DAYMS) * DAYMS - BD;
+    const one = await fl.call('svc.homeFeed', { ...feedArgs(), to: ds + DAYMS, days: 1 });
     if (gen !== S.feed.gen) return true;
-    if (!p0 || one.to !== p0.to) return false; // (a new day began, or the first page reaches further back)
-    const keep = p0.rows.filter((r) => r.at < one.from);
-    const days = { ...p0.days }; for (const k of Object.keys(days)) if (Date.parse(k + 'T00:00:00Z') - 6 * 3600e3 >= one.from) delete days[k];
-    const hidden = { ...(p0.hidden || {}) }; for (const k of Object.keys(hidden)) if (Date.parse(k + 'T00:00:00Z') - 6 * 3600e3 >= one.from) delete hidden[k];
-    S.feed.pages = [{ ...p0, rows: [...one.rows, ...keep], days: { ...days, ...one.days }, hidden: { ...hidden, ...(one.hidden || {}) } }, ...S.feed.pages.slice(1)];
+    const i = S.feed.pages.findIndex((pg) => pg.from <= one.from && one.to <= pg.to);
+    if (i < 0) return false; // (a new day began, or that day is not on the list yet)
+    const pg = S.feed.pages[i], inDay = (k) => { const t0 = Date.parse(k + 'T00:00:00Z') - BD; return t0 >= one.from && t0 < one.to; };
+    const days = { ...pg.days }; for (const k of Object.keys(days)) if (inDay(k)) delete days[k];
+    const hidden = { ...(pg.hidden || {}) }; for (const k of Object.keys(hidden)) if (inDay(k)) delete hidden[k];
+    const rows = [...pg.rows.filter((r) => r.at >= one.to), ...one.rows, ...pg.rows.filter((r) => r.at < one.from)];
+    S.feed.pages = S.feed.pages.map((x, k) => (k === i ? { ...pg, rows, days: { ...days, ...one.days }, hidden: { ...hidden, ...(one.hidden || {}) } } : x));
     if (one.rem) S.remMap = one.rem;
     S.feed.key = key;
     return true;
@@ -5158,6 +5322,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     // b120: the tall sell sheet is put up one frame after the tap (the tap's frame stays light: the form is built, then shown)
     const showNow = () => {
     if (dlgForm !== f) return; // (another dialog took its place meanwhile)
+      // b122: the screen behind goes quiet first (its long lists skip style and layout), then the sheet goes up — so
+      // the page-wide style pass that showModal() makes is a small one
+      if (sheet === 'morph') { $$('.view.under-sheet').forEach((x) => x.classList.remove('under-sheet')); const v = $('#v-' + S.tab); if (v) v.classList.add('under-sheet'); if (!calmMotion()) dlg.classList.add('ff'); }
       dlg.showModal();
       { const ae = document.activeElement; if (ae && ae.matches && ae.matches('.sh-x, [data-close]') && f.contains(ae)) ae.blur(); } // (b065: the × is not focused on open)
       if (sheet) sheetOpenAnim();
@@ -5180,7 +5347,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const dock = f.querySelector('.sell-dock');
       if (dock && window.ResizeObserver) { // the list's bottom padding follows the dock's real height
         const put = () => dlg.style.setProperty('--dock-h', Math.ceil(dock.getBoundingClientRect().height) + 'px');
-        S.dockRO = new ResizeObserver(put); S.dockRO.observe(dock); put();
+        S.dockRO = new ResizeObserver(put); S.dockRO.observe(dock); // (b122: its first call comes with the first frame — no layout read in the tap's task)
       }
       if (onOpen) onOpen(f);
       addAmountMics(f);
@@ -5552,14 +5719,15 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const noteOf = () => { const n = $('#amtNote', f).value.trim(); const e = /[+-]/.test(ex) ? locDigits(ex.replace(/([+-])/g, ' $1 ')) : ''; return [e, n].filter(Boolean).join(' · '); };
     const done = (msg, entryId, conf, moment) => {
       if (init && init.onSaved) { const cb = init.onSaved; init.onSaved = null; try { cb(entryId); } catch (e) { /* */ } } // (b083: linked back to the note)
-      afterSave(msg, entryId, conf, async () => { try { await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await reloadCustomers(); updateTodayStrip(); } catch (e) { toast(e.message, 'bad'); } }, moment);
+      afterSave(msg, entryId, conf, async () => { try { markLocal('undo', conf && conf.customerId); await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await localRefresh(); } catch (e) { toast(e.message, 'bad'); } }, moment);
       if (f.isConnected) { ex = ''; $('#amtNote', f).value = ''; show(); }
-      reloadCustomers(); if (S.tab === 'khata') renderKhata(); else updateTodayStrip();
+      // (b122: Home, the khata row and the chart follow by themselves — the light refresh of this save)
     };
     const cash = async () => {
       const p = exprTotal(ex); if (!(p > 0)) return;
       const b = $('#sellCash', f); if (b) b.disabled = true;
       try {
+        markLocal('sale', null); // (b122)
         const r = await call('svc.createSale', { customerId: CASH_ID, amount: p, amountName: t('amount_sale'), note: noteOf(), paid: p, method: 'cash' }, { quiet: true });
         done(t('amt_cash_saved', { amt: fmt(p) }), r.id, null, { kind: 'sale', amount: p, method: 'cash' });
       } catch (e) { toast(e.message, 'bad'); show(); }
@@ -5568,9 +5736,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const p = exprTotal(ex); if (!(p > 0)) return;
       const save = async (c, quick, extra) => {
         try {
-          if (quick) { const r = await call('svc.createQuickBaki', { amountSale: true, amount: p, amountName: t('amount_sale'), paid: 0, note: noteOf(), tag: quick === true ? '' : quick, ...quickExtra(extra) }, { quiet: true }); voiceNote(extra, r); done(t('amt_baki_saved', { amt: fmt(p), name: quick === true || !quick ? t('quick_baki') : quick }), r.entryId, { kind: 'baki', customerId: r.id, amount: p, note: noteOf() }, { kind: 'sale', amount: p, method: 'baki', who: quick === true || !quick ? t('quick_baki') : quick }); return; }
+          if (quick) { markLocal('sale', null, { quick: true }); const r = await call('svc.createQuickBaki', { amountSale: true, amount: p, amountName: t('amount_sale'), paid: 0, note: noteOf(), tag: quick === true ? '' : quick, ...quickExtra(extra) }, { quiet: true }); markLocalId(r.id); voiceNote(extra, r); done(t('amt_baki_saved', { amt: fmt(p), name: quick === true || !quick ? t('quick_baki') : quick }), r.entryId, { kind: 'baki', customerId: r.id, amount: p, note: noteOf() }, { kind: 'sale', amount: p, method: 'baki', who: quick === true || !quick ? t('quick_baki') : quick }); return; }
           let lim = null; try { lim = await fl.call('svc.checkLimit', { customerId: c.id, add: p }); } catch (e) { lim = null; }
-          const go = async (overOk) => { const r = await call('svc.createSale', { customerId: c.id, amount: p, amountName: t('amount_sale'), note: noteOf(), paid: 0, overLimit: !!overOk }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: c.name }), r.id, { kind: 'baki', customerId: c.id, amount: p, note: noteOf() }, { kind: 'sale', amount: p, method: 'baki', who: c.name }); };
+          const go = async (overOk) => { markLocal('sale', c.id); const r = await call('svc.createSale', { customerId: c.id, amount: p, amountName: t('amount_sale'), note: noteOf(), paid: 0, overLimit: !!overOk }, { quiet: true }); done(t('amt_baki_saved', { amt: fmt(p), name: c.name }), r.id, { kind: 'baki', customerId: c.id, amount: p, note: noteOf() }, { kind: 'sale', amount: p, method: 'baki', who: c.name }); };
           if (lim && lim.over > 0) { limitSheet(f, lim, { cash: () => cash(), anyway: () => go(true) }); return; }
           await go(false);
         } catch (e) { toast(e.message, 'bad'); }
@@ -5814,7 +5982,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   }
   /** After an everyday save: "টুং", and the message with ফেরত নিন (Undo) for 5 s — no "are you sure?" first. */
   function savedUndo(msg, entryId, conf, moment) {
-    afterSave(msg, entryId, conf, async () => { try { await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await reloadCustomers(); if (S.tab === 'khata') renderKhata(); else updateTodayStrip(); } catch (e) { toast(e.message, 'bad'); } }, moment);
+    afterSave(msg, entryId, conf, async () => { try { markLocal('undo', (conf && conf.customerId) || (moment && moment.customer && moment.customer.id), { wholeList: !!(conf && conf.kind === 'pay') }); await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await localRefresh(); } catch (e) { toast(e.message, 'bad'); } }, moment);
   }
   // ================= b120: one motion system — haptic(), feel() (sale · pay · paid off), count-ups, কম নড়াচড়া =================
   const uiPref = () => ({ lessMotion: 'auto', haptics: true, ...((S.app && S.app.local && S.app.local.ui) || {}) });
@@ -5856,7 +6024,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   function feel(kind, o = {}) {
     feelClose();
     if (o.undo) { const u0 = o.undo; o = { ...o, undo: (...a) => { S.weekForce = true; return u0(...a); } }; } // (an undone sale: the chart is read again)
-    if (kind === 'sale') { weekAddSale(o); if (o.method === 'baki' || !o.who) S.feed.quickAt = Date.now(); } // (b121: today's bar moves at once; the chart is worked out again after 2 s idle; Home's list reads today only)
+    if (kind === 'sale') weekAddSale(o); // (b121: today's bar moves at once; the chart is worked out again after 2 s idle)
     // the sheet the save came from may be closing right now (a payment form): the card goes over what stays open
     const hostNow = () => [...document.querySelectorAll('dialog[open]')].filter((d) => !d.classList.contains('closing')).pop() || document.body;
     const card = (cls, inner, ms) => {
@@ -6194,7 +6362,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
             }
           };
           f._setDH = setDH;
-          setDH(); requestAnimationFrame(setDH);
+          requestAnimationFrame(setDH); // (b122: in the next frame, not in the tap's: the sheet's body is still hidden then — b120's 'ff')
           if (window.ResizeObserver && dk) { const ro = new ResizeObserver(setDH); ro.observe(dk); if (sb) ro.observe(sb); }
           window.addEventListener('resize', setDH); }
         let dockReady = false; // (the calculator reports its first ৳০ before the dock is wired)
@@ -6243,7 +6411,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           if (print && entryId) printEntry(entryId);
           cart = []; drawCart(); f.discount.value = ''; f.paid.value = ''; f.note.value = ''; setXp(); scan.value = ''; draw(); afterChange();
           if (!c || c.id === CASH_ID) { cur = null; renderCust(); }
-          reloadCustomers().then(() => { if (S.tab === 'khata') renderKhata(); else updateTodayStrip(); }).catch(() => {});
+          // (b122: no full reload here — the light refresh of this save draws what it changed)
         };
         let busy = false;
         const billNote = (a) => [a.items.map((it) => itemName(it)).filter(Boolean).join(', '), (a.note || '').trim()].filter(Boolean).join(' · ').slice(0, 90);
@@ -6254,6 +6422,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           if (got < a.total) { showErr(new Error(t('cash_short2'))); return; }
           busy = true;
           try {
+            markLocal('sale', cur ? cur.id : null, { items: a.items }); // (b122)
             const r = await call('svc.createSale', { customerId: cur ? cur.id : CASH_ID, items: a.items, paid: a.total, discount: a.discount, note: a.note, method: a.method }, { quiet: true });
             billDone(got > a.total ? t('cash_saved_change', { amount: fmt(got - a.total) }) : t('amt_cash_saved', { amt: fmt(a.total) }), r.id, a.print, null, { kind: 'sale', amount: a.total, method: 'cash', items: a.items });
           } catch (e) { showErr(e); } finally { busy = false; }
@@ -6267,7 +6436,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           busy = true;
           try {
             if (!c0) {
-              const r = await call('svc.createQuickBaki', { items: a.items, paid, discount: a.discount, note: a.note, method: a.method, tag: tag || '', phone: '', ...quickExtra(extra) }, { quiet: true }); voiceNote(extra, r);
+              markLocal('sale', null, { quick: true, items: a.items });
+              const r = await call('svc.createQuickBaki', { items: a.items, paid, discount: a.discount, note: a.note, method: a.method, tag: tag || '', phone: '', ...quickExtra(extra) }, { quiet: true }); markLocalId(r.id); voiceNote(extra, r);
               billDone(t('amt_baki_saved', { amt: fmt(Math.max(0, a.total - paid)), name: tag || t('quick_baki') }), r.entryId, a.print, { kind: 'baki', customerId: r.id, amount: Math.max(0, a.total - paid), note: billNote(a) }, { kind: 'sale', amount: a.total, method: 'baki', items: a.items, who: tag || t('quick_baki') });
               return;
             }
@@ -6275,6 +6445,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
               let lim = null; try { lim = await fl.call('svc.checkLimit', { customerId: c0.id, add: a.total - paid }); } catch (e) { lim = null; }
               if (lim && lim.over > 0) { busy = false; limitSheet(f, lim, { cash: () => saveCash(), anyway: () => saveBaki(c0, '', true) }); return; }
             }
+            markLocal('sale', c0.id, { items: a.items });
             const r = await call('svc.createSale', { customerId: c0.id, items: a.items, paid, discount: a.discount, note: a.note, method: a.method, overLimit: !!overOk }, { quiet: true });
             billDone(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : t('amt_baki_saved', { amt: fmt(r.due), name: c0.name }), r.id, a.print, r.changeOwed > 0 ? null : { kind: 'baki', customerId: c0.id, amount: Math.max(0, a.total - paid), note: billNote(a) }, { kind: 'sale', amount: a.total, method: a.total - paid > 0 ? 'baki' : 'cash', items: a.items, who: c0.name });
           } catch (e) { showErr(e); } finally { busy = false; }
@@ -7090,6 +7261,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   async function collectPay(o, amount) {
     let r;
     const cust = o.customer || null, dueBefore = cust ? (S.byId.get(cust.id) || cust).due || 0 : 0;
+    const rowAt = o.row && (o.row.at || o.row.created_at);
+    if (cust) markLocal('pay', cust.id, { at: rowAt }); // (b122: his row, today's group and the row's day; no customer known → the full refresh)
     try { r = await call('svc.createPayment', { entryId: o.entryId, amount, method: 'cash' }, { quiet: true }); }
     catch (e) { toast(e.message, 'bad'); return; }
     closeDialog();
@@ -7098,9 +7271,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const text = t('say_pay', { amt: locDigits(tk(r.amount)), rest: locDigits(tk(r.left)) });
       FLSay.say({ kind: 'pay', amt: tk(r.amount), rest: tk(r.left), text, lang: bn ? 'bn' : 'en' }).catch(() => {});
     }
-    const redraw = async () => { await reloadCustomers(); updateTodayStrip(); if (S.tab === 'khata') renderKhata(); };
+    const redraw = async () => { if (cust) await localRefresh(); else { await reloadCustomers(); updateTodayStrip(); if (S.tab === 'khata') renderKhata(); } };
     await redraw();
     const undo = async () => {
+      if (cust) markLocal('undo', cust.id, { at: rowAt });
       try { await call('svc.undoPayment', { id: r.id }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; }
       await redraw();
     };
@@ -7274,6 +7448,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         if (!('promise_at' in c)) { try { const d = await fl.call('svc.getCustomer', { id: c.id }); hadPromise = !!(d && d.customer && d.customer.promise_at); } catch (e) { hadPromise = false; } }
         if (f._askOpen) fail(t('pm_ask_first'));
         let r;
+        markLocal('pay', c.id, { wholeList: true }); // (b122: a payment on the khata may settle rows of any day)
         try { r = await call('svc.createPayment', { customerId: c.id, amount: amt, note: f.note.value, method: f.method.value, trxId: f._trx || '' }, { quiet: true }); }
         catch (e) {
           if (e.message === 'dup_trx') { let had = null; try { had = await fl.call('svc.trxInfo', { trxId: f._trx }); } catch (x) { had = null; } const pb2 = $('#payPasteBox', f); if (had && pb2) { pb2.innerHTML = dupHtml(had); wireDup(f); } fail(t('pm_dup')); }
@@ -9935,7 +10110,11 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   let rmT = null;
   function pushRemindPlan(wait = 1500) {
     if (!RM_DEVICE() || !S.app || S.screen !== 'main' || S.app.locked) return;
-    clearTimeout(rmT); rmT = setTimeout(rmPush, wait);
+    clearTimeout(rmT);
+    // b122 'quiet': after an everyday save — 10 s with no tap or key, or at once when the app goes to the background
+    if (wait === 'quiet') { quietAfter(10000, () => { if (S.app && !S.app.locked) rmPush(); }, 'rm', { onHide: true }); return; }
+    quietCancel('rm');
+    rmT = setTimeout(rmPush, wait);
   }
   const rmReason = (w, short) => w.k === 'promise' ? (w.late ? t('rm_r_promise_late', { a: w.amount ? fmt(w.amount) : '' }) : t('rm_r_promise', { a: w.amount ? fmt(w.amount) : '' })).replace(/\s+·?\s*$/, '')
     : w.k === 'custom' ? t(w.late ? 'rm_r_custom_late' : 'rm_r_custom') : w.k === 'over' ? t('rm_r_over', { a: fmt(w.limit) }) : t(short ? 'rm_r_long_s' : (w.paidEver ? 'rm_r_long' : 'rm_r_long_never'), { n: digits(w.days) });
@@ -11128,14 +11307,32 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   }
   const owingWho = (o) => [o.named ? t('n_people', { n: digits(o.named) }) : '', o.quick ? (o.named ? '+ ' : '') + t('n_nameless', { n: digits(o.quick) }) : ''].filter(Boolean).join(' ');
   /** Under the navy "বাকি আদায়": মোট পাওনা ৳X · N জন + Mটি নাম ছাড়া */
-  function renderHomeOwe() {
-    const el = $('#hbOwe'); if (!el) return;
+  function renderHomeOweText(el) {
     const o = owingCounts();
     const who = [o.named ? t('n_people', { n: digits(o.named) }) : '', o.quick ? (o.named ? '+ ' : '') + t('n_nameless_short', { n: digits(o.quick) }) : ''].filter(Boolean).join(' ');
     el.textContent = o.named || o.quick ? t('hb_joma_sub', { amt: amountsHidden() ? '•••' : fmt(o.total), who }) : t('hb_joma_none');
+  }
+  /** b122: large text — the বাকি আদায় card is one line: its line stays beside the title only when it fits there, else it is left out */
+  function hbOneFit(box) {
+    const b = box && box.querySelector('b'), sm = box && box.querySelector('small');
+    if (!b || !sm) return;
+    const large = document.documentElement.dataset.ts === 'l';
+    if (!large) { box.classList.remove('hb-one'); return; }
+    const fits = b.offsetWidth + 8 + sm.scrollWidth <= box.clientWidth;
+    if (fits === box.classList.contains('hb-one')) box.classList.toggle('hb-one', !fits);
+  }
+  function renderHomeOwe() {
+    const el = $('#hbOwe'); if (!el) return;
+    renderHomeOweText(el);
     // one line: a slightly smaller font rather than a wrap
     el.style.fontSize = '';
-    requestAnimationFrame(() => { let fs = parseFloat(getComputedStyle(el).fontSize) || 14; let n = 0; while (el.scrollWidth > el.clientWidth + 1 && fs > 11 && n++ < 8) { fs -= 0.5; el.style.fontSize = fs + 'px'; } });
+    requestAnimationFrame(() => {
+      let fs = parseFloat(getComputedStyle(el).fontSize) || 14; let n = 0; while (el.scrollWidth > el.clientWidth + 1 && fs > 11 && n++ < 8) { fs -= 0.5; el.style.fontSize = fs + 'px'; }
+      hbOneFit(el.parentElement);
+    });
+    // (and whenever the card changes size: the text size, the screen width)
+    const box = el.parentElement;
+    if (box && window.ResizeObserver && !box._hbRO) { box._hbRO = new ResizeObserver(() => hbOneFit(box)); box._hbRO.observe(box.closest('.home-big') || box); }
   }
   function renderHomeTip() {
     const host = $('#homeTip'); if (!host) return;
@@ -14459,6 +14656,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           go.disabled = true;
           const c = S.byId.get(sel);
           let res;
+          markLocal('pay', sel, { wholeList: true }); // (b122)
           try { res = await call('svc.createPayment', { customerId: sel, amount: r.amount, method: r.provider || 'other', trxId: r.trxId, note: '' }, { quiet: true }); }
           catch (e) {
             if (e.message === 'dup_trx') { try { had = await fl.call('svc.trxInfo', { trxId: r.trxId }); } catch (x) { had = null; } if (had) { draw(); return; } }
@@ -14466,7 +14664,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           }
           if (mode === 'pick' && keepNum && r.sender && !custByNumber(r.sender).some((x) => x.id === sel)) { try { await fl.call('svc.addCustomerPhone', { customerId: sel, phone: r.sender }); } catch (e) { /* the payment is in */ } }
           closeDialog();
-          await reloadCustomers();
+          await localRefresh(); // (b122: this customer's row only)
           { const before = c ? c.due || 0 : 0; savedUndo(t('payment_saved', { amt: fmt(r.amount) }), res.id, { kind: 'pay', customerId: sel, amount: r.amount, method: r.provider || 'other' }, c ? { kind: before > 0 && before - r.amount <= 0 ? 'paidoff' : 'pay', amount: r.amount, customer: c, dueBefore: before, dueAfter: before - r.amount, entryId: res.id } : null); }
           window.__flPmSaved = { id: res.id, customerId: sel, name: c && c.name }; // (tests)
         };
