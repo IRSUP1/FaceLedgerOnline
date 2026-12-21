@@ -11332,7 +11332,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     });
     // (and whenever the card changes size: the text size, the screen width)
     const box = el.parentElement;
-    if (box && window.ResizeObserver && !box._hbRO) { box._hbRO = new ResizeObserver(() => hbOneFit(box)); box._hbRO.observe(box.closest('.home-big') || box); }
+    if (box && window.ResizeObserver && !box._hbRO) { box._hbRO = new ResizeObserver(() => requestAnimationFrame(() => hbOneFit(box))); /* (in the next frame: no ResizeObserver loop) */ box._hbRO.observe(box.closest('.home-big') || box); }
   }
   function renderHomeTip() {
     const host = $('#homeTip'); if (!host) return;
