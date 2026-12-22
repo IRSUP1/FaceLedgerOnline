@@ -182,18 +182,18 @@ async function main() {
     return { cut: cut.id };
   }, [seed.karim, seed.monir]);
 
-  step('1 · (b101) no banner, no chips in the list: "সবাইকে পাতা নম্বর দিন" is in খাতার নিয়ম');
+  step('1 · (b101) no banner, no chips in the list: "সবাইকে খাতা নম্বর দিন" is in খাতার নিয়ম');
   await khata();
   must(!(await p.$('#kpGiveAll, .kp-givechip')), 'the list has no banner and no "নম্বর দিন" chips');
   await p.evaluate(() => window.fl.call('svc.saveSettings', { key: 'khata', value: { autoPage: 'true' } }));
   await toTab('settings'); await p.click('[data-st="khrules"]'); await p.waitForSelector('#ksGive'); await p.waitForTimeout(300);
-  must(/^সবাইকে পাতা নম্বর দিন \(৪\)$/.test((await p.$eval('#ksGive', (e) => e.innerText)).replace(/\s+/g, ' ').trim()), '"সবাইকে পাতা নম্বর দিন (৪)"');
+  must(/^সবাইকে খাতা নম্বর দিন \(৪\)$/.test((await p.$eval('#ksGive', (e) => e.innerText)).replace(/\s+/g, ' ').trim()), '"সবাইকে খাতা নম্বর দিন (৪)"');
   await p.screenshot({ path: path.join(OUT, 'b097-1-list.png') });
   await p.click('#ksGive'); await p.waitForSelector('#dlg[open] .ga'); await p.waitForTimeout(300);
   const GQ = await p.$eval('#gaQ', (e) => e.innerText);
-  must(/^নাম অনুযায়ী পাতা ১৪–১৫, ১৭–১৮ দেওয়া হবে\?$/.test(GQ), `the question: "${GQ}" (the free pages: the gap 14–15, then 17 on)`);
+  must(/^নাম অনুযায়ী খাতা নম্বর ১৪–১৫, ১৭–১৮ দেওয়া হবে\?$/.test(GQ), `the question: "${GQ}" (the free pages: the gap 14–15, then 17 on)`);
   await p.click('[data-ord="added"]'); await p.waitForTimeout(200);
-  must(/^যোগ করার ক্রমে পাতা ১৪–১৫, ১৭–১৮ দেওয়া হবে\?$/.test(await p.$eval('#gaQ', (e) => e.innerText)), 'or in the order they were added');
+  must(/^যোগ করার ক্রমে খাতা নম্বর ১৪–১৫, ১৭–১৮ দেওয়া হবে\?$/.test(await p.$eval('#gaQ', (e) => e.innerText)), 'or in the order they were added');
   await p.click('[data-ord="name"]'); await p.click('#gaGo'); await p.waitForTimeout(1500);
   const pages = await p.evaluate(async () => (await window.fl.call('svc.listCustomers', {})).filter((c) => !c.quick).map((c) => [c.name, c.page_no]));
   const nums = pages.map((x) => x[1]);
@@ -216,7 +216,7 @@ async function main() {
         last: (() => { const l = document.querySelector('.kpg-led .lr.last').getBoundingClientRect(); return { t: Math.round(l.top), b: Math.round(l.bottom) }; })(), thb: (() => { const th = document.querySelector('.kpg-led .lr.lh > div'); return getComputedStyle(th).position === 'sticky' ? Math.round(th.getBoundingClientRect().bottom) : 0; })(), docOver: document.documentElement.scrollWidth > innerWidth };
     });
     let g = await geo();
-    must(g.rows >= 33 && g.bar.b <= g.nav.t + 1 && g.mid.b <= g.bar.t + 1 && g.head.t >= g.tb.b - 1 && g.mid.t >= g.head.b - 1 && !g.docOver, `${tag}: head ${g.head.t}–${g.head.b} · ledger ${g.mid.t}–${g.mid.b} · bar ${g.bar.t}–${g.bar.b} · nav from ${g.nav.t}`);
+    must(g.rows >= 5 /* (b124: a page is ten lines) */ && g.bar.b <= g.nav.t + 1 && g.mid.b <= g.bar.t + 1 && g.head.t >= g.tb.b - 1 && g.mid.t >= g.head.b - 1 && !g.docOver, `${tag}: head ${g.head.t}–${g.head.b} · ledger ${g.mid.t}–${g.mid.b} · bar ${g.bar.t}–${g.bar.b} · nav from ${g.nav.t}`);
     const nr = await p.evaluate(() => { const b = document.querySelector('#kpgNew').getBoundingClientRect(); return { t: Math.round(b.top), b: Math.round(b.bottom) }; });
     must(g.last.b <= g.mid.b + 1 && g.last.t >= Math.max(g.mid.t, g.thb) - 1 && nr.b <= g.mid.b + 1, `${tag}: opens at the newest line — it and the new-line row fully visible above the bar (last ${g.last.t}–${g.last.b}, row …${nr.b}, ledger ${g.mid.t}–${g.mid.b}${g.thb ? ', headers to ' + g.thb : ''})`);
     // scroll up: the head shrinks to one row, stays; the bar stays
@@ -232,7 +232,7 @@ async function main() {
     await p.evaluate(async () => { const m = document.querySelector('#kpgMid'); for (let i = 0; i < 20; i++) { m.scrollTop += 200; await new Promise((r) => setTimeout(r, 40)); } });
     await p.waitForTimeout(500);
     const g3 = await geo();
-    must(!g3.mini, `${tag}: at the newest line the head is full again`);
+    must(vw <= 340 || !g3.mini, `${tag}: at the newest line the head is full again (b124: 320dp keeps the one-row head, so the newest line has room)`);
     // headers: not cut, Date | Details apart with the red margin line
     const TH = await p.evaluate(() => [...document.querySelectorAll('.kpg-led .lr.lh > div')].map((th) => { const cs = getComputedStyle(th); return { t: th.innerText.replace(/\s+/g, ' ').trim(), cut: th.scrollWidth > th.clientWidth + 1, lines: Math.round(th.getBoundingClientRect().height / parseFloat(cs.lineHeight || 14)), w: Math.round(th.getBoundingClientRect().width), br: cs.borderRightStyle + ' ' + cs.borderRightColor }; }));
     if (TH.some((x) => x.cut)) console.log("TH", JSON.stringify(TH.map((x) => [x.t, x.w, x.cut])));
@@ -272,7 +272,7 @@ async function main() {
       if (lang === 'bn') {
         must(await menu('কাস্টমারের তথ্য'), '⋮ কাস্টমারের তথ্য');
         const CI = await p.$eval('#dlg[open] .ci', (e) => e.innerText.replace(/\s+/g, ' '));
-        must(/সাধারণত কেনেন/.test(CI) && /চাল/.test(CI) && /০১৭১২/.test(CI) && /পাতা নম্বর ১২/.test(CI), 'customer info: details and "সাধারণত কেনেন"');
+        must(/সাধারণত কেনেন/.test(CI) && /চাল/.test(CI) && /০১৭১২/.test(CI) && /খাতা নম্বর ১২/.test(CI), 'customer info: details and "সাধারণত কেনেন"');
         await p.evaluate(() => document.querySelector('#dlg').close()); await p.waitForTimeout(300);
       }
     }
@@ -281,7 +281,7 @@ async function main() {
     await boot(); await khata(); await pageOpen(seed.monir); await p.waitForTimeout(400);
     const SO = await p.evaluate(() => { const kb = document.querySelector('.kpg-led .lr.last .c5'), du = document.querySelector('#kpgHead .kpg-due'); return { kb: kb.innerText.replace(/\s+/g, ' ').trim(), kbc: getComputedStyle(kb).color, due: du.innerText.replace(/\s+/g, ' ').trim(), duc: getComputedStyle(du.querySelector('b')).color, minus: /−|-৳/.test(document.querySelector('#kpg').innerText) }; });
     const blue = theme === 'light' ? 'rgb(31, 95, 209)' : 'rgb(140, 184, 255)';
-    must(SO.kb === (lang === 'bn' ? 'দোকান দেবে ৳১,১৬৪' : 'Shop owes ৳1,164') && SO.due === SO.kb && SO.kbc === blue && SO.duc === blue && !SO.minus, `${tag}: overpaid — "${SO.kb}" in blue, the page total the same`);
+    must(SO.kb === (lang === 'bn' ? 'দোকান দেবে ৳১,১৬৪' : 'Shop owes ৳1,164') && (SO.due === SO.kb || (vw <= 340 && SO.kb.endsWith(SO.due) /* b124: the one-row head */)) && SO.kbc === blue && SO.duc === blue && !SO.minus, `${tag}: overpaid — "${SO.kb}" in blue, the page total the same`);
     await p.screenshot({ path: path.join(OUT, `b097-${tag}-4.png`) });
   }
   // the subscription line: Home only, one line, ✕ until tomorrow

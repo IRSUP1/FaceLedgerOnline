@@ -237,7 +237,7 @@ const dueText = async (p, scope) => (await p.textContent(`${scope} .due-box stro
   // monthly statement dialog
   await p.click('#custList .row:has-text("Karim")');
   await p.click('#detail-customers [data-act=menu]');
-  await p.click('#detail-customers [data-act=stmt]');
+  await p.click('#detail-customers [data-act=stmt]'); { const mm = await p.waitForSelector('#kprMonth', { timeout: 1500 }).catch(() => null); if (mm) await mm.click(); } // (b124)
   await p.waitForSelector('dialog input[name=month]');
   await p.waitForFunction(() => /Opening due/.test(document.querySelector('#stPreview')?.textContent || ''), null, { timeout: 6000 });
   ok('monthly statement dialog loads with opening/closing summary');

@@ -186,7 +186,7 @@ async function main() {
   const waitPlan = async (n0) => { for (let i = 0; i < 30; i++) { const s = await RM(); if ((s.plans || []).length > n0 || i > 25) return s.plans.slice(-1)[0]; await p.waitForTimeout(200); } return null; };
   const plansN = async () => ((await RM()).plans || []).length;
   const openRemind = async (id) => { if (!(await p.$(`#kpg[data-kid="${id}"] .kpg-tbl`))) { if (!(await p.$('.kp-list'))) await khata(); await pageOpen(id); } await p.click('#kpg .kpg-rem'); await p.waitForSelector('#dlg[open] .rms'); await p.waitForTimeout(400); };
-  const TPL = (name, due, page) => `আসসালামু আলাইকুম ${name} ভাই, জয়তুন স্টোর-এ আপনার বাকি ৳${due} (পাতা ${page})। সুবিধামতো দিয়ে দিবেন। ধন্যবাদ।`;
+  const TPL = (name, due, page) => `আসসালামু আলাইকুম ${name} ভাই, জয়তুন স্টোর-এ আপনার বাকি ৳${due} (খাতা ${page})। সুবিধামতো দিয়ে দিবেন। ধন্যবাদ।`;
 
 
 
@@ -211,13 +211,13 @@ async function main() {
     await boot(); await khata();
     const A = await L();
     must(A.hero === (bn ? '৫ জন কাস্টমার ৪ জনের কাছে বাকি · ২টি নাম ছাড়া' : '5 customers 4 owe · 2 nameless'), `${tag}: summary "${A.hero}"`);
-    must(A.gaps === 0 && !A.find && A.ph === (vw < 340 ? (bn ? 'নাম, ফোন, পাতা' : 'Name, phone, page') : (bn ? 'নাম, ফোন বা পাতা নম্বর' : 'Name, phone or page no.')) && A.sH === 48 /* b111: the search field is 48 */ && A.nH === 46 && A.nT === (bn ? '+ নতুন' : '+ New'), `${tag}: no go-to / gap / banner rows, no header 🔍; search + "${A.nT}" both ${A.sH}/${A.nH}`);
-    must(A.chips.join('|') === (bn ? 'বাকি বেশি*|সাম্প্রতিক|নাম|পাতা ১, ২, ৩…' : 'Most baki*|Recent|Name|Page 1, 2, 3…'), `${tag}: chips ${A.chips.join(' · ')}`);
+    must(A.gaps === 0 && !A.find && A.ph === (vw < 340 ? (bn ? 'নাম, ফোন, খাতা নং' : 'Name, phone, khata') : (bn ? 'নাম, ফোন বা খাতা নম্বর' : 'Name, phone or khata no.')) && A.sH === 48 /* b111: the search field is 48 */ && A.nH === 46 && A.nT === (bn ? '+ নতুন' : '+ New'), `${tag}: no go-to / gap / banner rows, no header 🔍; search + "${A.nT}" both ${A.sH}/${A.nH}`);
+    must(A.chips.join('|') === (bn ? 'বাকি বেশি*|সাম্প্রতিক|নাম|খাতা ১, ২, ৩…' : 'Most baki*|Recent|Name|Khata 1, 2, 3…'), `${tag}: chips ${A.chips.join(' · ')}`);
     must(A.order.join(' ') === 'kh-hero kp-find kh-sort kh-quick kh-list', `${tag}: order ${A.order.join(' → ')}`);
     must(A.quick && !A.quick.open && A.quick.bd === 'dashed' && A.quick.h <= 80 && (bn ? /^\? নাম ছাড়া বাকি · ২টি চাপ দিয়ে নাম যোগ করুন ৳৫৩০ ›$/ : /^\? Nameless baki · 2 Tap to add a name ৳530 ›$/).test(A.quick.t), `${tag}: nameless in one line "${A.quick && A.quick.t}" (${A.quick && A.quick.h}px)`);
     must(A.rows.map((r) => r.id).join() === [seed.karim, seed.rahim, seed.salma, seed.rafiq, seed.joynal].join(), `${tag}: বাকি বেশি: ${A.rows.map((r) => r.name).join(', ')}`);
     const k = A.rows[0], j = A.rows[4], sa = A.rows[2];
-    must(k.tag === (bn ? 'পাতা ১২' : 'Page 12') && (bn ? /^৳১,৭০৫ \S+ ৯টা$/ : /^৳1,705 \S+ 9 AM$/).test(k.r) && (bn ? /^১২ দিন আগে$/ : /^12 days ago$/).test(k.when), `${tag}: করিম: "${k.tag}" · "${k.when}" · "${k.r}"`);
+    must(k.tag === (bn ? 'খাতা ১২' : 'Khata 12') && (bn ? /^৳১,৭০৫ \S+ ৯টা$/ : /^৳1,705 \S+ 9 AM$/).test(k.r) && (bn ? /^১২ দিন আগে$/ : /^12 days ago$/).test(k.when), `${tag}: করিম: "${k.tag}" · "${k.when}" · "${k.r}"`);
     must(sa.when === (bn ? 'আজ নিয়েছে' : 'Took today') && j.when === (bn ? 'কিছু দেয়নি' : 'Never paid') && j.r === (bn ? 'বাকি নেই' : 'No baki') && A.rows.every((r) => !r.nameCut) && !A.over, `${tag}: "${sa.when}" · "${j.when}" "${j.r}"; nothing spills`);
     if (theme === 'light') must(A.tag.bg === 'rgb(238, 242, 247)' && A.tag.c === 'rgb(74, 90, 110)' && A.tag.fs === '11.5px' && A.tag.r === '6px' && A.tag.ws === 'nowrap', `${tag}: tag #EEF2F7 / #4A5A6E, 11.5px, radius 6`);
     else must(A.tag.bg === 'rgb(36, 52, 74)' && A.tag.c === 'rgb(180, 194, 211)', `${tag}: night tag #24344A / #B4C2D3`);
@@ -233,18 +233,18 @@ async function main() {
   await p.click('#kqToggle'); await p.waitForTimeout(300);
   must(await p.evaluate(() => document.querySelector('#khQuick').classList.contains('open') && document.querySelectorAll('#khQuick .kq-row').length === 2), 'tapping the nameless line opens its list');
 
-  step('2 · search: ১২ / 12 → page 12 on top, then name / phone matches; an unused number → "পাতা ৯৯ খালি"');
+  step('2 · search: ১২ / 12 → page 12 on top, then name / phone matches; an unused number → "খাতা ৯৯ খালি"');
   for (const q of ['১২', '12']) {
     await p.fill('#khSearch', q); await p.waitForTimeout(400);
     const S2 = await p.evaluate(() => { const h = document.querySelector('#khList .kp-hit'); return { hit: h && h.innerText.replace(/\s+/g, ' ').trim(), first: document.querySelector('#khList').firstElementChild.className, label: (document.querySelector('.kp-mlabel') || {}).textContent, rows: [...document.querySelectorAll('#khList .kp-row')].map((r) => r.querySelector('.kp-l1 b').textContent + '|' + ((r.querySelector('.kp-tag') || {}).textContent || '')), bg: h && getComputedStyle(h).backgroundColor, pg: h && getComputedStyle(h.querySelector('.kp-hit-pg')).backgroundColor }; });
-    must(/^kp-hit/.test(S2.first) && /^পাতা ১২ করিম উদ্দিন ০১৭১১-?২২৩৩৪৪ · চরপাড়া ৳১,৭০৫ খুলুন ›$/.test(S2.hit) && S2.bg === 'rgb(255, 247, 227)' && S2.pg === 'rgb(30, 58, 95)' && S2.label === 'নাম বা ফোনে মিল' && S2.rows.join() === 'রফিক ১২ নং গলি|পাতা ৪', `"${q}": "${S2.hit}"; then "${S2.label}": ${S2.rows.join(', ')}`);
+    must(/^kp-hit/.test(S2.first) && /^খাতা ১২ করিম উদ্দিন ০১৭১১-?২২৩৩৪৪ · চরপাড়া ৳১,৭০৫ খুলুন ›$/.test(S2.hit) && S2.bg === 'rgb(255, 247, 227)' && S2.pg === 'rgb(30, 58, 95)' && S2.label === 'নাম বা ফোনে মিল' && S2.rows.join() === 'রফিক ১২ নং গলি|খাতা ৪', `"${q}": "${S2.hit}"; then "${S2.label}": ${S2.rows.join(', ')}`);
   }
   await p.screenshot({ path: path.join(OUT, 'b101-search12.png') });
   await p.click('#khList .kp-hit'); await p.waitForSelector(`#kpg[data-kid="${seed.karim}"]`); await p.waitForTimeout(500);
   must(true, 'the card opens page 12');
   await khata(); await p.fill('#khSearch', '৯৯'); await p.waitForTimeout(400);
   const E2 = await p.evaluate(() => { const e = document.querySelector('#khList .kp-hit.empty'); return e && e.innerText.replace(/\s+/g, ' ').trim(); });
-  must(E2 === 'পাতা ৯৯ খালি — নতুন কাস্টমার লিখবেন? + নতুন', `an unused number: "${E2}"`);
+  must(E2 === 'খাতা ৯৯ খালি — নতুন কাস্টমার লিখবেন? + নতুন', `an unused number: "${E2}"`);
   await p.click('#khList [data-knew]'); await p.waitForSelector('#dlg[open] .kn'); await p.waitForTimeout(300);
   must(await p.$eval('.kn [name=pageno]', (e) => e.value) === '৯৯', '"+ নতুন" opens the new customer sheet with page ৯৯');
   await p.evaluate(() => document.querySelector('#dlg').close()); await p.waitForTimeout(200);
@@ -256,17 +256,17 @@ async function main() {
   await khata(); await pageOpen(seed.karim); await p.click('#kpg [data-act="edit"]'); await p.waitForSelector('#dlg[open] [name=pageno]'); await p.waitForTimeout(300);
   const F3 = await p.evaluate(() => [...document.querySelectorAll('#dlg[open] form label > span:first-child')].slice(0, 4).map((x) => x.textContent.replace(' *', '')));
   const help = await p.$eval('#dlg[open] .pg-help', (e) => e.textContent);
-  must(F3.join('|') === 'নাম|মোবাইল|গ্রাম / এলাকা|খাতার পাতা নম্বর' || (F3[0] === 'নাম' && F3[3] === 'খাতার পাতা নম্বর'), `fields: ${F3.join(' · ')}`);
-  must(help === 'কাগজের খাতা থেকে আনলে সেই পাতা নম্বর দিন। না দিলে অ্যাপ নিজেই পরের নম্বর দেবে।', 'the help text');
+  must(F3.join('|') === 'নাম|মোবাইল|গ্রাম / এলাকা|খাতা নং' || (F3[0] === 'নাম' && F3[3] === 'খাতা নং'), `fields: ${F3.join(' · ')}`);
+  must(help === 'কাগজের খাতা থেকে আনলে সেই পাতার নম্বরটাই খাতা নং হিসেবে দিন। না দিলে অ্যাপ নিজেই পরের নম্বর দেবে।', 'the help text');
   await p.fill('#dlg[open] [name=pageno]', '৪'); await p.waitForTimeout(600);
   const B3 = await p.evaluate(() => { const b = document.querySelector('#edPErr'); return { t: b.innerText.replace(/\s+/g, ' ').trim(), cls: b.className, bg: getComputedStyle(b).backgroundColor, link: !!b.querySelector('.pg-swap') }; });
-  must(B3.t === 'পাতা ৪ আগে থেকে “রফিক ১২ নং গলি”-এর। অন্য নম্বর দিন, অথবা দুজনের নম্বর বদলে দিন' && B3.bg === 'rgb(253, 236, 236)' && B3.link, `taken: "${B3.t}"`);
+  must(B3.t === 'খাতা ৪ আগে থেকে “রফিক ১২ নং গলি”-এর। অন্য নম্বর দিন, অথবা দুজনের নম্বর বদলে দিন' && B3.bg === 'rgb(253, 236, 236)' && B3.link, `taken: "${B3.t}"`);
   await p.click('#dlg[open] button[type=submit], #dlg[open] .dlg-foot .primary'); await p.waitForTimeout(700);
   const still = await p.evaluate((id) => window.fl.call('svc.listCustomers').then((l) => l.find((c) => c.id === id).page_no), seed.karim);
   must(await p.evaluate(() => !!document.querySelector('#dlg[open] [name=pageno]')) && still === 12, 'save is blocked while it is taken');
   await p.click('#edPErr .pg-swap'); await p.waitForTimeout(600);
   const W3 = await p.$eval('#edPErr', (e) => e.innerText.replace(/\s+/g, ' ').trim());
-  must(W3 === 'রাখলে দুজনের নম্বর বদলাবে: “রফিক ১২ নং গলি” পাবেন পাতা ১২।', `swap chosen: "${W3}"`);
+  must(W3 === 'রাখলে দুজনের নম্বর বদলাবে: “রফিক ১২ নং গলি” পাবেন খাতা ১২।', `swap chosen: "${W3}"`);
   await p.click('#dlg[open] button[type=submit], #dlg[open] .dlg-foot .primary'); await p.waitForTimeout(900);
   const P3 = await p.evaluate(([a, b]) => window.fl.call('svc.listCustomers').then((l) => [l.find((c) => c.id === a).page_no, l.find((c) => c.id === b).page_no]), [seed.karim, seed.rafiq]);
   const AU = await p.evaluate(() => window.fl.call('svc.auditLog', { limit: 20 }).then((r) => r.filter((x) => x.action === 'page.swap').map((x) => x.detail)));
@@ -286,7 +286,7 @@ async function main() {
   step('4 · খাতার নিয়ম: hide the tags (numbers kept), auto-number off / on; from the list ⋮ too');
   await toTab('settings'); await p.click('[data-st="khrules"]'); await p.waitForSelector('#ksShow'); await p.waitForTimeout(400);
   const K4 = await p.evaluate(() => ({ t: [...document.querySelectorAll('.ks-t')].map((x) => x.innerText.replace(/\s+/g, ' ').trim()), on: [document.querySelector('#ksShow').checked, document.querySelector('#ksAuto').checked], prev: document.querySelectorAll('.ks-prev .kp-row').length, ph: (document.querySelector('.ks-ph') || {}).textContent }));
-  must(K4.t[0] === 'পাতা নম্বর দেখান বন্ধ করলে তালিকায় পাতা নম্বর দেখাবে না। নম্বর মুছে যাবে না।' && /^নতুন কাস্টমারে নিজে নম্বর দিন পরের খালি নম্বর: পাতা ২$/.test(K4.t[1]) && K4.on.join() === 'true,true' && K4.prev === 4 && K4.ph === 'চালু থাকলে তালিকা এমন দেখাবে', `rules: ${K4.t.join(' / ')} · preview ${K4.prev} rows`);
+  must(K4.t[0] === 'খাতা নম্বর দেখান বন্ধ করলে তালিকায় খাতা নম্বর দেখাবে না। নম্বর মুছে যাবে না।' && /^নতুন কাস্টমারে নিজে নম্বর দিন পরের খালি নম্বর: খাতা ২$/.test(K4.t[1]) && K4.on.join() === 'true,true' && K4.prev === 4 && K4.ph === 'চালু থাকলে তালিকা এমন দেখাবে', `rules: ${K4.t.join(' / ')} · preview ${K4.prev} rows`);
   await p.click('#ksShow'); await p.waitForTimeout(900);
   const K4b = await p.evaluate(() => ({ ph: document.querySelector('.ks-ph').textContent, tags: document.querySelectorAll('.ks-prev .kp-tag').length }));
   must(K4b.ph === 'বন্ধ থাকলে তালিকা এমন দেখাবে' && K4b.tags === 0, 'off: the preview has no tags');
@@ -299,7 +299,7 @@ async function main() {
   must(await p.evaluate(() => /রফিক/.test((document.querySelector('#khList .kp-hit') || {}).innerText || '')), 'number search still works');
   await p.fill('#khSearch', ''); await p.waitForTimeout(200);
   await pageOpen(seed.rafiq);
-  must(/^পাতা ১২/.test(await p.$eval('#crumbPage', (e) => e.textContent.trim())), 'the khata page still shows পাতা ১২');
+  must(/^খাতা ১২/.test(await p.$eval('#crumbPage', (e) => e.textContent.trim())), 'the khata page still shows খাতা ১২');
   await khata();
   await p.evaluate(() => window.fl.call('svc.saveSettings', { key: 'khata', value: { autoPage: 'false' } })); await boot(); await khata();
   await p.click('#kpNew'); await p.waitForSelector('#dlg[open] .kn'); await p.waitForTimeout(300);

@@ -173,7 +173,7 @@ async function main() {
       oldBtns: !!document.querySelector('#khSmsAll, #khCsv'), menu: !document.querySelector('#hdrMenu').classList.contains('hidden') };
   });
   must(KO.order.every((v, i, a) => v > 0 && (!i || v > a[i - 1])), '(b101) navy total · search + নতুন · sort chips · নাম ছাড়া বাকি line · the list');
-  must(KO.ph === 'নাম, ফোন বা পাতা নম্বর' && KO.chips.join(' · ') === 'বাকি বেশি* · সাম্প্রতিক · নাম · পাতা ১, ২, ৩…', `"${KO.ph}", chips ${KO.chips.join(' · ')}`);
+  must(KO.ph === 'নাম, ফোন বা খাতা নম্বর' && KO.chips.join(' · ') === 'বাকি বেশি* · সাম্প্রতিক · নাম · খাতা ১, ২, ৩…', `"${KO.ph}", chips ${KO.chips.join(' · ')}`);
   must(KO.rows.length >= 2 && KO.rows.some((r) => r.n === 'ক্ষিতিশ দাস') && KO.rows.every((r) => /দিয়েছে$|দেয়নি$|নিয়েছে$|আগে$|গতকাল$/.test(r.s)) && KO.rows.every((r) => [...r.av].length <= 3), '(b090) the page list: ' + KO.rows.map((r) => `[${r.av}] ${r.n} ${r.d} (${r.s})`).join(', '));
   must(/^\? ?নাম ছাড়া বাকি · ১টি ?চাপ দিয়ে নাম যোগ করুন ?৳৮০/.test(KO.qhead) && !KO.qopen, `(b101) the nameless line: "${KO.qhead}" (closed)`);
   must(!KO.oldBtns && KO.menu, 'no big SMS / CSV buttons; the header ⋮ is there');

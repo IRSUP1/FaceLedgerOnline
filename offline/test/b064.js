@@ -167,7 +167,7 @@ async function main() {
   await toTab('khata');
   const K = await p.evaluate(() => ({ chips: [...document.querySelectorAll('.kh-sort .kchip')].map((c) => c.textContent + (c.classList.contains('on') ? '*' : '')), wrap: new Set([...document.querySelectorAll('.kh-sort .kchip')].map((c) => Math.round(c.getBoundingClientRect().top))).size,
     ph: document.querySelector('#khSearch').placeholder, rows: [...document.querySelectorAll('#khList .kp-row')].map((r) => r.querySelector('.kp-l1 b').textContent + ' | ' + r.querySelector('.kp-when').textContent + ' | ' + r.querySelector('.kp-r').textContent.trim()) }));
-  must(K.chips.join(' · ') === 'বাকি বেশি* · সাম্প্রতিক · নাম · পাতা ১, ২, ৩…' && K.wrap === 1 && K.ph === 'নাম, ফোন বা পাতা নম্বর', `(b090) chips (one row): ${K.chips.join(' · ')}; "${K.ph}"`);
+  must(K.chips.join(' · ') === 'বাকি বেশি* · সাম্প্রতিক · নাম · খাতা ১, ২, ৩…' && K.wrap === 1 && K.ph === 'নাম, ফোন বা খাতা নম্বর', `(b090) chips (one row): ${K.chips.join(' · ')}; "${K.ph}"`);
   must(K.rows.length === 4 && K.rows.every((r) => /আজ দিয়েছে|আজ নিয়েছে|গতকাল|[০-৯]+ দিন আগে|কিছু দেয়নি/.test(r)) && K.rows.some((r) => /রহিমা.*আজ দিয়েছে/.test(r)), '(b090) the page list: ' + K.rows.join(' / '));
   await p.click('[data-kps="recent"]'); await p.waitForTimeout(200);
   const L = await p.evaluate(() => [...document.querySelectorAll('#khList .kp-row .kp-l1 b')].map((b) => b.textContent));

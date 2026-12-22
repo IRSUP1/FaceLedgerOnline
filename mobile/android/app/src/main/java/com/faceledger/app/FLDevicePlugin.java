@@ -1130,7 +1130,23 @@ public class FLDevicePlugin extends Plugin {
             File out = new File(dir, name);
             try (FileOutputStream os = new FileOutputStream(out)) { os.write(Base64.decode(b64, Base64.DEFAULT)); }
             Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", out);
-            Intent send = new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            // b124: "সব পাতা" — more pictures in the same share (each khata page one picture)
+            java.util.ArrayList<Uri> all = new java.util.ArrayList<>();
+            all.add(uri);
+            com.getcapacitor.JSArray more = call.getArray("more");
+            if (more != null) for (int i = 0; i < more.length(); i++) {
+                org.json.JSONObject m = more.optJSONObject(i);
+                if (m == null) continue;
+                String mb = m.optString("base64", "");
+                if (mb.isEmpty()) continue;
+                String mn = m.optString("name", "khata-" + (i + 2) + ".png").replaceAll("[\\\\/:*?\"<>|]", "_");
+                File mo = new File(dir, mn);
+                try (FileOutputStream os = new FileOutputStream(mo)) { os.write(Base64.decode(mb, Base64.DEFAULT)); }
+                all.add(FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", mo));
+            }
+            Intent send = all.size() > 1
+                ? new Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/png").putParcelableArrayListExtra(Intent.EXTRA_STREAM, all).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                : new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             String text = call.getString("text", ""); // b093: মনে করান — the message goes with the page picture
             if (text != null && !text.isEmpty()) send.putExtra(Intent.EXTRA_TEXT, text);
             boolean wa = Boolean.TRUE.equals(call.getBoolean("whatsapp", false));

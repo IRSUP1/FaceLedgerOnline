@@ -166,7 +166,7 @@ async function main() {
       pick: (q.querySelector('.cdq-pick small') || {}).textContent, chips: [...q.querySelectorAll('.cdq-chip')].map((c) => (c.classList.contains('on') ? '*' : '') + c.textContent),
       order: kids.indexOf('cdQ') < kids.indexOf('cdQdiv') && kids.indexOf('cdQdiv') < kids.indexOf('cd-count'), left: (document.querySelector('#cdQleft') || {}).textContent, leftAfter: !!document.querySelector('#dlg .dlg-foot + #cdQleft') };
   });
-  must(D.h === 'আজ ৩টা বাকিতে নাম নেই' && D.hFs === '17px' && +D.hFw >= 700 && D.sub === 'এখনো মনে আছে? চাপ দিলেই তার পাতায় চলে যাবে।' && D.order, `"${D.h}" (17px bold), "${D.sub}"; above a divider and the cash count`);
+  must(D.h === 'আজ ৩টা বাকিতে নাম নেই' && D.hFs === '17px' && +D.hFw >= 700 && D.sub === 'এখনো মনে আছে? চাপ দিলেই তার খাতায় চলে যাবে।' && D.order, `"${D.h}" (17px bold), "${D.sub}"; above a divider and the cash count`);
   const c0 = D.cards[0], c1 = D.cards[1], c2 = D.cards[2];
   must(c0.open && c0.play && c0.t === 'লাল গেঞ্জি · বাজারের দিক' && /· ভয়েস ০:১০$/.test(c0.s) && c0.a === '৳১২০' && c0.ac === 'rgb(178, 106, 0)' && c0.dashed === 'dashed', `card 1 (open): ▶ "${c0.t}" — "${c0.s}" — ${c0.a}`);
   must(!c1.open && c1.q && !c1.play && c1.t === 'নাম ছাড়া বাকি' && !/ভয়েস/.test(c1.s) && c1.a === '৳৫০', `card 2: dashed "?" — "${c1.t}" — "${c1.s}" — ${c1.a}`);

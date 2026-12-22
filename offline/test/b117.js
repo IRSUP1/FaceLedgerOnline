@@ -244,7 +244,7 @@ async function main() {
   // the print: the QR at 4 px a module
   await openPage('করিম উদ্দিন');
   await p.evaluate(() => { window.__printed = []; const ob = new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.tagName === 'IFRAME' && n.srcdoc) window.__printed.push(n.srcdoc); }); ob.observe(document.body, { childList: true }); window.print = () => {}; });
-  await p.click('[data-act="stmt"]'); await p.waitForSelector('#stPrint'); await sleep(800); await p.click('#stPrint'); await p.waitForFunction(() => window.__printed.length, null, { timeout: 8000 });
+  await p.click('[data-act="stmt"]'); await p.click('#kprMonth'); /* (b124: the monthly statement is one tap away) */ await p.waitForSelector('#stPrint'); await sleep(800); await p.click('#stPrint'); await p.waitForFunction(() => window.__printed.length, null, { timeout: 8000 });
   const prQr = await p.evaluate(async () => { const h = window.__printed[0]; const m = /<img src="(data:image\/png[^"]+)"/.exec(h); if (!m) return null; const im = new Image(); im.src = m[1].replace(/&amp;/g, '&'); await im.decode(); return { w: im.naturalWidth, n: window.__flPayQrAt.n }; });
   must(prQr && prQr.w === (prQr.n + 8) * 4, `the print: the QR drawn at 4 px a module (${prQr && prQr.w} px)`);
   await close();

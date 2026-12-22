@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
  * b096 — small fixes on the khata page: the three top buttons fit (320 / 360 / 412dp), ⋮ কাটা লাইন দেখান instead
- * of the old checkbox (an older বাতিল line shows struck too), the পাতা badge and "পাতা ১২ · করিম উদ্দিন" title.
+ * of the old checkbox (an older বাতিল line shows struck too), the পাতা badge and "খাতা ১২ · করিম উদ্দিন" title.
  *   node test/b096.js
  */
 'use strict';
@@ -177,6 +177,7 @@ async function main() {
     await p.setViewportSize({ width: vw, height: vh });
     await p.evaluate(async ([th, lg]) => { await window.fl.call('local.set', { theme: th, lang: lg }); }, [theme, lang]); await p.waitForTimeout(1200);
     await boot(); await khata(); await pageOpen(seed.karim);
+    if (vw <= 340) { await p.waitForTimeout(500); await p.evaluate(() => document.querySelector('#kpgHead').classList.remove('mini')); } // (b124: 320dp opens with the one-row head; here the full one is measured)
     const A = await p.evaluate(() => {
       const k = document.querySelector('#kpg'), bs = [...k.querySelectorAll('.kpg-acts3 button')];
       return { labels: bs.map((b) => b.querySelector('span').textContent.trim()), w: bs.map((b) => Math.round(b.getBoundingClientRect().width)), h: bs.map((b) => b.getBoundingClientRect().height),
@@ -188,7 +189,7 @@ async function main() {
     });
     const L = lang === 'bn' ? ['কল করুন', 'মনে করান', 'WhatsApp'] : ['Call', 'Remind', 'WhatsApp']; // (b098: the reference — icon beside the label, one row)
     must(A.labels.join('|') === L.join('|') && !A.cut && !A.iconAbove && !A.over && A.h.every((x) => x >= 34) && Math.max(...A.w) - Math.min(...A.w) <= 3 && A.fs.every((f) => f === (vw <= 340 ? '12px' : '13.5px')), `${tag}: ${A.labels.join(' · ')} — equal (${A.w.join('/')}), ${A.h.map(Math.round).join('/')}dp, icon beside, ${A.fs[0]}, nothing cut, no overflow`);
-    must(A.badge.replace(/\s+/g, ' ') === (lang === 'bn' ? 'পাতা ১২' : 'Page 12') && A.title === (lang === 'bn' ? 'পাতা ১২ করিম উদ্দিন' : 'Page 12 করিম উদ্দিন') && (vw < 360 || !A.titleCut), `${tag}: badge "${A.badge.replace(/\s+/g, ' ')}", title "${A.title}"`);
+    must(A.badge.replace(/\s+/g, ' ') === (lang === 'bn' ? 'খাতা ১২' : 'Khata 12') && A.title === (lang === 'bn' ? 'খাতা ১২ করিম উদ্দিন' : 'Khata 12 করিম উদ্দিন') && (vw < 360 || !A.titleCut), `${tag}: badge "${A.badge.replace(/\s+/g, ' ')}", title "${A.title}"`);
     must(!A.box, `${tag}: no "বাতিলগুলো দেখান" checkbox on the page`);
     await p.waitForSelector(`.kpg-led .lr[data-ke="${vId}"]`, { timeout: 8000 }).catch(() => {});
     const V = await p.evaluate((id) => { const r = document.querySelector(`.kpg-led .lr[data-ke="${id}"]`); return r ? { cls: r.className, tag: (r.querySelector('.kpg-cutby') || {}).textContent, dec: getComputedStyle(r.querySelector('.c4 s') || r.querySelector('.c4')).textDecorationLine, amt: r.querySelector('.c4').innerText.trim(), bal: r.querySelector('.c5').textContent } : null; }, vId);
@@ -196,7 +197,7 @@ async function main() {
     await p.evaluate(() => { const v = document.querySelector('#v-customers'); if (v) v.scrollTop = 0; }); await p.waitForTimeout(200);
     await p.screenshot({ path: path.join(OUT, `b096-${tag}.png`) });
     if (vw === 360 && theme === 'light' && lang === 'bn') {
-      must(await menu('কাটা লাইন লুকান') && !(await p.$(`.kpg-led .lr[data-ke="${vId}"]`)), '⋮ "কাটা লাইন লুকান": the struck lines leave the page');
+      must(await menu('কাটা লাইন লুকান') && (await p.evaluate((id) => { const r = document.querySelector(`.kpg-led .lr[data-ke="${id}"]`); return !r || (r.classList.contains('kp-cuthid') && !/৭৭|77/.test(r.textContent)); }, vId)), '⋮ "কাটা লাইন লুকান": (b124) a small ✂ keeps its place, no amount');
       must(await menu('কাটা লাইন দেখান') && !!(await p.$(`.kpg-led .lr[data-ke="${vId}"]`)), '⋮ "কাটা লাইন দেখান": back (default on)');
       must((await dueOf(seed.karim)) === 170500, 'the বাতিল line counts nowhere');
     }

@@ -189,7 +189,7 @@ async function main() {
   const waitPlan = async (n0) => { for (let i = 0; i < 30; i++) { const s = await RM(); if ((s.plans || []).length > n0 || i > 25) return s.plans.slice(-1)[0]; await p.waitForTimeout(200); } return null; };
   const plansN = async () => ((await RM()).plans || []).length;
   const openRemind = async (id) => { if (!(await p.$(`#kpg[data-kid="${id}"] .kpg-tbl`))) { if (!(await p.$('.kp-list'))) await khata(); await pageOpen(id); } await p.click('#kpg .kpg-rem'); await p.waitForSelector('#dlg[open] .rms'); await p.waitForTimeout(400); };
-  const TPL = (name, due, page) => `আসসালামু আলাইকুম ${name} ভাই, জয়তুন স্টোর-এ আপনার বাকি ৳${due} (পাতা ${page})। সুবিধামতো দিয়ে দিবেন। ধন্যবাদ।`;
+  const TPL = (name, due, page) => `আসসালামু আলাইকুম ${name} ভাই, জয়তুন স্টোর-এ আপনার বাকি ৳${due} (খাতা ${page})। সুবিধামতো দিয়ে দিবেন। ধন্যবাদ।`;
 
   step('1 · খাতা: the amber "আজ চাইতে হবে" card; the screen lists who and why');
   await boot();
@@ -249,12 +249,12 @@ async function main() {
   const tom = await p.evaluate(() => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(10, 30, 0, 0); return d.getTime(); });
   const P1 = await waitPlan(n0);
   const it = P1.items.find((x) => x.cid === seed.karim);
-  must(it && it.at === tom && it.title === 'টাকা চাওয়ার সময়: করিম উদ্দিন' && it.body === 'পাতা ১২ · মোট বাকি ৳১,৭০৫ · দেবে বলেছে ৳৫০০' && it.tel === '+8801712345678', `Android gets it: ${it && it.title} · ${it && it.body} at tomorrow 10:30`);
+  must(it && it.at === tom && it.title === 'টাকা চাওয়ার সময়: করিম উদ্দিন' && it.body === 'খাতা ১২ · মোট বাকি ৳১,৭০৫ · দেবে বলেছে ৳৫০০' && it.tel === '+8801712345678', `Android gets it: ${it && it.title} · ${it && it.body} at tomorrow 10:30`);
   const HL = await p.$eval('#kpg .kpg-rmline', (e) => e.innerText.replace(/\s+/g, ' ').trim());
   must(/^(🔔 )?মনে করাবে: কাল · ১০:৩০ AM · দেবে বলেছে ৳৫০০ বদলান$/.test(HL) || /^(🔔 )?মনে করাবে: কাল · .*১০:৩০.* · দেবে বলেছে ৳৫০০ বদলান$/.test(HL), `the page head: "${HL}"`);
   const M1 = P1.morning;
   const nine = await p.evaluate(() => { const d = new Date(); d.setHours(9, 0, 0, 0); if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1); return d.getTime(); });
-  must(M1.on && M1.at === nine && /^আজ চাইতে হবে: \S+ জন$/.test(M1.title) && M1.lines.some((l) => /^পাতা ১৩ · শুভ মিয়া — ৳৩,১০০ · /.test(l)), `the morning list at 9:00: "${M1.title}" ${M1.lines[0]}`);
+  must(M1.on && M1.at === nine && /^আজ চাইতে হবে: \S+ জন$/.test(M1.title) && M1.lines.some((l) => /^খাতা ১৩ · শুভ মিয়া — ৳৩,১০০ · /.test(l)), `the morning list at 9:00: "${M1.title}" ${M1.lines[0]}`);
   const au = P1.auto.find((x) => x.cid === seed.shuvo);
   must(au && /^শুভ মিয়া (২১|২০) দিন টাকা দেয়নি$/.test(au.title) && /^https:\/\/wa\.me\/8801610000111\?text=/.test(au.wa) && au.tel === '+8801610000111', `"অনেকদিন দেয়নি": "${au && au.title}", with কল and WhatsApp`);
   // the same customer again: one open reminder
@@ -287,7 +287,7 @@ async function main() {
   step('6 · আরও → বাকির রিমাইন্ডার: switches, days, limit, পরে, the message; this phone\'s state; the 10-second test');
   await toTab('settings'); await p.click('[data-st="remind"]'); await p.waitForSelector('#rmForm'); await p.waitForTimeout(500);
   const S0 = await p.evaluate(() => ({ h: document.querySelector('#sbody h2').textContent, rows: [...document.querySelectorAll('.rs-row')].map((r) => r.innerText.replace(/\s+/g, ' ').trim()), tpl: document.querySelector('#rmTpl').value, days: document.querySelector('#rmLongDays').value, lim: document.querySelector('#rmOverLimit').value, sn: document.querySelector('#rmSnooze .on').textContent }));
-  must(S0.h === 'বাকির রিমাইন্ডার' && S0.days === '১৫' && S0.lim === '3000' && S0.sn === '১ ঘণ্টা পর' && S0.tpl === 'আসসালামু আলাইকুম {নাম} ভাই, {দোকান}-এ আপনার বাকি ৳{বাকি} (পাতা {পাতা})। সুবিধামতো দিয়ে দিবেন। ধন্যবাদ।', 'defaults: ১৫ দিন · ৳৩,০০০ · ১ ঘণ্টা পর · the message');
+  must(S0.h === 'বাকির রিমাইন্ডার' && S0.days === '১৫' && S0.lim === '3000' && S0.sn === '১ ঘণ্টা পর' && S0.tpl === 'আসসালামু আলাইকুম {নাম} ভাই, {দোকান}-এ আপনার বাকি ৳{বাকি} (খাতা {খাতা})। সুবিধামতো দিয়ে দিবেন। ধন্যবাদ।', 'defaults: ১৫ দিন · ৳৩,০০০ · ১ ঘণ্টা পর · the message');
   must(/^✓ নোটিফিকেশন চালু আছে$/.test(S0.rows[0]) && /^! "অ্যালার্ম ও রিমাইন্ডার" বন্ধ.*চালু করুন$/.test(S0.rows[1]) && /^! ব্যাটারি সেভার .*চালু করুন$/.test(S0.rows[2]) && /^! Xiaomi ফোনে: .*অটো-স্টার্ট.*খুলুন$/.test(S0.rows[3]), `this phone: ${S0.rows.join(' | ')}`);
   await p.screenshot({ path: path.join(OUT, 'b093-4-settings.png') });
   await p.click('#rmTest'); await p.waitForTimeout(600);

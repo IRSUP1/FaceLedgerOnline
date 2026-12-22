@@ -147,10 +147,10 @@ async function main() {
 
   step('old lines with no price saved: names only, no crash');
   await setTS('m', 360, 780, 'bn', 'light');
-  await p.evaluate((sid) => { const orig = window.fl.call; window.__flOrigCall = orig; window.fl.call = async (n, a) => { const r = await orig(n, a); if (n === 'svc.khataStatement' && r && r.rows) for (const x of r.rows) if (x.id === sid) x.items = x.items.map((i) => ({ n: i.n, p: i.p, q: i.q })); return r; }; }, S0.s1);
+  await p.evaluate((sid) => { const orig = window.fl.call; window.__flOrigCall = orig; window.fl.call = async (n, a) => { const r = await orig(n, a); if (n === 'svc.khataStatement' && r && r.rows) for (const x of r.rows) if (x.id === sid) x.items = x.items.map((i) => ({ n: i.n, p: i.p, q: i.q })); return r; }; window.__flKpCold(); }, S0.s1);
   await openPage();
   { const R = await rowsInfo(), a = R.find((x) => x.id === S0.s1); must(a && !a.qp.length && /lal chal|লাল চাল/.test(a.text) && !/undefined|৳০|৳0/.test(a.text), `names only: "${a && a.text.trim()}"`); }
-  await p.evaluate(() => { window.fl.call = window.__flOrigCall; });
+  await p.evaluate(() => { window.fl.call = window.__flOrigCall; window.__flKpCold(); });
 
   step('the sent page picture and the print show the same lines');
   { const url = await p.evaluate(async (cid) => { const r = await window.__flDraw.page(cid); return r instanceof Blob ? await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(r); }) : String(r); }, S0.cid); if (/^data:image/.test(url)) fs.writeFileSync(path.join(OUT, 'b110-sent-page.png'), Buffer.from(url.split(',')[1], 'base64')); else console.log('page returned', String(url).slice(0, 80)); }
@@ -161,7 +161,7 @@ async function main() {
   const rc3 = await p.evaluate(async (id) => { const got = []; const o = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (s, ...r) { got.push(String(s)); return o.call(this, s, ...r); }; try { await window.__flDraw.receipt(id, '80mm'); } finally { CanvasRenderingContext2D.prototype.fillText = o; } return got; }, S0.s3);
   must(rc3.some((x) => /ছাড়/.test(x)) && rc3.includes('২টি × ৳৫০০'), 'small receipt with the discount line');
   // the A4 print (Print button: the statement)
-  const a4 = await p.evaluate(async (cid) => { let html = ''; const o = window.fl.call; window.fl.call = async (n, a) => { if (n === 'print.html') { html = a.html; return true; } return o(n, a); }; try { const pg = document.querySelector('#kpgBar [data-act="stmt"]'); pg.click(); await new Promise((r) => setTimeout(r, 1500)); document.querySelector('#stPrint').click(); await new Promise((r) => setTimeout(r, 800)); } finally { window.fl.call = o; } const d = document.querySelector('#dlg'); if (d.open) d.close(); return html; }, S0.cid);
+  const a4 = await p.evaluate(async (cid) => { let html = ''; const o = window.fl.call; window.fl.call = async (n, a) => { if (n === 'print.html') { html = a.html; return true; } return o(n, a); }; try { const pg = document.querySelector('#kpgBar [data-act="stmt"]'); pg.click(); await new Promise((r) => setTimeout(r, 500)); document.querySelector('#kprMonth').click(); /* b124 */ await new Promise((r) => setTimeout(r, 1500)); document.querySelector('#stPrint').click(); await new Promise((r) => setTimeout(r, 800)); } finally { window.fl.call = o; } const d = document.querySelector('#dlg'); if (d.open) d.close(); return html; }, S0.cid);
   must(/৫ কেজি × ৳৮৪ = ৳৪২০/.test(a4) && /১.৫ কেজি × ৳৭০০ = ৳১,০৫০/.test(a4) && /ছাড় −৳২০/.test(a4), 'the A4 print: the same quantity × price lines and the discount');
 
   if (errs.length) throw new Error('FAILED: console errors: ' + errs.slice(0, 4).join(' | '));

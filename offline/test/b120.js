@@ -103,7 +103,7 @@ async function main() {
     await setTS('m', 360, 780, 'bn', theme);
     await toTab('khata'); await p.waitForSelector('#v-khata .empty[data-es]', { timeout: 8000 });
     let E = await es('#v-khata .empty[data-es]');
-    must(E.art === 'khata' && E.svg === 150 && E.t === 'খাতা এখনো খালি' && E.p === 'প্রথম কাস্টমারের নাম লিখুন — কাগজের খাতার মতোই পাতা নম্বর পাবে।' && E.btn === '+ প্রথম কাস্টমার যোগ করুন' && E.link === 'অন্য অ্যাপ থেকে খাতা আনুন ›', `${theme} · খাতা: "${E.t}", "${E.btn}", "${E.link}"`);
+    must(E.art === 'khata' && E.svg === 150 && E.t === 'খাতা এখনো খালি' && E.p === 'প্রথম কাস্টমারের নাম লিখুন — কাগজের খাতার মতোই খাতা নম্বর পাবে।' && E.btn === '+ প্রথম কাস্টমার যোগ করুন' && E.link === 'অন্য অ্যাপ থেকে খাতা আনুন ›', `${theme} · খাতা: "${E.t}", "${E.btn}", "${E.link}"`);
     let mo = await micOver('#v-khata .empty[data-es]');
     must(!mo.length, `${theme} · the mic covers nothing of it` + (mo.length ? ': ' + mo.join(', ') : ''));
     await p.screenshot({ path: path.join(OUT, `b120-empty-khata-${theme}.png`) });
@@ -131,7 +131,7 @@ async function main() {
   must(!!khq, 'the khata search box');
   await khq.fill('zzzxq'); await sleep(900);
   const ES = await es('#v-khata .empty[data-es="search"]');
-  must(ES && ES.t === 'কিছু পাওয়া যায়নি' && ES.p === 'বানান বদলে বা পাতা নম্বর দিয়ে খুঁজুন', `no results: "${ES && ES.t}" · "${ES && ES.p}"`);
+  must(ES && ES.t === 'কিছু পাওয়া যায়নি' && ES.p === 'বানান বদলে বা খাতা নম্বর দিয়ে খুঁজুন', `no results: "${ES && ES.t}" · "${ES && ES.p}"`);
   await p.screenshot({ path: path.join(OUT, 'b120-empty-search.png') });
   await khq.fill(''); await sleep(500);
 

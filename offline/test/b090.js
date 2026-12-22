@@ -166,11 +166,11 @@ async function main() {
   const hero = await p.$eval('.kh-hero', (e) => e.innerText.replace(/\s+/g, ' '));
   must(/মোট পাওনা ৳৫,৮৮৫/.test(hero) && /৬ জন কাস্টমার/.test(hero) && /৪ জনের কাছে বাকি/.test(hero) && !/পাতা/.test(hero), `hero: "${hero}"`);
   const chips = await p.evaluate(() => [...document.querySelectorAll('.kh-sort [data-kps]')].map((b) => (b.classList.contains('on') ? '*' : '') + b.textContent));
-  must(chips.join('|') === '*বাকি বেশি|সাম্প্রতিক|নাম|পাতা ১, ২, ৩…', `sort chips: ${chips.join(' · ')}`);
+  must(chips.join('|') === '*বাকি বেশি|সাম্প্রতিক|নাম|খাতা ১, ২, ৩…', `sort chips: ${chips.join(' · ')}`);
   let L = await RW();
   must(!(await p.$('.kp-gap, .kp-jump, .kp-giveall, .kp-none-h')), 'no gap rows, no পাতা [ ] যান row, no banner');
   const karimRow = L.find((x) => x.id === seed.karim), jamalRow = L.find((x) => x.id === seed.jamal), noRow = L.find((x) => x.id === seed.nopage);
-  must(karimRow.tag === 'পাতা ১২' && /^৳১,৭০৫/.test(karimRow.due) && noRow.tag === '', `করিম: ${karimRow.tag} · ${karimRow.due}; no number → no tag`);
+  must(karimRow.tag === 'খাতা ১২' && /^৳১,৭০৫/.test(karimRow.due) && noRow.tag === '', `করিম: ${karimRow.tag} · ${karimRow.due}; no number → no tag`);
   must(/^বাকি নেই/.test(jamalRow.due) && L.every((x) => x.call), '"বাকি নেই" at 0; a call button on every row');
   await p.screenshot({ path: path.join(OUT, 'b090-1-list.png') });
 
@@ -178,7 +178,7 @@ async function main() {
   await p.fill('#khSearch', '১৩'); await p.waitForTimeout(400);
   L = await RW(); must(L[0].hit && L[0].name === 'শুভ মিয়া' && L[0].pg === '১৩', '"১৩" → page 13 on top');
   await p.fill('#khSearch', '15'); await p.waitForTimeout(400);
-  must(/পাতা ১৫ খালি — নতুন কাস্টমার লিখবেন\?/.test(await p.textContent('#khList .kp-hit.empty')), '"পাতা ১৫ খালি — নতুন কাস্টমার লিখবেন?"');
+  must(/খাতা ১৫ খালি — নতুন কাস্টমার লিখবেন\?/.test(await p.textContent('#khList .kp-hit.empty')), '"খাতা ১৫ খালি — নতুন কাস্টমার লিখবেন?"');
   await p.click('#khList [data-knew]'); await p.waitForSelector('.kn [name=pageno]'); await p.waitForTimeout(300);
   must((await p.inputValue('.kn [name=pageno]')) === '১৫', '→ the new-customer sheet with page ১৫');
   await p.click('#dlg .sx-x'); await p.waitForTimeout(400);
@@ -192,16 +192,16 @@ async function main() {
   must(await p.$eval('[data-kps="name"]', (b) => b.classList.contains('on')), 'the sort is remembered after a restart');
   await p.click('[data-kps="page"]'); await p.waitForTimeout(300);
   await p.evaluate((id) => window.fl.call('svc.updateCustomer', { id, pageNo: '14' }), seed.nopage); await boot(); await khata();
-  L = await RW(); must(L.find((x) => x.id === seed.nopage).tag === 'পাতা ১৪', 'a number given later shows as its tag');
+  L = await RW(); must(L.find((x) => x.id === seed.nopage).tag === 'খাতা ১৪', 'a number given later shows as its tag');
 
   step('3 · + নতুন কাস্টমার: the free page fills itself, duplicates are caught, ফোনবুক, the page opens');
   await p.click('#kpNew'); await p.waitForSelector('.kn [name=pageno]'); await p.waitForTimeout(400);
   const N = await p.evaluate(() => ({ pg: document.querySelector('.kn [name=pageno]').value, hint: document.querySelector('#knHint').textContent, hc: getComputedStyle(document.querySelector('#knHint')).color, t: document.querySelector('.kn').innerText.replace(/\s+/g, ' ') }));
   must(N.pg === '১', `(b101) the smallest free page fills itself: ${N.pg}`);
-  must(/নতুন কাস্টমার/.test(N.t) && /পাতা নম্বর/.test(N.t) && /নাম/.test(N.t) && /মোবাইল/.test(N.t) && /ফোনবুক/.test(N.t) && /গ্রাম \/ ঠিকানা/.test(N.t) && /কাগজের খাতায় আগের বাকি আছে\? যোগ করুন ›/.test(N.t) && /পাতা খুলুন ✓/.test(N.t), 'all the fields and the old-baki link');
+  must(/নতুন কাস্টমার/.test(N.t) && /খাতা নং/.test(N.t) && /নাম/.test(N.t) && /মোবাইল/.test(N.t) && /ফোনবুক/.test(N.t) && /গ্রাম \/ ঠিকানা/.test(N.t) && /কাগজের খাতায় আগের বাকি আছে\? যোগ করুন ›/.test(N.t) && /খাতা খুলুন ✓/.test(N.t), 'all the fields and the old-baki link');
   await p.screenshot({ path: path.join(OUT, 'b090-2-new.png') });
   await p.fill('.kn [name=pageno]', '12'); await p.waitForTimeout(600);
-  must(/পাতা ১২.*করিম উদ্দিন/.test(await p.textContent('#knHint')), `a used page: "${await p.textContent('#knHint')}"`);
+  must(/খাতা ১২.*করিম উদ্দিন/.test(await p.textContent('#knHint')), `a used page: "${await p.textContent('#knHint')}"`);
   await p.fill('.kn [name=pageno]', '15'); await p.waitForTimeout(500);
   await p.click('#knGo'); must(/নাম/.test(await p.textContent('#knErr')), 'the name is required');
   await p.evaluate(() => { window.__flPickContact = async () => ({ name: 'জাকির হোসেন', phone: '+880 1877-445566' }); });
@@ -213,13 +213,13 @@ async function main() {
   const zakir = await p.evaluate(async () => (await window.fl.call('svc.listCustomers', {})).find((c) => c.name === 'জাকির হোসেন'));
   must(zakir && zakir.page_no === 15 && zakir.area === 'চরপাড়া', 'the link creates the customer (page ১৫) and opens "পুরোনো খাতা থেকে আনুন"');
   const O = await p.evaluate(() => document.querySelector('.ko').innerText.replace(/\s+/g, ' '));
-  must(/পুরোনো খাতা থেকে আনুন/.test(O) && /কাগজের খাতার পাতা/.test(O) && /কত বাকি ছিল/.test(O) && /কোন তারিখ পর্যন্ত/.test(O) && /নোট \(ইচ্ছা হলে\)/.test(O) && /পাতা শুরু করুন ✓/.test(O), 'the opening-balance sheet');
+  must(/পুরোনো খাতা থেকে আনুন/.test(O) && /কাগজের খাতার পাতা/.test(O) && /কত বাকি ছিল/.test(O) && /কোন তারিখ পর্যন্ত/.test(O) && /নোট \(ইচ্ছা হলে\)/.test(O) && /খাতা শুরু করুন ✓/.test(O), 'the opening-balance sheet');
   await p.fill('.ko [name=amount]', '1730'); await p.fill('.ko [name=note]', 'পুরোনো লাল খাতা থেকে'); await p.waitForTimeout(200);
   must(/আগের হিসাব/.test(await p.textContent('#koPrev')) && /পুরোনো খাতা/.test(await p.textContent('#koPrev')) && /৳১,৭৩০/.test(await p.textContent('#koPrev')), 'preview of the first line: আগের হিসাব · পুরোনো খাতা · ৳১,৭৩০');
   await p.screenshot({ path: path.join(OUT, 'b090-3-opening.png') });
   await p.click('#koGo'); await p.waitForSelector(`#kpg[data-kid="${zakir.id}"] .kpg-tbl`); await p.waitForTimeout(700);
   const Z = await p.evaluate(() => ({ t: document.querySelector('.kpg-led').innerText.replace(/\s+/g, ' '), due: document.querySelector('.kpg-due').innerText.replace(/\s+/g, ' ') }));
-  must((await crumb()) === 'পাতা ১৫ জাকির হোসেন' && /আগের হিসাব ?পুরোনো খাতা/.test(Z.t) && /৳১,৭৩০/.test(Z.t) && Z.due === 'মোট বাকি ৳১,৭৩০', 'the new page opens: first line "আগের হিসাব · পুরোনো খাতা", মোট বাকি ৳১,৭৩০');
+  must((await crumb()) === 'খাতা ১৫ জাকির হোসেন' && /পুরোনো খাতা থেকে ৳১,৭৩০/.test(Z.t) && Z.due === 'মোট বাকি ৳১,৭৩০', 'the new page opens: first line "আগের হিসাব · পুরোনো খাতা", মোট বাকি ৳১,৭৩০');
   must((await dueOf(zakir.id)) === 173000 && (await p.evaluate(async () => JSON.stringify((await window.fl.call('svc.todayNumbers')).sales))) === sales0, 'it counts in the due, not in today\'s sales');
   must(!(await p.evaluate(async (id) => (await window.fl.call('svc.homeFeed', {})).rows.some((r) => r.customerId === id || r.name === 'জাকির হোসেন'), zakir.id)), '… and is not a transaction on Home');
 
@@ -231,48 +231,47 @@ async function main() {
     const top = k.querySelector('.kpg-top').innerText.replace(/\s+/g, ' ');
     return { top, th: [...tb.querySelectorAll('.lr.lh > div')].map((x) => x.textContent), mons: [...tb.querySelectorAll('.kpg-mon')].length, rows: [...tb.querySelectorAll('.lr[data-ke]')].map((r) => [...r.children].map((c) => c.innerText.replace(/\s+/g, ' ').trim())),
       acts: [...k.querySelectorAll('.kpg-acts3 button')].map((b) => b.innerText.trim()), callBg: getComputedStyle(k.querySelector('.kpg-call')).backgroundColor, prom: (k.querySelector('.kpg-prom') || {}).innerText || '',
-      main: [...k.querySelectorAll('.kpg-main button')].map((b) => b.innerText.trim() + '|' + getComputedStyle(b).backgroundColor), small: [...k.querySelectorAll('.kpg-small button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()), nav: [...k.querySelectorAll('.kpg-nav button')].map((b) => b.innerText.trim()),
+      main: [...k.querySelectorAll('.kpg-main button')].map((b) => b.innerText.trim() + '|' + getComputedStyle(b).backgroundColor), small: [...k.querySelectorAll('.kpg-small button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()), nav: [...k.querySelectorAll('.kp-pbar button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()),
       lastBg: getComputedStyle(tb.querySelector('.lr.last .c5')).backgroundColor, marg: getComputedStyle(tb.querySelector('.c1')).borderRightColor, paper: getComputedStyle(k.querySelector('.paper')).backgroundColor,
       bottom: (() => { const v = document.querySelector('#kpgMid').getBoundingClientRect(), l = document.querySelector('#kpg .lr.last').getBoundingClientRect(), n = document.querySelector('#kpgNew').getBoundingClientRect(); return l.top >= v.top && n.bottom <= v.bottom + 1; })(), barVis: k.querySelector('.kpg-bar').getBoundingClientRect().bottom <= innerHeight + 1, f: window.__flKhata }; });
-  must(/পাতা ১২ করিম উদ্দিন/.test(PG.top) && /০১৭১২-৩৪৫৬৭৮ · গ্রাম: চরপাড়া/.test(PG.top) && /মোট বাকি ৳১,৭০৫/.test(PG.top), `paper card: "${PG.top}"`);
+  must(/খাতা ১২ করিম উদ্দিন/.test(PG.top) && /০১৭১২-৩৪৫৬৭৮ · গ্রাম: চরপাড়া/.test(PG.top) && /মোট বাকি ৳১,৭০৫/.test(PG.top), `paper card: "${PG.top}"`);
   must(PG.th.join('|') === 'তারিখ|বিবরণ|বাকি দিলাম|পেলাম|বাকি থাকল' && PG.mons >= 1, `columns ${PG.th.join(' | ')}; month dividers`);
-  must(PG.rows.length === 6 && /আগের হিসাব/.test(PG.rows[0][1]) && PG.rows[0][4] === '৳৯৫০' && /^চাল/.test(PG.rows[1][1]) && PG.rows[1].slice(2).join('|') === '৳৭৮০||৳১,৭৩০' && PG.rows[2].slice(1).join('|') === 'টাকা পেলাম (ক্যাশ)||৳৫০০|৳১,২৩০' && /^তেল ১ × ৳১৮৫ = ৳১৮৫ চিনি .*ডাল/.test(PG.rows[3][1]) /* b110: quantity × price under each item */ && PG.rows[3].slice(2).join('|') === '৳৪৬৫||৳১,৬৯৫' && PG.rows[4].slice(1).join('|') === 'টাকা পেলাম (বিকাশ)||৳৩০০|৳১,৩৯৫' && /^সাবান .*ডিম /.test(PG.rows[5][1]) && PG.rows[5].slice(2).join('|') === '৳৩১০||৳১,৭০৫', `lines: ${PG.rows.map((r) => r.slice(1).join(' ')).join(' ‖ ')}`);
+  must(PG.rows.length === 6 && /পুরোনো খাতা থেকে ৳৯৫০/.test(PG.rows[0][1]) && PG.rows[0][4] === '৳৯৫০' && /^চাল/.test(PG.rows[1][1]) && PG.rows[1].slice(2).join('|') === '৳৭৮০||৳১,৭৩০' && PG.rows[2].slice(1).join('|') === 'টাকা পেলাম (ক্যাশ)||৳৫০০|৳১,২৩০' && /^তেল ১ × ৳১৮৫ = ৳১৮৫ চিনি .*ডাল/.test(PG.rows[3][1]) /* b110: quantity × price under each item */ && PG.rows[3].slice(2).join('|') === '৳৪৬৫||৳১,৬৯৫' && PG.rows[4].slice(1).join('|') === 'টাকা পেলাম (বিকাশ)||৳৩০০|৳১,৩৯৫' && /^সাবান .*ডিম /.test(PG.rows[5][1]) && PG.rows[5].slice(2).join('|') === '৳৩১০||৳১,৭০৫', `lines: ${PG.rows.map((r) => r.slice(1).join(' ')).join(' ‖ ')}`);
   let bal = 0, okLines = true; PG.f.lines.forEach((l, i) => { bal = i === 0 ? l.balance : bal + l.cols[0] - l.cols[1]; if (bal !== l.balance) okLines = false; });
   must(okLines && PG.f.last === 170500 && PG.f.closing === PG.f.owes && (await dueOf(seed.karim)) === 170500, 'each line: before + বাকি দিলাম − পেলাম = বাকি থাকল; the last = the due everywhere (৳১,৭০৫)');
   must(PG.acts.join('|') === 'কল করুন|মনে করান|WhatsApp' && PG.callBg === 'rgb(22, 131, 74)' && /দেবে বলেছে: আজ, .*বার · ৳৫০০/.test(PG.prom.replace(/\s+/g, ' ')) && /বদলান/.test(PG.prom), `top buttons ${PG.acts.join(' · ')}; strip "${PG.prom.replace(/\s+/g, ' ').trim()}"`);
   must(PG.main.join(' ') === '+ বাকি দিলাম|rgb(212, 59, 50) ✓ টাকা পেলাম|rgb(22, 131, 74)' && PG.small.join('|') === 'পাতা পাঠান|প্রিন্ট|বদলান' && PG.barVis, `bottom: ${JSON.stringify([PG.main, PG.small, PG.barVis])}`);
-  must(PG.nav.join(' | ') === '‹ পাতা ১১ · জামাল ভাই | পাতা ১৩ · শুভ মিয়া ›', `under the paper: ${PG.nav.join(' | ')}`);
+  must(PG.nav.length === 3 && /পাতা ১ \/ ১/.test(PG.nav[1]) && /শেষ পাতা/.test(PG.nav[2]), `(b124) the page bar: ${PG.nav.join(' | ')}`);
   must(PG.lastBg === 'rgb(253, 236, 234)' && PG.marg === 'rgb(231, 179, 174)' && PG.paper === 'rgb(255, 253, 246)' && PG.bottom, 'paper look; opened scrolled to the newest line');
   await p.screenshot({ path: path.join(OUT, 'b090-4-page.png') });
   await p.click('.kpg-got'); await p.waitForSelector('#dlg[open]'); await p.waitForTimeout(400);
   must(await p.$('#dlg[open] input'), '✓ টাকা পেলাম opens the payment sheet'); await p.evaluate(() => document.querySelector('#dlg').close()); await p.waitForTimeout(300);
 
-  step('5 · turn pages: swipe left / right; a vertical scroll never turns; the links');
+  // (b124: a swipe turns the pages of ONE khata; at its end a pill leads to the next / previous customer)
+  const nextKhata = async () => { await p.waitForSelector('.kp-npill', { timeout: 3000 }); await p.evaluate(() => document.querySelector('.kp-npill').click()); await p.waitForTimeout(900); };
+  step('5 · at the end of a khata: swipe → the pill to the next / previous customer; a vertical scroll never turns');
   await p.evaluate(() => { const h = document.querySelector('#kpHint'); if (h) h.remove(); });
-  await swipe(300, 420, 60, 430);
-  must((await crumb()) === 'পাতা ১৩ শুভ মিয়া', `swipe left → "${await crumb()}"`);
-  await swipe(60, 420, 300, 415);
-  must((await crumb()) === 'পাতা ১২ করিম উদ্দিন', 'swipe right → back to পাতা ১২');
+  await swipe(300, 420, 60, 430); await nextKhata();
+  must((await crumb()) === 'খাতা ১৩ শুভ মিয়া', `swipe left → "${await crumb()}"`);
+  await swipe(60, 420, 300, 415); await nextKhata();
+  must((await crumb()) === 'খাতা ১২ করিম উদ্দিন', 'swipe right → back to খাতা ১২');
   await swipe(200, 560, 240, 260);
-  must((await crumb()) === 'পাতা ১২ করিম উদ্দিন', 'a vertical scroll (with some drift) does not turn the page');
-  await p.click('.kpg-nav button:first-child'); await p.waitForTimeout(900);
-  must((await crumb()) === 'পাতা ১১ জামাল ভাই', 'the "‹ পাতা ১১" link');
-  await swipe(300, 420, 60, 425); await swipe(300, 420, 60, 425); await swipe(300, 420, 60, 425);
-  must((await crumb()) === 'পাতা ১৪ নতুন লোক', `empty numbers are skipped in order (… → "${await crumb()}")`);
+  must((await crumb()) === 'খাতা ১২ করিম উদ্দিন', 'a vertical scroll (with some drift) does not turn the page');
+  await swipe(60, 420, 300, 415); await nextKhata();
+  must((await crumb()) === 'খাতা ১১ জামাল ভাই', 'the "‹ আগের খাতা" pill');
+  for (let i = 0; i < 3; i++) { await swipe(300, 420, 60, 425); await nextKhata(); }
+  must((await crumb()) === 'খাতা ১৪ নতুন লোক', `empty numbers are skipped in order (… → "${await crumb()}")`);
   await p.click('#crumbBack'); await p.waitForSelector('.kp-list'); await p.waitForTimeout(400);
   must(true, 'back returns to the list');
 
-  step('6 · পাতা পাঠান: the page as a picture; পুরো পাতা · শুধু এই মাস · শেষ ৫টি');
+  step('6 · পাতা পাঠান: the page as a picture; (b124) এই পাতা · সব পাতা');
   await pageOpen(seed.karim);
   await p.click('.kpg-small [data-act="sharekhata"]'); await p.waitForSelector('#kpsPrev img'); await p.waitForTimeout(500);
   const S1 = await p.evaluate(() => ({ t: document.querySelector('.kps').innerText.replace(/\s+/g, ' '), img: window.__flPageImg, nat: [document.querySelector('#kpsPrev img').naturalWidth, document.querySelector('#kpsPrev img').naturalHeight] }));
-  must(/পাতা পাঠান/.test(S1.t) && /পুরো পাতা শুধু এই মাস শেষ ৫টি/.test(S1.t) && /WhatsApp অন্য অ্যাপ ছবি রাখুন/.test(S1.t) && /কোথাও আপলোড হয় না/.test(S1.t), 'sheet: the three choices and the three buttons');
-  must(S1.img.mode === 'all' && S1.img.size > 20000 && S1.nat[0] === 1080 && S1.img.due === 170500, `picture ${S1.nat.join('×')}, ${Math.round(S1.img.size / 1024)} KB`);
-  await p.click('[data-kpm="last5"]'); await p.waitForTimeout(600);
-  const h5 = await p.$eval('#kpsPrev img', (i) => i.naturalHeight);
-  must((await p.evaluate(() => window.__flPageImg.mode)) === 'last5' && h5 <= S1.nat[1], 'শেষ ৫টি: the last 5 lines under an আগের জের line');
-  await p.click('[data-kpm="month"]'); await p.waitForTimeout(600);
-  must((await p.evaluate(() => window.__flPageImg.mode)) === 'month', 'শুধু এই মাস');
+  must(/পাতা পাঠান/.test(S1.t) && /এই পাতা সব পাতা/.test(S1.t) && /WhatsApp অন্য অ্যাপ ছবি রাখুন/.test(S1.t) && /কোথাও আপলোড হয় না/.test(S1.t), 'sheet: the two choices and the three buttons');
+  must(S1.img.scope === 'this' && S1.img.size > 20000 && S1.nat[0] === 1080 && S1.img.due === 170500, `picture ${S1.nat.join('×')}, ${Math.round(S1.img.size / 1024)} KB`);
+  await p.click('[data-kpm="all"]'); await p.waitForFunction(() => window.__flPageImg.scope === 'all', null, { timeout: 8000 });
+  { const I = await p.evaluate(() => [window.__flPageImg.pages.join(), document.querySelectorAll('#kpsPrev img').length, window.__flKhata.pages]); must(I[0].split(',').length === I[2] && I[1] === I[2], `সব পাতা: ${I[1]} picture(s) for ${I[2]} page(s)`); }
   await p.screenshot({ path: path.join(OUT, 'b090-5-send.png') });
   await p.click('#dlg .sx-x'); await p.waitForTimeout(400);
   await p.click('.kpg-wa'); await p.waitForSelector('#kpsPrev img'); must(true, 'the top "WhatsApp" opens the same sheet'); await p.click('#dlg .sx-x'); await p.waitForTimeout(400);

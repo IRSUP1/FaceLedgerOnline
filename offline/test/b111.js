@@ -157,7 +157,7 @@ async function main() {
     must(S.icBg === 'rgba(0, 0, 0, 0)' && Math.abs(S.icW - 20 * k) <= 1.5, `${tag}: a plain magnifier, no grey box (${S.icBg}, ${S.icW}px)`);
     must(Math.abs(S.icL - 15.5 * k) <= 1.5 && Math.abs(S.gap - 8 * k) <= 1.5 && S.vc <= 1.5, `${tag}: 14px in from the edge (${S.icL}), 8px to the text (${S.gap}), centred`);
     must(Math.abs(S.h - 48 * k) <= 1.5 && S.rad === '14px' && Math.abs(parseFloat(S.bw) - 1) < 0.2 && /0px 0px 0px 0\.\d+px$/.test(S.sh) && (theme === 'dark' || (S.bc === 'rgb(220, 225, 232)' && S.bg === 'rgb(255, 255, 255)')), `${tag}: 48 high, radius 14, 1.5px line (${S.h} ${S.rad} ${S.bw} + ${S.sh}, ${S.bg})`);
-    const want = w < 340 ? (lang === 'en' ? 'Name, phone, page' : 'নাম, ফোন, পাতা') : (lang === 'en' ? 'Name, phone or page no.' : 'নাম, ফোন বা পাতা নম্বর');
+    const want = w < 340 ? (lang === 'en' ? 'Name, phone, khata' : 'নাম, ফোন, খাতা নং') : (lang === 'en' ? 'Name, phone or khata no.' : 'নাম, ফোন বা খাতা নম্বর');
     must(S.ph === want && (S.phFits || ts === 'l'), `${tag}: placeholder "${S.ph}" ${S.phFits ? 'fully visible' : 'cut'}`);
     if (ts === 'm' && w === 360) must(S.phFits, `${tag}: the whole placeholder shows at 360dp`);
   }

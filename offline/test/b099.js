@@ -188,7 +188,7 @@ async function main() {
   const waitPlan = async (n0) => { for (let i = 0; i < 30; i++) { const s = await RM(); if ((s.plans || []).length > n0 || i > 25) return s.plans.slice(-1)[0]; await p.waitForTimeout(200); } return null; };
   const plansN = async () => ((await RM()).plans || []).length;
   const openRemind = async (id) => { if (!(await p.$(`#kpg[data-kid="${id}"] .kpg-tbl`))) { if (!(await p.$('.kp-list'))) await khata(); await pageOpen(id); } await p.click('#kpg .kpg-rem'); await p.waitForSelector('#dlg[open] .rms'); await p.waitForTimeout(400); };
-  const TPL = (name, due, page) => `আসসালামু আলাইকুম ${name} ভাই, জয়তুন স্টোর-এ আপনার বাকি ৳${due} (পাতা ${page})। সুবিধামতো দিয়ে দিবেন। ধন্যবাদ।`;
+  const TPL = (name, due, page) => `আসসালামু আলাইকুম ${name} ভাই, জয়তুন স্টোর-এ আপনার বাকি ৳${due} (খাতা ${page})। সুবিধামতো দিয়ে দিবেন। ধন্যবাদ।`;
 
 
   const ORDER = () => p.evaluate(() => { const f = document.querySelector('#dlg[open] .rms'); const q = ['h2', '.rms-due', '#rmsBox', '#rmsOk', '.rms-th', '#rmsText', '.rms-nophone', '.rms-ways', '.rms-help'];

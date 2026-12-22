@@ -190,7 +190,7 @@ async function main() {
   const waitPlan = async (n0) => { for (let i = 0; i < 30; i++) { const s = await RM(); if ((s.plans || []).length > n0 || i > 25) return s.plans.slice(-1)[0]; await p.waitForTimeout(200); } return null; };
   const plansN = async () => ((await RM()).plans || []).length;
   const openRemind = async (id) => { if (!(await p.$(`#kpg[data-kid="${id}"] .kpg-tbl`))) { if (!(await p.$('.kp-list'))) await khata(); await pageOpen(id); } await p.click('#kpg .kpg-rem'); await p.waitForSelector('#dlg[open] .rms'); await p.waitForTimeout(400); };
-  const TPL = (name, due, page) => `আসসালামু আলাইকুম ${name} ভাই, জয়তুন স্টোর-এ আপনার বাকি ৳${due} (পাতা ${page})। সুবিধামতো দিয়ে দিবেন। ধন্যবাদ।`;
+  const TPL = (name, due, page) => `আসসালামু আলাইকুম ${name} ভাই, জয়তুন স্টোর-এ আপনার বাকি ৳${due} (খাতা ${page})। সুবিধামতো দিয়ে দিবেন। ধন্যবাদ।`;
 
 
 
@@ -243,7 +243,7 @@ async function main() {
   const Q = await p.evaluate(() => { const t = document.querySelector('#kqToggle .kq-ttl b'), a = document.querySelector('#kqToggle .kq-amt'); const tr = t.getBoundingClientRect(), ar = a.getBoundingClientRect(); return { t: t.textContent, badge: !!document.querySelector('#kqToggle .kq-badge'), clear: tr.right <= ar.left + 1, ph: document.querySelector('#khSearch').placeholder,
     kt: (() => { const c = document.querySelector('.kp-today'); if (!c) return null; const m = c.querySelector('.kt-m b').getBoundingClientRect(), x = c.querySelector('.kt-a').getBoundingClientRect(); return { clear: m.right <= x.left + 1, ell: getComputedStyle(c.querySelector('.kt-m b')).textOverflow }; })() }; });
   must(/^নাম ছাড়া বাকি · [০-৯]+টি$/.test(Q.t) && !Q.badge && Q.clear, `nameless line "${Q.t}" — no badge, clear of the amount`);
-  must(Q.ph === 'নাম, ফোন, পাতা', `320dp placeholder "${Q.ph}"`);
+  must(Q.ph === 'নাম, ফোন, খাতা নং', `320dp placeholder "${Q.ph}"`);
   must(!Q.kt || (Q.kt.clear && Q.kt.ell === 'ellipsis'), '"আজ চাইতে হবে": the title ends before the amount');
   await toTab('counter'); await p.waitForTimeout(500);
   const C8 = await p.evaluate(async () => { const row = document.querySelector('.fd-chips'); row.scrollLeft = row.scrollWidth; await new Promise((r) => setTimeout(r, 200)); const last = [...row.querySelectorAll('.kchip')].pop().getBoundingClientRect(), btn = document.querySelector('#fdSearchBtn').getBoundingClientRect(), rr = row.getBoundingClientRect(); return { scrolls: row.scrollWidth > row.clientWidth, clear: last.right <= rr.right + 1 && last.right <= btn.left + 1 }; });

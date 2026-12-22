@@ -167,7 +167,7 @@ async function main() {
   must(/৮ জন পাওয়া গেছে/.test(V.sum) && /৫ জন বাকি · ১ জন অগ্রিম/.test(V.sum), `the navy card: ${V.sum}`);
   must(/amber/.test(V.jz) && /অঙ্কটা ঝাপসা — চাপ দিয়ে ঠিক করুন/.test(V.jz), 'the blurred amount: amber, “⚠ অঙ্কটা ঝাপসা — চাপ দিয়ে ঠিক করুন”');
   must(/off/.test(V.bb) && !V.bb_on && /বাকি নেই — নেব না/.test(V.bb), '৳0: unticked, “বাকি নেই — নেব না”');
-  must(/amber/.test(V.rf) && /“রফিক” আগে থেকে আছে · একসাথে করব\?/.test(V.rf) && /ওই পাতায় যোগ/.test(V.rf), '“রফিক” is already in the khata: amber, “একসাথে করব?”, add to that page / keep as new / skip');
+  must(/amber/.test(V.rf) && /“রফিক” আগে থেকে আছে · একসাথে করব\?/.test(V.rf) && /ওই খাতায় যোগ/.test(V.rf), '“রফিক” is already in the khata: amber, “একসাথে করব?”, add to that page / keep as new / skip');
   must(/দোকান দেবে ৳১২০/.test(V.hs) && V.hsc !== V.kc, `the advance: “দোকান দেবে ৳১২০” in blue (${V.hsc}), baki in red (${V.kc})`);
   await p.screenshot({ path: path.join(OUT, 'b116-3-check.png') });
   // the blurred one is fixed by tapping it
@@ -188,7 +188,7 @@ async function main() {
   await p.waitForSelector('dialog.imp-dlg .imp-done', { timeout: 15000 });
   const D = await p.evaluate(() => ({ t: document.querySelector('.imp-done').innerText.replace(/\s+/g, ' '), see: document.querySelector('#impSee').textContent, rem: document.querySelector('#impRem').textContent, done: window.__flImpDone }));
   console.log('   ', D.t);
-  must(/৭ জন খাতায় উঠেছে/.test(D.t) && /“অন্য অ্যাপ থেকে আনা বাকি”/.test(D.t) && /পাতা নম্বর: ২ থেকে ৭/.test(D.t) && /মোট পাওনা: ৳৯,০৩৩/.test(D.t) && /অগ্রিম: ১ জন \(দোকান দেবে ৳১২০\)/.test(D.t) && /ভুল হলে: খাতার পাতায় ওই লাইনে চাপ দিয়ে বদলান/.test(D.t), 'done: 7 people, the first line, pages ২–৭, total, the advance, how to fix');
+  must(/৭ জন খাতায় উঠেছে/.test(D.t) && /“অন্য অ্যাপ থেকে আনা বাকি”/.test(D.t) && /খাতা নম্বর: ২ থেকে ৭/.test(D.t) && /মোট পাওনা: ৳৯,০৩৩/.test(D.t) && /অগ্রিম: ১ জন \(দোকান দেবে ৳১২০\)/.test(D.t) && /ভুল হলে: খাতায় ওই লাইনে চাপ দিয়ে বদলান/.test(D.t), 'done: 7 people, the first line, pages ২–৭, total, the advance, how to fix');
   must(/খাতা দেখুন/.test(D.see) && /বাকিদের মনে করান/.test(D.rem), 'buttons: খাতা দেখুন › · বাকিদের মনে করান');
   await p.screenshot({ path: path.join(OUT, 'b116-4-done.png') });
   const DB = await p.evaluate(async () => {
@@ -311,7 +311,7 @@ async function main() {
   fs.writeFileSync(path.join(OUT, 'b116-6-page.png'), Buffer.from(B1.png.split(',')[1], 'base64'));
   must(JSON.stringify(B1.box.lines) === JSON.stringify(['বিকাশ: 01711-223344 (মার্চেন্ট)', 'নগদ: 01811-556677']) && B1.h > h0.img + 100, `the sent page: a dashed box “বাকি দিতে পাঠান” with ${B1.box.lines.join(' / ')} (the picture ${h0.img}→${B1.h} px tall)`);
   await p.evaluate(() => { const d = document.querySelector('#dlg'); d._beforeClose = null; d.close(); });
-  await p.click('[data-act="stmt"]'); await p.waitForSelector('#stPrint'); await sleep(800);
+  await p.click('[data-act="stmt"]'); await p.click('#kprMonth'); /* (b124: the monthly statement is one tap away) */ await p.waitForSelector('#stPrint'); await sleep(800);
   await p.click('#stPrint'); await p.waitForFunction(() => (window.__printed || []).length, null, { timeout: 8000 });
   const pr = await p.evaluate(() => window.__printed[window.__printed.length - 1]);
   must(/বাকি দিতে পাঠান/.test(pr) && /বিকাশ: 01711-223344 \(মার্চেন্ট\)/.test(pr) && /নগদ: 01811-556677/.test(pr) && /dashed/.test(pr), 'the print (and its PDF): the same dashed box');

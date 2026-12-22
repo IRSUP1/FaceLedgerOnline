@@ -262,7 +262,7 @@ async function main() {
   // ⋮ কাটা লাইন দেখান (on by default)
   const menu = async (label) => { await p.click('#hdrMenu'); await p.waitForTimeout(350); await p.evaluate((l) => { [...document.querySelectorAll('#hdrMenuList button, .hdr-sheet button')].find((b) => b.textContent.trim() === l).click(); }, label); await p.waitForTimeout(900); };
   await menu('কাটা লাইন লুকান');
-  must(!(await p.$(`.kpg-led .lr[data-ke="${gaveId}"]`)) && !(await p.$(`.kpg-led .lr[data-ke="${noteId}"]`)), '⋮ "কাটা লাইন লুকান": the cut lines leave the page');
+  must((await p.evaluate((ids) => ids.every((id) => { const r = document.querySelector(`.kpg-led .lr[data-ke="${id}"]`); return !r || (r.classList.contains('kp-cuthid') && r.textContent.length < 40); }), [gaveId, noteId])), '⋮ "কাটা লাইন লুকান": (b124) only a small ✂ keeps the place of a cut line');
   await menu('কাটা লাইন দেখান');
   must(!!(await p.$(`.kpg-led .lr[data-ke="${gaveId}"]`)), '⋮ "কাটা লাইন দেখান": back (on by default)');
 

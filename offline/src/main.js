@@ -1155,7 +1155,8 @@ window.fl = {
   platform: 'offline',
   async call(name, args) {
     try { await ready; } catch (e) { throw { name: 'FaceLedgerError', message: e.message, code: e.code || 'error' }; }
-    if (OWN_TASK.has(name)) await nextTask();
+    // b124: …and a big read never runs while a save is on its way to storage: the save is confirmed first
+    if (OWN_TASK.has(name)) { await nextTask(); for (let i = 0; i < 20 && (jQueue.length || jPumping); i++) { await journalSettled(); await nextTask(); } }
     const t0 = performance.now();
     const r = await backend.invoke(name, args);
     // b104: what this call changed is stored before the screen hears back (a sale is safe when the screen says so)
