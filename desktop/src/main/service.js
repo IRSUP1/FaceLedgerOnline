@@ -63,10 +63,10 @@ const DEFAULT_SETTINGS = {
   voicenotes: { staff: 'true' }, // b083: may staff keep voice notes (the owner always may)
   // b093: বাকির রিমাইন্ডার. morningAt 'HH:MM'; longDays: no money for this many days; overLimit: baki over this (paisa);
   // snooze: "পরে" on a notification, minutes ('0' = tomorrow morning). template: the মনে করান message
-  // ({নাম} {দোকান} {বাকি} {পাতা}; {বাকি} is the number only, the ৳ is in the text).
+  // ({নাম} {দোকান} {বাকি} {খাতা}; {বাকি} is the number only, the ৳ is in the text).
   remind: {
     on: 'true', morning: 'true', morningAt: '09:00', longOn: 'true', longDays: '15', overOn: 'true', overLimit: '300000', snooze: '60',
-    template: 'আসসালামু আলাইকুম {নাম} ভাই, {দোকান}-এ আপনার বাকি ৳{বাকি} (পাতা {পাতা})। সুবিধামতো দিয়ে দিবেন।\n{নম্বর}\nধন্যবাদ।',
+    template: 'আসসালামু আলাইকুম {নাম} ভাই, {দোকান}-এ আপনার বাকি ৳{বাকি} (খাতা {খাতা})। সুবিধামতো দিয়ে দিবেন।\n{নম্বর}\nধন্যবাদ।',
   },
 };
 
@@ -363,7 +363,7 @@ class Service {
   pageNoOf(v) {
     if (v === undefined || v === null || String(v).trim() === '') return null;
     const n = Number(money.bnToAsciiDigits(String(v).trim()));
-    if (!Number.isInteger(n) || n < 1 || n > 99999) throw err('Page number must be a whole number from 1 to 99999', 'invalid');
+    if (!Number.isInteger(n) || n < 1 || n > 99999) throw err('Khata number must be a whole number from 1 to 99999', 'invalid');
     return n;
   }
   /** Who already has this page (an active customer other than exceptId), or null. */
@@ -373,7 +373,7 @@ class Service {
   }
   requireFreePage(n, exceptId) {
     const o = this.pageOwner(n, exceptId);
-    if (o) throw Object.assign(err('This page number is already used', 'page_taken'), { owner: { id: o.id, name: o.name } });
+    if (o) throw Object.assign(err('This khata number is already used', 'page_taken'), { owner: { id: o.id, name: o.name } });
   }
   /**
    * b101 "দুজনের নম্বর বদলে দিন": page `n` is taken by another customer — they get `give` (this customer's old

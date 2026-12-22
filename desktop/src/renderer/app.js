@@ -10141,11 +10141,13 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   const rmCfg = () => ({ ...RM_DEF, ...((S.settings && S.settings.remind) || {}) });
   const rmHHMM = (s) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || '')); return m ? [Math.min(23, +m[1]), Math.min(59, +m[2])] : [9, 0]; };
   /** The মনে করান message: {নাম} {দোকান} {বাকি} {খাতা} (English: {name} {shop} {due} {khata}; b124: {পাতা} / {page} too). */
+  /** The message text; one kept before b124 calls the customer's number "পাতা {পাতা}" — now "খাতা {খাতা}". */
+  const rmTplText = (tpl) => String(tpl || t('rm_tpl_default')).replace(/পাতা( নং)? \{পাতা\}/g, 'খাতা$1 {খাতা}').replace(/page( no\.)? \{page\}/gi, 'khata$1 {khata}');
   function rmFill(tpl, c, due) {
     const shop = (S.settings && S.settings.shop && S.settings.shop.name) || t('rm_our_shop');
     const tk = fmt(Math.max(0, due || 0), false).replace(/^৳\s*/, '');
     const page = c.page_no ? locDigits(c.page_no) : '—';
-    let s0 = String(tpl || t('rm_tpl_default'));
+    let s0 = rmTplText(tpl);
     // b116: the shop's bKash / Nagad numbers: where {নম্বর} is; a text kept before b116 gets the line before ধন্যবাদ
     const pl = payMsgLine(due);
     if (pl && !/\{(নম্বর|pay)\}/.test(s0)) { const m = /(ধন্যবাদ|thank you|thanks)/i.exec(s0); s0 = m ? s0.slice(0, m.index).replace(/\s+$/, '') + '\n' + pl + '\n' + s0.slice(m.index) : s0 + '\n' + pl; }
@@ -10384,7 +10386,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <div class="look-sec">${sw('rmLong', cfg.longOn !== 'false', t('rm_s_long'), '')}<label class="rs-inl"><span>${t('rm_s_days')}</span><input id="rmLongDays" inputmode="numeric" maxlength="3" value="${esc(locDigits(cfg.longDays))}" ${dis}></label></div>
         <div class="look-sec">${sw('rmOver', cfg.overOn !== 'false', t('rm_s_over'), '')}<label class="rs-inl"><span>${t('rm_s_limit')}</span><input id="rmOverLimit" inputmode="decimal" value="${esc(M.toInputString(+cfg.overLimit || 0))}" ${dis}></label></div>
         <div class="look-sec"><b>${t('rm_s_snooze')}</b><div class="lseg" id="rmSnooze" role="radiogroup">${[['60', t('rm_sn_1h')], ['180', t('rm_sn_3h')], ['0', t('rm_sn_morning')]].map(([v, l]) => `<button type="button" role="radio" data-v="${v}" class="${String(cfg.snooze) === v ? 'on' : ''}" aria-checked="${String(cfg.snooze) === v}" ${dis}>${l}</button>`).join('')}</div></div>
-        <div class="look-sec"><b>${t('rm_s_tpl')}</b><textarea id="rmTpl" rows="4" maxlength="700" ${dis}>${esc(cfg.template || t('rm_tpl_default'))}</textarea><small class="muted">${t('rm_s_tpl_keys')} ${['{নাম}', '{দোকান}', '{বাকি}', '{পাতা}', '{নম্বর}'].map(ex).join(' ')}</small></div>
+        <div class="look-sec"><b>${t('rm_s_tpl')}</b><textarea id="rmTpl" rows="4" maxlength="700" ${dis}>${esc(rmTplText(cfg.template))}</textarea><small class="muted">${t('rm_s_tpl_keys')} ${['{নাম}', '{দোকান}', '{বাকি}', '{পাতা}', '{নম্বর}'].map(ex).join(' ')}</small></div>
         ${mine ? `<div><button class="primary" id="rmSave">${t('save')}</button></div>` : `<p class="muted">${t('rm_owner_only')}</p>`}
       </form>
       ${RM_DEVICE() && st ? `<div class="look-sec rs-phone"><b>${t('rm_s_phone')}</b>

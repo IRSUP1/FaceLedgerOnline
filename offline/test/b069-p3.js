@@ -176,7 +176,7 @@ async function main() {
   const fr = await p.evaluate(async () => window.I18N.digits ? (await window.fl.call('svc.freePage', { from: 1 })).pageNo : 0);
   B = await box(); must(B.page === fr.toLocaleString('bn-BD', { useGrouping: false }) && B.bc === 'rgb(245, 165, 36)', `night: (b101) the smallest free page "${B.page}", amber field border`);
   await p.evaluate(() => { const d = document.querySelector('#dlg'); if (d.open) d.close(); });
-  const errs2 = errs.filter((e) => !e.includes('svc.createCustomer Error: This page number is already used')); // (the test's own refused call above)
+  const errs2 = errs.filter((e) => !e.includes('svc.createCustomer Error: This khata number is already used')); // (the test's own refused call above)
   must(!errs2.length, 'no console errors' + (errs2.length ? ': ' + errs2.slice(0, 4).join(' | ') : ''));
   await browser.close(); srv.close && srv.close();
   console.log('\nb069 phase 3: all passed');

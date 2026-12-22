@@ -287,7 +287,7 @@ async function main() {
   step('6 · আরও → বাকির রিমাইন্ডার: switches, days, limit, পরে, the message; this phone\'s state; the 10-second test');
   await toTab('settings'); await p.click('[data-st="remind"]'); await p.waitForSelector('#rmForm'); await p.waitForTimeout(500);
   const S0 = await p.evaluate(() => ({ h: document.querySelector('#sbody h2').textContent, rows: [...document.querySelectorAll('.rs-row')].map((r) => r.innerText.replace(/\s+/g, ' ').trim()), tpl: document.querySelector('#rmTpl').value, days: document.querySelector('#rmLongDays').value, lim: document.querySelector('#rmOverLimit').value, sn: document.querySelector('#rmSnooze .on').textContent }));
-  must(S0.h === 'বাকির রিমাইন্ডার' && S0.days === '১৫' && S0.lim === '3000' && S0.sn === '১ ঘণ্টা পর' && S0.tpl === 'আসসালামু আলাইকুম {নাম} ভাই, {দোকান}-এ আপনার বাকি ৳{বাকি} (খাতা {খাতা})। সুবিধামতো দিয়ে দিবেন। ধন্যবাদ।', 'defaults: ১৫ দিন · ৳৩,০০০ · ১ ঘণ্টা পর · the message');
+  must(S0.h === 'বাকির রিমাইন্ডার' && S0.days === '১৫' && S0.lim === '3000' && S0.sn === '১ ঘণ্টা পর' && S0.tpl.replace('\n{নম্বর}\n', ' ') /* b116: the payment numbers' own line */ === 'আসসালামু আলাইকুম {নাম} ভাই, {দোকান}-এ আপনার বাকি ৳{বাকি} (খাতা {খাতা})। সুবিধামতো দিয়ে দিবেন। ধন্যবাদ।', 'defaults: ১৫ দিন · ৳৩,০০০ · ১ ঘণ্টা পর · the message');
   must(/^✓ নোটিফিকেশন চালু আছে$/.test(S0.rows[0]) && /^! "অ্যালার্ম ও রিমাইন্ডার" বন্ধ.*চালু করুন$/.test(S0.rows[1]) && /^! ব্যাটারি সেভার .*চালু করুন$/.test(S0.rows[2]) && /^! Xiaomi ফোনে: .*অটো-স্টার্ট.*খুলুন$/.test(S0.rows[3]), `this phone: ${S0.rows.join(' | ')}`);
   await p.screenshot({ path: path.join(OUT, 'b093-4-settings.png') });
   await p.click('#rmTest'); await p.waitForTimeout(600);
