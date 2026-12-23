@@ -6554,3 +6554,79 @@ html[data-ts="l"] .sell-dock.dock2 .d2-go button{padding:5px 8px;height:auto}
 .kn.knp .kn-pg input{width:92px;text-align:center}
 .kn.knp>.pg-field+.pg-help{align-self:stretch;margin:-60px 0 0 104px;min-height:52px;display:flex;align-items:center;font-size:12.5px;line-height:1.4}
 .kn.knp .kn-old>svg{display:none}
+
+/* ================= b127: the customer on the sell sheet ================= */
+.sell2 .sheet-head{gap:10px}
+.sell2 .sheet-head h2{flex:1 0 auto;white-space:nowrap}
+.sell2 .sheet-head.no-t h2{display:none}
+.ckp{flex:0 1 auto;min-width:0;margin-left:auto;display:flex}
+.ckp:empty{display:none}
+:is(html.phone,html) .sell2 .ckp-add{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:4px 16px 4px 13px;border:2px dashed #F5A524;border-radius:999px;background:#FFF8E8;color:#1E3A5F;font-size:16px;font-weight:800;white-space:nowrap;box-shadow:none}
+.sell2 .ckp-add svg{flex:none;color:#8A5A00}
+.ckp-on{display:flex;align-items:center;min-width:0;max-width:100%;border:2px solid #1E3A5F;border-radius:999px;background:#F1F5FA;box-sizing:border-box}
+:is(html.phone,html) .sell2 .ckp-b{flex:0 1 auto;min-width:0;display:flex;align-items:center;gap:8px;min-height:44px;padding:2px 0 2px 4px;border:0;background:none;color:#12263F;text-align:left;box-shadow:none}
+:is(html.phone,html) .sell2 .ckp-on.lock .ckp-b{padding-right:16px}
+.ckp-b .av{flex:none;width:38px;height:38px;font-size:16px;border-radius:50%;object-fit:cover}
+.ckp-m{min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.ckp-m b{font-size:15.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
+.ckp-m small,html[lang="bn"] .ckp-m small{font-size:13px;font-weight:700;white-space:nowrap;line-height:1.3}
+.ckp-m .r{color:#C62828}.ckp-m .g{color:#16834A}
+:is(html.phone,html) .sell2 .ckp-x{flex:none;width:42px;height:44px;min-height:44px;padding:0;border:0;border-radius:50%;background:none;color:#56687E;display:grid;place-items:center;box-shadow:none}
+html[data-theme="dark"] .sell2 .ckp-add{background:#2E2512;color:#FFE2A8}html[data-theme="dark"] .sell2 .ckp-add svg{color:#FFC861}
+html[data-theme="dark"] .ckp-on{background:#243246;border-color:#5B7BA6}html[data-theme="dark"] .sell2 .ckp-b{color:#F4F7FB}html[data-theme="dark"] .sell2 .ckp-x{color:#B4C9E4}
+html[data-theme="dark"] .ckp-m .r{color:#FF8178}html[data-theme="dark"] .ckp-m .g{color:#4FE08F}
+.dock2 .d2-go button span{min-width:0}
+html .sell-dock.dock2 small.one{white-space:nowrap!important;overflow:hidden;text-overflow:clip;max-width:100%;font-size:12.5px!important;letter-spacing:-.1px}
+.dock2.has-c .d2-go button{padding:0 6px;gap:6px}
+.dock2.has-c .d2-go button svg{width:20px;height:20px;flex:none}
+/* ---- "কার খাতায়?" ---- */
+.ckw .who-head{align-items:center}
+.ckw .sh-x{flex:none;width:44px;height:44px;min-height:44px;padding:0;border:none;border-radius:12px;background:#EEF2F6;color:#1E3A5F;display:flex;align-items:center;justify-content:center}
+.ckw-walk,.ckw-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;color:var(--ink);box-shadow:none;border-radius:0;white-space:normal}
+:is(html.phone,html) .ckw .ckw-walk{min-height:60px;padding:8px 14px;margin-bottom:12px;border:0;border-radius:14px;background:#EEF2F8}
+.ckw-walk svg{flex:none;color:#1E3A5F}.ckw-walk svg:last-child:not(:first-child){color:#16834A}
+:is(html.phone,html) .ckw .ckw-row{min-height:64px;padding:8px 4px;border:0;border-bottom:1px solid var(--line);background:none}
+:is(html.phone,html) .ckw .ckw-row.on{background:#E9F0FA;border-radius:12px;padding:8px}
+.ckw-row .av{flex:none;width:46px;height:46px;font-size:18px;border-radius:50%;object-fit:cover}
+.ckw-m{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.35}
+.ckw-m b{font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.45}
+.ckw-m small,.ckw-d small{font-size:13px;color:var(--muted);font-weight:500}
+.ckw-d{flex:none;display:flex;flex-direction:column;align-items:flex-end;line-height:1.35;white-space:nowrap}
+.ckw-d b{font-size:16px;font-weight:800}.ckw-d.r b{color:var(--due)}.ckw-d.g b{color:var(--ok)}
+.ckw-list{margin-bottom:12px}
+:is(html.phone,html) .ckw .ckw-new{flex:none;width:100%;min-height:54px;border:2px solid #1E3A5F;border-radius:14px;background:var(--panel);color:#1E3A5F;font-size:16.5px;font-weight:800;box-shadow:none}
+:is(html.phone,html) .ckw .ckw-new.hidden{display:none}
+html[data-theme="dark"] .ckw .sh-x{background:#243246;color:#E6ECF3}
+html[data-theme="dark"] .ckw .ckw-walk,html[data-theme="dark"] .ckw .ckw-row.on{background:#243246}html[data-theme="dark"] .ckw-walk svg{color:#B4C9E4}html[data-theme="dark"] .ckw-walk svg:last-child:not(:first-child){color:#4FE08F}
+html[data-theme="dark"] .ckw .ckw-new{border-color:#5B7BA6;color:#E6ECF3}
+.sheet-head.no-av .ckp-b .av,.dock2 .d2-go button.no-ic svg{display:none}
+.sheet-head.no-av .ckp-b{padding-left:14px!important}
+:is(html.phone,html) .ckw .ckw-walk small{white-space:normal}
+@media (max-width:345px){:is(html.phone,html) .sell2 .ckp-add{padding:4px 11px 4px 9px;gap:6px;font-size:15px}.sell2 .sheet-head{gap:8.5px}}
+/* ---- টাকা লিখুন on a short screen or with large text: smaller keys, so the whole keypad shows above the buttons ---- */
+@media (max-height:740px){
+form.amt-mode .sell2 .amt-pane{gap:6px}
+form.amt-mode .sell2 .amt-disp{min-height:58px!important;padding:2px 12px!important}
+form.amt-mode .sell2 .amt-disp .amt-total{line-height:1.15}form.amt-mode .sell2 .amt-disp .amt-expr{line-height:1.2}
+html.phone form.amt-mode .sell2 .amt-keys{gap:6px}html.phone form.amt-mode .sell2 .amt-keys .ak{min-height:44px!important;height:44px}
+}
+@media (max-height:860px){
+html[data-ts="l"] form.amt-mode .sell2 .amt-pane{gap:6px}
+html[data-ts="l"] form.amt-mode .sell2 .amt-disp{min-height:58px!important;padding:2px 12px!important}
+html[data-ts="l"] form.amt-mode .sell2 .amt-disp .amt-total{line-height:1.15}html[data-ts="l"] form.amt-mode .sell2 .amt-disp .amt-expr{line-height:1.2}
+html.phone[data-ts="l"] form.amt-mode .sell2 .amt-keys{gap:6px}html.phone[data-ts="l"] form.amt-mode .sell2 .amt-keys .ak{min-height:44px!important;height:44px}
+}
+@media (max-height:680px){
+form.amt-mode .sell2 .amt-pane{gap:5px}
+form.amt-mode .sell2 .amt-disp{min-height:48px!important;flex-direction:row;align-items:center;justify-content:space-between;gap:10px}
+form.amt-mode .sell2 .amt-disp .amt-expr{min-height:0;text-align:left;min-width:0}form.amt-mode .sell2 .amt-disp .amt-total{font-size:32px;flex:none;margin-left:auto}
+html[data-ts="l"] form.amt-mode .sell2 .amt-disp{min-height:42px!important;padding:0 12px!important}html[data-ts="l"] form.amt-mode .sell2 .amt-disp .amt-total{font-size:28px}
+html[data-ts="l"] form.amt-mode .sell2 .amt-note{min-height:36px!important;height:36px;padding-top:2px;padding-bottom:2px}
+html.phone[data-ts="l"] form.amt-mode .sell2 .amt-keys{gap:5px}html.phone[data-ts="l"] form.amt-mode .sell2 .amt-keys .ak{min-height:39px!important;height:39px;font-size:23px}
+html.phone[data-ts="l"] form.amt-mode .sell2 .sell-modes button{min-height:40px!important;height:40px;padding:0 6px;font-size:14px;line-height:1.15}
+html[data-ts="l"] dialog#dlg.sheet.morph form.amt-mode .sell-body{gap:5px}
+html[data-ts="l"] form.amt-mode .sell-dock.dock2{gap:5px;padding:5px 14px calc(6px + var(--sa-bottom))!important}
+html[data-ts="l"] form.amt-mode .dock2 .d2-total b{font-size:21px;line-height:1.2}
+html[data-ts="l"] form.amt-mode .sell-dock.dock2 .d2-go button{min-height:48px!important;padding-top:2px;padding-bottom:2px}html[data-ts="l"] form.amt-mode .dock2 .d2-go button b{font-size:18px;line-height:1.15}
+html[data-ts="l"] form.amt-mode .dock2 .d2-part{min-height:43px!important;padding-top:1px;padding-bottom:1px}
+}

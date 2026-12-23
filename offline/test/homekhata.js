@@ -83,7 +83,7 @@ async function main() {
   await p.click('#nav [data-sell]');
   await p.waitForSelector('#dlg[open] .sell2'); await p.waitForTimeout(300);
   if (await p.evaluate(() => document.querySelector('#dlg form').classList.contains('amt-mode'))) await p.click('[data-smode="items"]');
-  must(await p.$eval('#saleCust', (e) => e.classList.contains('hidden')) && !!(await p.$('#sellCash')) && !!(await p.$('#sellBaki')), 'no customer shown; the dock has Cash and Baki');
+  must(!!(await p.$('#sellCustBtn.ckp-add')) && !(await p.$('#sellCustX')) && !!(await p.$('#sellCash')) && !!(await p.$('#sellBaki')), 'no customer shown; the dock has Cash and Baki');
   await fits('Sell', '#dlg .sell-modes *, #dlg .sell-top *, #dlg .d2-go *');
   await p.fill('#scan', 'Rice'); await p.waitForSelector('.rs .rs-add');
   for (let i = 0; i < 3; i++) await p.click('.rs .rs-add');

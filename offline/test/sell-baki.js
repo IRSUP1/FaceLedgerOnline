@@ -126,11 +126,11 @@ async function main() {
 
   step('4 items: chips, the bill, the amber row, the loose switch inside its row');
   for (const nm of ['ডিম', 'সয়াবিন তেল ১ লিটার', 'লাক্স সাবান ১০০ গ্রাম (বড় প্যাক)']) { await p.evaluate((n) => [...document.querySelectorAll('.sell2 .qc')].find((c) => c.textContent.includes(n.slice(0, 6))).click(), nm); await p.waitForTimeout(120); }
-  const B = await p.evaluate(() => ({ n: window.__flSell.cart().length, head: document.querySelector('#sellCount').textContent, billH: document.querySelector('#billH').innerText.replace(/\s+/g, ' ').trim(),
+  const B = await p.evaluate(() => ({ n: window.__flSell.cart().length, head: document.querySelector('#billN').textContent, billH: document.querySelector('#billH').innerText.replace(/\s+/g, ' ').trim(),
     hl: [...document.querySelectorAll('.sell2 .ci')].map((x) => x.className + ':' + x.querySelector('.ci-nm').textContent).join(' / '), chipRows: new Set([...document.querySelectorAll('.sell2 .qc')].map((c) => Math.round(c.getBoundingClientRect().top))).size,
     loose: (() => { const r = [...document.querySelectorAll('.sell2 .ci')].find((x) => /চাল/.test(x.textContent)); const lm = r && r.querySelector('.lmode'); return lm ? [...lm.querySelectorAll('button')].map((b) => b.textContent.trim()).join(' | ') : ''; })(),
     each: [...document.querySelectorAll('.sell2 .ci .ci-each')].map((x) => x.textContent.trim()).join(' · ') }));
-  must(B.n === 4 && B.head === '৪টি পণ্য' && B.billH === 'বিল ৪টি পণ্য' && B.chipRows === 1, `"বিল · ${B.head}" (header count live), the picks in ONE chip row`);
+  must(B.n === 4 && B.head === '৪টি পণ্য' && B.billH === 'বিল ৪টি পণ্য' && B.chipRows === 1, `"বিল · ${B.head}" (the count is live, in the heading of the bill), the picks in ONE chip row`);
   must(/hl:লাক্স/.test(B.hl), 'the last-added row is lit amber: ' + B.hl);
   must(B.loose === 'কেজি | ৳ টাকায়' && /^৳৭৮ \/ কেজি · ৳১৩ প্রতিটি/.test(B.each), `the loose switch "${B.loose}" inside চাল's own row; under the names: ${B.each}`);
   must(!(await flow()).length, 'still nothing overlaps');

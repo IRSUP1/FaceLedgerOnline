@@ -111,14 +111,14 @@ async function main() {
   await openSell();
   const S0 = await p.evaluate(() => {
     const hint = document.querySelector('#sellHint'), x = document.querySelector('.sell2 .sh-x'), hold = document.querySelector('#holdBill');
-    const head = document.querySelector('.sell2 .sheet-head').getBoundingClientRect(), xr = x.getBoundingClientRect(), cnt = document.querySelector('#sellCount').getBoundingClientRect();
+    const head = document.querySelector('.sell2 .sheet-head').getBoundingClientRect(), xr = x.getBoundingClientRect(), cnt = document.querySelector('#sellCust > *').getBoundingClientRect();
     return { hint: hint && !hint.classList.contains('hidden') ? hint.innerText.trim() : '', op: getComputedStyle(document.querySelector('#sellCash')).opacity, x: [Math.round(xr.width), Math.round(xr.height), getComputedStyle(x).backgroundColor].join(' '),
       xInHead: xr.top >= head.top - 1 && xr.bottom <= head.bottom + 1 && xr.left > cnt.right, fab: !!document.querySelector('.sell-dock .sheet-x:not([style*="none"])') && getComputedStyle(document.querySelector('.sell-dock .sheet-x') || document.body).display !== 'none',
       hold: hold && hold.innerText.trim(), holdW: hold && Math.round(hold.getBoundingClientRect().width), dockW: Math.round(document.querySelector('.sell-dock').getBoundingClientRect().width),
       tabs: [...document.querySelectorAll('.sell-modes button')].map((b) => b.innerText.trim()) };
   });
   must(S0.hint === 'আগে পণ্য বাছুন বা টাকা লিখুন' /* b082: one short line */ && S0.op === '0.35', `৳০: the hint "${S0.hint}", ক্যাশ/বাকি at 35%`);
-  must(S0.x.startsWith('44 44 rgb(238, 242, 246)') && S0.xInHead && !S0.fab, 'the × in the header (rounded square, next to "Nটি পণ্য"); no floating × over the footer');
+  must(S0.x.startsWith('44 44 rgb(238, 242, 246)') && S0.xInHead && !S0.fab, 'the × in the header (rounded square, next to "+ কাস্টমার", b127); no floating × over the footer');
   must(S0.hold === 'পরে করব (বিলটা রেখে দিন)' && S0.holdW >= S0.dockW - 30 && S0.tabs.join(' | ') === 'টাকা লিখুন | পণ্য বাছুন', `"${S0.hold}" full width; tabs ${S0.tabs.join(' | ')}`);
   await p.click('#sellCash', { force: true }); await p.waitForTimeout(60); // (a real tap reaches a faded button)
   must(await p.evaluate(() => document.querySelector('#sellHint').classList.contains('shake') && window.__flSell.cart().length === 0), 'a tap on faded ক্যাশ shakes the hint (and sells nothing)');

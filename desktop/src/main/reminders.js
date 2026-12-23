@@ -151,7 +151,7 @@ module.exports = {
         if (st && !st.applies && !(st.left > 0)) { shut.push(r); continue; }
       }
       if (r.kind === 'promise' && r.promised_amount > 0) {
-        const paid = this.db.get(`SELECT COALESCE(SUM(CASE type WHEN 'payment' THEN amount WHEN 'sale' THEN paid ELSE 0 END), 0) s FROM entries
+        const paid = this.db.get(`SELECT COALESCE(SUM(CASE type WHEN 'payment' THEN amount WHEN 'sale' THEN CASE WHEN paid < total THEN paid ELSE 0 END ELSE 0 END), 0) s FROM entries
           WHERE customer_id = ? AND deleted = 0 AND created_at >= ? AND type IN ('payment', 'sale')
           AND id NOT IN (SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL)`, r.customer_id, r.created_at).s;
         if (paid >= r.promised_amount) shut.push(r);
@@ -177,7 +177,9 @@ module.exports = {
   /** The customers who may owe, each with the time of their first baki (for "কখনো দেয়নি · N দিন"). */
   remindCustomers() {
     const first = new Map(this.db.all("SELECT customer_id c, MIN(created_at) t FROM entries WHERE deleted = 0 AND (type = 'sale' AND total > paid OR type = 'adjust' AND amount > 0) GROUP BY customer_id").map((r) => [r.c, r.t]));
-    return this.listCustomers().filter((c) => !c.quick && c.id !== CASH_SALE_ID).map((c) => ({ ...c, first_baki: first.get(c.id) || null }));
+    // b127: a cash sale written on a khata is not money for the baki: "অনেকদিন দেয়নি" goes on counting from the last real one
+    const paid = new Map(this.db.all("SELECT customer_id c, MAX(created_at) t FROM entries WHERE deleted = 0 AND (type = 'payment' AND amount > 0 OR type = 'sale' AND paid > 0 AND paid < total) AND id NOT IN (SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL) GROUP BY customer_id").map((r) => [r.c, r.t]));
+    return this.listCustomers().filter((c) => !c.quick && c.id !== CASH_SALE_ID).map((c) => ({ ...c, last_paid: paid.get(c.id) || null, first_baki: first.get(c.id) || null }));
   },
   /** "আজ চাইতে হবে": who to ask today, and why. */
   todayAsk({ at } = {}) {

@@ -124,7 +124,7 @@ async function main() {
   step('cash sale: a sale with no customer');
   await p.click('#nav [data-sell]');
   await p.waitForSelector('#dlg[open] #scan');
-  must((await p.textContent('#dlg h2')).trim() === 'Sell' && await p.$eval('#saleCust', (e) => e.classList.contains('hidden')) && !!(await p.$('#sellCash')), 'the Sell button opens with no customer; the dock has Cash');
+  must((await p.textContent('#dlg h2')).trim() === 'Sell' && !!(await p.$('#sellCustBtn.ckp-add')) && !(await p.$('#sellCustX')) && !!(await p.$('#sellCash')), 'the Sell button opens with no customer; the dock has Cash');
   must(!!(await p.$('#camBtn')), 'the camera button works in a cash sale too');
   await p.fill('#scan', 'Salt'); await p.waitForSelector('.rs .rs-add');
   await p.click('.rs .rs-add'); await p.click('.rs .rs-add');

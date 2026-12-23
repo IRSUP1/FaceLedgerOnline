@@ -161,7 +161,7 @@ function customersSql(one) {
       dues AS (
         SELECT customer_id,
           SUM(CASE type WHEN 'sale' THEN total - paid WHEN 'payment' THEN -amount WHEN 'adjust' THEN amount WHEN 'return' THEN -(amount - COALESCE(refunded, 0)) ELSE 0 END) AS due,
-          MAX(created_at) AS last_tx
+          MAX(created_at) AS last_tx, MAX(CASE WHEN type = 'sale' THEN created_at END) AS last_sale
         FROM entries WHERE deleted = 0 AND type != 'void' AND id NOT IN (SELECT ref_id FROM voided)${one1}
         GROUP BY customer_id),
       vis AS (SELECT customer_id, COUNT(*) AS n, MAX(at) AS last FROM visits WHERE deleted = 0${one1} GROUP BY customer_id),
@@ -180,7 +180,7 @@ function customersSql(one) {
         MAX(CASE WHEN c.descriptors IS NULL OR c.descriptors IN ('null', '[]') THEN 0 ELSE json_array_length(c.descriptors) END,
             CASE WHEN c.sface IS NULL OR c.sface IN ('null', '[]') THEN 0 ELSE json_array_length(c.sface) END) AS faces,
         CASE WHEN c.photo IS NULL OR c.photo = '' THEN 0 ELSE 1 END AS has_photo, c.photo_own,
-        COALESCE(d.due, 0) AS due, d.last_tx, COALESCE(v.n, 0) AS visits, v.last AS last_visit,
+        COALESCE(d.due, 0) AS due, d.last_tx, d.last_sale, COALESCE(v.n, 0) AS visits, v.last AS last_visit,
         pd.last_paid, COALESCE(sn.n, 0) AS seen_since, COALESCE(sn.passed, 0) AS passed_since,
         c.promise_at, c.promise_amount, c.promise_set_at, c.reminded_at, c.no_answer_at, c.page_no, c.area, c.voice_ms
       FROM customers c LEFT JOIN dues d ON d.customer_id = c.id LEFT JOIN vis v ON v.customer_id = c.id
@@ -883,7 +883,8 @@ class Service {
   /** { at, amount, note, setAt, status: 'pending' | 'missed', paid } or null. Kept promises are cleared when paid. */
   promiseOf(c) {
     if (!c || !c.promise_at) return null;
-    const paid = this.db.get(`SELECT COALESCE(SUM(CASE type WHEN 'payment' THEN amount WHEN 'sale' THEN paid ELSE 0 END), 0) s FROM entries
+    // (b127: a sale paid in full on the spot pays nothing off the baki — it never keeps a promise)
+    const paid = this.db.get(`SELECT COALESCE(SUM(CASE type WHEN 'payment' THEN amount WHEN 'sale' THEN CASE WHEN paid < total THEN paid ELSE 0 END ELSE 0 END), 0) s FROM entries
       WHERE customer_id = ? AND deleted = 0 AND created_at >= ? AND type IN ('payment', 'sale')
       AND id NOT IN (SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL)`, c.id, c.promise_set_at || 0).s;
     return { at: c.promise_at, amount: c.promise_amount || 0, note: c.promise_note || '', setAt: c.promise_set_at || 0, paid,

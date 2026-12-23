@@ -85,7 +85,7 @@ async function main() {
   for (const n of ['Egg', 'Noodles', 'Biscuit', 'চা পাতা', 'Lux soap']) await p.tap(`:is(.qp:has(.qp-nm:text-is("${n}")), .qc:has(.qc-nm:text-is("${n}")))`);
   await p.tap('.qc:has(.qc-nm:text-is("Egg"))');
   must((await cart()).length === 5 && (await qtyOf('Egg')) === 2, '5 items by 6 taps (Egg twice → qty 2)');
-  must(/5 items/.test(await p.textContent('#sellCount')), 'the header counts "5 items"');
+  must(/5 items/.test(await p.textContent('#billN')), 'the bill’s heading counts "5 items"');
   must((await p.$$('#rows .ci.hl')).length >= 1, 'the row just added is highlighted');
   await p.waitForTimeout(1150);
   must((await p.$$('#rows .ci.hl')).length === 0, 'and the highlight is gone after ~1 s');
@@ -286,7 +286,7 @@ async function main() {
   must((await p.getAttribute('#scan', 'placeholder')) === 'পণ্যের নাম লিখুন বা বলুন', 'Bangla placeholder');
   must(/[০-৯]/.test(await p.textContent('.qp .qp-pr')), 'prices in Bangla digits');
   for (const n of ['Egg', 'Noodles', 'Biscuit', 'চা পাতা', 'Lux soap']) await p.tap(`:is(.qp:has(.qp-nm:text-is("${n}")), .qc:has(.qc-nm:text-is("${n}")))`);
-  must(/৫টি পণ্য/.test(await p.textContent('#sellCount')) && /[০-৯]/.test(await p.textContent('#rows .ci-qty')), '৫টি পণ্য, quantities in Bangla digits');
+  must(/৫টি পণ্য/.test(await p.textContent('#billN')) && /[০-৯]/.test(await p.textContent('#rows .ci-qty')), '৫টি পণ্য, quantities in Bangla digits');
   await shot('sell-06-bn-light');
   await p.evaluate(() => { document.documentElement.dataset.theme = 'dark'; }); await p.waitForTimeout(150);
   await shot('sell-07-bn-dark');

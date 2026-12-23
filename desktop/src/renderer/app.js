@@ -900,7 +900,7 @@
   /** Run fn when Home has drawn its numbers and the page is idle (at most 1.5 s later). */
   function afterHome(fn) {
     let done = false;
-    const go = () => { if (done) return; done = true; fn(); };
+    const go = () => { if (done) return; done = true; afterHold(fn); }; // (b127: never while the sell sheet goes up)
     const idle = () => (window.requestIdleCallback ? requestIdleCallback(go, { timeout: 1500 }) : setTimeout(go, 200));
     Promise.resolve(todayReq).catch(() => {}).then(() => requestAnimationFrame(() => setTimeout(idle, 0)));
     setTimeout(go, 2500); // whatever happens, not later than this
@@ -2481,6 +2481,7 @@
     if (chain) S.custOk = S.dv; // (the list was current before; with these rows it is current now)
     else if (S.custOk !== S.dv) quietAfter(3000, () => reloadCustomers(), 'cust'); // (it was behind already: read whole, later)
     if (ids.length) {
+      if (S.sellCustDraw) S.sellCustDraw(); // (b127)
       renderArrivals(); renderCustomerList();
       if (S.tab === 'khata' && S.khDraw) S.khDraw();
       if (S.app) renderBanners();
@@ -3014,6 +3015,7 @@
     S.prewarmT = 1;
     idle(() => {
       S.prewarmT = 0;
+      if (HOLD.on) return; // (b127: + was tapped meanwhile)
       if (S.screen !== 'main' || !S.app || S.app.locked) return;
       try {
         if (!S.sellPre && can('sale.create')) {
@@ -3025,15 +3027,38 @@
       try { if (can('reports.view')) rangeBody(); } catch (e) { /* built when opened */ }
     });
   }
+  // ---------- b127: a tap on + comes first — the work drawn ahead stops at its next short step, and goes on once the sheet is up ----------
+  const HOLD = { on: false, n: 0, later: [], t: 0 };
+  /** + was tapped: nothing drawn ahead runs until the sheet is up (2 s at most) */
+  function warmHold() { HOLD.on = true; HOLD.n++; clearTimeout(HOLD.t); HOLD.t = setTimeout(warmFree, 2000); }
+  /** the sheet is up: what waited goes on after 1.2 s with no tap */
+  function warmFree() {
+    if (!HOLD.on) return;
+    HOLD.on = false; clearTimeout(HOLD.t);
+    quietAfter(1200, () => { for (const fn of HOLD.later.splice(0)) try { fn(); } catch (e) { console.warn(e); } if (S.screen === 'main' && S.app && !S.app.locked) warmTabs(); }, 'warm');
+  }
+  /** fn now, or (a sheet is going up) after it */
+  const afterHold = (fn) => { if (HOLD.on || QUIET.has('warm')) HOLD.later.push(fn); else fn(); };
+  /** Between two steps of the work ahead: the screen answers first. True = stop here (+ was tapped, or that tab was opened). */
+  async function warmStep(w) {
+    if (!w) return false;
+    await new Promise((r) => setTimeout(r, 0));
+    return w.n !== HOLD.n || HOLD.on || S.tab === w.tab;
+  }
   function warmTabs() {
+    if (HOLD.on) return; // (warmFree starts it again)
     sheetsPrewarm();
     if (!PHONE || S.warmDone || S.warmBusy) return;
     S.warmBusy = true;
     const idle = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 2500 }) : setTimeout(f, 600));
+    const n = HOLD.n, stop = () => { if (n === HOLD.n) return false; S.warmBusy = false; return true; };
     idle(async () => {
-      try { if (S.tab !== 'khata' && $('#v-khata')) await renderKhata(); } catch (e) { /* drawn when opened */ }
+      if (stop()) return;
+      try { if (S.tab !== 'khata' && $('#v-khata')) await renderKhata({ warm: { n, tab: 'khata' } }); } catch (e) { /* drawn when opened */ }
       idle(async () => {
-        try { if (S.tab !== 'reports' && can('reports.view') && $('#v-reports')) await renderReports(); } catch (e) { /* drawn when opened */ }
+        if (stop()) return;
+        try { if (S.tab !== 'reports' && can('reports.view') && $('#v-reports')) await renderReports({ warm: { n, tab: 'reports' } }); } catch (e) { /* drawn when opened */ }
+        if (stop()) return;
         S.warmBusy = false; S.warmDone = true;
       });
     });
@@ -5260,7 +5285,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           const h = heldBills().find((x) => x.id === b.dataset.resume); if (!h) return;
           setHeld(heldBills().filter((x) => x.id !== h.id));
           closeDialog();
-          saleDialog(h.customer, h.items, { discount: h.discount, paid: h.paid, method: h.method, note: h.note });
+          saleDialog(h.customer, h.items, { discount: h.discount, paid: h.paid, method: h.method, note: h.note, held: true });
         }));
         f.querySelectorAll('[data-drop]').forEach((b) => (b.onclick = () => { setHeld(heldBills().filter((x) => x.id !== b.dataset.drop)); if (!heldBills().length) closeDialog(); else heldDialog(); }));
       },
@@ -5592,7 +5617,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
             ${st.rows.length ? `<div class="scroll" style="max-height:220px"><table>${st.rows.map(line).join('')}</table></div>` : emptyState({ art: 'sales', title: t('no_tx_month') })}`;
         };
         f.month.onchange = load; load();
-        $('#stPrint').onclick = async () => { if (st) printHtml(Receipts.statement({ pay: await payPrint(dueOf(c, null)), detail: d, shop: S.settings.shop, t, fmt, fmtDate, qp: (i) => itemQPText(i), adj: (e) => saleAdjLines(e).concat(e.type === 'sale' && e.paid > 0 && e.paid < e.total ? t('gv_line', { a: fmt(e.paid) }) : []), nameOf: (i) => itemName({ n: i.name, p: i.product_id }) }), 'A4'); }; // (b110: quantity × price under each item)
+        $('#stPrint').onclick = async () => { if (st) printHtml(Receipts.statement({ pay: await payPrint(dueOf(c, null)), detail: d, shop: S.settings.shop, t, fmt, fmtDate, qp: (i) => itemQPText(i), adj: (e) => saleAdjLines(e).concat(e.type === 'sale' && e.paid > 0 && e.paid < e.total ? t('gv_line', { a: fmt(e.paid) }) : saleFull(e) || []), nameOf: (i) => itemName({ n: i.name, p: i.product_id }) }), 'A4'); }; // (b110: quantity × price under each item)
         $('#stImg').onclick = async () => { if (!st) return; const blob = await statementImage(st, S.settings.shop || {}, dueOf(c, null)); downloadBlob(blob, `statement-${esc(c.name)}-${f.month.value}.png`); toast(t('image_saved')); };
         $('#stWa').onclick = async () => {
           if (!st) return;
@@ -5734,7 +5759,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   }
   /** "50+120+60" -> paisa total (every part rounded to paisa; never below 0), or 0 */
   const exprTotal = (ex) => { const parts = String(ex).match(/[+-]?[^+-]+/g) || []; let p = 0; for (const x of parts) { const v = Number(x); if (Number.isFinite(v)) p += Math.round(v * 100); } return Math.max(0, p); };
-  function wireAmountPane(f, getCur, onChange, init) {
+  function wireAmountPane(f, getCur, onChange, init, onSaved) {
     let ex = init && init.amount > 0 ? M.toInputString(init.amount).replace(/,/g, '') : ''; // (b083: from a voice note's হিসাব)
     if (init && init.note) { const n = $('#amtNote', f); if (n) n.value = init.note; }
     const show = () => {
@@ -5755,8 +5780,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const noteOf = () => { const n = $('#amtNote', f).value.trim(); const e = /[+-]/.test(ex) ? locDigits(ex.replace(/([+-])/g, ' $1 ')) : ''; return [e, n].filter(Boolean).join(' · '); };
     const done = (msg, entryId, conf, moment) => {
       if (init && init.onSaved) { const cb = init.onSaved; init.onSaved = null; try { cb(entryId); } catch (e) { /* */ } } // (b083: linked back to the note)
-      afterSave(msg, entryId, conf, async () => { try { markLocal('undo', conf && conf.customerId); await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await localRefresh(); } catch (e) { toast(e.message, 'bad'); } }, moment);
-      if (f.isConnected) { ex = ''; $('#amtNote', f).value = ''; show(); }
+      afterSave(msg, entryId, conf, async () => { try { markLocal('undo', (conf && conf.customerId) || (moment && moment.customer && moment.customer.id)); await call('svc.voidEntry', { entryId, reason: t('undo_reason') }, { quiet: true }); toast(t('undone')); await localRefresh(); } catch (e) { toast(e.message, 'bad'); } }, moment);
+      if (f.isConnected) { ex = ''; $('#amtNote', f).value = ''; show(); if (onSaved) onSaved(); }
       // (b122: Home, the khata row and the chart follow by themselves — the light refresh of this save)
     };
     let busy = false; // (b126: a double tap saves once)
@@ -5765,9 +5790,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       busy = true;
       const b = $('#sellCash', f); if (b) b.disabled = true;
       try {
-        markLocal('sale', null); // (b122)
-        const r = await call('svc.createSale', { customerId: CASH_ID, amount: p, amountName: t('amount_sale'), note: noteOf(), paid: p, method: 'cash' }, { quiet: true });
-        done(t('amt_cash_saved', { amt: fmt(p) }), r.id, null, { kind: 'sale', amount: p, method: 'cash' });
+        const cu = part ? part.c : getCur(), id = cu ? cu.id : CASH_ID; // (b127: on the chosen customer's khata, paid in full)
+        markLocal('sale', id); // (b122)
+        const r = await call('svc.createSale', { customerId: id, amount: p, amountName: t('amount_sale'), note: noteOf(), paid: p, method: 'cash' }, { quiet: true });
+        done(t('amt_cash_saved', { amt: fmt(p) }), r.id, null, { kind: 'sale', amount: p, method: 'cash', ...(cu ? { khata: cu.name, customer: cu } : {}) });
         if (part) part.done();
       } catch (e) { toast(e.message, 'bad'); show(); } finally { busy = false; }
     };
@@ -6121,7 +6147,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       }
       const its = (o.items || []).map((it) => it.name).filter(Boolean);
       // (a baki names whose khata it went on, as the toast did)
-      const line = [t(o.method === 'baki' ? 'baki' : 'cash'), o.method === 'baki' ? o.who || '' : '', its.length ? its.slice(0, 2).join(', ') + (its.length > 2 ? ` +${digits(its.length - 2)}` : '') : ''].filter(Boolean).join(' · ');
+      const line = o.khata ? `${t('cash')} · ${t('ck_on', { name: firstWord(o.khata) })}` : [t(o.method === 'baki' ? 'baki' : 'cash'), o.method === 'baki' ? o.who || '' : '', its.length ? its.slice(0, 2).join(', ') + (its.length > 2 ? ` +${digits(its.length - 2)}` : '') : ''].filter(Boolean).join(' · ');
       // (b121: the card is built once and copied — the frame that puts it up does no parsing and reads no layout)
       setTimeout(() => { const ov = feelSaleTpl().cloneNode(true); ov.querySelector('.feel-amt').textContent = t('fl_sale_done', { a: fmt(o.amount) }); ov.querySelector('.feel-line').textContent = line; ov.querySelector('.feel-undo').textContent = t('undo'); card('sale', ov, 1100); }, 0);
       return;
@@ -6192,13 +6218,14 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
    * optional tag, then "+ নতুন কাস্টমার" (typed right here, so the bill is kept) and "‹ ফিরে যান".
    * opts: { baki: true, amount } for "কার বাকি?" — or { title, sub, owingOnly, withQuick } for other questions;
    * onPick(c) · onQuick(tag)? · onNew(c)? (the customer just made) · onClose()?
+   * b127: { choose: true, current } — "কার খাতায়?": only chooses (onPick(null) = a walk-in customer); a list, never saves.
    */
   function whoPicker(host, opts) {
     const old = host.querySelector('.who-wrap'); if (old) old.remove();
-    const w = document.createElement('div'); w.className = 'who-wrap';
+    const w = document.createElement('div'); w.className = 'who-wrap' + (opts.choose ? ' ckw' : '');
     const title = opts.title || t('who_baki'), sub = opts.baki ? t('who_baki_tap') : opts.sub || '';
     w.innerHTML = `<div class="who-sheet" role="dialog" aria-labelledby="whoH">
-      <div class="who-head"><div class="who-ht"><h3 id="whoH">${esc(title)}</h3><small>${esc(sub)}</small></div>${opts.amount != null && !opts.pills ? `<b class="who-amt">${fmt(opts.amount)}</b>` : ''}</div>${opts.pills ? `<div class="who-pills">${opts.pills}</div>` : ''}
+      <div class="who-head"><div class="who-ht"><h3 id="whoH">${esc(title)}</h3>${opts.choose ? '' : `<small>${esc(sub)}</small>`}</div>${opts.choose ? `<button type="button" class="sh-x" id="whoBack" aria-label="${t('close')}">${li('<path d="M6 6l12 12M18 6 6 18"/>', 20)}</button>` : ''}${opts.amount != null && !opts.pills ? `<b class="who-amt">${fmt(opts.amount)}</b>` : ''}</div>${opts.pills ? `<div class="who-pills">${opts.pills}</div>` : ''}
       <div class="who-search"><span class="ws-ic" aria-hidden="true">${li('<circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.200-4.200"/>', 20)}</span><input type="search" id="whoQ" placeholder="${t('who_search_ph2')}" autocomplete="off" inputmode="search"><button type="button" class="micb sm hidden" id="whoMic" aria-label="${t('voice_say_item')}">${MIC}</button></div>
       <div class="who-body" id="whoBody"></div>
       ${opts.onQuick ? `<div class="who-qcard"><div class="wq-h"><span class="wq-av">?</span><b>${t('who_quick')}</b>${opts.amount > 0 ? `<span class="wq-amt">${fmt(opts.amount)}</span>` : ''}</div>
@@ -6214,7 +6241,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <input id="whoNewPhone" inputmode="tel" autocomplete="off" placeholder="${t('phone_optional')}" enterkeyhint="next">
         <input id="whoNewArea" autocomplete="off" maxlength="40" list="flAreas" placeholder="${t('area_optional')}" enterkeyhint="done"><datalist id="flAreas">${areaList().map((a) => `<option value="${esc(a)}">`).join('')}</datalist>
         <small class="muted">${t('cp_local')}</small><div class="wn-acts"><button type="button" class="linkish" id="whoNewNo">${t('cancel')}</button><button type="button" class="wq-go" id="whoNewOk">${t(opts.baki ? 'who_new_save_baki' : 'save')}</button></div><div class="err" id="whoNewErr"></div></div>
-      <div class="who-foot">${opts.onNew ? `<button type="button" class="who-link" id="whoNew">+ ${t('new_customer')}</button>` : '<span></span>'}<button type="button" class="who-link back" id="whoBack">‹ ${t('go_back')}</button></div></div>`;
+      ${opts.choose ? `<button type="button" class="ckw-new${can('customer.create') ? '' : ' hidden'}" id="whoNew">+ ${t('new_customer')}</button></div>` : `<div class="who-foot">${opts.onNew ? `<button type="button" class="who-link" id="whoNew">+ ${t('new_customer')}</button>` : '<span></span>'}<button type="button" class="who-link back" id="whoBack">‹ ${t('go_back')}</button></div></div>`}`;
     host.appendChild(w);
     const close = () => { w.remove(); };
     const back = () => { close(); if (opts.onClose) opts.onClose(); };
@@ -6234,9 +6261,33 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     // a nameless baki as a card: dashed "?", its tag (or "নাম নেই"), the day, the amount in amber — so two can be told apart
     const qcard = (c) => { const q0 = (S.qinfo || {})[c.id] || {}; const at = I18N.okTs(c.created_at) ? c.created_at : q0.at; const what = quickWhat(q0);
       return `<button type="button" class="who-card qk" data-wid="${esc(c.id)}"><span class="who-av letter anon">?</span><span class="who-nm">${esc((c.notes || '').trim() || t('no_name_yet'))}</span><span class="who-when">${esc([relDays(at), what].filter(Boolean).join(' · '))}</span><span class="who-due qk">${amountsHidden() ? '•••' : fmt(c.due)}</span></button>`; };
+    // b127: the list to choose from — খুচরা, then সম্প্রতি (up to 4), then everybody else, the biggest baki first
+    const drawChoose = (q) => {
+      const body = w.querySelector('#whoBody'), hide = amountsHidden();
+      const row = (c) => { const due = c.due || 0;
+        return `<button type="button" class="ckw-row${c.id === opts.current ? ' on' : ''}" data-wid="${esc(c.id)}">${avatar(c, 'av')}<span class="ckw-m"><b>${esc(nameOf(c))}</b>${c.page_no ? `<small>${t('page_word')} ${locDigits(c.page_no)}</small>` : ''}</span><span class="ckw-d ${due > 0 ? 'r' : 'g'}">${due ? `<b>${hide ? '•••' : fmt(Math.abs(due))}</b><small>${t(due > 0 ? 'baki' : 'ck_adv_w')}</small>` : `<b>${t('no_baki')}</b>`}</span></button>`; };
+      const wire = (ns) => { ns.forEach((b) => { b.onclick = () => { const c = S.byId.get(b.dataset.wid); if (c) pick(c); }; });
+        const w0 = photosFor(ns.map((b) => S.byId.get(b.dataset.wid)).filter(Boolean)); if (w0) w0.then(() => ns.forEach((b) => { const c = S.byId.get(b.dataset.wid), ph = c && c.has_photo !== 0 && (S.photos.get(c.id) || {}).photo, a = b.querySelector('.av.letter'); if (ph && a) a.outerHTML = `<img class="av" src="${esc(ph)}" alt="">`; })); };
+      const part = (title, list) => { body.insertAdjacentHTML('beforeend', `${title ? `<div class="who-h">${title}</div>` : ''}<div class="ckw-list"></div>`); lazyList(body.lastElementChild, list, row, { added: wire, root: body }); };
+      if (body.__lazies) body.__lazies.forEach((b) => b.__lazy && b.__lazy.stop());
+      body.innerHTML = ''; body.scrollTop = 0;
+      const byDue = [...people].sort((a, b) => (b.due || 0) - (a.due || 0) || String(a.name || '').localeCompare(String(b.name || '')));
+      if (q) { const hit = pageFirst(byDue, q, (c) => FLTextMatch.matchPerson(q, c.name, c.phone)); if (hit.length) part('', hit); else body.innerHTML = esNoMatch(); }
+      else {
+        body.innerHTML = `<button type="button" class="ckw-walk${opts.current ? '' : ' on'}" id="whoWalk">${li('<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.600"/><path d="M6.500 9.500v5M17.500 9.500v5"/>', 24)}<span class="ckw-m"><b>${t('ck_walk')}</b><small>${t('ck_walk_s')}</small></span>${opts.current ? '' : li('<path d="m5 12.500 4.500 4.500L19 7.500"/>', 22)}</button>`;
+        body.querySelector('#whoWalk').onclick = () => pick(null);
+        const just = people.filter(recent).sort((a, b) => S.lastVisit.get(b.id).at - S.lastVisit.get(a.id).at);
+        const lately = people.filter((c) => c.last_sale && !recent(c)).sort((a, b) => b.last_sale - a.last_sale);
+        const top = just.concat(lately).slice(0, 4), seen = new Set(top.map((c) => c.id)), rest = byDue.filter((c) => !seen.has(c.id));
+        if (top.length) part(t('ck_recent'), top);
+        if (rest.length) part(t('ck_all'), rest);
+      }
+      body.__lazies = [...body.querySelectorAll('.ckw-list')];
+    };
     const draw = () => {
       const q = w.querySelector('#whoQ').value.trim();
       let list, head;
+      if (opts.choose) { drawChoose(q); return; }
       if (opts.owingOnly && opts.withQuick) { // who is paying: people who owe, by amount; then the nameless ones
         const m = (c) => !q || FLTextMatch.matchPerson(q, c.name || c.notes || '', c.phone) || (c.quick && FLTextMatch.matchPerson(q, c.notes || '', ''));
         const named0 = people.filter((c) => !c.quick && m(c)).sort((a, b) => (b.due || 0) - (a.due || 0));
@@ -6341,6 +6392,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     return [...new Set(out)];
   }
   window.__flPartChips = partChips; // (tests)
+  window.__flEditSale = (d) => editSaleFlow(d); // (tests)
+  window.__flHeld = () => heldDialog(); // (tests)
   /**
    * o: { total, paid, who, onAmount(paisa|null), onWho(c), full({ c, paid, done }), save({ c | quick, extra, paid, done }) }.
    * It lies over the bill; Back (or ✕) only takes it away. The amount is typed on its own keys, never the phone's keyboard.
@@ -6416,14 +6469,24 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     };
     drawWho(); draw(); backGuard();
   }
+  // ================= b127: the customer on the sell sheet =================
+  const firstWord = (n) => String(n || '').trim().split(/\s+/)[0] || '';
+  const CKP_X = () => li('<path d="M6 6l12 12M18 6 6 18"/>', 16);
+  /** The header's button: "+ কাস্টমার", or the chosen one (picture, name, what they owe) with its own ✕. locked: an old sale being edited. */
+  function custPillHtml(c, locked) {
+    if (!c) return `<button type="button" class="ckp-add" id="sellCustBtn">${li('<circle cx="12" cy="8" r="3.600"/><path d="M5 20c0-3.800 3.100-6 7-6s7 2.200 7 6"/>', 20)}<span>${t('ck_add')}</span></button>`;
+    const h = amountsHidden(), due = c.due || 0;
+    const line = due > 0 ? `<small class="r">${t('ck_due', { a: h ? '•••' : fmt(due) })}</small>` : due < 0 ? `<small class="g">${t('ck_adv', { a: h ? '•••' : fmt(-due) })}</small>` : `<small class="g">${t('no_baki')}</small>`;
+    const inner = `${avatar(c, 'av')}<span class="ckp-m"><b>${esc(c.name || t('quick_baki'))}</b>${line}</span>`;
+    return `<div class="ckp-on${locked ? ' lock' : ''}">${locked ? `<span class="ckp-b">${inner}</span>` : `<button type="button" class="ckp-b" id="sellCustBtn" aria-label="${esc(`${c.name || t('quick_baki')} · ${t('gv_change')}`)}">${inner}</button><button type="button" class="ckp-x" id="sellCustX" aria-label="${t('ck_remove')}">${CKP_X()}</button>`}</div>`;
+  }
   function startSell(customer) { saleDialog(customer && customer.id !== CASH_ID ? customer : cashCustomer()); }
   function saleDialog(c, prefill, preset, opt = {}) {
     let cur = c && c.id !== CASH_ID ? c : null; // the chosen customer (null = a cash sale)
     let cash = !cur;                             // current mode; the Cash / Baki toggle flips it
     const catOf = (name) => (S.catalog || []).find((x) => x.name.toLowerCase() === String(name).trim().toLowerCase());
     const byPid = (id) => (id && (S.catalog || []).find((x) => x.id === id)) || null;
-    const roundTo = Math.min(50000, Math.max(0, Number((S.settings.counter || {}).roundTo) || 0));
-    const roundNet = (net) => (roundTo > 0 ? Math.round(net / roundTo) * roundTo : net);
+    const roundNet = (net) => { const roundTo = Math.min(50000, Math.max(0, Number(((S.settings || {}).counter || {}).roundTo) || 0)); return roundTo > 0 ? Math.round(net / roundTo) * roundTo : net; }; // (b127: read when needed — + may be tapped before the settings are in)
     const camOk = CAN_CAM_SCAN && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
     const qtyText = (q) => locDigits(Number(Number(q).toFixed(3)));
 
@@ -6445,7 +6508,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const P_PART = '<circle cx="12" cy="12" r="8.500"/><path d="M12 3.500v17M12 12h8.500"/>'; // (b126)
     const editing = !!(preset && preset.editOf);
     const html = `<div class="sell-body sell2">
-        <div class="sheet-head"><h2>${t('sell_title')}</h2><span class="sheet-count" id="sellCount">${t('n_items', { n: digits(0) })}</span><button type="button" class="sh-x" data-close aria-label="${t('close')}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <div class="sheet-head"><h2>${t('sell_title')}</h2><div class="ckp" id="sellCust">${editing ? '' : custPillHtml(null)}</div><button type="button" class="sh-x" data-close aria-label="${t('close')}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
         <div class="sell-modes" role="tablist">${['amt', 'items'].map((m) => `<button type="button" role="tab" data-smode="${m}"><span class="sm-ic" aria-hidden="true">${m === 'amt' ? li('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M11 11h2M14 11h2M8 14h2M11 14h2M14 14h2M8 17h2M11 17h2M14 17h2"/>', 20) : li('<path d="M3 4h2l2.400 11.200a1 1 0 0 0 1 .800h8.800a1 1 0 0 0 1-.800L20 8H6"/><circle cx="9" cy="20" r="1.300"/><circle cx="17" cy="20" r="1.300"/>', 20)}</span><span>${t(m === 'amt' ? 'smode_amt' : 'smode_items')}</span></button>`).join('')}</div>
         ${amountPaneHtml()}
         <div class="sell-stick">
@@ -6457,7 +6520,6 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <div id="voiceBox" class="hidden"></div>
         <div id="pickArea" class="pick-area"></div>
         <div class="cart-wrap" id="cartWrap">
-          <div class="sale-cust hidden" id="saleCust"></div>
           <div class="bill-h" id="billH"><b>${t('bill')}</b><span id="billN"></span></div>
           <div id="rows" class="cart"></div>
           <div class="bill-sums">
@@ -6490,9 +6552,11 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         ${editing ? '' : `<button type="button" class="d2-hold" id="holdBill">${t('hold_keep')}</button>`}
       </div>`;
     if (opt.prewarm) return html; // (b121: the sheet built ahead at idle — the same HTML)
+    warmHold(); // (b127: this tap comes first)
     openDialog({
       sheet: 'morph', noFocus: true, html, pre: sellTake(html),
       onOpen(f) {
+        setTimeout(warmFree, calmMotion() ? 0 : 300);
         // two ways to sell: 🧮 টাকা (just the amount, like a calculator) and 🛒 পণ্য (item by item).
         // The last one used is remembered; a shop with no products starts in টাকা; a bill being edited is items.
         let mode0 = null; try { mode0 = localStorage.getItem('fl.sellMode'); } catch (e) { /* storage off */ }
@@ -6525,21 +6589,50 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           if (window.ResizeObserver && dk) { const ro = new ResizeObserver(() => requestAnimationFrame(setDH)); /* (b124: in the next frame — never a resize inside the observer) */ ro.observe(dk); if (sb) ro.observe(sb); }
           window.addEventListener('resize', setDH); }
         let dockReady = false; // (the calculator reports its first ৳০ before the dock is wired)
-        const AP = wireAmountPane(f, () => cur, () => { if (dockReady) updateDock(); }, preset && preset.fromNote ? preset.fromNote : null);
+        const AP = wireAmountPane(f, () => cur, () => { if (dockReady) updateDock(); }, preset && preset.fromNote ? preset.fromNote : null, () => custSaved());
         if (preset && preset.fromNote && preset.fromNote.baki) setTimeout(() => { if (f.isConnected) AP.baki(); }, 350); // (b083: "বাকি হিসেবে লিখুন" — whose baki?)
         const isAmt = () => f.classList.contains('amt-mode');
         const dlgEl = f.closest('dialog');
         const live = () => f.isConnected && dlgEl && dlgEl.open && !dlgEl.classList.contains('closing');
-        // a sale opened for one customer (their page, or recognised on Home): a small strip at the top of the
-        // bill; বাকি then goes straight onto their khata. × takes them off (বাকি then asks "কার বাকি?").
-        const custBox = $('#saleCust');
-        const renderCust = () => {
-          if (!cur) { custBox.classList.add('hidden'); custBox.innerHTML = ''; return; }
-          custBox.classList.remove('hidden');
-          custBox.innerHTML = `<div class="sc-strip">${avatar(cur, 'av sm')}<div class="sc-info"><b>${esc(cur.name)}</b>${cur.due > 0 ? `<small class="plus">${t('amount_due')} ${fmt(cur.due)}</small>` : `<small class="ok-t">${t('no_baki')}</small>`}</div>${editing ? '' : `<button type="button" class="sc-x" id="scX" aria-label="${t('remove')}">${li('<path d="M6 6l12 12M18 6 6 18"/>', 18)}</button>`}</div>`;
-          const x = $('#scX'); if (x) x.onclick = () => { cur = null; renderCust(); recalc(); };
+        // b127: the customer of this bill, in the header, the same one in টাকা and পণ্য. Nobody → ক্যাশ is a walk-in
+        // sale and বাকি asks "কার বাকি?"; somebody → every button writes on that khata.
+        const custBox = $('#sellCust');
+        const custNow = () => (cur ? S.byId.get(cur.id) || cur : null);
+        const setCust = (c0) => { cur = c0 && c0.id !== CASH_ID ? c0 : null; renderCust(); recalc(); };
+        const chooseCust = () => whoPicker(f, { choose: true, current: cur ? cur.id : null, title: t('ck_who'), onPick: setCust, onNew: setCust });
+        /** ক্যাশ / বাকি / কিছু টাকা দিলেন say whose khata they write on */
+        const custTexts = () => {
+          const name = cur ? firstWord(cur.name || t('quick_baki')) : '';
+          f.querySelector('.sell-dock').classList.toggle('has-c', !!cur);
+          for (const [q, none, full] of [['#sellCash', 'cash_got_all', 'ck_cash'], ['#sellBaki', 'baki_later', 'ck_baki'], ['#sellPart', 'gv_sub', 'ck_part']]) {
+            const x = f.querySelector(q + ' small'); if (!x) continue;
+            x.classList.toggle('one', !!cur); x.textContent = cur ? t(full, { name }) : t(none);
+          }
         };
-        renderCust();
+        /** in the next frame: a name that leaves no room → the title goes; a text that does not fit its button → the short one */
+        const custFit = () => {
+          if (!f.isConnected) { window.removeEventListener('resize', custFit); return; }
+          const hd = custBox.parentElement; hd.classList.remove('no-t', 'no-av'); f.querySelectorAll('.d2-go .no-ic').forEach((b) => b.classList.remove('no-ic'));
+          if (!cur) return;
+          const nm = custBox.querySelector('.ckp-m b'), du = custBox.querySelector('.ckp-m small');
+          if (nm && (nm.clientWidth < Math.min(60, nm.scrollWidth) || du.scrollWidth > du.clientWidth + 1 || hd.scrollWidth > hd.clientWidth + 1)) hd.classList.add('no-t');
+          if (du && du.scrollWidth > du.clientWidth + 1) hd.classList.add('no-av'); // (the baki is never cut)
+          custTexts();
+          for (const [q, short] of [['#sellCash', 'ck_cash_s'], ['#sellBaki', 'ck_baki_s'], ['#sellPart', 'ck_part_s']]) { const x = f.querySelector(q + ' small'), over = () => x.scrollWidth > x.clientWidth + 1; if (x && over()) { x.textContent = t(short); if (over()) x.closest('button').classList.add('no-ic'); } }
+        };
+        window.addEventListener('resize', custFit);
+        const renderCust = () => {
+          const c0 = custNow();
+          custBox.innerHTML = editing && !c0 ? '' : custPillHtml(c0, editing);
+          const b = custBox.querySelector('#sellCustBtn'); if (b && !editing) b.onclick = chooseCust;
+          const x = custBox.querySelector('#sellCustX'); if (x) x.onclick = () => setCust(null); // (the bill stays)
+          custTexts(); requestAnimationFrame(custFit);
+          if (c0) { const w = photosFor([c0]); if (w) w.then(() => { if (f.isConnected && cur && cur.id === c0.id && getPhoto(custNow())) renderCust(); }); }
+        };
+        S.sellCustDraw = () => { if (f.isConnected && cur) renderCust(); }; // (after a save: his new baki)
+        // opened from + (or a kept bill, a voice note): the next bill starts with nobody; opened for one customer: he stays
+        const stayId = c && c.id !== CASH_ID && !(preset && preset.held) ? c.id : null;
+        const custSaved = () => { partAmt = null; if (!stayId || (cur && cur.id !== stayId)) cur = null; renderCust(); recalc(); };
         // ---- the dock: মোট, then ক্যাশ / বাকি (one tap each), the same in টাকা and পণ্য ----
         const billTotal = () => { const gross = cart.reduce((s0, l) => s0 + lineTotal(l), 0); const disc = Math.min(gross, M.toPaisa(f.discount.value) || 0); return roundNet(Math.max(0, gross - disc)); };
         function updateDock() {
@@ -6569,7 +6662,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           savedUndo(msg, entryId, conf, moment);
           if (print && entryId) printEntry(entryId);
           cart = []; drawCart(); f.discount.value = ''; f.paid.value = ''; f.note.value = ''; setXp(); scan.value = ''; draw(); afterChange();
-          if (!c || c.id === CASH_ID) { cur = null; renderCust(); }
+          custSaved();
           // (b122: no full reload here — the light refresh of this save draws what it changed)
         };
         let busy = false;
@@ -6584,7 +6677,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
             markLocal('sale', cu ? cu.id : null, { items: a.items }); // (b122)
             const r = await call('svc.createSale', { customerId: cu ? cu.id : CASH_ID, items: a.items, paid: a.total, discount: a.discount, note: a.note, method: a.method }, { quiet: true });
             if (part) part.done();
-            billDone(got > a.total ? t('cash_saved_change', { amount: fmt(got - a.total) }) : t('amt_cash_saved', { amt: fmt(a.total) }), r.id, a.print, null, { kind: 'sale', amount: a.total, method: 'cash', items: a.items });
+            billDone(got > a.total ? t('cash_saved_change', { amount: fmt(got - a.total) }) : t('amt_cash_saved', { amt: fmt(a.total) }), r.id, a.print, null, { kind: 'sale', amount: a.total, method: 'cash', items: a.items, ...(cu ? { khata: cu.name, customer: cu } : {}) });
           } catch (e) { showErr(e); } finally { busy = false; }
         };
         /** বাকি on the bill: to c0 (after the baki-limit warning), or as নাম ছাড়া বাকি with an optional tag. */
@@ -6610,7 +6703,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
             markLocal('sale', c0.id, { items: a.items });
             const r = await call('svc.createSale', { customerId: c0.id, items: a.items, paid, discount: a.discount, note: a.note, method: a.method, overLimit: !!overOk }, { quiet: true });
             if (part) part.done();
-            billDone(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : t('amt_baki_saved', { amt: fmt(r.due), name: c0.name }), r.id, a.print, r.changeOwed > 0 || isPart ? null : { kind: 'baki', customerId: c0.id, amount: Math.max(0, a.total - paid), note: billNote(a) }, { kind: 'sale', amount: a.total, method: a.total - paid > 0 ? 'baki' : 'cash', items: a.items, who: c0.name, ...(isPart ? { paid, customer: c0, after: lim ? lim.after : null } : {}) });
+            billDone(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : t('amt_baki_saved', { amt: fmt(r.due), name: c0.name }), r.id, a.print, r.changeOwed > 0 || isPart ? null : { kind: 'baki', customerId: c0.id, amount: Math.max(0, a.total - paid), note: billNote(a) }, { kind: 'sale', amount: a.total, method: a.total - paid > 0 ? 'baki' : 'cash', items: a.items, who: c0.name, ...(a.total - paid > 0 ? {} : { khata: c0.name, customer: c0 }), ...(isPart ? { paid, customer: c0, after: lim ? lim.after : null } : {}) });
           } catch (e) { showErr(e); } finally { busy = false; }
         };
         const askWho = () => {
@@ -6619,17 +6712,17 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
             onNew: (c0) => saveBaki(c0) });
         };
         // ---- b126: "কিছু টাকা দিলেন" — what they give now is cash, the rest goes on a khata; one entry ----
-        let partWho = null, partAmt = null; // (kept while this bill is open: the person changed on that sheet; the amount typed in টাকা mode)
-        const partClear = () => { partWho = null; partAmt = null; };
+        let partAmt = null; // (kept while this bill is open: the amount typed in টাকা mode; b127: the person is the sheet's own)
+        const partClear = () => { partAmt = null; };
         const setPaid = (v) => { f.paid.value = v > 0 ? M.toInputString(v) : ''; setXp(); recalc(); };
         const openPart = () => {
           const amtMode = isAmt(); let a = null;
           if (amtMode) { if (!(AP.total() > 0)) return; } else { try { a = billArgs(); } catch (e) { showErr(e); return; } }
           const total = amtMode ? AP.total() : a.total;
           partPaySheet(f, {
-            total, paid: amtMode ? partAmt : a.paid, who: partWho || cur,
+            total, paid: amtMode ? partAmt : a.paid, who: custNow(),
             onAmount: (v) => { if (amtMode) partAmt = v; else setPaid(v); },
-            onWho: (c0) => { partWho = c0; },
+            onWho: setCust,
             full: (o) => { const part = { ...o, done: () => { partClear(); o.done(); } }; if (amtMode) AP.cash(part); else saveCash(part); },
             save: (o) => { const part = { ...o, done: () => { partClear(); o.done(); } }; if (amtMode) AP.baki(part); else if (o.quick) saveBaki(null, o.quick === true ? '' : o.quick, false, o.extra, part); else saveBaki(o.c, '', false, null, part); },
           });
@@ -6821,7 +6914,6 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         let hadItems = null;
         const recalc = () => {
           const n = cart.length;
-          const cnt = $('#sellCount'); if (cnt) cnt.textContent = t(n === 1 ? 'n_items_1' : 'n_items', { n: digits(n) });
           $('#billN').textContent = t(n === 1 ? 'n_items_1' : 'n_items', { n: digits(n) });
           f.classList.toggle('has-items', n > 0);
           const gross = cart.reduce((s0, l) => s0 + lineTotal(l), 0);
@@ -7236,11 +7328,12 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           const ttl = document.createElement('div'); ttl.className = 'edit-ban'; ttl.textContent = t('hs_editing', { n: digits(preset.no || '') });
           const top = f.querySelector('.sell-body') || f.firstElementChild; if (top) top.prepend(ttl);
         }
+        if (cur) renderCust(); else { const b = $('#sellCustBtn'); if (b) b.onclick = chooseCust; } // (b127; nobody: the button is in the sheet already)
         if (preset) {
           if (preset.discount) f.discount.value = M.toInputString(preset.discount);
           if (preset.method && f.method) { const mb = f.querySelector(`.sell-meth [data-m="${preset.method}"]`); if (mb) mb.click(); }
           if (preset.note) f.note.value = preset.note;
-          if (preset.paid != null && !(cash && !preset.paid)) f.paid.value = M.toInputString(preset.paid);
+          if (preset.paid != null && !((cash || preset.held) && !preset.paid)) f.paid.value = M.toInputString(preset.paid); // (b127: a kept bill with nothing typed: ক্যাশ is the whole bill)
           setXp();
         }
         drawReady = true; dockReady = true; drawCart(); draw(); recalc();
@@ -9340,7 +9433,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       let lp = {}; try { lp = await fl.call('svc.khataLastPay'); } catch (e) { lp = {}; }
       rep = { dueAging: null, debtors: Object.entries(lp).map(([id, at]) => ({ id, lastPayment: at })) }; anal = null;
     }
+    if (await warmStep(opt.warm)) return; // (b127: drawn ahead in short steps)
     [qinfo, qst] = await khQuickData(); // the nameless baki's details (b073: what is left / collected on each)
+    if (await warmStep(opt.warm)) return;
     if (!PHONE) {
       const need = (S.customers || []).filter((c) => !c.quick && c.has_photo !== 0).map((c) => c.id).filter((id) => { const c = S.byId.get(id), ph = S.photos.get(id); return c && (!ph || ph.v !== c.updated_at); }).slice(0, 200);
       if (need.length) { try { const res = await fl.call('svc.photos', { ids: need }); for (const [id, v] of Object.entries(res)) S.photos.set(id, v); } catch (e) {} }
@@ -9364,9 +9459,12 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     if (!lastPay) lastPay = Object.fromEntries(rep.debtors.map((d) => [d.id, d.lastPayment]));
     let today = null;
     if (PHONE) {
+      if (await warmStep(opt.warm)) return;
       await photosFor(kpOrdered(lastPay).slice(0, LAZY_FIRST)); // (b103: the first rows show their photos at once)
+      if (await warmStep(opt.warm)) return;
       today = await rmTodayData(); // b093 "আজ চাইতে হবে": drawn with the list (b103: kept while nothing changed)
       await new Promise((r) => setTimeout(r, 0)); // (the list is drawn in a task of its own)
+      if (await warmStep(opt.warm)) return;
       if (S.khata.gen !== gen) return;
     }
     const sinceText = (ts) => relDays(ts);
@@ -9941,6 +10039,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   const saleAdjLines = (r) => [Number(r.disc != null ? r.disc : r.discount) > 0 ? `${t('discount')} −${fmtExact(r.disc != null ? r.disc : r.discount)}` : '', Number(r.ro != null ? r.ro : r.roundoff) ? `${t('kq_round')} ${Number(r.ro != null ? r.ro : r.roundoff) < 0 ? '−' : '+'}${fmtExact(Math.abs(r.ro != null ? r.ro : r.roundoff))}` : ''].filter(Boolean);
   /** b126: "এখন দিলেন ৳300" — a sale partly paid on the spot ('' for any other) */
   const saleNow = (r) => (r.type === 'sale' && r.paid > 0 && r.paid < r.total ? t('gv_line', { a: fmtDue(r.paid, S.revealDetail) }) : '');
+  /** b127: "ক্যাশ · পুরো টাকা দিয়েছেন" — a sale on a khata paid in full on the spot ('' for any other) */
+  const saleFull = (r) => (r.type === 'sale' && r.total > 0 && r.paid >= r.total ? t('ck_full', { m: !r.method || r.method === 'cash' ? t('cash') : methodName(r.method) }) : '');
   /** The khata page's Details for a sale: each item on its own line, its quantity × price under it (b110). */
   function kpItemsQP(r) {
     const items = r.items || [];
@@ -9951,7 +10051,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   /** Item names, as text. */
   const kpItems = (items, n = 4) => esc((items || []).slice(0, n).map((i) => itemName(i)).join(', ')) + ((items || []).length > n ? '…' : ''); // (b097: names only — no pictures in the ledger)
   function kpWhat(r) {
-    if (r.type === 'sale') return (kpItemsQP(r) || kpItems(r.items, 3) || t('hs_sale_no', { n: digits(r.no || '') })) + (saleNow(r) ? `<small class="kq-qp kq-now">${esc(saleNow(r))}</small>` : '');
+    if (r.type === 'sale') return (kpItemsQP(r) || kpItems(r.items, 3) || t('hs_sale_no', { n: digits(r.no || '') })) + (saleNow(r) || saleFull(r) ? `<small class="kq-qp kq-now">${esc(saleNow(r) || saleFull(r))}</small>` : '');
     if (r.type === 'note') return r.nk === 'remind' ? `<span class="kpg-nt kpg-rmsent">${li(KP_BELL, 14)} ${esc(r.note)}</span>` : `<span class="kpg-nt">✎ ${esc(r.note)}</span>`;
     if (r.type === 'sale' && r.ao) { const nm = klPlain(r.items[0] ? r.items[0].n : ''); return nm ? esc(nm) : t('kp_gave'); }
     if (r.type === 'payment') return t('kp_paid_m', { m: methodName(r.method) }) + (r.note && !r.note.startsWith('#') && klPlain(r.note) ? ` <small class="muted kp-on">${esc(r.note)}</small>` : '');
@@ -10767,7 +10867,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const plain = (h) => String(h).replace(/<small[^>]*>.*?<\/small>/g, '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
     const NAMEF = F(500, 32), QPF = F(500, 25);
     const linesOf = (r) => {
-      const now = r.type === 'sale' && r.paid > 0 && r.paid < r.total ? t('gv_line', { a: fmt(r.paid) }) : ''; // (b126)
+      const now = r.type === 'sale' && r.paid > 0 && r.paid < r.total ? t('gv_line', { a: fmt(r.paid) }) : saleFull(r); // (b126; b127)
       if (r.type !== 'sale' || (!kpItemsQP(r) && !now)) return null;
       const out = [], qp = !!kpItemsQP(r);
       if (!qp) { x.font = NAMEF; out.push({ t: cut(plain(kpItems(r.items, 3)) || t('hs_sale_no', { n: digits(r.no || '') }), WHAT_W), f: NAMEF, h: 40, c: '#12263F' }); }
@@ -11198,13 +11298,16 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     if (S.rep.cache && S.rep.cache.k === rk) ({ rep, stock, anal } = S.rep.cache);
     else {
       try { rep = await call('svc.report', { from, to }); } catch (e) { return; }
+      if (await warmStep(opt.warm)) return;
       // (the stock does not depend on the period: kept while the data is the same)
       const sk = [S.dv || 0, sessKey()].join('|');
       if (S.rep.stockC && S.rep.stockC.k === sk) stock = S.rep.stockC.stock;
       else { try { stock = await call('svc.stockReport'); } catch (e) { stock = null; } S.rep.stockC = { k: sk, stock }; }
+      if (await warmStep(opt.warm)) return;
       try { anal = hasFeature('analytics') ? await call('svc.analytics', { from, to }) : null; } catch (e) { anal = null; }
       S.rep.cache = { k: rk, rep, stock, anal };
     }
+    if (await warmStep(opt.warm)) return;
     // b118: the products with no buying price (for the card's button and the sheet)
     const unc = rep.uncosted || null; // (worked out with the report: no second pass)
     S.rep.data = rep;
@@ -11240,6 +11343,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const maxBar = Math.max(1, ...cs.bars.map((b) => b.v)), peak = cs.bars.reduce((mi, b, i, a) => (b.v > a[mi].v ? i : mi), 0);
     const chart = cs.bars.length > 1 && cs.bars.some((b) => b.v > 0) ? `<section class="panel"><div class="panel-h"><h3>${esc(cs.title)}</h3></div>
         <div class="spd">${cs.bars.map((b, i) => `<div class="spd-b${i === peak && b.v > 0 ? ' best' : ''}" title="${esc(b.tip)} — ${fmt(b.v, false)}"><i style="--h:${(Math.max(2, Math.round((b.v / maxBar) * 100)) / 100).toFixed(2)}"></i><span>${esc(b.lab)}</span></div>`).join('')}</div></section>` : '';
+    if (await warmStep(opt.warm)) return;
     const isToday = S.rep.preset === 'today';
     let dc = null; if (isToday && can('day.close')) { try { dc = await fl.call('svc.dayCash', {}); } catch (e) { dc = null; } }
     // b119: the card right under "মোট বিক্রি" (on the first screen); the day/month list after the tiles
