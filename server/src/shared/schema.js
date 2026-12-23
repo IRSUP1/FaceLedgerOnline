@@ -29,12 +29,14 @@
         phone: { type: 'text', max: 30 },
         notes: { type: 'text', max: 500 },
         photo: { type: 'text', max: 80000 }, // small JPEG data URL
+        photo_own: { type: 'int' }, // b126: 1 = a plain photo the shop took (never used for recognition); null = it came with the face data
         descriptors: { type: 'json', max: 60000 }, // array of up to 12 x 128 floats (classic engine: face-api.js)
         sface: { type: 'json', max: 60000 }, // up to 12 x 128 floats from the phone app's engine (YuNet + SFace)
         consent_at: { type: 'int' },
         sms_opt_out: { type: 'int' },
         credit_limit: { type: 'int' }, // 0 = no limit
         tags: { type: 'text', max: 120 }, // comma-separated, e.g. "vip,bad-debt"
+        phones2: { type: 'text', max: 60 }, // b117: up to 3 more numbers they pay from, comma-separated (01XXXXXXXXX)
         // a promise to pay: by when (end of that day), how much, when it was made; kept when paid
         promise_at: { type: 'int' },
         promise_amount: { type: 'int' },
@@ -63,8 +65,15 @@
         ref_id: { type: 'text', max: 64 },
         note: { type: 'text', max: 300 },
         method: { type: 'text', max: 30 },
+        trx_id: { type: 'text', max: 20 }, // b117: a bKash / Nagad / Rocket payment's TrxID (one payment written once)
         staff_id: { type: 'text', max: 64 },
         device_id: { type: 'text', max: 64 },
+        // b087: "হোম থেকে লুকান" — off Home's সব লেনদেন list only; it still counts everywhere (a flag, not a void)
+        hidden_home: { type: 'int' },
+        hidden_at: { type: 'int' },
+        hidden_by: { type: 'text', max: 64 },
+        // b091: a line corrected on the khata page keeps every change: [{ at, by, via, o: {old}, n: {new} }]
+        edits: { type: 'json', max: 9000 },
       },
     },
     visits: {
@@ -212,6 +221,69 @@
       appendOnly: false,
       columns: {
         value: { type: 'json', max: 20000 },
+      },
+    },
+    // b083: ভয়েস নোট — the shopkeeper's own voice memos. The audio is a file in the app's private storage
+    // (never in this table, never online); the row holds what was written from it.
+    voice_notes: {
+      appendOnly: false,
+      columns: {
+        duration_ms: { type: 'int' },
+        file: { type: 'text', max: 200 }, // the audio's name in the phone's private voice-note store
+        title: { type: 'text', max: 120 },
+        text: { type: 'text', max: 8000 },
+        calc: { type: 'json', max: 8000 }, // the হিসাব lines, as typed
+        status: { type: 'text', max: 8, enum: ['new', 'heard', 'done'] },
+        heard_at: { type: 'int' },
+        linked_tx_ids: { type: 'json', max: 4000 }, // sales / baki written from this note
+        by: { type: 'text', max: 64 }, // who recorded it (staff id)
+      },
+    },
+    // b091: "শুধু নোট" — a line written on a customer's khata page that is not money (it counts nowhere).
+    // Cut notes stay (cut_at / cut_by / cut_via) and show struck through, like on paper.
+    page_notes: {
+      appendOnly: false,
+      columns: {
+        customer_id: { type: 'text', max: 64, required: true },
+        text: { type: 'text', max: 300, required: true },
+        kind: { type: 'text', max: 10 }, // 'note' · 'remind' (b093: a reminder sent — WhatsApp / SMS / call)
+        staff_id: { type: 'text', max: 64 },
+        edits: { type: 'json', max: 9000 },
+        cut_at: { type: 'int' },
+        cut_by: { type: 'text', max: 64 },
+        cut_via: { type: 'text', max: 8 },
+      },
+    },
+    // b093: "আমাকে মনে করিয়ে দিন" — when to ask a customer for their baki. The phone's notifications are
+    // scheduled from these rows (and again after a restart, an update, a restore). kind: promise (he said he
+    // will pay, promised_amount) · custom (just a time) · auto (kept for later use). done_at: closed (paid,
+    // ✓ done, or replaced by a newer one). snoozed_to: "পরে" on the notification.
+    reminders: {
+      appendOnly: false,
+      columns: {
+        customer_id: { type: 'text', max: 64, required: true },
+        at: { type: 'int', required: true },
+        kind: { type: 'text', max: 10 },
+        promised_amount: { type: 'int' },
+        done_at: { type: 'int' },
+        snoozed_to: { type: 'int' },
+        note: { type: 'text', max: 200 },
+        staff_id: { type: 'text', max: 64 },
+        entry_id: { type: 'text', max: 64 }, // b100: a nameless baki's reminder is for that one entry (customer_id = its hidden nameless customer)
+      },
+    },
+    // b118: "কেনা দাম দিন" with "এই বিক্রিগুলোতেও ধরুন" — a buying price for sales ALREADY made in a period, whose
+    // lines had none. The sales themselves are never changed (entries are append-only): the report uses the newest
+    // row covering a line's time (from_at ≤ created_at < to_at) when the line has no cost of its own. Never edited.
+    // (from_at / to_at: "from" and "to" are SQL words.)
+    late_costs: {
+      appendOnly: true,
+      columns: {
+        product_id: { type: 'text', max: 64, required: true },
+        cost: { type: 'int', required: true },
+        from_at: { type: 'int', required: true },
+        to_at: { type: 'int', required: true },
+        staff_id: { type: 'text', max: 64 },
       },
     },
   };

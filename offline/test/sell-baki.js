@@ -102,7 +102,7 @@ async function main() {
   const tOn = tabs.find((x) => x.on), tOff = tabs.find((x) => !x.on);
   must(tOn.bg === 'rgb(30, 58, 95)' && tOff.bg === 'rgb(238, 241, 245)' && tOff.bw === '0px' && tOff.sh === 'none' && tabs.every((x) => x.svg), 'tabs: পণ্য navy + white; টাকা plain #EEF1F5, no outline; line icons');
   let D = await dockCheck();
-  must(/^মোট ৳০$/.test(D.total) && D.cash === 'ক্যাশ টাকা পেলাম' && D.baki === 'বাকি পরে দেবে' && D.disabled.every(Boolean), `dock: "${D.total}" · "${D.cash}" (green) | "${D.baki}" (red), both faded at ৳০`);
+  must(/^মোট ৳০$/.test(D.total) && D.cash === 'ক্যাশ পুরো টাকা পেলাম' && D.baki === 'বাকি পরে দেবে' && D.disabled.every(Boolean), `dock: "${D.total}" · "${D.cash}" (green) | "${D.baki}" (red), both faded at ৳০`);
   must(D.hold === 'পরে করব (বিলটা রেখে দিন)', 'b064: × in the header, "পরে করব (বিলটা রেখে দিন)" full width at the bottom');
   await p.screenshot({ path: path.join(OUT, 'sb-empty.png') });
 

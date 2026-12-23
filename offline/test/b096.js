@@ -154,7 +154,7 @@ async function main() {
   const crumb = () => p.$eval('#crumbPage', (e) => e.textContent.replace(/\s+/g, ' ').trim());
   const cdp = await ctx.newCDPSession(p);
   const swipe = async (x0, y0, x1, y1) => { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] }); for (let i = 1; i <= 8; i++) { await p.waitForTimeout(14); await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + ((x1 - x0) * i) / 8, y: y0 + ((y1 - y0) * i) / 8 }] }); } await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(900); };
-  await p.evaluate(() => { try { localStorage.setItem('fl.vnTipSeen', '1'); } catch (e) { /* */ } });
+  await p.evaluate(() => { try { localStorage.setItem('fl.vnTipSeen', '1'); localStorage.setItem('fl.vnTip', '1'); localStorage.setItem('fl.kpSwipeHint2', '1'); /* (b126: the tips have their own test) */ } catch (e) { /* */ } });
 
   const lines = () => p.evaluate(() => window.__flKhata.lines);
   const rowTxt = (id) => p.$eval(`.kpg-led .lr[data-ke="${id}"]`, (e) => e.innerText.replace(/\s+/g, ' ').trim());

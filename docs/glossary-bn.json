@@ -110,7 +110,7 @@
       "avoid": [
         "মোট বাকি"
       ],
-      "except": [
+      "except": ["gv_after", 
         "sc_total_baki",
         "kp_total_due"
       ]

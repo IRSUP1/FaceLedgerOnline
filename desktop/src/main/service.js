@@ -5,7 +5,7 @@
  * the logged-in staff member, written to the audit log, and marked for sync.
  */
 const crypto = require('node:crypto');
-const { validateRow, validateEntry, validatePurchase, summarize, summarizePurchases, dueDelta, toQtyMilli, fromQtyMilli, CASH_SALE_ID } = require('../shared/schema');
+const { TABLES, validateRow, validateEntry, validatePurchase, summarize, summarizePurchases, dueDelta, toQtyMilli, fromQtyMilli, CASH_SALE_ID } = require('../shared/schema');
 const { normalizeBD, fillTemplate, smsParts } = require('../shared/phone');
 const TM = require('../shared/textmatch');
 const money = require('../shared/money');
@@ -179,7 +179,7 @@ function customersSql(one) {
       SELECT c.id, c.name, c.phone, c.phones2, c.notes, c.sms_opt_out, c.credit_limit, c.tags, c.updated_at, c.created_at, COALESCE(c.quick, 0) AS quick,
         MAX(CASE WHEN c.descriptors IS NULL OR c.descriptors IN ('null', '[]') THEN 0 ELSE json_array_length(c.descriptors) END,
             CASE WHEN c.sface IS NULL OR c.sface IN ('null', '[]') THEN 0 ELSE json_array_length(c.sface) END) AS faces,
-        CASE WHEN c.photo IS NULL OR c.photo = '' THEN 0 ELSE 1 END AS has_photo,
+        CASE WHEN c.photo IS NULL OR c.photo = '' THEN 0 ELSE 1 END AS has_photo, c.photo_own,
         COALESCE(d.due, 0) AS due, d.last_tx, COALESCE(v.n, 0) AS visits, v.last AS last_visit,
         pd.last_paid, COALESCE(sn.n, 0) AS seen_since, COALESCE(sn.passed, 0) AS passed_since,
         c.promise_at, c.promise_amount, c.promise_set_at, c.reminded_at, c.no_answer_at, c.page_no, c.area, c.voice_ms
@@ -408,6 +408,7 @@ class Service {
     const hasClassic = Array.isArray(descriptors) && descriptors.length, hasSface = Array.isArray(sface) && sface.length;
     const hasFace = hasClassic || hasSface;
     if (hasFace && !consent) throw err('Customer consent is required to save a face', 'consent');
+    const plain = !hasFace && photo ? this.plainPhoto(photo) : ''; // (b126: a photo without face data is the shop's own plain picture)
     const opening = openingDue ? Number(openingDue) : 0;
     if (opening && !money.isValidPaisa(opening)) throw err('Opening due is invalid', 'invalid');
     let page = this.pageNoOf(pageNo);
@@ -421,14 +422,35 @@ class Service {
         id, name: str(name, 120), phone: str(phone, 30), notes: str(notes, 500), page_no: page, area: str(area, 40) || null,
         descriptors: hasClassic ? pruneDescriptors(descriptors, 12) : null,
         sface: hasSface ? pruneDescriptors(sface, 12) : null,
-        photo: hasFace && photo ? String(photo) : '', consent_at: hasFace ? Date.now() : null, sms_opt_out: 0,
+        photo: hasFace && photo ? String(photo) : plain, photo_own: plain ? 1 : null, consent_at: hasFace ? Date.now() : null, sms_opt_out: 0,
       });
       if (opening > 0) this.save('entries', { id: uid(), customer_id: id, type: 'adjust', amount: opening, note: 'Opening due', staff_id: staff.id, device_id: this.ctx.deviceId() });
       this.save('visits', { id: uid(), customer_id: id, at: Date.now(), camera: '', device_id: this.ctx.deviceId() });
-      this.audit('customer.create', id, { name, openingDue: opening, face: !!hasFace });
+      this.audit('customer.create', id, { name, openingDue: opening, face: !!hasFace, ...(plain ? { photo: true } : {}) });
     });
     this.changed('customers', 'entries', 'visits');
     return { id };
+  }
+  /** b126: a plain customer photo — a small JPEG data: URL within the column's limit, or it is refused. */
+  plainPhoto(photo) {
+    const p = String(photo || '');
+    if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(p) || p.length > TABLES.customers.columns.photo.max) throw err('This photo cannot be saved', 'invalid');
+    return p;
+  }
+  /**
+   * b126: the customer's plain photo: put, changed, or removed (photo ''). It is only a picture: it is never looked at
+   * for a face. The first one needs customer.create; changing or removing one needs customer.edit.
+   */
+  setCustomerPhoto({ id, photo }) {
+    const c = this.customerOrThrow(id), had = !!c.photo;
+    this.session.require(had ? 'customer.edit' : 'customer.create');
+    this.requireWritable('register');
+    const p = photo ? this.plainPhoto(photo) : '';
+    if (!p && !had) return { id, photo: false };
+    this.save('customers', { ...c, photo: p, photo_own: p ? 1 : null });
+    this.audit('customer.photo', id, { name: c.name, did: !p ? 'removed' : had ? 'changed' : 'added' });
+    this.changed('customers');
+    return { id, photo: !!p };
   }
   /**
    * Quick Baki: log credit with no name and no photo. Makes an anonymous "quick" customer (name '',
@@ -502,7 +524,7 @@ class Service {
     const to = this.customerOrThrow(toId);
     if (fromId === toId) throw err('Pick a different customer', 'invalid');
     const due = summarize(this.entriesOf(fromId)).due;
-    const ids = [];
+    const ids = []; let gavePhoto = false;
     this.db.tx(() => {
       if (due !== 0) {
         const a = { id: uid(), customer_id: toId, type: 'adjust', amount: due, ref_id: fromId, note: '#merged from quick baki', staff_id: staff.id, device_id: this.ctx.deviceId() };
@@ -515,12 +537,14 @@ class Service {
         for (const o of this.reminderRows('AND done_at IS NULL AND customer_id = ?', toId)) this.save('reminders', { ...o, done_at: Date.now() });
         for (const r of moving) this.save('reminders', { ...r, customer_id: toId, entry_id: null });
       }
-      this.save('customers', { ...from, deleted: 1, quick: 0, descriptors: null, sface: null, photo: '', consent_at: null });
+      // b126: a plain photo of the nameless one goes over, if the customer has none (never a recognition photo)
+      if (from.photo && from.photo_own === 1 && !to.photo) { this.save('customers', { ...to, photo: from.photo, photo_own: 1 }); gavePhoto = true; }
+      this.save('customers', { ...from, deleted: 1, quick: 0, descriptors: null, sface: null, photo: '', photo_own: null, consent_at: null });
       this.audit('customer.merge', fromId, { toId, due });
     });
     // b070: kept (in memory, for a few minutes) so ফেরত নিন can put it back exactly — photo and face included
     this._merges = this._merges || new Map();
-    this._merges.set(fromId, { row: { ...from }, toId, ids, at: Date.now() });
+    this._merges.set(fromId, { row: { ...from }, toId, ids, gavePhoto, at: Date.now() });
     this.changed('customers', 'entries', 'reminders');
     return { id: toId, due, undo: true };
   }
@@ -537,6 +561,7 @@ class Service {
     this.db.tx(() => {
       for (const id of m.ids) { const e = this.db.getRow('entries', id); if (e && !e.deleted) this.save('entries', { ...e, deleted: 1, updated_at: Date.now() }); }
       this.save('customers', { ...m.row, deleted: 0, updated_at: Date.now() });
+      if (m.gavePhoto) { const to = this.db.getRow('customers', m.toId); if (to && to.photo === m.row.photo) this.save('customers', { ...to, photo: '', photo_own: null, updated_at: Date.now() }); } // (b126: the photo goes back too)
       this.audit('customer.unmerge', fromId, { toId: m.toId });
     });
     this._merges.delete(fromId);
@@ -605,6 +630,7 @@ class Service {
     let have = Array.isArray(c.sface) ? c.sface : [];
     if (!c.consent_at || !Array.isArray(c.descriptors) || !c.descriptors.length) return { moved: false };
     if (fromPhoto) {
+      if (c.photo_own === 1) return { moved: false }; // (b126: a plain photo is never used for recognition)
       if (have.length) return { moved: false }; // already has phone-engine codes
       this.db.tx(() => {
         this.save('customers', { ...c, sface: [descriptor] });
@@ -642,7 +668,8 @@ class Service {
     if (!consent && !c.consent_at) throw err('Customer consent is required to save a face', 'consent');
     const all = cl.length ? pruneDescriptors([...(c.descriptors || []), ...cl], 12) : (c.descriptors || null);
     const allS = sf.length ? pruneDescriptors([...(c.sface || []), ...sf], 12) : (c.sface || null);
-    this.save('customers', { ...c, descriptors: all, sface: allS, photo: (setPhoto || !c.photo) && photo ? photo : c.photo, consent_at: c.consent_at || Date.now(), quick: 0 });
+    const use = (setPhoto || !c.photo) && !!photo; // (b126: a plain photo stays unless the owner ticked the box)
+    this.save('customers', { ...c, descriptors: all, sface: allS, photo: use ? photo : c.photo, photo_own: use ? null : c.photo_own, consent_at: c.consent_at || Date.now(), quick: 0 });
     this.audit('customer.face_add', id, { samples: Math.max(cl.length, sf.length) });
     this.changed('customers');
     return { faces: Math.max((all || []).length, (allS || []).length) };
@@ -650,7 +677,7 @@ class Service {
   removeFace({ id }) {
     this.session.require('face.remove');
     const c = this.customerOrThrow(id);
-    this.save('customers', { ...c, descriptors: null, sface: null, photo: '', consent_at: null });
+    this.save('customers', { ...c, descriptors: null, sface: null, ...(c.photo_own === 1 ? {} : { photo: '' }), consent_at: null }); // (b126: a plain photo stays)
     this.audit('customer.face_remove', id);
     this.changed('customers');
     return { ok: true };
@@ -669,7 +696,7 @@ class Service {
     this.session.require('customer.delete');
     const c = this.customerOrThrow(id);
     // keep the ledger for accounting, but erase biometric data immediately
-    this.save('customers', { ...c, deleted: 1, descriptors: null, sface: null, photo: '', consent_at: null, voice: null, voice_ms: null }); // (b081: its voice note goes too)
+    this.save('customers', { ...c, deleted: 1, descriptors: null, sface: null, photo: '', photo_own: null, consent_at: null, voice: null, voice_ms: null }); // (b081: its voice note goes too)
     this.audit('customer.delete', id, { name: c.name, due: summarize(this.entriesOf(id)).due });
     this.changed('customers');
     return { ok: true };
@@ -745,14 +772,14 @@ class Service {
         COALESCE((SELECT MAX(created_at) FROM entries e WHERE e.customer_id = c.id AND e.deleted = 0), 0)
       ) AS last_activity
       FROM customers c
-      WHERE c.deleted = 0 AND ((c.descriptors IS NOT NULL AND c.descriptors NOT IN ('null', '[]')) OR (c.sface IS NOT NULL AND c.sface NOT IN ('null', '[]')) OR (c.photo IS NOT NULL AND c.photo != ''))`);
+      WHERE c.deleted = 0 AND ((c.descriptors IS NOT NULL AND c.descriptors NOT IN ('null', '[]')) OR (c.sface IS NOT NULL AND c.sface NOT IN ('null', '[]')) OR (c.photo IS NOT NULL AND c.photo != '' AND COALESCE(c.photo_own, 0) != 1))`); // (b126: a plain photo is not face data)
     let purged = 0;
     this.db.tx(() => {
       for (const r of rows) {
         if (r.last_activity >= cutoff) continue;
         const c = this.db.getRow('customers', r.id);
         if (!c) continue;
-        this.save('customers', { ...c, descriptors: null, sface: null, photo: '', consent_at: null });
+        this.save('customers', { ...c, descriptors: null, sface: null, ...(c.photo_own === 1 ? {} : { photo: '' }), consent_at: null });
         this.audit('privacy.face_purged', r.id, { months, lastActivity: r.last_activity });
         purged++;
       }

@@ -46,7 +46,8 @@ function scramble(code) {
     target: 'browser', seed: 0,
   }).getObfuscatedCode();
 }
-async function minify(code) { return (await esbuild.transform(code, { minify: true, target: 'chrome80', legalComments: 'none' })).code; } // (older Android web views too)
+// (b126: charset utf8 — a Bangla letter as itself (3 bytes), not as \\u09xx (6): ≈ 190 KB less page; the page declares UTF-8)
+async function minify(code) { return (await esbuild.transform(code, { minify: true, target: 'chrome80', legalComments: 'none', charset: 'utf8' })).code; } // (older Android web views too)
 const b64 = (p) => fs.readFileSync(p).toString('base64');
 // The official WhatsApp logo for the "WhatsApp" button. The file must be the unmodified one from WhatsApp's
 // brand resources (meta.com/brand/resources/whatsapp), saved as offline/assets/whatsapp-logo.svg or .png.

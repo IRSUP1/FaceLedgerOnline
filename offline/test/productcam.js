@@ -133,8 +133,8 @@ async function main() {
   await p.click('[data-xp="paid"]');
   await p.fill('#dlg input[name=paid]', '50');
   await p.click('#sellCash');
-  await p.waitForFunction(() => /less than the bill/.test(document.querySelector('#dlg .err').textContent));
-  ok('less cash than the bill is refused: "The customer gave less than the bill…"');
+  await p.waitForSelector('.gp-wrap'); must(/50/.test(await p.textContent('#gpAmt')), 'less cash than the bill: the part-pay sheet opens with it filled in (b126)');
+  await p.click('#gpX');
   await p.fill('#dlg input[name=paid]', '100');
   must(/20/.test(await p.textContent('#sDue')) && (await p.textContent('#sDueL')) === 'Change to give back', '100 received for a bill of 80 -> "Change to give back" 20');
   await p.evaluate(() => {

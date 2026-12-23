@@ -28,6 +28,7 @@
         phone: { type: 'text', max: 30 },
         notes: { type: 'text', max: 500 },
         photo: { type: 'text', max: 80000 }, // small JPEG data URL
+        photo_own: { type: 'int' }, // b126: 1 = a plain photo the shop took (never used for recognition); null = it came with the face data
         descriptors: { type: 'json', max: 60000 }, // array of up to 12 x 128 floats (classic engine: face-api.js)
         sface: { type: 'json', max: 60000 }, // up to 12 x 128 floats from the phone app's engine (YuNet + SFace)
         consent_at: { type: 'int' },

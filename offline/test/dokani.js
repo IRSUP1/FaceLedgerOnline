@@ -200,7 +200,7 @@ async function main() {
   await p.evaluate(() => [...document.querySelectorAll('#nav button')].find((x) => x.dataset.tab === 'counter').click());
   await p.click('#nav .sellfab'); await p.waitForSelector('#dlg[open] .sell-modes'); await p.click('[data-smode="items"]'); await p.waitForTimeout(300);
   const dock = await p.evaluate(() => ({ hold: document.querySelector('#holdBill').textContent.trim(), cash: document.querySelector('#sellCash').innerText.replace(/\s+/g, ' ').trim(), baki: document.querySelector('#sellBaki').innerText.replace(/\s+/g, ' ').trim() }));
-  must(dock.hold === 'পরে করব (বিলটা রেখে দিন)' && dock.cash === 'ক্যাশ টাকা পেলাম' && dock.baki === 'বাকি পরে দেবে', `Sell: "${dock.hold}" · "${dock.cash}" · "${dock.baki}"`);
+  must(dock.hold === 'পরে করব (বিলটা রেখে দিন)' && dock.cash === 'ক্যাশ পুরো টাকা পেলাম' && dock.baki === 'বাকি পরে দেবে', `Sell: "${dock.hold}" · "${dock.cash}" · "${dock.baki}"`);
   must(await p.evaluate(() => localStorage.getItem('fl.sellMode')) === 'items', 'the last mode is remembered');
   await p.evaluate(() => document.querySelector('#dlg').close());
   // ---------- every screen, two phones, day and night, three sizes (the same phone, resized) ----------

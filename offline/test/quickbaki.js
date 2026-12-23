@@ -59,7 +59,7 @@ async function main() {
 
   step('the Khata shows a Quick Baki group with its own subtotal, above named customers');
   await toKhata();
-  must(await p.$('#khQuick'), 'a Quick Baki section is shown');
+  await p.waitForSelector('#khQuick', { timeout: 5000 }).catch(() => {}); must(await p.$('#khQuick'), 'a Quick Baki section is shown');
   const head = await p.textContent('#kqToggle');
   must(/Nameless baki/i.test(head) && /120/.test(head), // (b101: one line — "Nameless baki · 1 … ৳120 ›")
     'header has the title and the ৳120 subtotal: ' + head.replace(/\s+/g, ' ').trim());

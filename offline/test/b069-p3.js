@@ -96,7 +96,7 @@ async function main() {
   let B = await box();
   must(B.head === 'নতুন কাস্টমার' && B.labs.join(' | ') === 'খাতা নং | নাম / ডাকনাম' && B.page === '১', `"${B.head}": ${B.labs.join(' | ')}; the next free khata number "${B.page}"`);
   must(B.w === 96 && B.h === 52 && B.nmH === 52 && B.fs === '22px' && +B.fw >= 700 && B.ta === 'center' && B.c === 'rgb(30, 58, 95)' && B.bg === 'rgb(230, 237, 245)' && B.bw === '2px' && B.bc === 'rgb(30, 58, 95)', `খাতা নং: ${B.w}px wide, ${B.h}px tall, 22px bold centred navy on navy-tint, 2px navy border`);
-  must(B.help === 'পরের খালি খাতা নম্বর নিজে থেকে বসে। কাগজের খাতায় যে নম্বর ছিল সেটাও দিতে পারেন — না দিলেও চলে।' && Math.abs(parseFloat(B.hfs) - 12.5 * 1.05) < 0.05 && /ছবি পরে তার খাতা থেকে তোলা যাবে/.test(B.photoLine), `the helper (12.5sp × text size = ${B.hfs}), then phone, the photo line and the buttons`);
+  must(B.help === 'পরের খালি খাতা নম্বর নিজে থেকে বসে। কাগজের খাতায় যে নম্বর ছিল সেটাও দিতে পারেন — না দিলেও চলে।' && Math.abs(parseFloat(B.hfs) - 12.5 * 1.05) < 0.05 && /ছবি শুধু এই ফোনে থাকে/.test(B.photoLine), `the helper (12.5sp × text size = ${B.hfs}), then phone, the photo line and the buttons`);
   await p.screenshot({ path: path.join(OUT, 'b69-newbox.png') });
   await p.fill('#whoNewName', 'করিম শেখ'); await p.click('#whoNewOk');
   await p.waitForFunction(() => !document.querySelector('#whoNewBox')); await p.waitForTimeout(600);

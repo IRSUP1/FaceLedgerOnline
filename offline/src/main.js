@@ -616,7 +616,8 @@ const MAX_CLOUD_BYTES = 10 * 1024 * 1024;
 // b079: what NEVER goes online — photos (customers, products, staff), voice notes and face recognition data.
 // They stay on this phone and in the phone file backup ("ফোনে ফাইল রাখুন"). Each group: [table, columns],
 // the first column says whether the row has it.
-const LOCAL_ONLY = [['customers', ['photo']], ['customers', ['descriptors', 'sface']], ['customers', ['voice', 'voice_ms']], ['products', ['photo']], ['staff', ['photo']]];
+const LOCAL_ONLY = [['customers', ['photo', 'photo_own']], // (b126: photo_own says what kind of photo it is, so it stays with it)
+   ['customers', ['descriptors', 'sface']], ['customers', ['voice', 'voice_ms']], ['products', ['photo']], ['staff', ['photo']]];
 const isText = (col) => col === 'photo' || col === 'voice';
 const cloudNative = () => {
   if (window.__flCloudMock) return window.__flCloudMock; // (tests: a stand-in for the Android side)
@@ -681,6 +682,8 @@ const cloudBackup = {
         let rows = [];
         try { rows = localDb.all(`SELECT id, ${cols.join(', ')} FROM ${tbl} WHERE ${k0} IS NOT NULL${isText(k0) ? ` AND ${k0} != ''` : ''}`); } catch (e) { rows = []; }
         if (!rows.length) continue;
+        // (an online backup from before a column was added: give it the column first)
+        { const has = new Set(c.prepare(`PRAGMA table_info(${tbl})`).all().map((x) => x.name)); for (const k of cols) if (!has.has(k)) c.exec(`ALTER TABLE ${tbl} ADD COLUMN ${k} ${k === 'photo_own' ? 'INTEGER' : 'TEXT'}`); }
         const up = c.prepare(`UPDATE ${tbl} SET ${cols.map((k) => `${k} = ?`).join(', ')} WHERE id = ? AND (${k0} IS NULL${isText(k0) ? ` OR ${k0} = ''` : ''})`);
         for (const r of rows) up.run(...cols.map((k) => r[k]), r.id);
       }
