@@ -92,7 +92,7 @@
     return page(body, 'A4');
   }
 
-  function report({ rep, shop, title, t, fmt, fmtNum }) {
+  function report({ rep, three, shop, title, t, fmt, fmtNum }) {
     const T = rep.totals;
     let body = header(shop) + `<div class="big">${esc(title)}</div><br><table class="grid">
       <tr><td>${esc(t('rep_billed'))}</td><td class="num">${esc(fmt(T.billed))} (${esc(t('rep_sales_n', { n: T.sales }))})</td></tr>
@@ -100,7 +100,7 @@
       <tr><td>${esc(t('rep_credit'))}</td><td class="num">${esc(fmt(T.credit))}</td></tr>
       <tr><td>${esc(t('rep_payments'))}</td><td class="num">${esc(fmt(T.payments))}</td></tr>
       <tr><td>${esc(t('rep_net'))}</td><td class="num">${esc(fmt(T.netDueChange))}</td></tr>
-      <tr><td>${esc(t('rep_outstanding'))}</td><td class="num">${esc(fmt(rep.outstanding))}</td></tr></table><br>`;
+      <tr><td>${esc(t('rep_outstanding'))}</td><td class="num">${esc(fmt(rep.outstanding))}</td></tr>${(three || []).map(([a, b]) => `<tr><td>${esc(a)}</td><td class="num">${esc(b)}</td></tr>`).join('')}</table><br>`;
     body += `<div class="b">${esc(t('rep_items'))}</div><table class="grid">${rep.items.map((i) => `<tr><td>${esc(i.name)}</td><td class="num">${esc(fmtNum(i.qty))}</td><td class="num">${esc(fmt(i.amount))}</td></tr>`).join('')}</table><br>`;
     body += `<div class="b">${esc(t('rep_debtors'))}</div><table class="grid">${rep.debtors.map((d) => `<tr><td>${esc(d.name)}</td><td>${esc(d.phone || '')}</td><td class="num">${esc(fmt(d.due))}</td></tr>`).join('')}</table>`;
     return page(body, 'A4');

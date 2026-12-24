@@ -220,7 +220,7 @@ async function main() {
       labels: [...svg.querySelectorAll('.wk-t')].map((x) => x.textContent), part: !!svg.querySelector('.wk-pf.part'), grow: window.__grew > 0 };
   });
   // (b121: one scale — the bar is the day's sales, its green foot the profit; one top line; no legend)
-  must(W.top === `৭ দিনে ${tk(W.billed)} · লাভ ${tk(W.profit)}+` && W.go === 'হিসাব ›', `"${W.top}" · "${W.go}" = svc.report's 7 days (partial → "+")`);
+  must(W.top === `৭ দিনে ${tk(W.billed)} · বিক্রির লাভ ${tk(W.profit)}+` && W.go === 'হিসাব ›', `"${W.top}" · "${W.go}" = svc.report's 7 days (partial → "+")`);
   must(W.bars === 7 && W.h === 78 && W.labels[6] === 'আজ' && W.part && W.grow, `7 bars (today amber), 78px, day names ${W.labels.join(' ')}; striped green for a day lacking a buying price; the bars grow the first time`);
   await p.screenshot({ path: path.join(OUT, 'b120-home-chart.png') });
   // a tap on the bar of 3 days ago → its label; again → হিসাব for that one day

@@ -116,8 +116,8 @@ async function main() {
   await sellAt(TODAY + 60e3, { customerId: 'cash-sale', items: [line(P.rice, 5), line(P.dal, 2)], paid: null, method: 'cash' });
   await toReports(); await chip('today');
   C = await card();
-  must(/st-c/.test(C.cls) && C.v === '৳৪০+' && /কমপক্ষে ৳৪০। বাকি বিক্রির কেনা দাম দিলে পুরো লাভ দেখাবে।/.test(C.t), `c · some known: ${C.v} "${C.t.slice(0, 80)}"`);
-  must(/হিসাব আছে ৳২৬০/.test(C.t) && /কেনা দাম নেই ৳৪৬৫/.test(C.t) && C.go === '১টি পণ্যের কেনা দাম দিন ›' && C.pbp, `the bar (${C.bar}): "হিসাব আছে ৳২৬০" / "কেনা দাম নেই ৳৪৬৫"; "${C.go}"; "পণ্যভিত্তিক লাভ ›"`);
+  must(/st-c/.test(C.cls) && C.v === '৳৪০+' && /আসল লাভ কমপক্ষে এত, খরচ বাদ দিয়ে ৳৪০\+/.test(C.t), `c · some known: ${C.v} "${C.t.slice(0, 80)}"`);
+  must(/৳২৬০ বিক্রির হিসাব আছে, ৳৪৬৫-এর কেনা দাম নেই/.test(C.t) && C.go === '১টি পণ্যের কেনা দাম দিন ›' && C.pbp, `the bar (${C.bar}): "৳২৬০ বিক্রির হিসাব আছে, ৳৪৬৫-এর কেনা দাম নেই"; "${C.go}"; "পণ্যভিত্তিক লাভ ›"`);
   await p.screenshot({ path: path.join(OUT, 'b118-1-card-c.png') });
 
   step('"পণ্যভিত্তিক লাভ ›" → আরও তথ্য, scrolled to the panel (now at its top)');
@@ -187,7 +187,7 @@ async function main() {
   step('d · all known: green, %, a full bar, "সব বিক্রির হিসাব আছে ✓"');
   await chip('yesterday');
   C = await card();
-  must(/st-d/.test(C.cls) && /good/.test(C.vc) && C.bar === '100%' && /সব বিক্রির হিসাব আছে ✓/.test(C.t) && /বিক্রিতে · [০-৯]+%/.test(C.t) && C.pbp, `d: ${C.v} "${C.t}"`);
+  must(/st-d/.test(C.cls) && /good/.test(C.vc) && !C.bar && !/কেনা দাম নেই|কমপক্ষে/.test(C.t) && /বিক্রিতে · [০-৯]+%/.test(C.t) && C.pbp, `d: ${C.v} "${C.t}"`);
   // a loss: red, "ক্ষতি"
   await sellAt(TODAY - DAY + 20 * 3600e3, { customerId: 'cash-sale', items: [{ ...line(P.dal, 10), price: 5000 }], paid: null, method: 'cash' });
   await toReports(); await chip('today'); await chip('yesterday');
@@ -235,7 +235,7 @@ async function main() {
   must(/^[০-৯]+ [^\s]+ – [০-৯]+ [^\s]+ [০-৯]{4}$/.test(RG.lab) && RG.x && RG.on === 0, `"${RG.lab}" ✕; no chip selected`);
   must(RG.tile === 'ক্যাশে বিক্রি' && RG.h3 === 'মোট বিক্রি · ৩০ দিন', `first tile "${RG.tile}" (b119: no double total); "${RG.h3}"`);
   must(/লাভ · ৩০ দিন/.test(RG.card) && /দিনে গড়ে −?৳/.test(RG.card), 'the card: "লাভ · ৩০ দিন" … "দিনে গড়ে ৳…"' + RG.card);
-  must(RG.dh === 'দিন অনুযায়ী লাভ' && RG.days.length >= 10, `"${RG.dh}": ${RG.days.length} days; ${RG.days.slice(0, 2).join(' ‖ ')}`);
+  must(RG.dh === 'দিন অনুযায়ী বিক্রির লাভ' && RG.days.length >= 10, `"${RG.dh}": ${RG.days.length} days; ${RG.days.slice(0, 2).join(' ‖ ')}`);
   const DP = await p.evaluate(() => { const r = [...document.querySelectorAll('#repDays .rpd')]; return { firstNewest: +r[0].dataset.rpd.split('|')[0] > +r[1].dataset.rpd.split('|')[0], amber: r.some((x) => x.querySelector('.rpd-b i.amber') && /\+$/.test(x.querySelector('.rpd-v').textContent)), loss: r.some((x) => x.querySelector('.rpd-v.bad') && !x.querySelector('.rpd-b i')) }; });
   must(DP.firstNewest && DP.amber && DP.loss, 'newest first; an amber bar + "৳P+" with costs missing; a loss red, no bar');
   await p.click('#repDays .rpd >> nth=1'); await sleep(700);

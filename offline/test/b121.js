@@ -126,7 +126,7 @@ async function main() {
   });
   let A = await geo();
   console.log('   ', JSON.stringify({ bars: A.bars.map(Math.round), prof: A.prof.map(Math.round), part: A.part, loss: A.loss, days: A.days }));
-  must(A.top === `৭ দিনে ${tk(A.tot.billed)} · লাভ ${tk(A.tot.profit)}+` && A.go === 'হিসাব ›' && A.pcol === 'rgb(26, 138, 74)', `one top line: "${A.top}" (profit in green) · "${A.go}" right`);
+  must(A.top === `৭ দিনে ${tk(A.tot.billed)} · বিক্রির লাভ ${tk(A.tot.profit)}+` && A.go === 'হিসাব ›' && A.pcol === 'rgb(26, 138, 74)', `one top line: "${A.top}" (profit in green) · "${A.go}" right`);
   must(!A.legend && !/বার চাপলে/.test(A.boxText), 'no legend row, no "বার চাপলে…" line');
   must(A.h === 78, `64px of bars + 14px of day names (${A.h}px)`);
   const maxB = Math.max(...A.days.map((x) => x.billed));
@@ -152,10 +152,10 @@ async function main() {
   for (const i of [0, 6, 3]) {
     await tapBar(i); await sleep(150);
     const L = await lab(), d = A.days[i], dt = bdDate(TODAY - (6 - i) * DAY);
-    const want = `${WKBN[dt.getUTCDay()]} ${bd(dt.getUTCDate())} ${MON[dt.getUTCMonth()]} বিক্রি ${tk(d.billed)} · লাভ ${tk(d.profit)}${d.unc && d.billed > 0 ? '+' : ''}`;
+    const want = `${WKBN[dt.getUTCDay()]} ${bd(dt.getUTCDate())} ${MON[dt.getUTCMonth()]} বিক্রি ${tk(d.billed)} · বিক্রির লাভ ${tk(d.profit)}${d.unc && d.billed > 0 ? '+' : ''}`;
     must(L && L.t === want, `bar ${i}: "${L && L.t}"`);
     must(L.l >= L.cl - 0.5 && L.r <= L.cr + 0.5 && L.top >= L.ct && L.bg === 'rgb(30, 58, 95)', `… a navy label inside the card (${Math.round(L.l)}–${Math.round(L.r)} in ${Math.round(L.cl)}–${Math.round(L.cr)})`);
-    if (i === 0) { must(L.hint === 'পুরো বার = বিক্রি · নিচের সবুজ = লাভ', `the first tap ever: "${L.hint}" under the chart`); await p.screenshot({ path: path.join(OUT, 'b121-tap-first.png') }); }
+    if (i === 0) { must(L.hint === 'পুরো বার = বিক্রি · নিচের সবুজ = বিক্রির লাভ', `the first tap ever: "${L.hint}" under the chart`); await p.screenshot({ path: path.join(OUT, 'b121-tap-first.png') }); }
     if (i === 6) await p.screenshot({ path: path.join(OUT, 'b121-tap-today.png') });
   }
   await sleep(2150);
@@ -196,7 +196,7 @@ async function main() {
   must(FD.calls.length >= 1 && FD.calls.every((d) => d === 1), `Home's list read only today again (${FD.calls.map((d) => d + ' day').join(', ')})`);
   must(FD.n === feed0.n + 1 && FD.days.join('|') === feed0.days.join('|') && /৳৯০০/.test(FD.top), `… the new sale on top (${FD.n} rows, ${FD.days.length} days as before)`);
   must(C1.same, 'the chart SVG is the same node (not rebuilt)');
-  must(C1.h > A.bars[6] && C1.top.startsWith(`৭ দিনে ${tk(A.tot.billed + 90000)} · লাভ`), `today's bar went up (${A.bars[6].toFixed(1)} → ${C1.h.toFixed(1)}px) and the top line: "${C1.top}"`);
+  must(C1.h > A.bars[6] && C1.top.startsWith(`৭ দিনে ${tk(A.tot.billed + 90000)} · বিক্রির লাভ`), `today's bar went up (${A.bars[6].toFixed(1)} → ${C1.h.toFixed(1)}px) and the top line: "${C1.top}"`);
   // taps keep it waiting; then 2 s of quiet → one report, the same numbers
   await p.mouse.click(5, 300); await sleep(1500); await p.mouse.click(5, 300); await sleep(1500);
   must((await p.evaluate(() => window.__rep.length)) === 0, 'each tap moves the wait on (still no report)');
@@ -205,7 +205,7 @@ async function main() {
   must(C2 === 1, `after 2 s with no tap: one svc.report (${C2})`);
   await sleep(500);
   const A2 = await geo();
-  must(A2.top === `৭ দিনে ${tk(A2.tot.billed)} · লাভ ${tk(A2.tot.profit)}+` && A2.tot.billed === A.tot.billed + 90000 && Math.abs(A2.bars[6] - C1.h) <= 1, `the redraw matches: "${A2.top}"`);
+  must(A2.top === `৭ দিনে ${tk(A2.tot.billed)} · বিক্রির লাভ ${tk(A2.tot.profit)}+` && A2.tot.billed === A.tot.billed + 90000 && Math.abs(A2.bars[6] - C1.h) <= 1, `the redraw matches: "${A2.top}"`);
   await p.evaluate(() => { delete window.__rep; });
 
   step('F · the sell sheet and the date-range sheet are built ahead at idle');

@@ -7845,7 +7845,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const n = rep.expenses.length, sum = rep.expenses.reduce((s, x) => s + x.amount, 0);
     const head = `<div class="panel-h"><h3>${t('rep_expenses')} <span class="xp-per">· ${esc(repPeriod())}</span></h3>${can('payment.create') ? `<button type="button" class="exp-add" id="addExp">+ ${t('add_expense')}</button>` : ''}</div>`;
     const all = (txt, any) => `<button type="button" class="xp-all" id="expAll"${any ? ' data-all="1"' : ''}>${txt} ›</button>`;
-    const body = n ? `<div class="xp-tot"><span>${t('xp_total_n', { n: digits(n) })}</span><b>${m(sum)}</b></div><div class="xp-l">${rep.expenses.slice(0, 3).map((x) => expRow(x, expWhen(x.at))).join('')}</div>${all(n > 3 ? t('xp_see_n', { n: digits(n) }) : t('see_all'))}`
+    const body = n ? `<div class="xp-tot"><span>${I18N.count(n, 'xp_total_n')}</span><b>${m(sum)}</b></div><div class="xp-l">${rep.expenses.slice(0, 3).map((x) => expRow(x, expWhen(x.at))).join('')}</div>${all(n > 3 ? t('xp_see_n', { n: digits(n) }) : t('see_all'))}`
       : rep.expensesAny ? `<p class="xp-none">${t('xp_none', { p: inPeriod(S.rep.preset, S.rep.from, S.rep.to) })}</p>${all(t('xp_see_old'), true)}` : '';
     return `<section class="panel xp-panel" id="repExp">${head}${body ? `<div class="xp-b">${body}</div>` : ''}</section>`;
   }
@@ -7888,7 +7888,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     el.innerHTML = `<div class="xp"><div class="rep-periods four xp-per4" role="tablist">${['7d', 'month', 'custom', 'all'].map((p) => `<button type="button" data-xpp="${p}" class="${X.per === p ? 'on' : ''}" role="tab" aria-selected="${X.per === p}">${t(p === 'custom' ? 'xp_date' : p === 'all' ? 'xp_every' : 'rp_p_' + p)}</button>`).join('')}</div>
       ${X.per === 'custom' ? `<div class="rp-range on xp-range"><button type="button" class="rr-open" id="xpRange">${li(CAL_IC, 20)}<b>${esc(repRangeLabel(from, to))}</b></button></div>` : ''}
       ${chips.length ? `<div class="xp-cats" role="tablist"><button type="button" data-xpc="" class="${X.cat ? '' : 'on'}">${t('xp_all_cats')}</button>${chips.map((c) => `<button type="button" data-xpc="${esc(c.key)}" class="${X.cat === c.key ? 'on' : ''}">${esc(c.name)} ${expMoney(c.sum)}</button>`).join('')}</div>` : ''}
-      ${rows.length ? `<div class="xp-tot card"><span>${t('xp_total_n', { n: digits(rows.length) })}</span><b>${expMoney(rows.reduce((s, x) => s + x.amount, 0))}</b></div><div class="xp-list" id="xpList"></div>`
+      ${rows.length ? `<div class="xp-tot card"><span>${I18N.count(rows.length, 'xp_total_n')}</span><b>${expMoney(rows.reduce((s, x) => s + x.amount, 0))}</b></div><div class="xp-list" id="xpList"></div>`
         : `<p class="xp-none card">${X.per === 'all' ? t('xp_none_ever') : t('xp_none', { p: inPeriod(X.per, from, to) })}</p>`}</div>`;
     { const c2 = $('.xp-cats', el); if (c2) { c2.scrollLeft = scx; const on = $('.on', c2); if (on && (on.offsetLeft + on.offsetWidth > c2.scrollLeft + c2.clientWidth || on.offsetLeft < c2.scrollLeft)) c2.scrollLeft = Math.max(0, on.offsetLeft - 40); } }
     $$('[data-xpp]', el).forEach((b) => (b.onclick = () => { if (b.dataset.xpp === 'custom') { pickDays(); return; } X.per = b.dataset.xpp; renderExpenses(); }));
@@ -11169,45 +11169,93 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const a = from, b = to - DAY;
     return sameDay(a, b) ? fmtDate(a, { day: 'numeric', month: 'long', year: 'numeric' }) : `${repShort(a, new Date(a).getFullYear() !== new Date(b).getFullYear())} – ${repShort(b, true)}`;
   }
+  /** b129: the three sums as text — { sp, ex, net } and how sure they are: unk (no buying price at all), part (some missing: "+"). */
+  function profitParts(T, m) {
+    const sg = (v) => (v < 0 ? '−' : '') + m(Math.abs(v)), unk = T.sales > 0 && T.costedRevenue <= 0, part = !unk && T.uncostedRevenue > 0, X = T.expensesTotal, N = T.netProfit;
+    return { unk, part, sp: unk ? t('rp_unknown') : sg(T.profit) + (part ? '+' : ''), spc: unk ? 'grey' : T.profit < 0 ? 'bad' : 'good', ex: X > 0 ? '− ' + m(X) : m(0),
+      net: unk ? t('rp_unknown') : sg(N) + (part && N >= 0 ? '+' : ''), nc: unk ? 'grey' : N < 0 ? 'bad' : 'good' };
+  }
+  const BIG_EXP = ['rent', 'salary', 'electricity'], BIG_WORDS = ['ভাড়া', 'ভাড়া', 'বিদ্যুৎ']; // (typed by hand)
+  /** b129: "আজ বেতন ৳৩,০০০ দিয়েছেন, তাই কম দেখাচ্ছে…" — 7 days or less, one such expense bigger than the period's sales profit */
+  function bigExpHtml(rep, m) {
+    if (S.rep.preset === 'month' || repDays() > 7) return '';
+    const x = rep.expenses.filter((e) => { const k = expKind(e.category); return BIG_EXP.includes(k.code) || BIG_WORDS.includes(k.name); }).sort((a, b) => b.amount - a.amount)[0];
+    if (!x || !(x.amount > rep.totals.profit)) return '';
+    return `<p class="rpc-big">${t('xp_big', { p: esc(inPeriod(S.rep.preset, S.rep.from, S.rep.to)), x: `<b>${esc(expKind(x.category).name)} ${m(x.amount)}</b>` })} <button type="button" class="rpc-link in" id="repMonth">${t('xp_big_go')} ›</button></p>`;
+  }
   /**
-   * The profit card (profit_card ১–৫): a — no sales; b — sales, no buying price on any; c — some known (৳P+, the bar,
-   * the guess line); d — all known. The percentage is profit ÷ costed revenue, never shown when that is ৳0.
+   * The profit card (b118; b129 net_profit ১–৩): বিক্রির লাভ − দোকানের খরচ = আসল লাভ. a — no sales (nothing spent: as
+   * before); b — sales, no buying price on any ("জানা নেই", never ৳0); c — some known (৳P+, the bar, the guess line);
+   * d — all known. The percentage is profit ÷ costed revenue, never shown when that is ৳0.
    */
   function profitCardHtml(rep, unc, m0) {
     const m = (v) => `<span class="rp-nw">${m0(v)}</span>`; // (a sum never breaks over two lines)
-    const T = rep.totals, per = repPeriod(), range = S.rep.preset === 'custom';
-    const head = (val, cls) => `<div class="rpc-h"><span>${t('rep_profit')} · ${esc(per)}</span><b class="rpc-v ${cls}">${val}</b></div>`;
+    const T = rep.totals, per = repPeriod(), range = S.rep.preset === 'custom', P = profitParts(T, m0);
+    const title = `<div class="rpc-h"><span>${t('rep_profit')} · ${esc(per)}</span></div>`;
     const canCost = can('product.manage');
-    if (!T.sales) {
-      return `<section class="rep-profit st-a" id="repProfit">${head(m(0), 'grey')}<p class="rpc-t">${t(S.rep.preset === 'today' ? 'rp_none_today' : 'rp_none_past')}</p></section>`;
+    if (!T.sales && !T.expensesTotal) {
+      return `<section class="rep-profit st-a" id="repProfit"><div class="rpc-h"><span>${t('rep_profit')} · ${esc(per)}</span><b class="rpc-v grey">${m(0)}</b></div><p class="rpc-t">${t(S.rep.preset === 'today' ? 'rp_none_today' : 'rp_none_past')}</p></section>`;
     }
     const known = T.billed - T.uncostedRevenue, B = T.uncostedRevenue;
     const pct = T.costedRevenue > 0 ? Math.round((T.profit / Math.max(1, T.costedRevenue - T.costedDiscount)) * 100) : null;
     const share = T.billed > 0 ? Math.max(0, Math.min(100, Math.round((known / T.billed) * 100))) : 0;
-    const bar = (full) => `<div class="rpc-bar${full ? ' full' : ''}"><i style="width:${full ? 100 : share}%"></i></div>`;
-    const avg = range && repDays() > 1 ? ` · ${t('rp_avg', { a: m(Math.round(T.profit / repDays())) })}` : ''; // (b119: none for one day)
+    const bar = `<div class="rpc-bar"><i style="width:${share}%"></i></div>`;
+    const row = (cls, name, sub, val, vc) => `<div class="rpn ${cls}"><span class="rpn-l"><b>${name}</b><small>${sub}</small></span><b class="${vc} rp-nw">${val}</b></div>`;
+    const avgN = Math.round(T.netProfit / repDays() / 100) * 100, avg = range && repDays() > 1 && !P.unk && avgN ? ` · ${t('rp_avg', { a: `<span class="rp-nw">${avgN < 0 ? '−' : ''}${m0(Math.abs(avgN))}</span>` })}` : ''; // (b129: of আসল লাভ; none when it is ৳0)
+    const exp = row('ex', t('rp_shop_exp'), T.expensesCount ? I18N.count(T.expensesCount, 'rp_exp_n') : t('rp_exp_none'), P.ex, 'rpn-v ' + (T.expensesTotal > 0 ? 'bad' : 'grey'));
+    const net = row('net', t('rp_real'), (P.part ? t(T.netProfit < 0 ? 'rp_may_rise' : 'rp_min_after') : t('rp_after_exp')) + avg, P.net, 'rpn-v ' + P.nc);
+    const big = P.unk ? '' : bigExpHtml(rep, m0);
+    const links = (pbp) => `${pbp ? `<button type="button" class="rpc-link" id="repPbp">${t('rp_by_product')} ›</button>` : ''}<button type="button" class="rpc-link" id="repAllExp">${t('xp_all')} ›</button>`;
+    const sp = (sub) => row('sp', t('rp_sales_profit'), sub, P.sp, 'rpc-v ' + P.spc);
+    if (!T.sales) return `<section class="rep-profit st-n" id="repProfit">${title}${sp(t('rp_no_sale'))}${exp}${net}${big}<div class="rpc-links">${links(false)}</div></section>`;
     // b119: the button — products with no price: "<n>টি পণ্যের…" (only those); all priced, earlier sales not: "আগের বিক্রিতে…";
     // only typed amounts: the guess ("আন্দাজ বদলান (১০%)" once one is set)
     const rows = unc ? unc.rows : [], nNo = rows.filter((r) => !r.priced).length, amt = unc ? unc.amountSales : 0;
     const guessTxt = rep.guessPct > 0 ? t('rp_guess_edit', { n: digits(rep.guessPct) }) : t('rp_guess_go');
     const goTxt = (first) => (nNo ? (first ? t('rp_give') : t('rp_give_n', { n: digits(nNo) })) : rows.length ? t('rp_apply_prev') : guessTxt);
     const go = (first) => (canCost ? `<button type="button" class="rpc-go" id="repCost">${goTxt(first)} ›</button>` : '');
-    if (T.costedRevenue <= 0) {
-      return `<section class="rep-profit st-b amber" id="repProfit">${head(t('rp_unknown'), 'grey')}<p class="rpc-t">${t('rp_none_cost', { a: m(T.billed) })}</p>
-        ${bar(false)}<div class="rpc-k"><span>${t('rp_known', { a: m(0) })}</span><span>${t('rp_nocost', { a: m(B) })}</span></div>
-        ${go(true)}</section>`;
-    }
+    if (P.unk) return `<section class="rep-profit st-b amber" id="repProfit">${title}${sp(t('rp_none_cost', { a: m(T.billed) }))}${bar}${exp}${net}${go(true)}<div class="rpc-links">${links(false)}</div></section>`;
     if (B > 0) {
-      const guess = rep.guessPct > 0 ? `<p class="rpc-guess">${t('rp_guess_line', { q: m(T.profit + rep.guessAll), b: m(B), n: digits(rep.guessPct) })}</p>` : '';
+      const gn = T.netProfit + rep.guessAll;
+      const guess = rep.guessPct > 0 ? `<p class="rpc-guess">${t('rp_guess_line', { q: m(T.profit + rep.guessAll), b: m(B), n: digits(rep.guessPct) })} · ${t('rp_guess_net', { a: `<span class="rp-nw">${gn < 0 ? '−' : ''}${m0(Math.abs(gn))}</span>` })}</p>` : '';
       const glink = canCost && rows.length && amt > 0 ? `<button type="button" class="rpc-link" id="repGuess">${guessTxt} ›</button>` : ''; // (b119: the guess, a second small link)
-      return `<section class="rep-profit st-c amber" id="repProfit">${head(m(T.profit) + '+', T.profit < 0 ? 'bad' : 'good')}<p class="rpc-t">${t('rp_atleast', { a: m(T.profit) })}${avg}</p>
-        ${bar(false)}<div class="rpc-k"><span>${t('rp_known', { a: m(known) })}</span><span>${t('rp_nocost', { a: m(B) })}</span></div>${guess}
-        ${go(false)}
-        <div class="rpc-links">${glink}<button type="button" class="rpc-link" id="repPbp">${t('rp_by_product')} ›</button></div></section>`;
+      return `<section class="rep-profit st-c amber" id="repProfit">${title}${sp(t('rp_part_line', { k: m(known), b: m(B) }))}${bar}${exp}${net}${big}${guess}${go(false)}<div class="rpc-links">${glink}${links(true)}</div></section>`;
     }
-    const loss = T.profit < 0;
-    return `<section class="rep-profit st-d" id="repProfit">${head((loss ? '−' : '') + m(Math.abs(T.profit)), loss ? 'bad' : 'good')}<p class="rpc-t">${loss ? `<b class="bad">${t('rp_loss')}</b> · ` : ''}${t('rp_on_sales', { a: m(T.costedRevenue - T.costedDiscount) })}${pct != null ? ' · ' + pctText(pct) : ''}${avg}</p>
-      ${bar(true)}<div class="rpc-k"><span>${t('rp_all_known')}</span><button type="button" class="rpc-link in" id="repPbp">${t('rp_by_product')} ›</button></div></section>`;
+    return `<section class="rep-profit st-d" id="repProfit">${title}${sp(`${T.profit < 0 ? `<b class="bad">${t('rp_loss')}</b> · ` : ''}${t('rp_on_sales', { a: m(T.costedRevenue - T.costedDiscount) })}${pct != null ? ' · ' + pctText(pct) : ''}`)}${exp}${net}${big}<div class="rpc-links">${links(true)}</div></section>`;
+  }
+  // ---------- b129: "মাস ধরে" under the card for এই মাস — the last 3 months ("আরও মাস": up to 12), read one at a time after the paint ----------
+  const monthOf = (i) => { const d = new Date(), a = new Date(d.getFullYear(), d.getMonth() - i, 1).getTime(), z = new Date(d.getFullYear(), d.getMonth() - i + 1, 1).getTime(), n = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(); return { from: a, to: Math.min(z, n) }; };
+  const monthsHtml = () => (S.rep.preset === 'month' && hasFeature('profit') ? `<section class="panel rp-mon" id="repMon"><div class="panel-h"><h3>${t('rp_mon_t')}</h3></div><div class="rm-b"></div></section>` : '');
+  function repMonths() {
+    const box = $('#repMon'), rep = S.rep.data; if (!box || !rep || S.tab !== 'reports' || box.__on) return;
+    box.__on = true;
+    const ck = [S.dv || 0, sessKey(), dhakaDay(Date.now())].join('|'); if (!S.rep.mon || S.rep.mon.k !== ck) S.rep.mon = { k: ck, m: new Map(), want: (S.rep.mon || {}).want || 3 };
+    const C = S.rep.mon; C.m.set(0, { ...monthOf(0), T: rep.totals });
+    const m = (v) => (amountsHidden() ? '•••' : fmt(v, false)), body = $('.rm-b', box);
+    const draw = () => {
+      if (!box.isConnected) return;
+      const list = [...C.m.entries()].filter(([i]) => i < C.want).sort((a, b) => a[0] - b[0]).map((x) => x[1]).filter((x) => x.T.sales || x.T.expensesTotal), wait = C.m.size < C.want;
+      const yr = new Date().getFullYear(), last = C.m.get(C.m.size - 1);
+      body.innerHTML = `<div class="rm rm-h"><span>${t('rp_mon')}</span><span>${t('rp_sales_profit')}</span><span>${t('rep_expenses')}</span><span>${t('rp_real')}</span></div>
+        ${list.map((x) => { const P = profitParts(x.T, m), y = new Date(x.from).getFullYear(); return `<button type="button" class="rm" data-rpm="${x.from}|${x.to}"><b>${fmtDate(x.from, { month: 'long' })}${y !== yr ? ` <small>${digits(y)}</small>` : ''}</b><span class="${P.unk ? 'grey' : ''}">${P.sp}</span><span class="${x.T.expensesTotal > 0 ? 'bad' : ''}">${m(x.T.expensesTotal)}</span><span class="net ${P.nc}">${P.net}</span></button>`; }).join('')}
+        ${wait ? '<div class="rm rm-w" aria-hidden="true"><i class="skel"></i></div>' : ''}${!wait && C.want < 12 && last && last.older ? `<button type="button" class="rm-more" id="repMonMore">${t('rp_mon_more')} ›</button>` : ''}`;
+      box.classList.remove('two'); if ([...body.querySelectorAll('.rm > *')].some((e) => e.scrollWidth > e.clientWidth + 1)) box.classList.add('two'); // (big sums: the month on its own line)
+      $$('[data-rpm]', body).forEach((b) => (b.onclick = () => { const [a, z] = b.dataset.rpm.split('|').map(Number); S.rep.preset = 'custom'; S.rep.from = a; S.rep.to = z; renderReports(); }));
+      const mo = $('#repMonMore', body); if (mo) mo.onclick = () => { C.want = 12; draw(); next(); };
+    };
+    const next = async () => {
+      while (box.isConnected && S.tab === 'reports' && C === S.rep.mon && C.m.size < C.want) {
+        await new Promise((r) => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 600 }) : setTimeout(r, 60)));
+        if (!box.isConnected || S.tab !== 'reports') break;
+        const i = C.m.size, w = monthOf(i), prev = C.m.get(i - 1);
+        if (i > 2 && prev && prev.older === false) { C.m.set(i, { ...w, T: { sales: 0, expensesTotal: 0 }, older: false }); continue; } // (nothing earlier)
+        let r; try { r = await fl.call('svc.report', { ...w, lite: true }); } catch (e) { break; }
+        if (C !== S.rep.mon) return;
+        C.m.set(i, { ...w, T: r.totals, older: r.older }); draw();
+      }
+      box.__on = C.m.size >= C.want; draw(); // (left half-way: goes on when it is shown again)
+    };
+    draw(); requestAnimationFrame(() => setTimeout(next, 60));
   }
   /** "দিন অনুযায়ী লাভ" (a range, ৭ দিন, এই মাস): newest day first; over 62 days → by month. Tap → that day / month. */
   function profitDaysHtml(rep, m) {
@@ -11411,7 +11459,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   async function renderReports(opt = {}) {
     const el = $('#v-reports');
     // b120: shown again (or drawn ahead while Home was idle) with nothing changed → it stays as drawn
-    if (opt.show && S.rep.drawnK && S.rep.drawnK === repKey() && el.querySelector('.rep-sales')) { if (S.rep.menu && S.tab === 'reports') setHeaderMenu(S.rep.menu); return; }
+    if (opt.show && S.rep.drawnK && S.rep.drawnK === repKey() && el.querySelector('.rep-sales')) { if (S.rep.menu && S.tab === 'reports') setHeaderMenu(S.rep.menu); repMonths(); return; }
     if (!S.rep.from) { const [a, b] = rangeFor('today'); S.rep.from = a; S.rep.to = b; }
     const [from, to] = rangeFor(S.rep.preset);
     S.rep.from = from; S.rep.to = to;
@@ -11480,7 +11528,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <div class="rep-sales-b"><div class="rep-salesbig">${m(T.billed)}<small>${t('rep_sales_n', { n: fmtNum(T.sales) })}</small></div>${bigW(T.billed)}
         <div class="rep-split"><i class="good" style="width:${Math.round((cashPart / splitTotal) * 100)}%"></i><i class="bad" style="width:${Math.round((creditPart / splitTotal) * 100)}%"></i></div>
         <div class="split-key"><span><b class="kdot good"></b>${t('cash')} ${m(cashPart, false)}</span><span><b class="kdot bad"></b>${t('baki')} ${m(creditPart, false)}</span></div></div></section>
-      ${profitCard}
+      ${profitCard}${monthsHtml()}
       <div class="rep-tiles">
         <div class="rt good"><span>${t('cash_sales')}</span><b>${m(cashPart)}</b></div>
         <div class="rt bad"><span>${t('sold_on_credit')}</span><b>${m(T.credit)}</b></div>
@@ -11526,12 +11574,13 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           ${T.discounts ? `<tr><td class="muted">${t('rep_discounts')}</td><td class="num muted">${fmt(T.discounts, false)}</td></tr>` : ''}
           ${T.returns ? `<tr><td class="muted">${t('rep_returns')}</td><td class="num muted">${fmt(T.returns, false)}</td></tr>` : ''}
           ${T.roundoff ? `<tr><td class="muted">${t('rep_roundoff')}</td><td class="num muted">${(T.roundoff > 0 ? '+' : '') + fmt(T.roundoff, false)}</td></tr>` : ''}
-          ${T.sales && hasFeature('profit') ? (T.costedRevenue > 0
-            ? `<tr><td class="muted">${t('rep_cogs')}${T.uncostedRevenue > 0 ? ` <i class="pt">${t('partial')}</i>` : ''}</td><td class="num muted">${fmt(T.cogs, false)}</td></tr><tr><td><b>${t('rep_profit')}</b>${T.uncostedRevenue > 0 ? ` <i class="pt">${t('partial')}</i>` : ''}</td><td class="num" style="color:${T.profit > 0 ? 'var(--ok)' : T.profit < 0 ? 'var(--due)' : 'var(--ink)'}"><b>${T.profit < 0 ? '−' : ''}${fmt(Math.abs(T.profit), false)}</b></td></tr>`
-            : `<tr><td class="muted">${t('rep_cogs')}</td><td class="num muted">—</td></tr><tr><td><b>${t('rep_profit')}</b></td><td class="num muted"><b>—</b></td></tr>`) : ''}
+          ${T.sales && hasFeature('profit') ? (T.costedRevenue > 0 // (b129: then the three lines of the card)
+            ? `<tr><td class="muted">${t('rep_cogs')}${T.uncostedRevenue > 0 ? ` <i class="pt">${t('partial')}</i>` : ''}</td><td class="num muted">${fmt(T.cogs, false)}</td></tr>`
+            : `<tr><td class="muted">${t('rep_cogs')}</td><td class="num muted">—</td></tr>`) : ''}${(T.sales || T.expensesTotal) && hasFeature('profit') ? (() => { const P = profitParts(T, (v) => fmt(v, false)), col = { good: 'var(--ok)', bad: 'var(--due)', grey: 'var(--muted)' }, tag = P.part ? ` <i class="pt">${t('partial')}</i>` : ''; return `<tr class="rp3"><td><b>${t('rp_sales_profit')}</b>${tag}</td><td class="num" style="color:${col[P.spc]}"><b>${P.sp}</b></td></tr><tr class="rp3"><td>${t('rep_expenses')}</td><td class="num${T.expensesTotal > 0 ? ' plus' : ''}">${P.ex}</td></tr><tr class="rp3"><td><b>${t('rp_real')}</b>${tag}</td><td class="num" style="color:${col[P.nc]}"><b>${P.net}</b></td></tr>`; })() : ''}
         </tbody></table></div></section>
       </div></details>`;
     if (stock) $$('[data-prod]', el).forEach((r) => (r.onclick = () => { const p = stock.items.find((x) => x.id === r.dataset.prod); if (p && can('product.manage')) productDialog(p); }));
+    { const ax = $('#repAllExp', el); if (ax) ax.onclick = () => openExpenses(); const mo = $('#repMonth', el); if (mo) mo.onclick = () => { S.rep.preset = 'month'; renderReports().then(() => { el.scrollTop = 0; }); }; }
     const ae = $('#addExp'); if (ae) ae.onclick = () => expenseDialog();
     // b118: the profit card, the range; a chip's word never breaks — a long one ("Yesterday" at 320dp) gets smaller
     $$('.rep-periods.four button', el).forEach((b) => { let fs = parseFloat(getComputedStyle(b).fontSize) || 14; let n = 0; while (b.scrollWidth > b.clientWidth + 1 && fs > 10.5 && n++ < 12) { fs -= 0.5; b.style.fontSize = fs + 'px'; } });
@@ -11553,9 +11602,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const lines = rep.transactions.map((x) => [new Date(x.at).toISOString(), x.type, x.customer, x.total != null ? x.total / 100 : '', x.paid != null ? x.paid / 100 : '', x.amount != null ? x.amount / 100 : '', x.staff, x.voided ? 'yes' : '', x.note || '']);
       fl.call('file.saveText', { name: `faceledger-transactions-${toDateInput(from)}.csv`, content: toCsv([head, ...lines]), ext: 'csv' });
     };
-    const repPrint = () => printHtml(Receipts.report({ rep, shop: S.settings.shop, title: `${t('nav_reports')}: ${fmtDate(from, { day: 'numeric', month: 'short', year: 'numeric' })} – ${fmtDate(to - 1, { day: 'numeric', month: 'short', year: 'numeric' })}`, t, fmt, fmtNum }), 'A4');
+    const three = () => { if (!hasFeature('profit')) return []; const P = profitParts(T, (v) => fmt(v)); return [[t('rp_sales_profit'), P.sp], [t('rp_shop_exp'), P.ex], [t('rp_real'), P.net]]; }; // (b129: print and share)
+    const repPrint = () => printHtml(Receipts.report({ rep, three: three(), shop: S.settings.shop, title: `${t('nav_reports')}: ${fmtDate(from, { day: 'numeric', month: 'short', year: 'numeric' })} – ${fmtDate(to - 1, { day: 'numeric', month: 'short', year: 'numeric' })}`, t, fmt, fmtNum }), 'A4');
     const repShare = async () => {
-      const txt = `${(S.settings.shop && S.settings.shop.name) || 'FaceLedger'} · ${isRange ? repRangeLabel(from, to) : t('rep_' + S.rep.preset)}\n${t('rep_total_sales')}: ${fmt(T.billed)}\n${t('cash_sales')}: ${fmt(cashPart)}\n${t('sold_on_credit')}: ${fmt(T.credit)}\n${t('due_received')}: ${fmt(T.payments)}\n${t('total_due_now')}: ${fmt(rep.outstanding)}`;
+      const txt = `${(S.settings.shop && S.settings.shop.name) || 'FaceLedger'} · ${isRange ? repRangeLabel(from, to) : t('rep_' + S.rep.preset)}\n${t('rep_total_sales')}: ${fmt(T.billed)}\n${t('cash_sales')}: ${fmt(cashPart)}\n${t('sold_on_credit')}: ${fmt(T.credit)}\n${t('due_received')}: ${fmt(T.payments)}\n${t('total_due_now')}: ${fmt(rep.outstanding)}${three().map(([a, b]) => `\n${a}: ${b}`).join('')}`;
       try { if (navigator.share) await navigator.share({ text: txt }); else { await navigator.clipboard.writeText(txt); toast(t('copied')); } } catch (e) { /* cancelled */ }
     };
     S.rep.drawnK = drawK;
@@ -11565,6 +11615,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       { label: t('file_download'), icon: '<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/>', run: repCsv },
     ]);
     if (S.tab === 'reports') setHeaderMenu(S.rep.menu); // (b120: drawn ahead on Home → not Home's header)
+    repMonths(); // (b129)
     loadProdPhotos(el);
   }
 

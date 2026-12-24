@@ -6271,7 +6271,8 @@ tr.row-new > td::after{content:'';position:absolute;inset:0;background:rgba(34,1
 .ts-week.wk-wait{min-height:0}
 [data-theme="dark"] .ts-week{--wk-bar:#3A5578;--wk-now:rgba(245,165,36,.7)}
 /* b121: one line on top — "৭ দিনে ৳… · লাভ ৳…" left, "হিসাব ›" right (the whole line opens হিসাব) */
-.wk-top{display:block;position:relative;width:100%;min-height:30px!important;margin:0;padding:5px 76px 5px 0!important;border:0!important;background:none!important;color:var(--muted)!important;font:inherit;font-size:13.5px;font-weight:400!important;text-decoration:none!important;text-align:left;white-space:normal!important;line-height:1.35}
+.wk-top{display:block;position:relative;width:100%;min-height:30px!important;margin:0;padding:4px 76px 4px 0!important;border:0!important;background:none!important;color:var(--muted)!important;font:inherit;font-size:13.5px;font-weight:400!important;text-decoration:none!important;text-align:left;white-space:normal!important;line-height:1.35}
+html[data-ts="l"] .wk-top{padding-top:0!important;padding-bottom:0!important;line-height:1.3} /* (b129: "বিক্রির লাভ" takes a second line in large text) */
 .wk-top::after{content:attr(data-go);position:absolute;right:0;top:50%;transform:translateY(-50%);font-weight:700;color:var(--navy,#1E3A5F)}
 [data-theme="dark"] .wk-top::after{color:#8CB8FF}
 .wk-top b{color:var(--ink);margin:0 .1em}
@@ -6687,3 +6688,27 @@ html[data-theme="dark"] .xp-ic.xi-transport{background:#1F3459;color:#8CB8FF}htm
 html[data-theme="dark"] .xp-all{background:#243246;color:#E6ECF3}
 html[data-theme="dark"] .xp-cats button.on{border-color:#8CB8FF;background:#22395A;color:#DCE7F5}
 html body .topbar .userbox button.hdr-exp{width:auto!important;min-width:0!important;padding:6px 14px!important;height:44px}
+
+/* ---- b129 B: বিক্রির লাভ − দোকানের খরচ = আসল লাভ ---- */
+.rpn{display:flex;align-items:center;justify-content:space-between;gap:2px 12px;flex-wrap:wrap}
+.rpn-l{flex:1 1 0;min-width:min(100%,130px);display:flex;flex-direction:column;line-height:1.35}
+.rpn-l>b{font-size:16px;font-weight:700}.rpn-l>small{font-size:13.5px;color:var(--muted,#5B6879);line-height:1.45}.rpn-l>small .bad{color:#C9342B}
+.rep-profit .rpn .rpc-v,.rep-profit .rpn .rpn-v{flex:none;margin-left:auto;font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.3}
+.rep-profit .rpn-v.good{color:#1A8A4A}.rep-profit .rpn-v.bad{color:#C9342B}.rep-profit .rpn-v.grey{color:#8A94A3}
+.rpn.net{border-top:2px solid #1E3A5F;padding-top:8px}.rpn.net .rpn-l>b{font-size:18px;font-weight:800}.rep-profit .rpn.net .rpn-v{font-size:29px}
+.rpc-big{margin:0;padding:10px 12px;border-radius:12px;background:#EEF2F8;color:#33465E;font-size:14.5px;line-height:1.55}
+.rpc-big .rpc-link{display:block;width:fit-content;min-height:44px;padding:4px 0;margin-left:auto!important;color:#1F5FD1!important;font-size:14.5px;font-weight:800;margin:0}
+.rep-profit .rpc-links .rpc-link{color:#1F5FD1!important;font-size:14.5px;min-height:44px;margin:0}
+.rep-profit .rpc-links .rpc-link:last-child{margin-left:auto}
+section.rep-profit:not(.st-a){gap:7px;padding:11px 16px 5px}
+.rp-mon .rm-b{padding:0 14px 8px}
+.rm{display:grid;grid-template-columns:minmax(0,1.05fr) repeat(3,minmax(0,1fr));align-items:center;gap:6px;width:100%}
+:is(html.phone,html) button.rm{min-height:50px;padding:4px 0;border:0;border-top:1px solid var(--card-line,#E6EAF0);border-radius:0;background:none;color:var(--ink);text-align:left;box-shadow:none}
+.rm>span{font-size:15px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.rm>b{font-size:15px;font-weight:700;white-space:nowrap}.rm>b small{font-size:12px;font-weight:500;color:var(--muted)}
+.rm-h{padding:8px 0}.rm-h>span{font-size:13px;color:var(--muted);line-height:1.35;white-space:normal}.rm-h>span:first-child{text-align:left}
+.rm .bad{color:#C9342B}.rm .good{color:#1A8A4A}.rm .grey{color:#8A94A3}.rm .net{font-weight:800}
+.rm-w{height:50px;border-top:1px solid var(--card-line,#E6EAF0)}.rm-w i{grid-column:1/-1;height:16px;border-radius:8px}
+.rp-mon.two .rm{grid-template-columns:repeat(3,auto);justify-content:space-between}.rp-mon.two .rm>:first-child{grid-column:1/-1}.rp-mon.two .rm-h>span:first-child{display:none}.rp-mon.two .rm>span:nth-child(2){text-align:left}.rp-mon.two button.rm{padding:8px 0}
+:is(html.phone,html) .rm-more{display:block;width:100%;min-height:46px;margin-top:4px;border:0;border-top:1px solid var(--card-line,#E6EAF0);border-radius:0;background:none;color:#1F5FD1;font-size:15px;font-weight:700;box-shadow:none}
+html[data-theme="dark"] .rpn.net{border-color:#8CB8FF}html[data-theme="dark"] .rep-profit .rpn-v.good,html[data-theme="dark"] .rm .good{color:#4CD28A}html[data-theme="dark"] .rep-profit .rpn-v.bad,html[data-theme="dark"] .rm .bad,html[data-theme="dark"] .rpn-l>small .bad{color:#FF8A80}
+html[data-theme="dark"] .rpc-big{background:#1D2938;color:#C9D5E3}html[data-theme="dark"] .rpc-big .rpc-link,html[data-theme="dark"] .rep-profit .rpc-links .rpc-link,html[data-theme="dark"] .rm-more{color:#8CB8FF!important}

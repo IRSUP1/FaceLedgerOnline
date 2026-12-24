@@ -203,6 +203,18 @@ test('billing core: discount, returns/refunds, expenses, daily cash close', asyn
   assert.equal(rep.totals.discounts, 1000); // (b114: the clamped ৳0 sale is refused, so only the first sale's 1000)
   assert.equal(rep.totals.returns, 3000);
   assert.equal(rep.totals.refunds, 1000);
+  // b129: netProfit = profit − every expense, however it was paid; profit and the drawer stay; `lite` gives the same totals only
+  {
+    const per = { from: Date.now() - 3600e3, to: Date.now() + 1000 }, out0 = rep.cash.out;
+    be.svc.addExpense({ amount: 700, category: 'Rent', method: 'bkash' });
+    const r2 = be.svc.report(per), l2 = be.svc.report({ ...per, lite: true });
+    assert.equal(r2.totals.profit, rep.totals.profit);
+    assert.equal(r2.totals.expensesTotal, 1000); assert.equal(r2.totals.expensesCount, 2);
+    assert.equal(r2.totals.netProfit, r2.totals.profit - 1000);
+    assert.equal(r2.cash.out, out0);
+    assert.deepEqual(r2.days.map((d) => d.profit), rep.days.map((d) => d.profit));
+    assert.deepEqual(l2.totals, r2.totals); assert.equal(l2.items, undefined);
+  }
   // cash in = sale1 paid 4000 + payment 1000 = 5000
   assert.equal(rep.cash.in, 5000);
   // cash out = refunds 1000 + expenses 300 (one deleted) = 1300

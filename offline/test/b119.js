@@ -179,7 +179,7 @@ async function main() {
   await p.screenshot({ path: path.join(OUT, 'b119-sheet-priced.png') });
   await p.click('#csSave'); await p.waitForFunction(() => !document.querySelector('#dlg[open]')); await sleep(800);
   C = await card();
-  must(/st-c/.test(C.cls) && C.go === 'আন্দাজে লাভ ধরুন ›' && /কেনা দাম নেই ৳৬৫/.test(C.t), `saved → c (today's ৳৬৫ typed as an amount remains): "${C.go}"`);
+  must(/st-c/.test(C.cls) && C.go === 'আন্দাজে লাভ ধরুন ›' && /৳৬৫-এর কেনা দাম নেই/.test(C.t), `saved → c (today's ৳৬৫ typed as an amount remains): "${C.go}"`);
 
 
   step('5a · a guess set → "আন্দাজ বদলান (১০%) ›"; in c, a second small link');
@@ -204,7 +204,7 @@ async function main() {
   await pickRange(dayAt(Y, 9, 15), TODAY);
   const MR = await p.evaluate(() => ({ h: document.querySelector('#repDays h3').textContent, rows: [...document.querySelectorAll('#repDays .rpd')].map((b) => ({ d: b.dataset.rpd.split('|').map(Number), l: b.querySelector('.rpd-d').innerText.replace(/\s+/g, ' ') })) }));
   const sep = MR.rows[MR.rows.length - 1], dec = MR.rows[0];
-  must(MR.h === 'মাস অনুযায়ী লাভ' && sep.d[0] === dayAt(Y, 9, 15) && sep.d[1] === dayAt(Y, 10, 1), `"${MR.h}": September from ১৫ Sep to 1 Oct ("${sep.l}")`);
+  must(MR.h === 'মাস অনুযায়ী বিক্রির লাভ' && sep.d[0] === dayAt(Y, 9, 15) && sep.d[1] === dayAt(Y, 10, 1), `"${MR.h}": September from ১৫ Sep to 1 Oct ("${sep.l}")`);
   must(/১৫–৩০ সেপ্টে/.test(sep.l) && dec.d[1] === TODAY + DAY, `the part month's days in small text; December ends tomorrow 00:00 ("${dec.l}")`);
   const full = MR.rows.find((r) => r.d[0] === dayAt(Y, 10, 1));
   must(full && full.d[1] === dayAt(Y, 11, 1) && !/–/.test(full.l), `a whole month: no days line ("${full && full.l}")`);

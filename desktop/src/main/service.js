@@ -1987,7 +1987,7 @@ class Service {
     };
   }
 
-  report({ from, to }) {
+  report({ from, to, lite }) {
     this.session.require('reports.view');
     from = Number(from); to = Number(to);
     if (!(to > from)) throw err('Invalid date range', 'invalid');
@@ -2044,6 +2044,14 @@ class Service {
       else if (e.type === 'return') { t.returns += e.amount || 0; t.refunds += e.refunded || 0; }
       byStaff.set(e.staff_id, st); byDay.set(d.day, d);
     }
+    const expenseRows = this.db.all('SELECT id, amount, category, note, method, at, staff_id FROM expenses WHERE deleted = 0 AND at >= ? AND at < ? ORDER BY at DESC', from, to);
+    const expensesTotal = expenseRows.reduce((s, x) => s + x.amount, 0);
+    const cashIn = t.cashFromSales + t.payments; // all money received, any method
+    const profit = t.costedRevenue - t.costedDiscount - t.cogs;
+    // b129: netProfit = the sales profit less ALL the shop's expenses of the period, however they were paid
+    const totals = { ...t, collected: cashIn, profit, uncostedRevenue: Math.max(0, t.billed - (t.costedRevenue - t.costedDiscount)), netDueChange: t.credit - t.payments + t.adjustments - (t.returns - t.refunds), expensesTotal, expensesCount: expenseRows.length, netProfit: profit - expensesTotal };
+    // (lite: only the totals — হিসাব's months; older: is there anything before this period)
+    if (lite) return { from, to, totals, older: !!(this.db.get("SELECT 1 x FROM entries WHERE deleted = 0 AND type = 'sale' AND created_at < ? LIMIT 1", from) || this.db.get('SELECT 1 x FROM expenses WHERE deleted = 0 AND at < ? LIMIT 1', from)) };
     const customers = this.listCustomers();
     // due-aging: group outstanding by time since the customer's last payment (or since they were created)
     const lastPay = Object.fromEntries(this.db.all("SELECT customer_id, MAX(created_at) p FROM entries WHERE deleted = 0 AND type = 'payment' GROUP BY customer_id").map((r) => [r.customer_id, r.p]));
@@ -2057,11 +2065,8 @@ class Service {
       aging['d' + k] += c.due; aging['n' + k] += 1;
     }
     const visitors = this.db.get('SELECT COUNT(DISTINCT customer_id) n, COUNT(*) v FROM visits WHERE deleted = 0 AND at >= ? AND at < ?', from, to);
-    const expenseRows = this.db.all('SELECT id, amount, category, note, method, at, staff_id FROM expenses WHERE deleted = 0 AND at >= ? AND at < ? ORDER BY at DESC', from, to);
-    const expensesTotal = expenseRows.reduce((s, x) => s + x.amount, 0);
     const expByCat = new Map();
     for (const x of expenseRows) { const k = x.category || '—'; expByCat.set(k, (expByCat.get(k) || 0) + x.amount); }
-    const cashIn = t.cashFromSales + t.payments; // all money received, any method
     // the cash book is the drawer: only Cash counts (bKash / Nagad / Rocket / Bank are shown apart)
     const vP = new Set(this.db.all("SELECT ref_id FROM purchases WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL").map((r) => r.ref_id));
     let supplierCash = 0, supplierAll = 0;
@@ -2073,7 +2078,7 @@ class Service {
     const cashOut = t.refunds + t.changeBack + expensesCash + supplierCash; // (change handed back later is cash out of the drawer)
     return {
       from, to,
-      totals: { ...t, collected: cashIn, profit: t.costedRevenue - t.costedDiscount - t.cogs, uncostedRevenue: Math.max(0, t.billed - (t.costedRevenue - t.costedDiscount)), netDueChange: t.credit - t.payments + t.adjustments - (t.returns - t.refunds) },
+      totals,
       // b118: the guess for sales typed as an amount — its own number, NEVER in totals.profit; guessAll also puts the
       // guess on the product sales with no buying price (only for the "আন্দাজে…" line)
       guessPct: this.guessPct(),
