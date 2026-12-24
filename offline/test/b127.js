@@ -207,10 +207,10 @@ async function main() {
   await openKhata(seed.n); const es = (await sales(seed.n)).find((x) => x.paid === 15500);
   const L = await p.evaluate((id) => { const r = document.querySelector(`.kpg-led .lr[data-ke="${id}"]`), c = (k) => r.querySelector(k).innerText.replace(/\s+/g, ' ').trim(); const K = window.__flKhata; return { g: c('.c3'), p: c('.c4'), b: c('.c5'), w: c('.c2'), col: getComputedStyle(r.querySelector('.kq-now')).color, lines: K.pageInfo[0].lines, took: K.took, paid: K.paid, pi: K.pageInfo[0], owes: K.owes }; }, es.id);
   await p.screenshot({ path: path.join(OUT, 'b127-khata.png') });
-  must(L.g === '৳১৫৫' && L.p === '৳১৫৫' && L.b === '৳৪৫০' && L.w.endsWith('ক্যাশ · পুরো টাকা দিয়েছেন') && L.col === 'rgb(22, 131, 74)', `${L.g} | ${L.p} | ${L.b} · "${L.w}" (green)`);
+  must(L.g === '৳১৫৫' && L.p === '৳১৫৫' && L.b === '৳৪৫০' && L.w.endsWith('পুরো ক্যাশ') && L.col === 'rgb(22, 131, 74)', `${L.g} | ${L.p} | ${L.b} · "${L.w}" (green)`);
   must(L.lines === 2, 'it is one of the 10 lines'); must(L.pi.gave === L.took && L.pi.got === L.paid && L.owes === 45000, `the page totals (${L.pi.gave / 100} / ${L.pi.got / 100}) = the statement's`);
   const pic = await p.evaluate(async (cid) => { const words = []; const o = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (x, ...a) { words.push(String(x)); return o.call(this, x, ...a); }; try { await window.__flDraw.page(cid, 1); } finally { CanvasRenderingContext2D.prototype.fillText = o; } return words; }, seed.n);
-  must(['ক্যাশ · পুরো টাকা দিয়েছেন', '৳৪৫০'].every((x) => pic.includes(x)) && pic.filter((x) => x === '৳১৫৫').length >= 2, 'the page picture (sent and printed) says the same');
+  must(['পুরো ক্যাশ', '৳৪৫০'].every((x) => pic.includes(x)) && pic.filter((x) => x === '৳১৫৫').length >= 2, 'the page picture (sent and printed) says the same');
   await toTab('counter'); await sleep(500); const H = await p.evaluate((id) => { const r = document.querySelector(`#fdList [data-fid="${id}"]`); return { t: r.innerText.replace(/\s+/g, ' '), cash: !!r.querySelector('.k-cash') }; }, es.id);
   must(H.t.includes('নাসিমা') && H.t.includes('৳১৫৫') && H.cash, `Home: "${H.t}", as cash`);
   const hs = (await sales(seed.n)).find((x) => x.id === es.id); must(hs.kind === 'cash' && hs.name === 'নাসিমা', 'history: cash, with her name');

@@ -5617,7 +5617,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
             ${st.rows.length ? `<div class="scroll" style="max-height:220px"><table>${st.rows.map(line).join('')}</table></div>` : emptyState({ art: 'sales', title: t('no_tx_month') })}`;
         };
         f.month.onchange = load; load();
-        $('#stPrint').onclick = async () => { if (st) printHtml(Receipts.statement({ pay: await payPrint(dueOf(c, null)), detail: d, shop: S.settings.shop, t, fmt, fmtDate, qp: (i) => itemQPText(i), adj: (e) => saleAdjLines(e).concat(e.type === 'sale' && e.paid > 0 && e.paid < e.total ? t('gv_line', { a: fmt(e.paid) }) : saleFull(e) || []), nameOf: (i) => itemName({ n: i.name, p: i.product_id }) }), 'A4'); }; // (b110: quantity × price under each item)
+        $('#stPrint').onclick = async () => { if (st) printHtml(Receipts.statement({ pay: await payPrint(dueOf(c, null)), detail: d, shop: S.settings.shop, t, fmt, fmtDate, qp: (i) => itemQPText(i), tag: (e) => (e.type === 'sale' && e.paid > 0 && e.paid < e.total ? t('gv_line', { a: fmt(e.paid) }) : saleFull(e)), adj: (e) => saleAdjLines(e).concat(e.type === 'sale' && e.paid > 0 && e.paid < e.total ? t('gv_line', { a: fmt(e.paid) }) : saleFull(e) || []), nameOf: (i) => itemName({ n: i.name, p: i.product_id }) }), 'A4'); }; // (b110: quantity × price under each item)
         $('#stImg').onclick = async () => { if (!st) return; const blob = await statementImage(st, S.settings.shop || {}, dueOf(c, null)); downloadBlob(blob, `statement-${esc(c.name)}-${f.month.value}.png`); toast(t('image_saved')); };
         $('#stWa').onclick = async () => {
           if (!st) return;
@@ -5759,6 +5759,16 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   }
   /** "50+120+60" -> paisa total (every part rounded to paisa; never below 0), or 0 */
   const exprTotal = (ex) => { const parts = String(ex).match(/[+-]?[^+-]+/g) || []; let p = 0; for (const x of parts) { const v = Number(x); if (Number.isFinite(v)) p += Math.round(v * 100); } return Math.max(0, p); };
+  /**
+   * b128: what a sale took out of a customer's advance, from their real balance before (svc.checkLimit) and after it:
+   * { adv: { from, baki, after } }, or {} when the shop owed them nothing.
+   */
+  async function advTaken(customerId, lim) {
+    if (!lim || !(lim.owes < 0)) return {};
+    let after = lim.after; try { after = (await fl.call('svc.checkLimit', { customerId, add: 0 })).owes; } catch (e) { /* the sum, then */ }
+    const from = Math.min(0, after) - lim.owes;
+    return from > 0 ? { adv: { from, baki: Math.max(0, after), after } } : {};
+  }
   function wireAmountPane(f, getCur, onChange, init, onSaved) {
     let ex = init && init.amount > 0 ? M.toInputString(init.amount).replace(/,/g, '') : ''; // (b083: from a voice note's হিসাব)
     if (init && init.note) { const n = $('#amtNote', f); if (n) n.value = init.note; }
@@ -5817,8 +5827,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           const go = async (overOk) => {
             markLocal('sale', c.id);
             const r = await call('svc.createSale', { customerId: c.id, amount: p, amountName: t('amount_sale'), note: noteOf(), paid, method, overLimit: !!overOk }, { quiet: true });
+            const adv = await advTaken(c.id, lim);
             if (part) part.done();
-            done(t('amt_baki_saved', { amt: fmt(left), name: c.name }), r.id, part ? null : { kind: 'baki', customerId: c.id, amount: p, note: noteOf() }, { kind: 'sale', amount: p, method: 'baki', who: c.name, ...(part ? { paid, customer: c, after: lim ? lim.after : null } : {}) });
+            done(t('amt_baki_saved', { amt: fmt(left), name: c.name }), r.id, part ? null : { kind: 'baki', customerId: c.id, amount: p, note: noteOf() }, { kind: 'sale', amount: p, method: 'baki', who: c.name, ...(part ? { paid, customer: c, after: lim ? lim.after : null } : {}), ...adv });
           };
           if (lim && lim.over > 0) {
             const anyway = async () => { if (busy) return; busy = true; try { await go(true); } catch (e) { toast(e.message, 'bad'); } finally { busy = false; } };
@@ -6140,14 +6151,18 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       S.feelSale = { amount: o.amount, baki: o.method === 'baki', paid: o.method === 'baki' ? partP : o.amount, at: Date.now() };
       if (o.noCard) return;
       if (partP) { // b126: one sale, two boxes: what came in, what stays
-        const who = (o.customer && o.customer.name) || o.who || '', hide = amountsHidden(), a = o.after;
-        const tot = a == null ? esc(who) : !(o.customer && o.customer.name) ? esc(who) : a < 0 ? t('gv_after_adv', { name: esc(who), a: hide ? '•••' : fmt(-a) }) : t('gv_after', { name: esc(who), a: hide ? '•••' : fmt(a) });
-        setTimeout(() => card('sale part', `<span class="feel-ring">${FEEL_TICK}</span><b class="feel-amt">${t('fl_sale_done', { a: fmt(o.amount) })}</b><span class="feel-two"><span class="g"><small>${t('gv_f_got')}</small><b>${fmt(partP)}</b></span><span class="r"><small>${t('gv_f_left')}</small><b>${fmt(o.amount - partP)}</b></span></span><small class="feel-line">${tot}</small>`, 3500), 0);
+        const who = (o.customer && o.customer.name) || o.who || '', hide = amountsHidden(), adv = o.adv, a = adv ? adv.after : o.after;
+        const tot = a == null ? esc(who) : !(o.customer && o.customer.name) ? esc(who) : a < 0 ? t('gv_after_adv', { name: esc(who), a: hide ? '•••' : fmt(-a) }) : adv && a === 0 ? t('gv_adv_done', { name: esc(who) }) : t('gv_after', { name: esc(who), a: hide ? '•••' : fmt(a) });
+        const box = (cls, key, amt) => `<span class="${cls}"><small>${t(key)}</small>${amt ? `<b>${amt}</b>` : ''}</span>`;
+        // b128: what came out of an advance is not baki
+        const rest = adv ? box('a', adv.baki > 0 ? 'gv_f_adv3' : 'gv_f_adv', hide ? '' : fmt(adv.from)) + (adv.baki > 0 ? box('r', 'gv_f_left', hide ? '•••' : fmt(adv.baki)) : '') : box('r', 'gv_f_left', fmt(o.amount - partP));
+        setTimeout(() => card('sale part', `<span class="feel-ring">${FEEL_TICK}</span><b class="feel-amt">${t('fl_sale_done', { a: fmt(o.amount) })}</b><span class="feel-two${adv && adv.baki > 0 ? ' three' : ''}">${box('g', 'gv_f_got', fmt(partP))}${rest}</span><small class="feel-line">${tot}</small>`, 3500), 0);
         return;
       }
       const its = (o.items || []).map((it) => it.name).filter(Boolean);
       // (a baki names whose khata it went on, as the toast did)
-      const line = o.khata ? `${t('cash')} · ${t('ck_on', { name: firstWord(o.khata) })}` : [t(o.method === 'baki' ? 'baki' : 'cash'), o.method === 'baki' ? o.who || '' : '', its.length ? its.slice(0, 2).join(', ') + (its.length > 2 ? ` +${digits(its.length - 2)}` : '') : ''].filter(Boolean).join(' · ');
+      const advLine = () => { const h = amountsHidden(); return (h ? t('gv_f_adv') : t('gv_cut', { a: fmt(o.adv.from) })) + (o.adv.baki > 0 ? ` · ${t('gv_cut_b', { a: h ? '•••' : fmt(o.adv.baki) })}` : ''); }; // (b128)
+      const line = o.adv && o.method === 'baki' ? advLine() : o.khata ? `${t('cash')} · ${t('ck_on', { name: firstWord(o.khata) })}` : [t(o.method === 'baki' ? 'baki' : 'cash'), o.method === 'baki' ? o.who || '' : '', its.length ? its.slice(0, 2).join(', ') + (its.length > 2 ? ` +${digits(its.length - 2)}` : '') : ''].filter(Boolean).join(' · ');
       // (b121: the card is built once and copied — the frame that puts it up does no parsing and reads no layout)
       setTimeout(() => { const ov = feelSaleTpl().cloneNode(true); ov.querySelector('.feel-amt').textContent = t('fl_sale_done', { a: fmt(o.amount) }); ov.querySelector('.feel-line').textContent = line; ov.querySelector('.feel-undo').textContent = t('undo'); card('sale', ov, 1100); }, 0);
       return;
@@ -6409,7 +6424,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <div class="gp-amt"><span>${t('gv_now_q')}</span><b id="gpAmt" aria-live="polite"></b></div>
         <div class="gp-chips${chips.some((v) => v >= 1000) ? ' sm' : ''}">${chips.map((v) => `<button type="button" data-pv="${v * 100}">${fmt(v * 100)}</button>`).join('')}${half > 0 && half < T ? `<button type="button" data-pv="${half}" data-half>${t('gv_half')}</button>` : ''}</div>
         <div class="gp-split" id="gpSplit"></div><div class="gp-cust hidden" id="gpCust"></div>
-        <div class="gp-keys">${['1', '2', '3', 'bk', '4', '5', '6', '00', '.', '7', '8', '9', '0'].map((k) => `<button type="button" data-pk="${k}"${k === 'bk' || k === '0' ? ' class="w2"' : ''}${k === 'bk' ? ` aria-label="${t('amt_backspace')}"` : ''}>${k === 'bk' ? li('<path d="M9 6h11v12H9l-5-6z"/><path d="m12 10 4 4M16 10l-4 4"/>', 24) : locDigits(k)}</button>`).join('')}</div></div>
+        <div class="gp-keys">${['7', '8', '9', 'bk', '4', '5', '6', '00', '.', '1', '2', '3', '0'].map((k) => `<button type="button" data-pk="${k}"${k === 'bk' || k === '0' ? ' class="w2"' : ''}${k === 'bk' ? ` aria-label="${t('amt_backspace')}"` : ''}>${k === 'bk' ? li('<path d="M9 6h11v12H9l-5-6z"/><path d="m12 10 4 4M16 10l-4 4"/>', 24) : locDigits(k)}</button>`).join('')}</div></div>
       <button type="button" class="gp-go" id="gpGo"></button></div>`;
     f.classList.add('gp-host'); f.appendChild(w);
     const $w = (q) => w.querySelector(q), hide = amountsHidden();
@@ -6424,6 +6439,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       if (owes < 0) return `${t('gv_adv_was', { a: m(-owes) })}${left > 0 ? ` → ${to > 0 ? `${t('gv_will_baki')} <b class="due">${m(to)}</b>` : to < 0 ? `${t('gv_will_adv')} <b>${m(-to)}</b>` : t('gv_will_none')}` : ''}`;
       return `${t('gv_old_due', { a: m(owes) })}${left > 0 ? ` → ${t('gv_will')} <b class="due">${m(to)}</b>` : ''}`;
     };
+    /** b128: an advance pays first — how much of what is left comes out of it, and what is really new baki (null: no advance, or not read yet) */
+    const advOf = (left) => { if (!who || owes == null || !(owes < 0) || !(left > 0)) return null; const from = Math.min(-owes, left); return { from, baki: left - from }; };
+    /** a part of the bar: the words and the amount wrap between them, never inside */
+    const seg = (cls, key, amt, w0) => { const [a, b] = t(key, { a: '\u0001' }).split('\u0001').map((x) => x.trim()); return `<b class="${cls}" style="flex:${w0} 1 auto"><span class="gp-sg">${[a, amt, b].filter(Boolean).map((x) => `<i>${esc(x)}</i>`).join(' ')}</span></b>`; };
     const drawWho = () => {
       const b = $w('#gpCust'); b.classList.toggle('hidden', !who); if (!who) { b.innerHTML = ''; return; }
       b.innerHTML = `${avatar(S.byId.get(who.id) || who, 'av')}<span class="gp-cm"><b>${esc(who.name || t('quick_baki'))}</b><small id="gpDue"></small></span><button type="button" class="gp-chg" id="gpChg">${t('gv_change')}</button>`;
@@ -6433,20 +6452,24 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     };
     const setWho = (c) => { who = c; owes = null; o.onWho(c); drawWho(); draw(); };
     const draw = () => {
-      const p = paid(), left = T - p, go = $w('#gpGo');
+      const p = paid(), left = T - p, go = $w('#gpGo'), adv = advOf(left);
       { const [w0, d0] = ex.split('.'); $w('#gpAmt').textContent = fmt((Number(w0) || 0) * 100) + (d0 != null ? '.' + locDigits(d0) : ''); } // (as typed: "৳১,২৫০.৫")
        $w('.gp-amt').classList.toggle('zero', !(p > 0));
       let on = null; w.querySelectorAll('[data-pv]').forEach((b) => { const hit = !on && Number(b.dataset.pv) === p; if (hit) on = b; b.classList.toggle('on', hit); });
       const sp = $w('#gpSplit');
       if (left < 0) { sp.className = 'gp-split back'; sp.innerHTML = `<b>${t('gv_back', { a: fmt(-left) })}</b>`; }
-      else {
+      else if (adv) { // (b128; amounts hidden: no number that gives the advance away)
+        sp.className = 'gp-split adv' + (p > 0 && adv.baki > 0 ? ' three' : '');
+        const wd = (v) => (hide ? 1 : Math.max(1, Math.round((v / T) * 100)));
+        sp.innerHTML = (p > 0 ? seg('g', 'gv_got', fmt(p), wd(p)) : '') + seg('a', 'gv_adv', hide ? '' : fmt(adv.from), wd(adv.from)) + (adv.baki > 0 ? seg('r', 'gv_left', m(adv.baki), wd(adv.baki)) : '');
+      } else {
         const g = Math.max(28, Math.min(72, Math.round((p / T) * 100)));
         sp.className = 'gp-split' + (left === 0 ? ' all' : p > 0 ? '' : ' none');
         sp.innerHTML = (p > 0 ? `<b class="g" style="flex-basis:${left > 0 ? g : 100}%">${t('gv_got', { a: fmt(p) })}</b>` : '') + (left > 0 ? `<b class="r" style="flex-basis:${p > 0 ? 100 - g : 100}%">${t('gv_left', { a: fmt(left) })}</b>` : '');
       }
       const du = $w('#gpDue'); if (du) du.innerHTML = custLine(Math.max(0, left));
       go.disabled = !(p > 0);
-      go.innerHTML = !(p > 0) ? esc(t('gv_type')) : left <= 0 ? `✓ ${t('gv_full', { a: fmt(T) })}` : who ? `✓ ${t('gv_go', { p: fmt(p), l: fmt(left) })}` : `${t('gv_go_who', { p: fmt(p), l: fmt(left) })} ›`;
+      go.innerHTML = !(p > 0) ? esc(t('gv_type')) : left <= 0 ? `✓ ${t('gv_full', { a: fmt(T) })}` : adv ? `✓ ${t((adv.baki > 0 ? 'gv_go_mix' : 'gv_go_adv') + (hide ? '_h' : ''), { p: fmt(p), a: fmt(adv.from), b: fmt(adv.baki) }).split(', ').map((x) => (hide ? x : x.replace(/ /g, '\u00a0'))).join(', ')}` : who ? `✓ ${t('gv_go', { p: fmt(p), l: fmt(left) })}` : `${t('gv_go_who', { p: fmt(p), l: fmt(left) })} ›`;
     };
     const set = (v) => { ex = v; o.onAmount(paid() || null); draw(); };
     $w('.gp-keys').onclick = (e) => {
@@ -6696,14 +6719,15 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
               return;
             }
             let lim = null;
-            if (a.total - paid > 0 && (!overOk || isPart)) {
+            if (a.total - paid > 0) {
               try { lim = await fl.call('svc.checkLimit', { customerId: c0.id, add: a.total - paid }); } catch (e) { lim = null; }
               if (lim && lim.over > 0 && !overOk) { busy = false; limitSheet(f, lim, part ? { cash: () => {}, cashText: t('gv_change_amt'), anyway: () => saveBaki(c0, '', true, null, part) } : { cash: () => saveCash(), anyway: () => saveBaki(c0, '', true) }); return; }
             }
             markLocal('sale', c0.id, { items: a.items });
             const r = await call('svc.createSale', { customerId: c0.id, items: a.items, paid, discount: a.discount, note: a.note, method: a.method, overLimit: !!overOk }, { quiet: true });
+            const adv = await advTaken(c0.id, lim);
             if (part) part.done();
-            billDone(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : t('amt_baki_saved', { amt: fmt(r.due), name: c0.name }), r.id, a.print, r.changeOwed > 0 || isPart ? null : { kind: 'baki', customerId: c0.id, amount: Math.max(0, a.total - paid), note: billNote(a) }, { kind: 'sale', amount: a.total, method: a.total - paid > 0 ? 'baki' : 'cash', items: a.items, who: c0.name, ...(a.total - paid > 0 ? {} : { khata: c0.name, customer: c0 }), ...(isPart ? { paid, customer: c0, after: lim ? lim.after : null } : {}) });
+            billDone(r.changeOwed > 0 ? t('sale_saved_change', { amount: fmt(r.changeOwed) }) : t('amt_baki_saved', { amt: fmt(r.due), name: c0.name }), r.id, a.print, r.changeOwed > 0 || isPart ? null : { kind: 'baki', customerId: c0.id, amount: Math.max(0, a.total - paid), note: billNote(a) }, { kind: 'sale', amount: a.total, method: a.total - paid > 0 ? 'baki' : 'cash', items: a.items, who: c0.name, ...(a.total - paid > 0 ? {} : { khata: c0.name, customer: c0 }), ...(isPart ? { paid, customer: c0, after: lim ? lim.after : null } : {}), ...adv });
           } catch (e) { showErr(e); } finally { busy = false; }
         };
         const askWho = () => {
@@ -10039,7 +10063,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   const saleAdjLines = (r) => [Number(r.disc != null ? r.disc : r.discount) > 0 ? `${t('discount')} −${fmtExact(r.disc != null ? r.disc : r.discount)}` : '', Number(r.ro != null ? r.ro : r.roundoff) ? `${t('kq_round')} ${Number(r.ro != null ? r.ro : r.roundoff) < 0 ? '−' : '+'}${fmtExact(Math.abs(r.ro != null ? r.ro : r.roundoff))}` : ''].filter(Boolean);
   /** b126: "এখন দিলেন ৳300" — a sale partly paid on the spot ('' for any other) */
   const saleNow = (r) => (r.type === 'sale' && r.paid > 0 && r.paid < r.total ? t('gv_line', { a: fmtDue(r.paid, S.revealDetail) }) : '');
-  /** b127: "ক্যাশ · পুরো টাকা দিয়েছেন" — a sale on a khata paid in full on the spot ('' for any other) */
+  /** "পুরো ক্যাশ" (b127; the short words b128) — a sale on a khata paid in full on the spot ('' for any other) */
   const saleFull = (r) => (r.type === 'sale' && r.total > 0 && r.paid >= r.total ? t('ck_full', { m: !r.method || r.method === 'cash' ? t('cash') : methodName(r.method) }) : '');
   /** The khata page's Details for a sale: each item on its own line, its quantity × price under it (b110). */
   function kpItemsQP(r) {
@@ -10051,7 +10075,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   /** Item names, as text. */
   const kpItems = (items, n = 4) => esc((items || []).slice(0, n).map((i) => itemName(i)).join(', ')) + ((items || []).length > n ? '…' : ''); // (b097: names only — no pictures in the ledger)
   function kpWhat(r) {
-    if (r.type === 'sale') return (kpItemsQP(r) || kpItems(r.items, 3) || t('hs_sale_no', { n: digits(r.no || '') })) + (saleNow(r) || saleFull(r) ? `<small class="kq-qp kq-now">${esc(saleNow(r) || saleFull(r))}</small>` : '');
+    if (r.type === 'sale') {
+      const qp = kpItemsQP(r), what = qp || kpItems(r.items, 3) || t('hs_sale_no', { n: digits(r.no || '') }), tag = saleNow(r) || saleFull(r);
+      return tag ? `${qp ? what : `<span class="kq-n">${what}</span>`}<small class="kq-qp kq-now">${esc(tag)}</small>` : what; // (b128: the names keep two lines at most, the tag is always whole)
+    }
     if (r.type === 'note') return r.nk === 'remind' ? `<span class="kpg-nt kpg-rmsent">${li(KP_BELL, 14)} ${esc(r.note)}</span>` : `<span class="kpg-nt">✎ ${esc(r.note)}</span>`;
     if (r.type === 'sale' && r.ao) { const nm = klPlain(r.items[0] ? r.items[0].n : ''); return nm ? esc(nm) : t('kp_gave'); }
     if (r.type === 'payment') return t('kp_paid_m', { m: methodName(r.method) }) + (r.note && !r.note.startsWith('#') && klPlain(r.note) ? ` <small class="muted kp-on">${esc(r.note)}</small>` : '');
@@ -10122,7 +10149,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const edTag = r.ed && !struck ? `<small class="fx kpg-ed">✎ ${t('kl_changed')} · ${esc(sameDay(r.ed.at, Date.now()) ? t('today') + ' ' + fmtTime(r.ed.at) : kpDay(r.ed.at))}${r.ed.by ? ' · ' + esc(r.ed.by) : ''}</small>` : '';
     const cw = r.cut || {}, cutTag = struck ? `<small class="fx red kpg-cutby">✂ ${t('kl_cut_done')}${cw.via ? ` · ${t('kl_role_owner')} · ${t(cw.via === 'bio' ? 'kl_via_bio' : 'kl_via_pin')}` : cw.by ? ' · ' + esc(cw.by) : ''}</small>` : '';
     const body = kpIsOpening(r) ? kpOpeningText(r, m) : kpWhat(r);
-    const what = struck ? `<s class="kw-t">${r.type === 'sale' && kpItemsQP(r) ? body : klWhatText(r) || body}</s>` : `<span class="kw-t">${body}</span>`;
+    const what = struck ? `<s class="kw-t">${r.type === 'sale' && kpItemsQP(r) ? body : klWhatText(r) || body}</s>` : `<span class="kw-t${body.includes('kq-now') ? ' kw-x' : ''}">${body}</span>`;
     const bal = note || struck ? '' : kpBalText(x.bal, m);
     const cls = ['lr', struck ? 'cutl cut' : '', note ? 'nte kpg-note' : '', old != null ? 'fixed' : '', last ? 'last' : '', kpIsOpening(r) ? 'kp-openl' : ''].filter(Boolean).join(' ');
     return `<div class="${cls}" data-ke="${esc(r.id)}" role="button" tabindex="0"><div class="c1 kd">${digits(new Date(r.at).getDate())}</div>`

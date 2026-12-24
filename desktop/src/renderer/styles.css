@@ -6630,3 +6630,17 @@ html[data-ts="l"] form.amt-mode .dock2 .d2-total b{font-size:21px;line-height:1.
 html[data-ts="l"] form.amt-mode .sell-dock.dock2 .d2-go button{min-height:48px!important;padding-top:2px;padding-bottom:2px}html[data-ts="l"] form.amt-mode .dock2 .d2-go button b{font-size:18px;line-height:1.15}
 html[data-ts="l"] form.amt-mode .dock2 .d2-part{min-height:43px!important;padding-top:1px;padding-bottom:1px}
 }
+
+/* ================= b128: from the advance · the khata line's tag ================= */
+.gp-sheet .gp-split .a{background:#1F5FD1}
+.gp-sheet .gp-split.adv b{min-width:min-content;padding:4px 8px}
+.gp-sheet .gp-split .gp-sg{display:block}.gp-sheet .gp-split i{font-style:normal;white-space:nowrap}
+.gp-sheet .gp-split.three b{font-size:13.5px;padding:3px 5px;line-height:1.2}
+.feel-two .a{background:#E5EEFD;color:#1F5FD1;justify-content:center}
+.feel-two.three{display:flex;flex-wrap:wrap;gap:6px}
+.feel-two.three>span{flex:1 1 auto;padding:7px 6px}
+.feel-two.three small{white-space:nowrap}.feel-two.three b{font-size:17px;white-space:nowrap}
+html[data-theme="dark"] .gp-sheet .gp-split .a{background:#2C5FB3}
+html[data-theme="dark"] .feel-two .a{background:#1F3459;color:#8CB8FF}
+.kw-t .kq-now,html[lang="bn"] .kw-t small.kq-now{white-space:normal;overflow:visible;text-overflow:clip}
+html.phone #kpg .lr .kw-t.kw-x,.kpg-tbl .kw-t.kw-x{display:block;-webkit-line-clamp:unset;overflow:visible}

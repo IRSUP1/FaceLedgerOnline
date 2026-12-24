@@ -65,7 +65,7 @@
   }
 
   /** Full account statement for a customer. */
-  function statement({ detail, shop, t, fmt, fmtDate, qp, adj, nameOf, pay }) {
+  function statement({ detail, shop, t, fmt, fmtDate, qp, adj, tag, nameOf, pay }) {
     const c = detail.customer;
     let body = header(shop) + `<div class="big">${esc(c.name)}</div><div>${esc(c.phone || '')}</div><div>${esc(fmtDate(Date.now()))}</div><br>`;
     body += `<table class="grid"><tr><th>${esc(t('col_date'))}</th><th>${esc(t('col_details'))}</th><th class="num">${esc(t('col_bill'))}</th><th class="num">${esc(t('col_paid'))}</th><th class="num">${esc(t('col_change'))}</th></tr>`;
@@ -77,6 +77,7 @@
         const hasQP = qp && e.items.some((i) => qp(i));
         det = hasQP ? null : e.items.map((i) => `${i.name} ×${i.qty}`).join(', ');
         if (hasQP) detH = e.items.map((i) => `<div>${esc(nameOf ? nameOf(i) : i.name)}${qp(i) ? `<br><small style="color:#6B7888">${esc(qp(i))}</small>` : ''}</div>`).join('') + (adj ? adj(e).map((l) => `<small style="color:#6B7888">${esc(l)}</small>`).join('<br>') : '');
+        else if (tag && tag(e)) detH = `<div>${esc(det)}</div><small style="color:#6B7888">${esc(tag(e))}</small>`; // (b128: a sale by the amount says it too)
         bill = fmt(e.total, false); paid = fmt(e.paid, false); chg = e.total - e.paid;
       }
       else if (e.type === 'payment') { det = t('tx_payment'); paid = fmt(e.amount, false); chg = -e.amount; }

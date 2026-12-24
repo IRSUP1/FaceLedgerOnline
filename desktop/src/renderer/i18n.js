@@ -2167,7 +2167,17 @@
     ck_part: "Paid part now, the rest on {name}'s khata",
     ck_part_s: "Paid part now, the rest on khata",
     ck_on: "{name}'s khata",
-    ck_full: "{m} · paid in full",
+    ck_full: "Paid in full",
+    gv_adv: "From advance {a}",
+    gv_go_adv: "{p} received, {a} from advance",
+    gv_go_mix: "{p} received, {a} from advance, {b} baki",
+    gv_go_adv_h: "{p} received, the rest from advance",
+    gv_go_mix_h: "{p} received, the rest from advance and baki",
+    gv_f_adv: "Taken from advance",
+    gv_f_adv3: "From advance",
+    gv_adv_done: "{name}'s advance is used up",
+    gv_cut: "Taken from advance {a}",
+    gv_cut_b: "{a} baki",
     // b055 (en) end
   };
 
@@ -4331,7 +4341,17 @@
     ck_part: "যতটা দিলেন ক্যাশ, বাকিটা {name}-এর খাতায়",
     ck_part_s: "যতটা দিলেন ক্যাশ, বাকিটা খাতায়",
     ck_on: "{name}-এর খাতায়",
-    ck_full: "{m} · পুরো টাকা দিয়েছেন",
+    ck_full: "পুরো {m}",
+    gv_adv: "আগাম থেকে {a}",
+    gv_go_adv: "{p} পেলাম, {a} আগাম থেকে",
+    gv_go_mix: "{p} পেলাম, {a} আগাম থেকে, {b} বাকি",
+    gv_go_adv_h: "{p} পেলাম, বাকিটা আগাম থেকে",
+    gv_go_mix_h: "{p} পেলাম, বাকিটা আগাম থেকে আর খাতায়",
+    gv_f_adv: "আগাম থেকে কাটা",
+    gv_f_adv3: "আগাম থেকে",
+    gv_adv_done: "{name}-এর আগাম শেষ",
+    gv_cut: "{a} আগাম থেকে কাটা",
+    gv_cut_b: "{a} বাকি",
     // b055 (bn) end
   };
 
