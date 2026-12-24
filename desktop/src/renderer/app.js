@@ -880,6 +880,7 @@
         <div class="view hidden" id="v-settings"></div>
         <div class="view hidden" id="v-history"></div>
         <div class="view hidden" id="v-notes"></div>
+        <div class="view hidden" id="v-expenses"></div>
       </div>
     </div><div id="lockLayer"></div>`;
     if ($('#syncPill')) $('#syncPill').onclick = () => { S.settingsTab = 'about'; S.settingsOpen = true; setTab('settings'); };
@@ -933,10 +934,11 @@
     const sf = $('#nav [data-sell]'); if (sf) sf.onclick = () => { $('#sidebar').classList.remove('open'); startSell(); };
     const cur = tabs.find((x) => x[0] === S.tab) || tabs[0];
     { const sn = (S.settings && S.settings.shop && S.settings.shop.name) || (S.app && S.app.shop && S.app.shop.name) || ''; setCrumb(PHONE && cur[0] === 'counter' && sn ? sn : t(cur[1])); } // (b102: Home's header is the shop's name, as setTab draws it)
-    $('#userBox').innerHTML = `${PHONE ? `<button type="button" id="khFind" class="iconbtn kh-find" aria-label="${t('search')}">${li('<circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.200-4.200"/>', 22)}</button>` : ''}<div class="menu hdr-menu${S.hdrItems ? '' : ' hidden'}" id="hdrMenu"><button type="button" class="iconbtn lbl" id="hdrMenuBtn" aria-label="${t('more_actions')}">${li('<circle cx="12" cy="5" r="1.600" fill="currentColor"/><circle cx="12" cy="12" r="1.600" fill="currentColor"/><circle cx="12" cy="19" r="1.600" fill="currentColor"/>', 20)}<small>${t('hdr_more')}</small></button><div class="menu-list" id="hdrMenuList"></div></div>`
+    $('#userBox').innerHTML = `${PHONE ? `<button type="button" id="khFind" class="iconbtn kh-find" aria-label="${t('search')}">${li('<circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.200-4.200"/>', 22)}</button>` : ''}<div class="menu hdr-menu${S.hdrItems ? '' : ' hidden'}" id="hdrMenu"><button type="button" class="iconbtn lbl" id="hdrMenuBtn" aria-label="${t('more_actions')}">${li('<circle cx="12" cy="5" r="1.600" fill="currentColor"/><circle cx="12" cy="12" r="1.600" fill="currentColor"/><circle cx="12" cy="19" r="1.600" fill="currentColor"/>', 20)}<small>${t('hdr_more')}</small></button><div class="menu-list" id="hdrMenuList"></div></div><button type="button" id="hdrExp" class="hdr-exp${S.tab === 'expenses' && can('payment.create') ? '' : ' hidden'}">+ ${t('add_expense')}</button>`
       + (PHONE ? '' : `<button class="helpbtn" id="helpBtn" title="${t('help')}">?</button>`) + (WEB ? '<button id="installTop" class="hidden">' + li('<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/>') + ' ' + t('install_app') + '</button>' : '') + (PHONE ? `<button class="iconbtn lbl" id="lockBtn" title="${t('lock')}" aria-label="${t('lock')}">${ICON.lock}<small>${t('lock_short')}</small></button>`
         : `<span>${esc(a.me.name)} · <small>${t('role_' + a.me.role)}</small></span><button id="lockBtn">${t('lock')}</button><button id="logoutBtn">${t('logout')}</button>`);
     if ($('#helpBtn')) $('#helpBtn').onclick = openHelp;
+    $('#hdrExp').onclick = () => expenseDialog(); // (b129: on "সব খরচ")
     $('#hdrMenuBtn').onclick = (e) => { e.stopPropagation(); $$('.menu.open').forEach((x) => x.classList.remove('open')); openHdrSheet(); };
     $('#lockBtn').onclick = () => fl.call('auth.lock').then(refreshState);
     if ($('#logoutBtn')) $('#logoutBtn').onclick = () => openDialog({
@@ -1019,17 +1021,18 @@
     vpStop(); // (b081: leaving a screen stops a voice note)
     if (S.tour && tab !== 'counter') endTour();
     if (PHONE && tab === 'customers' && (!S.custOpen || !S.current)) { S.custOpen = false; tab = 'khata'; } // (one list of customers: খাতা — b065: the old list is gone)
-    if (tab === 'reports' && !can('reports.view')) tab = 'counter';
+    if ((tab === 'reports' || tab === 'expenses') && !can('reports.view')) tab = 'counter';
     // (b102: the mic is placed again once the new screen has laid out — b120: on a phone's tab change, after the motion)
     const tabMove = PHONE && prevTab && prevTab !== tab && S.screen === 'main';
     S.tab = tab; if (tabMove) { clearTimeout(S.micT); S.micT = setTimeout(() => { if (S.app) { renderBanners(); vnSettle(); } }, 280); } else vnSettle();
     if (tab !== 'customers') kpLayout(false); // (b097: the khata page's fixed layout belongs to that page only)
     document.documentElement.dataset.tab = tab; // CSS keys Home-only pieces (the setup banner) on this
-    for (const v of ['counter', 'khata', 'customers', 'reports', 'settings', 'history', 'notes']) $('#v-' + v).classList.toggle('hidden', v !== tab);
-    $$('#nav [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+    for (const v of ['counter', 'khata', 'customers', 'reports', 'settings', 'history', 'notes', 'expenses']) $('#v-' + v).classList.toggle('hidden', v !== tab);
+    $$('#nav [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === (tab === 'expenses' ? 'reports' : tab)));
+    { const hx = $('#hdrExp'); if (hx) hx.classList.toggle('hidden', !(tab === 'expenses' && can('payment.create'))); } // (b129)
     // phones, Home: the shop's name on the left and today's date on the right
     const shopName = (S.settings && S.settings.shop && S.settings.shop.name) || (S.app && S.app.shop && S.app.shop.name) || '';
-    setCrumb(PHONE && tab === 'counter' && shopName ? shopName : t({ counter: 'nav_home', khata: 'nav_khata', customers: 'nav_customers', reports: 'nav_reports', settings: 'nav_more', history: 'hs_title', notes: 'vn_title' }[tab]));
+    setCrumb(PHONE && tab === 'counter' && shopName ? shopName : t({ counter: 'nav_home', khata: 'nav_khata', customers: 'nav_customers', reports: 'nav_reports', settings: 'nav_more', history: 'hs_title', notes: 'vn_title', expenses: 'xp_all' }[tab]));
     renderCrumbDate();
     setHeaderMenu(null); // (each screen sets its own)
     chipWatch(); // (b111)
@@ -1067,6 +1070,7 @@
     if (tab === 'counter' && S.weekStale) { S.weekStale = false; quietCancel('week'); S.weekForce = true; } // (b121: Home opened again — the chart is worked out again)
     try {
       if (tab === 'history') renderHistory();
+      if (tab === 'expenses') renderExpenses(); // (b129)
       if (tab === 'notes') renderNotes(); else VN.id = '';
       if (tab === 'reports') renderReports({ show: true });
       if (tab === 'settings') renderSettings();
@@ -1104,6 +1108,7 @@
     else if (S.tab === 'customers' && S.custOpen) custBack();
     else if (S.tab === 'history') histBack();
     else if (S.tab === 'notes') notesBack();
+    else if (S.tab === 'expenses') expBack(); // (b129)
     else if (S.tab === 'settings' && S.settingsOpen && !matchMedia('(orientation: landscape) and (max-height: 599px)').matches) { S.settingsOpen = false; renderSettings(); }
     else if (S.tab !== 'counter') setTab('counter');
     backGuard();
@@ -2422,6 +2427,7 @@
       if (S.current && ['customers', 'entries', 'visits', 'sms'].some((x) => tb.has(x))) { if (PHONE && S.tab !== 'customers') S.detailStale = true; else await reloadDetail(); } // (b103: a page not on view: when it is shown again)
       if (tb.has('staff') && S.tab === 'settings' && S.settingsTab === 'staff') renderSettings();
       if (S.tab === 'reports' && ['entries', 'expenses', 'customers'].some((x) => tb.has(x))) renderReports();
+      if (S.tab === 'expenses' && tb.has('expenses')) renderExpenses({ keep: true }); // (b129)
       if (['entries', 'expenses', 'purchases', 'day_closings'].some((x) => tb.has(x))) updateTodayStrip(); // Home's Today card, even when not on view
   }
   // ================= b122: an everyday save made on THIS phone refreshes only what it changed =================
@@ -4021,7 +4027,7 @@
   // ---------- the list: শোনা বাকি (N) · সব · 🔍, by day ----------
   function openNotes(id) {
     if (!vnOk()) return;
-    if (S.tab !== 'notes') VN.back = ['counter', 'khata', 'reports', 'settings', 'history', 'customers'].includes(S.tab) ? S.tab : 'counter';
+    if (S.tab !== 'notes') VN.back = ['counter', 'khata', 'reports', 'settings', 'history', 'customers', 'expenses'].includes(S.tab) ? S.tab : 'counter';
     VN.id = id || '';
     if (S.tab === 'notes' && id) VN.list.keepTop = true; // (b085: back from a note: the same page, same place)
     else VN.list.filter = null;
@@ -7809,6 +7815,95 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const raw = String(v || '').trim(), k = raw.toLowerCase();
     return EXP_CATS[k] ? t(EXP_CATS[k]) : raw;
   }
+  // ================= b129 A: খরচ — the latest 3 on হিসাব, "সব খরচ", the details (deleted only with the owner's PIN) =================
+  const XP_IC = {
+    transport: '<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7.500" cy="17.500" r="1.800"/><circle cx="17" cy="17.500" r="1.800"/>',
+    rent: '<path d="M4 11 12 4l8 7"/><path d="M6 9.500V20h12V9.500"/><path d="M10 20v-5.500h4V20"/>',
+    electricity: '<path d="M13 3 5.500 13.500H11L10 21l7.500-10.500H12z"/>',
+    tea: '<path d="M5 9h11v5.500a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z"/><path d="M16 10.500h1.500a2.200 2.200 0 0 1 0 4.400H16"/><path d="M8.500 3.500v2.500M12 3.500v2.500"/>',
+    salary: '<rect x="3" y="6.500" width="18" height="11" rx="1.800"/><circle cx="12" cy="12" r="2.400"/>',
+    supplies: '<path d="M5.500 8.500h13l-1 11h-11z"/><path d="M9 8.500V7a3 3 0 0 1 6 0v1.500"/>',
+    other: '<circle cx="6" cy="12" r="1.500"/><circle cx="12" cy="12" r="1.500"/><circle cx="18" cy="12" r="1.500"/>',
+  };
+  /** { key (what is counted together), code (a known category, else ''), name (as shown) } — "Tea/Snacks", "tea" and "চা-নাশতা" are one. */
+  function expKind(v) {
+    const raw = String(v || '').trim(), name = expCat(raw) || t('exp_c_other');
+    let code = String(EXP_CATS[raw.toLowerCase()] || (raw ? '' : 'exp_c_other')).slice(6);
+    if (!code) for (const k of new Set(Object.values(EXP_CATS))) if ([I18N.dict.en[k], I18N.dict.bn[k]].some((w) => String(w).toLowerCase() === raw.toLowerCase())) { code = k.slice(6); break; } // (typed with the very words the app shows)
+    return code ? { key: code, code, name: t('exp_c_' + code) } : { key: '~' + raw.toLowerCase(), code: '', name };
+  }
+  const expIcon = (code) => `<span class="xp-ic xi-${code || 'other'}">${li(XP_IC[code] || XP_IC.other, 22)}</span>`;
+  /** "১১:৪৫" / "11:45 AM" */
+  const expClock = (ts) => { const x = fmtTime(ts); return I18N.getLang() === 'bn' ? x.replace(/^\S+ /, '') : x; };
+  /** "আজ ১১:৪৫" · "গতকাল ৪:১০" · "২২ ডিসে" */
+  const expWhen = (ts) => { const d0 = new Date(); d0.setHours(0, 0, 0, 0); return ts >= d0.getTime() - DAY && ts < d0.getTime() + DAY ? `${t(ts >= d0.getTime() ? 'today' : 'yesterday')} ${expClock(ts)}` : repShort(ts, new Date(ts).getFullYear() !== d0.getFullYear()); };
+  const expMoney = (p) => (amountsHidden() ? '•••' : fmt(p));
+  const expRow = (x, when, cls) => { const k = expKind(x.category); return `<button type="button" class="xp-r${cls || ''}" data-xp="${esc(x.id)}">${expIcon(k.code)}<span class="xp-m"><b>${esc(k.name)}</b><small>${esc(x.note || (x.staff ? t('xp_by', { name: x.staff }) : ''))}</small></span><span class="xp-a"><b>${expMoney(x.amount)}</b><small>${esc(when)}</small></span></button>`; };
+  /** "আজ" · "গতকাল" · "৭ দিনে" · "এই মাসে" · "১৫ দিনে" · "১৮ ডিসে তারিখে" — inside a sentence */
+  const inPeriod = (per, from, to) => { const n = Math.max(1, Math.round((to - from) / DAY)); return per === 'custom' ? (n === 1 ? t('rp_in_date', { d: repShort(from) }) : t('rp_in_ndays', { n: digits(n) })) : t('rp_in_' + per); };
+  function expPanelHtml(rep, m) {
+    const n = rep.expenses.length, sum = rep.expenses.reduce((s, x) => s + x.amount, 0);
+    const head = `<div class="panel-h"><h3>${t('rep_expenses')} <span class="xp-per">· ${esc(repPeriod())}</span></h3>${can('payment.create') ? `<button type="button" class="exp-add" id="addExp">+ ${t('add_expense')}</button>` : ''}</div>`;
+    const all = (txt, any) => `<button type="button" class="xp-all" id="expAll"${any ? ' data-all="1"' : ''}>${txt} ›</button>`;
+    const body = n ? `<div class="xp-tot"><span>${t('xp_total_n', { n: digits(n) })}</span><b>${m(sum)}</b></div><div class="xp-l">${rep.expenses.slice(0, 3).map((x) => expRow(x, expWhen(x.at))).join('')}</div>${all(n > 3 ? t('xp_see_n', { n: digits(n) }) : t('see_all'))}`
+      : rep.expensesAny ? `<p class="xp-none">${t('xp_none', { p: inPeriod(S.rep.preset, S.rep.from, S.rep.to) })}</p>${all(t('xp_see_old'), true)}` : '';
+    return `<section class="panel xp-panel" id="repExp">${head}${body ? `<div class="xp-b">${body}</div>` : ''}</section>`;
+  }
+  /** After an expense was written or deleted: what is on view follows at once. */
+  function expAfter() { if (S.tab === 'reports') renderReports(); else if (S.tab === 'expenses') renderExpenses({ keep: true }); updateTodayStrip(); }
+  function expDetail(x) {
+    const k = expKind(x.category), line = (a, b) => `<div class="xd-l"><span>${a}</span><b>${b}</b></div>`;
+    openDialog({ sheet: 'up', html: `<div class="kn xd"><span class="cs-grip" aria-hidden="true"></span>
+      <div class="xd-h">${expIcon(k.code)}<h2>${esc(k.name)}</h2><b>${expMoney(x.amount)}</b></div>
+      ${line(t('exp_note'), x.note ? esc(x.note) : '—')}${line(t('xp_when'), esc(`${fmtDate(x.at, { day: 'numeric', month: 'long', ...(new Date(x.at).getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) })}, ${fmtTime(x.at)}`))}${line(t('paid_by'), esc(methodName(x.method)))}${line(t('xp_who'), esc(x.staff || '—'))}
+      ${can('entry.void') ? `<button type="button" class="xd-del" id="xpDel">${li('<path d="M5 7h14M10 7V4.500h4V7M7 7l1 13h8l1-13"/>', 20)}<span>${t('xp_del')}</span></button><p class="xd-s">${t('xp_del_sub')}</p>` : ''}
+      <button type="button" class="linkish xd-close" data-close>${t('close')}</button></div>`,
+      onOpen(f) {
+        const d = $('#xpDel', f); if (d) d.onclick = () => txVerify(x.id, null, { title: t('xp_del_t'), sub: `${k.name} · ${expMoney(x.amount)}`, run: (args) => fl.call('svc.deleteExpense', { id: x.id, ...args }), after: () => { toast(t('xp_deleted')); expAfter(); } });
+        sheetSwipe(f);
+      } });
+  }
+  /** "সব খরচ": o = { per: 'all' } or nothing (the period হিসাব has). */
+  function openExpenses(o) {
+    const v = $('#v-reports'), p = S.rep.preset;
+    S.xp = { per: o && o.per ? o.per : p === '7d' || p === 'month' ? p : 'custom', from: S.rep.from, to: S.rep.to, cat: '', top: v ? v.scrollTop : 0 };
+    setTab('expenses');
+  }
+  function expBack() { const top = (S.xp || {}).top || 0; setTab('reports'); const v = $('#v-reports'); if (v) v.scrollTop = top; }
+  async function renderExpenses(o = {}) {
+    const el = $('#v-expenses'); if (!el) return;
+    const X = S.xp || (S.xp = { per: '7d', cat: '', top: 0 });
+    setCrumb(t('xp_all'), expBack);
+    if (X.per === '7d' || X.per === 'month') [X.from, X.to] = rangeFor(X.per);
+    const [from, to] = X.per === 'all' ? [0, Date.now() + 10 * 365 * DAY] : [X.from, X.to], gen = (X.gen = (X.gen || 0) + 1);
+    let list; try { list = await call('svc.listExpenses', { from, to }); } catch (e) { return; }
+    if (S.xp !== X || X.gen !== gen || S.tab !== 'expenses') return;
+    const top = o.keep ? el.scrollTop : 0;
+    const cats = new Map(); for (const x of list) { x.k = expKind(x.category); const c = cats.get(x.k.key) || { ...x.k, sum: 0 }; c.sum += x.amount; cats.set(x.k.key, c); }
+    if (X.cat && !cats.has(X.cat)) X.cat = '';
+    const chips = [...cats.values()].sort((a, b) => b.sum - a.sum), rows = X.cat ? list.filter((x) => x.k.key === X.cat) : list;
+    const days = new Map(), dayOf = (ts) => new Date(ts).setHours(0, 0, 0, 0); for (const x of rows) { x.d = dayOf(x.at); days.set(x.d, (days.get(x.d) || 0) + x.amount); }
+    const d0 = dayOf(Date.now()), dayName = (d) => (d === d0 ? t('today') : d === d0 - DAY ? t('yesterday') : fmtDate(d, { day: 'numeric', month: 'long', ...(new Date(d).getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }));
+    const sc = $('.xp-cats', el), scx = sc ? sc.scrollLeft : 0;
+    el.innerHTML = `<div class="xp"><div class="rep-periods four xp-per4" role="tablist">${['7d', 'month', 'custom', 'all'].map((p) => `<button type="button" data-xpp="${p}" class="${X.per === p ? 'on' : ''}" role="tab" aria-selected="${X.per === p}">${t(p === 'custom' ? 'xp_date' : p === 'all' ? 'xp_every' : 'rp_p_' + p)}</button>`).join('')}</div>
+      ${X.per === 'custom' ? `<div class="rp-range on xp-range"><button type="button" class="rr-open" id="xpRange">${li(CAL_IC, 20)}<b>${esc(repRangeLabel(from, to))}</b></button></div>` : ''}
+      ${chips.length ? `<div class="xp-cats" role="tablist"><button type="button" data-xpc="" class="${X.cat ? '' : 'on'}">${t('xp_all_cats')}</button>${chips.map((c) => `<button type="button" data-xpc="${esc(c.key)}" class="${X.cat === c.key ? 'on' : ''}">${esc(c.name)} ${expMoney(c.sum)}</button>`).join('')}</div>` : ''}
+      ${rows.length ? `<div class="xp-tot card"><span>${t('xp_total_n', { n: digits(rows.length) })}</span><b>${expMoney(rows.reduce((s, x) => s + x.amount, 0))}</b></div><div class="xp-list" id="xpList"></div>`
+        : `<p class="xp-none card">${X.per === 'all' ? t('xp_none_ever') : t('xp_none', { p: inPeriod(X.per, from, to) })}</p>`}</div>`;
+    { const c2 = $('.xp-cats', el); if (c2) { c2.scrollLeft = scx; const on = $('.on', c2); if (on && (on.offsetLeft + on.offsetWidth > c2.scrollLeft + c2.clientWidth || on.offsetLeft < c2.scrollLeft)) c2.scrollLeft = Math.max(0, on.offsetLeft - 40); } }
+    $$('[data-xpp]', el).forEach((b) => (b.onclick = () => { if (b.dataset.xpp === 'custom') { pickDays(); return; } X.per = b.dataset.xpp; renderExpenses(); }));
+    const pickDays = () => rangeSheet({ from: X.per === 'custom' ? X.from : null, to: X.per === 'custom' ? X.to : null, onGo: (a, b) => { X.per = 'custom'; X.from = a; X.to = b; renderExpenses(); } });
+    { const r = $('#xpRange', el); if (r) r.onclick = pickDays; }
+    $$('[data-xpc]', el).forEach((b) => (b.onclick = () => { X.cat = b.dataset.xpc; renderExpenses({ keep: true }); }));
+    const box = $('#xpList', el);
+    if (box) {
+      const at = new Map(rows.map((x, i) => [x.id, i]));
+      const lz = lazyList(box, rows, (x) => { const i = at.get(x.id), first = !i || rows[i - 1].d !== x.d, end = i === rows.length - 1 || rows[i + 1].d !== x.d; return `${first ? `<div class="xp-d"><b>${dayName(x.d)}</b><span>${expMoney(days.get(x.d))}</span></div>` : ''}${expRow(x, expClock(x.at), (first ? ' a' : '') + (end ? ' z' : ''))}`; }, { first: 50, step: 50, root: el });
+      box.onclick = (e) => { const b = e.target.closest('[data-xp]'); if (b) { const x = rows[at.get(b.dataset.xp)]; if (x) expDetail(x); } };
+      if (top && lz && lz.fillTo) await lz.fillTo(top + el.clientHeight);
+    }
+    el.scrollTop = top; backGuard();
+  }
   function expenseDialog() {
     openDialog({
       html: `<h2>${t('expense_title')}</h2>
@@ -7822,7 +7917,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         if (!(amount > 0)) fail(t('amount_needed'));
         await call('svc.addExpense', { amount, category: f.category.value, note: f.note.value, method: f.method.value }, { quiet: true });
         toast(t('expense_added'));
-        if (S.tab === 'reports') renderReports(); else updateTodayStrip();
+        expAfter();
       },
     });
   }
@@ -11233,10 +11328,11 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
    * "তারিখ থেকে তারিখ" (profit_range ২): our own calendar — first tap the start, then the end (swapped if earlier;
    * the same day twice = one day); quick chips; at most 366 days; future days greyed. → a range on হিসাব.
    */
-  function rangeSheet() {
+  /** o (b129: "সব খরচ" uses it too): { from, to, onGo(from, to) }; without it, the period of হিসাব. */
+  function rangeSheet(o) {
     const d0 = new Date(); d0.setHours(0, 0, 0, 0); const today = d0.getTime();
     const day = (y, mo, d) => new Date(y, mo, d).getTime();
-    let boxed = false, a = S.rep.preset === 'custom' ? S.rep.from : null, b = S.rep.preset === 'custom' ? S.rep.to - DAY : null, pick = 'from'; // (b119: the first tap is always the start)
+    let boxed = false, a = o ? o.from : S.rep.preset === 'custom' ? S.rep.from : null, b = o ? (o.to != null ? o.to - DAY : null) : S.rep.preset === 'custom' ? S.rep.to - DAY : null, pick = 'from'; // (b119: the first tap is always the start)
     let view = new Date(b || today); view = new Date(view.getFullYear(), view.getMonth(), 1);
     const n = () => (a != null && b != null ? Math.round((b - a) / DAY) + 1 : 0);
     const long = { day: 'numeric', month: 'long', year: 'numeric' };
@@ -11288,6 +11384,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           if (x.id === 'rsNext') { view = new Date(view.getFullYear(), view.getMonth() + 1, 1); draw(); return; }
           if (x.id === 'rsGo') {
             if (!n() || n() > 366) return;
+            if (o) { closeDialog(); o.onGo(a, day(new Date(b).getFullYear(), new Date(b).getMonth(), new Date(b).getDate() + 1)); return; }
             S.rep.preset = 'custom'; S.rep.from = a; S.rep.to = day(new Date(b).getFullYear(), new Date(b).getMonth(), new Date(b).getDate() + 1); S.rep.cache = null;
             closeDialog(); renderReports();
           }
@@ -11395,7 +11492,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       ${T.voidedCount ? `<p class="muted"><small>${t('rep_voided', { n: T.voidedCount })}</small></p>` : ''}
       <section class="panel"><div class="panel-h"><h3>${t('rep_items')}</h3></div>${!rep.items.length ? none : `<div class="ri-list"><div class="ri ri-head"><span></span><span></span><span class="ri-q">${t('th_qty')}</span><span class="ri-a">${t('th_sales')}</span></div>${rep.items.map((i) => `<div class="ri"><span class="ri-th">${prodPic(prodOf(i), i.name, 'ri-pic')}</span><div class="ri-m"><b>${esc(i.name)}</b><div class="bar"><i style="width:${(i.amount / maxItem) * 100}%"></i></div></div><span class="ri-q">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</span><span class="ri-a">${fmt(i.amount, false)}</span></div>`).join('')}</div>`}</section>
       ${chart}
-      <section class="panel"><div class="panel-h"><h3>${t('rep_expenses')}</h3>${can('payment.create') ? `<button class="exp-add" id="addExp">+ ${t('add_expense')}</button>` : ''}</div>${rep.expenses.length ? `<div class="scroll"><table><tbody>${rep.expenses.map((x) => `<tr><td>${esc(expCat(x.category) || '—')}<br><small class="muted">${esc([x.note, x.staff].filter(Boolean).join(' · '))}</small></td><td><small class="muted">${fmtDate(x.at)}</small></td><td class="num">${fmt(x.amount, false)}</td>${can('entry.void') ? `<td><button class="x" data-delexp="${esc(x.id)}" title="${t('cancel_entry')}">✕</button></td>` : ''}</tr>`).join('')}</tbody></table></div>` : `<div class="rep-none">${t('no_expenses')}</div>`}</section>
+      ${expPanelHtml(rep, m)}
       <section class="panel rep-cust"><div class="panel-h"><h3>${t('rep_customers_h')}</h3></div><div class="rep-cust-b"><div><b>${fmtNum(rep.visitors)}</b><span>${t('customers_recognised')}</span></div><div><b>${fmtNum(rep.newCustomers)}</b><span>${t('rep_new')}</span></div></div></section>
       <button type="button" class="rep-note" id="goHist"><span>${t('hs_all_tx')}</span><i>›</i></button>
       <button type="button" class="rep-note" id="goKhata"><span>${t('rep_khata_note')}</span><i>›</i></button>
@@ -11435,17 +11532,18 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         </tbody></table></div></section>
       </div></details>`;
     if (stock) $$('[data-prod]', el).forEach((r) => (r.onclick = () => { const p = stock.items.find((x) => x.id === r.dataset.prod); if (p && can('product.manage')) productDialog(p); }));
-    const ae = $('#addExp'); if (ae) ae.onclick = expenseDialog;
+    const ae = $('#addExp'); if (ae) ae.onclick = () => expenseDialog();
     // b118: the profit card, the range; a chip's word never breaks — a long one ("Yesterday" at 320dp) gets smaller
     $$('.rep-periods.four button', el).forEach((b) => { let fs = parseFloat(getComputedStyle(b).fontSize) || 14; let n = 0; while (b.scrollWidth > b.clientWidth + 1 && fs > 10.5 && n++ < 12) { fs -= 0.5; b.style.fontSize = fs + 'px'; } });
     const rcs = $('#repCost'); if (rcs) rcs.onclick = costSheet;
     const rgs = $('#repGuess'); if (rgs) rgs.onclick = costSheet;
     $$('#repPbp', el).forEach((b) => (b.onclick = () => { const d = $('details.rep-more', el); if (d) d.open = true; const pn = $('#repPbpPanel', el); if (pn) setTimeout(() => pn.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60); }));
-    $('#repRange').onclick = rangeSheet;
+    $('#repRange').onclick = () => rangeSheet();
     const rx = $('#repRangeX'); if (rx) rx.onclick = () => { S.rep.preset = 'today'; S.rep.cache = null; renderReports(); };
     $$('[data-rpd]', el).forEach((b) => (b.onclick = () => { const [a, z] = b.dataset.rpd.split('|').map(Number); S.rep.preset = 'custom'; S.rep.from = a; S.rep.to = z; renderReports(); }));
     $$('[data-open]', el).forEach((b) => (b.onclick = () => showCustomer(b.dataset.open, false, false)));
-    $$('[data-delexp]', el).forEach((b) => (b.onclick = async () => { if (confirm(t('exp_delete_confirm'))) { await call('svc.deleteExpense', { id: b.dataset.delexp }); renderReports(); } }));
+    { const xa = $('#expAll', el); if (xa) xa.onclick = () => openExpenses(xa.dataset.all ? { per: 'all' } : null); }
+    $$('.xp-panel [data-xp]', el).forEach((b) => (b.onclick = () => { const x = rep.expenses.find((y) => y.id === b.dataset.xp); if (x) expDetail(x); }));
     $$('[data-p]', el).forEach((b) => (b.onclick = () => { S.rep.preset = b.dataset.p; renderReports(); }));
     $('#goKhata').onclick = () => setTab('khata');
     $('#goHist').onclick = () => { const map = { today: 'today', yesterday: 'yesterday', month: 'month' }; if (map[S.rep.preset]) openHistory({ range: map[S.rep.preset] }); else openHistory({ from, to }); };
@@ -14552,6 +14650,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         if (MONEY.has(k) && typeof v === 'number') { out.push(`${t(DL[k] || 'ad_amount')} ${amt(v)}`); continue; }
         if (k === 'category') { out.push(esc(expCat(v).slice(0, 80))); continue; } // (b106: "other" → "অন্যান্য" / "Other")
         if (k === 'name' || k === 'tag' || k === 'note' || k === 'text') { out.push(esc(String(v).slice(0, 80))); continue; }
+        if (k === 'via' && o.approver) { out.push(`${t(v === 'bio' ? 'act_tx_via_bio' : 'act_tx_via_pin')} (${esc(o.approver)})`); continue; } // (b129: who allowed it)
         if (k === 'phone') { out.push(esc(showPhone(String(v)))); continue; }
         if (k === 'page') { out.push(`${t('page_word')} ${locDigits(v)}`); continue; }
         if ((k === 'at' || k === 'until') && typeof v === 'number' && I18N.okTs(v)) { out.push(esc(fmtDate(v, { day: 'numeric', month: 'short' }) + ' ' + fmtTime(v))); continue; }

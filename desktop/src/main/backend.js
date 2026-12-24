@@ -444,7 +444,7 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     'stockLevels', 'adjustStock', 'stockReport', 'listSuppliers', 'getSupplier', 'saveSupplier', 'deleteSupplier', 'createPurchase', 'paySupplier', 'voidPurchase', 'editPurchase', 'reorderList', 'markOrdered',
     'dayCash', 'closeDay', 'reopenDay', 'dayClosings', 'todayNumbers', 'checkLimit', 'homeToday', 'logEvent', 'findDuplicate', 'addProducts', 'needsList', 'needsAdd', 'needsRemove',
     'customerStatement', 'exportData', 'analytics', 'nextPageNo', 'pageCheck', 'quickVoice', 'deleteVoice', 'voiceNotesInfo', 'listVoiceNotes', 'getVoiceNote', 'createVoiceNote', 'updateVoiceNote', 'markVoiceNoteHeard', 'deleteVoiceNote', 'undeleteVoiceNote', 'deletedVoiceFiles', 'linkVoiceNote', 'unmergeQuick', 'undoPayment', 'quickStatus', 'homeFeed',
-    'addExpense', 'deleteExpense', 'listExpenses', 'smsPreview', 'smsHonor', 'quickInfo', 'sendSms', 'smsBulkTargets', 'report', 'auditLog', 'usageStats', 'importCustomers', 'importInfo', 'undoImport', 'trxInfo', 'addCustomerPhone', 'uncostedProducts', 'saveCosts'];
+    'addExpense', 'listExpenses', 'smsPreview', 'smsHonor', 'quickInfo', 'sendSms', 'smsBulkTargets', 'report', 'auditLog', 'usageStats', 'importCustomers', 'importInfo', 'undoImport', 'trxInfo', 'addCustomerPhone', 'uncostedProducts', 'saveCosts'];
   for (const m of svcCalls) handlers['svc.' + m] = (a) => svc[m](a || {});
 
   // ---- b087: হোম থেকে লুকান (no PIN) · পুরোপুরি মুছুন (the owner's PIN or fingerprint, every time) ----
@@ -491,6 +491,12 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     return svc.lineEdit({ id: a && a.id, what: a.what, amount: a.amount, at: a.at, kind: a.kind }, ok);
   };
   handlers['line.cut'] = (a) => { const u = sess.require('customer.view'); return svc.lineCut({ id: a && a.id }, svc.lineNeedsPin(a && a.id) ? ownerCheck(a, u) : {}); };
+  // b129: an expense is deleted only with the same check (its own handler: svc.* passes no approval on)
+  handlers['svc.deleteExpense'] = (a) => {
+    const u = sess.require('entry.void');
+    if (!a || !(a.pin || a.ticket)) throw authErr('Wrong PIN', 'bad_pin'); // (not a wrong guess: no wait)
+    return svc.deleteExpense({ id: a.id }, ownerCheck(a, u));
+  };
   handlers['tx.undoDelete'] = (a) => svc.txUndoDelete({ token: a && a.token });
   // ---- b114: several at once (hold a row on Home / সব দেখুন). Hide: no PIN. Delete: ONE owner PIN / fingerprint for the batch. ----
   handlers['tx.hideMany'] = (a) => svc.txHideMany({ entryIds: a && a.entryIds, hidden: !(a && a.hidden === false) });

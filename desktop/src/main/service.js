@@ -1163,12 +1163,14 @@ class Service {
     this.changed('expenses');
     return { id: row.id };
   }
-  deleteExpense({ id }) {
+  /** b129: ok = { via, approverId } from the owner's PIN / fingerprint check (backend.js ownerCheck) — without it nothing is deleted. */
+  deleteExpense({ id }, ok) {
     this.session.require('entry.void');
+    if (!ok || !ok.approverId) throw err('Wrong PIN', 'bad_pin');
     const r = this.db.getRow('expenses', id);
     if (!r || r.deleted) throw err('Not found', 'not_found');
     this.save('expenses', { ...r, deleted: 1 });
-    this.audit('expense.delete', id, { amount: r.amount });
+    this.audit('expense.delete', id, { amount: r.amount, category: r.category, via: ok.via === 'bio' ? 'bio' : 'pin', approver: (this.db.getRow('staff', ok.approverId) || {}).name || '' });
     this.changed('expenses');
     return { ok: true };
   }
@@ -2082,6 +2084,7 @@ class Service {
       dena: this.totalDena(),
       closings: this.dayClosings({ limit: 30 }), // the latest days closed, whatever the period
       expenses: expenseRows.map((x) => ({ id: x.id, amount: x.amount, category: x.category, note: x.note, method: x.method || 'cash', at: x.at, staff: staffNames[x.staff_id] || '' })),
+      expensesAny: expenseRows.length > 0 || !!this.db.get('SELECT 1 x FROM expenses WHERE deleted = 0 LIMIT 1'), // (b129: written at any time)
       expensesByCategory: [...expByCat.entries()].map(([category, amount]) => ({ category, amount })).sort((a, b) => b.amount - a.amount),
       outstanding: customers.reduce((s, c) => s + Math.max(0, c.due), 0),
       debtors: customers.filter((c) => c.due > 0).sort((a, b) => b.due - a.due).slice(0, 50).map((c) => ({ id: c.id, name: c.name, phone: c.phone, due: c.due, lastVisit: c.last_visit, lastTx: c.last_tx, lastPayment: lastPay[c.id] || null })),

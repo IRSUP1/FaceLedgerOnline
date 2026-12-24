@@ -160,7 +160,7 @@ test('data-protection: old face data is auto-erased, ledger kept; off = keep', (
   assert.equal(be.svc.getCustomer({ id: oldId2 }).customer.faces, 1, 'kept when retention is off');
 });
 
-test('billing core: discount, returns/refunds, expenses, daily cash close', () => {
+test('billing core: discount, returns/refunds, expenses, daily cash close', async () => {
   const db = freshDb();
   const lic = createOfflineLicence({ db, nacl, publicKey: seller.publicKey, randomBytes: rb, trialDays: 365 });
   const be = createBackend({ db, config: {}, appVersion: 't', platform: 'offline', emit: () => {}, log: { info() {}, warn() {}, error() {} }, newId: () => crypto.randomUUID(), offline: true, licenceProvider: lic });
@@ -189,7 +189,14 @@ test('billing core: discount, returns/refunds, expenses, daily cash close', () =
   const ex = be.svc.addExpense({ amount: 500, category: 'Transport', note: 'van fare' });
   be.svc.addExpense({ amount: 300, category: 'Tea' });
   assert.equal(be.svc.listExpenses({ from: 0, to: Date.now() + 1 }).length, 2);
-  be.svc.deleteExpense({ id: ex.id });
+  // b129: only with the owner's PIN — not directly, not with a wrong one
+  assert.throws(() => be.svc.deleteExpense({ id: ex.id }), /Wrong PIN/);
+  assert.equal((await be.invoke('svc.deleteExpense', { id: ex.id })).code, 'bad_pin');
+  assert.equal((await be.invoke('svc.deleteExpense', { id: ex.id, pin: '0000' })).code, 'bad_pin');
+  assert.equal((await be.invoke('svc.deleteExpense', { id: ex.id, approverId: 'x', via: 'pin' })).code, 'bad_pin');
+  assert.equal(be.svc.listExpenses({ from: 0, to: Date.now() + 1 }).length, 2);
+  assert.equal((await be.invoke('svc.deleteExpense', { id: ex.id, pin: '1234' })).ok, true);
+  { const d = JSON.parse(be.svc.auditLog({ limit: 5 }).find((x) => x.action === 'expense.delete').detail); assert.equal(d.amount, 500); assert.equal(d.category, 'Transport'); assert.ok(d.approver && d.via === 'pin'); }
   assert.equal(be.svc.listExpenses({ from: 0, to: Date.now() + 1 }).length, 1);
 
   const rep = be.svc.report({ from: Date.now() - 3600e3, to: Date.now() + 1000 });

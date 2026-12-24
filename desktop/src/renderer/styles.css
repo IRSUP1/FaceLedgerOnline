@@ -6644,3 +6644,46 @@ html[data-theme="dark"] .gp-sheet .gp-split .a{background:#2C5FB3}
 html[data-theme="dark"] .feel-two .a{background:#1F3459;color:#8CB8FF}
 .kw-t .kq-now,html[lang="bn"] .kw-t small.kq-now{white-space:normal;overflow:visible;text-overflow:clip}
 html.phone #kpg .lr .kw-t.kw-x,.kpg-tbl .kw-t.kw-x{display:block;-webkit-line-clamp:unset;overflow:visible}
+
+/* ================= b129: খরচ — the panel, "সব খরচ", the details ================= */
+.xp-panel .xp-per{font-weight:500;color:var(--muted)}
+.xp-b{padding:2px 16px 14px}
+.xp-tot{display:flex;align-items:baseline;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;padding:8px 0 12px}
+.xp-tot span{font-size:15px;color:var(--muted)}.xp-tot b{font-size:27px;font-weight:800;line-height:1.25;color:#C9342B;white-space:nowrap;margin-left:auto;font-variant-numeric:tabular-nums}
+.xp-tot.card,.xp-none.card{background:var(--panel);border:1px solid var(--card-line);border-radius:16px;padding:10px 16px}
+.xp-l{border-top:1px solid var(--card-line)}
+:is(html.phone,html) .xp-r{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:8px 0;border:0;border-bottom:1px solid var(--card-line);border-radius:0;background:none;color:var(--ink);text-align:left;white-space:normal;box-shadow:none}
+.xp-ic{flex:none;width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:#E9EDF2;color:#5B6879}
+.xp-ic.xi-transport{background:#E3EDFB;color:#1F5FD1}.xp-ic.xi-rent{background:#E6EAF6;color:#3B4F9A}.xp-ic.xi-electricity{background:#FFF3D6;color:#9A6200}.xp-ic.xi-tea{background:#F8E9E0;color:#A04A1C}.xp-ic.xi-salary{background:#E1F3E7;color:#16713A}.xp-ic.xi-supplies{background:#ECE6FA;color:#5E3EB0}
+.xp-m{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.35}
+.xp-m b{font-size:16px;font-weight:700;overflow-wrap:anywhere;line-height:1.4}.xp-m small{font-size:13.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.xp-a{flex:none;display:flex;flex-direction:column;align-items:flex-end;line-height:1.35;white-space:nowrap}
+.xp-a b{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums}.xp-a small{font-size:13px;color:var(--muted)}
+:is(html.phone,html) .xp-all{display:block;width:100%;min-height:50px;margin-top:14px;padding:8px 12px;border:0;border-radius:14px;background:#EEF2F8;color:#1E3A5F;font-size:16px;font-weight:800;white-space:normal;box-shadow:none}
+.xp-none{margin:0;padding:14px 0 4px;text-align:center;color:var(--muted);font-size:15px;line-height:1.5}
+.xp-none.card{padding:26px 16px}
+html.phone #v-expenses.view{padding-bottom:calc(var(--nav-h,90px) + 124px + var(--sa-bottom))!important}
+.xp .xp-per4{margin-bottom:10px}.xp .xp-per4 button{min-height:48px;border-radius:999px;font-weight:600}
+.xp .xp-per4 button.on{background:var(--navy-fill);border-color:var(--navy-fill);color:var(--on-fill)}
+.xp-range{margin-bottom:10px}
+.xp-cats{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:0 -10px 12px;padding:0 10px}
+.xp-cats::-webkit-scrollbar{display:none}
+:is(html.phone,html) .xp-cats button{flex:none;min-height:44px;padding:6px 15px;border:1.5px solid var(--line);border-radius:999px;background:var(--panel);color:var(--ink);font-size:14.5px;font-weight:600;white-space:nowrap}
+:is(html.phone,html) .xp-cats button.on{border:2px solid #1E3A5F;background:#E9EFF7;color:#1E3A5F;font-weight:700}
+.xp-d{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:16px 6px 7px}
+.xp-d b{font-size:15.5px;font-weight:700}.xp-d span{font-size:15px;font-weight:600;color:var(--muted);white-space:nowrap}
+:is(html.phone,html) .xp-list .xp-r{padding:8px 14px;background:var(--panel);border:1px solid var(--card-line);border-top:0}
+:is(html.phone,html) .xp-list .xp-r.a{border-top:1px solid var(--card-line);border-radius:16px 16px 0 0}:is(html.phone,html) .xp-list .xp-r.z{border-radius:0 0 16px 16px}:is(html.phone,html) .xp-list .xp-r.a.z{border-radius:16px}
+:is(html.phone,html) .topbar .hdr-exp{flex:none;min-height:44px;padding:6px 14px;border:0;border-radius:12px;background:#fff;color:#1E3A5F;font-size:15px;font-weight:800;white-space:nowrap}
+.xd-h{display:flex;align-items:center;gap:12px;padding:6px 0}.xd-h h2{flex:1;min-width:0;margin:0;font-size:20px;overflow-wrap:anywhere}.xd-h>b{flex:none;font-size:26px;font-weight:800;color:#C9342B;white-space:nowrap}
+.xd .xd-l{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:10px 0;border-bottom:1px solid var(--card-line);font-size:15.5px}
+.xd-l span{flex:none;color:var(--muted)}.xd-l b{min-width:0;text-align:right;font-weight:700;overflow-wrap:anywhere}
+:is(html.phone,html) .xd .xd-del{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:54px;margin-top:8px;border:1.5px solid #E8A7A2;border-radius:14px;background:none;color:#C9342B;font-size:16.5px;font-weight:800;box-shadow:none;white-space:normal}
+.xd .xd-s{margin:0;text-align:center;font-size:13.5px;color:var(--muted);line-height:1.45}
+.xd .xd-close{align-self:center;min-height:44px}
+html[data-theme="dark"] .xp-tot b,html[data-theme="dark"] .xd-h>b,html[data-theme="dark"] .xd .xd-del{color:#FF8A80}html[data-theme="dark"] .xd .xd-del{border-color:#7A3A3E}
+html[data-theme="dark"] .xp-ic{background:#2A3648;color:#C9D5E3}
+html[data-theme="dark"] .xp-ic.xi-transport{background:#1F3459;color:#8CB8FF}html[data-theme="dark"] .xp-ic.xi-rent{background:#2A3157;color:#AFC0FF}html[data-theme="dark"] .xp-ic.xi-electricity{background:#3A2F12;color:#FFC861}html[data-theme="dark"] .xp-ic.xi-tea{background:#3D281C;color:#FFB08A}html[data-theme="dark"] .xp-ic.xi-salary{background:#16321F;color:#4FE08F}html[data-theme="dark"] .xp-ic.xi-supplies{background:#2E2550;color:#C7B3FF}
+html[data-theme="dark"] .xp-all{background:#243246;color:#E6ECF3}
+html[data-theme="dark"] .xp-cats button.on{border-color:#8CB8FF;background:#22395A;color:#DCE7F5}
+html body .topbar .userbox button.hdr-exp{width:auto!important;min-width:0!important;padding:6px 14px!important;height:44px}
