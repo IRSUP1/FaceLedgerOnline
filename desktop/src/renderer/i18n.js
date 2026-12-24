@@ -2218,6 +2218,14 @@
     rp_mon_t: "Month by month",
     rp_mon: "Month",
     rp_mon_more: "More months",
+    xf_own: "Other category",
+    xf_own_ph: "Write the category",
+    xf_own_old: "Written before",
+    xf_sup_sm: "Bags, packets",
+    xf_warn_b: "Don't write money for buying stock here.",
+    xf_warn: "A product's buying price is already taken off the sales profit. Written here, it is taken off twice.",
+    xf_warn_go: "Write it under Suppliers",
+    xp_title: "Expenses",
     // b055 (en) end
   };
 
@@ -4432,6 +4440,14 @@
     rp_mon_t: "মাস ধরে",
     rp_mon: "মাস",
     rp_mon_more: "আরও মাস",
+    xf_own: "অন্য খাত",
+    xf_own_ph: "খাতের নাম লিখুন",
+    xf_own_old: "আগে লেখা",
+    xf_sup_sm: "পলিথিন, ঠোঙা",
+    xf_warn_b: "দোকানের মাল কেনার টাকা এখানে লিখবেন না।",
+    xf_warn: "পণ্যের কেনা দাম বিক্রির লাভ থেকে আগেই বাদ যায়। এখানে লিখলে দুইবার বাদ যাবে।",
+    xf_warn_go: "সাপ্লায়ারে লিখুন",
+    xp_title: "সব খরচ",
     // b055 (bn) end
   };
 

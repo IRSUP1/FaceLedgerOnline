@@ -7873,7 +7873,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   async function renderExpenses(o = {}) {
     const el = $('#v-expenses'); if (!el) return;
     const X = S.xp || (S.xp = { per: '7d', cat: '', top: 0 });
-    setCrumb(t('xp_all'), expBack);
+    setCrumb(t('xp_title'), expBack);
     if (X.per === '7d' || X.per === 'month') [X.from, X.to] = rangeFor(X.per);
     const [from, to] = X.per === 'all' ? [0, Date.now() + 10 * 365 * DAY] : [X.from, X.to], gen = (X.gen = (X.gen || 0) + 1);
     let list; try { list = await call('svc.listExpenses', { from, to }); } catch (e) { return; }
@@ -7904,18 +7904,42 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     }
     el.scrollTop = top; backGuard();
   }
+  /** b129: the amount, the category as buttons (the SAME values as before are saved), how it was paid, a note — and why stock isn't an expense. */
+  const XF_CATS = [['rent', 'Rent'], ['salary', 'Salary'], ['electricity', 'Electricity'], ['transport', 'Transport'], ['tea', 'Tea/Snacks'], ['supplies', 'Supplies', 'xf_sup_sm'], ['other', 'Other']];
   function expenseDialog() {
-    openDialog({
-      html: `<h2>${t('expense_title')}</h2>
-        <div class="grid2"><label>${t('exp_amount')}<input name="amount" inputmode="decimal" autofocus></label>
-        <label>${t('exp_category')}<input name="category" list="expCats" autocomplete="off" placeholder="${t('exp_cat_ph')}"></label></div>
-        <datalist id="expCats">${['Transport', 'Rent', 'Electricity', 'Tea/Snacks', 'Salary', 'Supplies', 'Other'].map((x) => `<option value="${x}">`).join('')}</datalist>
-        <div class="flab">${t('paid_by')}</div>${methodPick('cash')}
-        <label>${t('exp_note')}<input name="note" autocomplete="off"></label>${foot(t('save'))}`,
+    const sup = settingsTabs().some(([k]) => k === 'suppliers');
+    openDialog({ sheet: 'up', html: `<div class="kn xf"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('expense_title')}</h2></div>${txX()}</div>
+      <label><span>${t('exp_amount')}</span><span class="xf-amt"><i aria-hidden="true">৳</i><input name="amount" inputmode="decimal" autocomplete="off" autofocus></span></label>
+      <div><div class="xf-lab" id="xfCatL">${t('exp_category')}</div><div class="xf-cats" role="radiogroup" aria-labelledby="xfCatL">${XF_CATS.map(([k, v, sm]) => `<button type="button" role="radio" aria-checked="false" data-xc="${v}"><b>${t('exp_c_' + k).replace('/', '/<wbr>')}</b>${sm ? `<small>${t(sm)}</small>` : ''}</button>`).join('')}<button type="button" role="radio" aria-checked="false" data-xc=""><b>+ ${t('xf_own')}</b></button></div>
+        <div class="xf-own hidden"><input name="category" maxlength="40" autocomplete="off" placeholder="${t('xf_own_ph')}" aria-label="${t('xf_own')}"><div class="xf-old" aria-label="${t('xf_own_old')}"></div></div></div>
+      <div><div class="xf-lab">${t('paid_by')}</div>${methodPick('cash')}</div>
+      <label><span>${t('exp_note')}</span><input name="note" autocomplete="off"></label>
+      <div class="xf-warn"><b>${t('xf_warn_b')}</b> ${t('xf_warn')}${sup ? `<button type="button" class="linkish" id="xfSup">${t('xf_warn_go')} ›</button>` : ''}</div>
+      <div class="err" role="alert"></div><button class="primary big xf-go" type="submit">${t('save')}</button></div>`,
+      onOpen(f) {
+        const own = $('.xf-own', f), old = $('.xf-old', f); let asked = false;
+        f._xc = ''; // (the chosen button's value; null = the typed one)
+        $$('.xf-cats button', f).forEach((b) => (b.onclick = async () => {
+          $$('.xf-cats button', f).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); });
+          f._xc = b.dataset.xc || null; own.classList.toggle('hidden', f._xc !== null);
+          if (f._xc !== null) return;
+          f.category.focus();
+          if (asked) return; asked = true;
+          let l = []; try { if (can('reports.view')) l = await fl.call('svc.listExpenses', { from: 0 }); } catch (e) { l = []; }
+          const seen = new Map(); for (const x of l) { const k = expKind(x.category); if (!k.code && !seen.has(k.key)) { seen.set(k.key, String(x.category).trim()); if (seen.size === 4) break; } } // (newest first)
+          old.innerHTML = [...seen.values()].map((v) => `<button type="button" data-xo="${esc(v)}">${esc(v)}</button>`).join('');
+          $$('button', old).forEach((o) => (o.onclick = () => { f.category.value = o.dataset.xo; $$('button', old).forEach((x) => x.classList.toggle('on', x === o)); }));
+        }));
+        f.category.oninput = () => $$('button', old).forEach((x) => x.classList.toggle('on', x.dataset.xo === f.category.value.trim()));
+        // "নগদ" is always whole; the brand word in brackets only if it fits
+        $$('.mpick button', f).forEach((b) => { if (b.scrollWidth > b.clientWidth) { b.setAttribute('aria-label', b.textContent); b.textContent = b.textContent.replace(/\s*\(.*$/, ''); } });
+        const sg = $('#xfSup', f); if (sg) sg.onclick = () => { closeDialog(); S.settingsTab = 'suppliers'; S.settingsOpen = true; setTab('settings'); };
+        sheetSwipe(f);
+      },
       async onSubmit(f) {
         const amount = M.toPaisa(f.amount.value);
         if (!(amount > 0)) fail(t('amount_needed'));
-        await call('svc.addExpense', { amount, category: f.category.value, note: f.note.value, method: f.method.value }, { quiet: true });
+        await call('svc.addExpense', { amount, category: f._xc === null ? f.category.value.trim() : f._xc, note: f.note.value, method: f.method.value }, { quiet: true });
         toast(t('expense_added'));
         expAfter();
       },

@@ -74,16 +74,17 @@ const dueText = async (p, scope) => (await p.textContent(`${scope} .due-box stro
   await p.waitForSelector('.cards .stat');
   await p.click('#addExp');
   await p.fill('dialog input[name=amount]', '45');
-  await p.fill('dialog input[name=category]', 'Transport');
+  await p.click('dialog [data-xc="Transport"]');
   await p.click('dialog button.primary');
-  await p.waitForSelector('[data-delexp]', { timeout: 8000 });
+  await p.waitForSelector('[data-xp]', { timeout: 8000 });
   const cash = await p.textContent('.panel:has-text("Cash book")');
   if (!/Expenses/.test(cash)) throw new Error('cash book missing expenses');
   ok('expense recorded and shown in the cash book');
   await p.screenshot({ path: path.join(OUT, 'b02-reports-cashbook.png') });
   // delete the expense
-  await p.click('[data-delexp]');
-  await p.waitForFunction(() => !document.querySelector('[data-delexp]'), null, { timeout: 8000 });
+  await p.click('[data-xp]'); await p.click('#xpDel'); await p.waitForSelector('.txv-pad'); // (b129: deleted with the owner's PIN)
+  for (const k of ['1', '2', '3', '4', 'ok']) await p.click(`.txv-pad [data-k="${k}"]`);
+  await p.waitForFunction(() => !document.querySelector('[data-xp]'), null, { timeout: 8000 });
   ok('expense deleted');
 
   // --- Batch 2: credit limit + tag + high-due + aging ---
