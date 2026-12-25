@@ -6734,3 +6734,13 @@ html .kn.xf .xf-amt input[name=amount]{width:100%;min-height:58px;padding:6px 14
 html[data-theme="dark"] .xf-cats button.on,html[data-theme="dark"] .xf-old button.on{border-color:#8CB8FF;background:#22395A;color:#DCE7F5}
 html[data-theme="dark"] .xf-warn{background:#33280F;color:#F3D9A0}html[data-theme="dark"] .kn.xf .xf-warn .linkish{color:#8CB8FF;background:none!important}
 html .kn.xf .mpick button{min-height:46px!important}
+
+/* ---- b130 A: returns come off the profit ---- */
+.rep-sales-b.ret{padding-top:9px;padding-bottom:10px}
+.rs-ret{margin-top:0;font-size:13.5px;line-height:1.35;color:var(--muted)}
+.rpn-l>small.rpc-ret{color:#C9342B}
+.rpc-unk{margin:0;font-size:13.5px;line-height:1.45;color:#8A5A00}
+.wk-ret{fill:#C9342B;font-weight:800;text-anchor:middle}
+.wk-top b.wk-p.bad{color:#C9342B}
+html[data-theme="dark"] .rpn-l>small.rpc-ret,html[data-theme="dark"] .wk-top b.wk-p.bad{color:#FF8A80}html[data-theme="dark"] .wk-ret{fill:#FF8A80}
+html[data-theme="dark"] .rpc-unk{color:#FFB938}

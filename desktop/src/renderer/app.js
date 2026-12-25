@@ -3085,6 +3085,7 @@
     const days = Array.from({ length: 7 }, (_, i) => { const ts = d0 - (6 - i) * DAY, key = bdKey(ts), d = by.get(key) || {}; return { ts, key, wd: new Date(key + 'T00:00:00Z').getUTCDay(), billed: d.billed || 0, profit: d.profit || 0, part: (d.uncosted || 0) > 0 }; });
     return { day: d0, days, billed: (rep.totals && rep.totals.billed) || 0, profit: (rep.totals && rep.totals.profit) || 0 };
   }
+  const wkP = (v) => (amountsHidden() ? '•••' : (v < 0 ? '−' : '') + fmt(Math.abs(v)));
   const wkDrawKey = () => [I18N.getLang(), amountsHidden() ? 1 : 0, (S.app && S.app.local && S.app.local.textSize) || 'm'].join('|');
   function weekChart(el, force, todayBilled) {
     const box = el.querySelector('#tsWeek'); if (!box) return;
@@ -3144,7 +3145,7 @@
   function drawWeek(box, wc) {
     box.classList.remove('wk-wait', 'wk-res', 'wk-res-n');
     box.dataset.k = wkDrawKey();
-    const days = wc.days, withSales = days.filter((d) => d.billed > 0).length;
+    const days = wc.days, withSales = days.filter((d) => d.billed > 0 || d.profit !== 0).length; // (b130: a day with only a return counts too)
     if (withSales < 2) { box.innerHTML = `<p class="wk-need">${t('wk_need2')}</p>`; wkMode('need'); vnSettle(); return; }
     wkMode('chart');
     const bn = I18N.getLang() === 'bn', partial = days.some((d) => d.billed > 0 && d.part), mv = (v) => (amountsHidden() ? '•••' : fmt(v));
@@ -3158,11 +3159,13 @@
     const G = { W, H, base, slot, bw, maxB, hb };
     // (few nodes: the other six days are one path per kind; today is its own two rects, so a sale can move them)
     const { g, sales6, prof6, part6 } = wkPaths(days, G);
-    const loss = days.map((d, i) => (d.billed > 0 && d.profit < 0 ? `M${f(x(i))} ${base + 2.5}h${f(bw)}` : '')).join('');
+    const loss = days.map((d, i) => (d.profit < 0 ? `M${f(x(i))} ${base + 2.5}h${f(bw)}` : '')).join('');
+    // b130: a day with only a return: its red "−৳90" over the day
+    const rets = days.map((d, i) => { if (d.billed > 0 || !(d.profit < 0)) return ''; const s = amountsHidden() ? '•••' : wkP(d.profit), fs = Math.max(9, Math.min(12, (slot - 2) / (s.length * 0.58))), w = s.length * fs * 0.58; return `<text class="wk-ret" x="${f(Math.max(w / 2, Math.min(W - w / 2, slot * (i + 0.5))))}" y="${base - 8}" style="font-size:${f(fs)}px">${s}</text>`; }).join('');
     const td = days[6];
     const labels = days.map((d, i) => `<text x="${f(slot * (i + 0.5))}" y="${H - 2}" class="wk-t${i === 6 ? ' now' : ''}">${i === 6 ? t('today') : (bn ? WK_BN : WK_EN)[d.wd]}</text>`).join('');
-    box.innerHTML = `<button type="button" class="linkish wk-top" data-wkgo data-go="${esc(t('nav_reports'))} ›">${t('wk_top2', { s: `<b class="wk-s">${mv(wc.billed)}</b>`, p: `<b class="wk-p">${mv(wc.profit)}${partial ? '+' : ''}</b>` })}</button>
-      <svg class="wk-svg${grow ? ' wk-grow' : ''}"${grow && growAge > 0 ? ` style="--wk-d:-${growAge}ms"` : ''} viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="${esc(t('wk_aria'))}">${partial ? WK_STRIPE : ''}<path class="wk-b" d="${sales6}"/><rect class="wk-b now" x="${f(x(6))}" y="${f(base - g[6].h)}" width="${f(bw)}" height="${f(g[6].h)}" rx="${Math.min(4, g[6].h / 2)}"/>${prof6 ? `<path class="wk-pf" d="${prof6}"/>` : ''}${part6 ? `<path class="wk-pf part" d="${part6}"/>` : ''}${g[6].ph > 0 ? `<rect class="wk-pf now${td.part ? ' part' : ''}" x="${f(x(6))}" y="${f(base - g[6].ph)}" width="${f(bw)}" height="${f(g[6].ph)}"/>` : ''}${loss ? `<path class="wk-loss" d="${loss}"/>` : ''}${labels}</svg>`;
+    box.innerHTML = `<button type="button" class="linkish wk-top" data-wkgo data-go="${esc(t('nav_reports'))} ›">${t('wk_top2', { s: `<b class="wk-s">${mv(wc.billed)}</b>`, p: `<b class="wk-p${wc.profit < 0 ? ' bad' : ''}">${wkP(wc.profit)}${partial ? '+' : ''}</b>` })}</button>
+      <svg class="wk-svg${grow ? ' wk-grow' : ''}"${grow && growAge > 0 ? ` style="--wk-d:-${growAge}ms"` : ''} viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="${esc(t('wk_aria'))}">${partial ? WK_STRIPE : ''}<path class="wk-b" d="${sales6}"/><rect class="wk-b now" x="${f(x(6))}" y="${f(base - g[6].h)}" width="${f(bw)}" height="${f(g[6].h)}" rx="${Math.min(4, g[6].h / 2)}"/>${prof6 ? `<path class="wk-pf" d="${prof6}"/>` : ''}${part6 ? `<path class="wk-pf part" d="${part6}"/>` : ''}${g[6].ph > 0 ? `<rect class="wk-pf now${td.part ? ' part' : ''}" x="${f(x(6))}" y="${f(base - g[6].ph)}" width="${f(bw)}" height="${f(g[6].ph)}"/>` : ''}${loss ? `<path class="wk-loss" d="${loss}"/>` : ''}${rets}${labels}</svg>`;
     S.weekGeo = G;
     vnSettle(); // (Home grew: the mic is placed again)
     const svgEl = box.querySelector('svg');
@@ -3204,7 +3207,7 @@
     const mv = (v) => (amountsHidden() ? '•••' : fmt(v)), partial = wc.days.some((d) => d.billed > 0 && d.part);
     const sb = box.querySelector('.wk-s'), pb = box.querySelector('.wk-p');
     if (sb) sb.textContent = mv(wc.billed);
-    if (pb) pb.textContent = mv(wc.profit) + (partial ? '+' : '');
+    if (pb) { pb.textContent = wkP(wc.profit) + (partial ? '+' : ''); pb.classList.toggle('bad', wc.profit < 0); }
   }
   /** a tap on a bar: a small label over it for 2 s (date · sales · profit); the label, or the same bar again → that day's হিসাব */
   function wkTap(box, i) {
@@ -3218,7 +3221,7 @@
     const dt = new Date(d.key + 'T00:00:00Z'), date = bn ? `${digits(dt.getUTCDate())} ${BN_MON_S[dt.getUTCMonth()]}` : `${dt.getUTCDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][dt.getUTCMonth()]}`;
     const lab = document.createElement('button');
     lab.type = 'button'; lab.className = 'wk-lab'; lab.dataset.i = i;
-    lab.innerHTML = `<b>${esc((bn ? WK_BN : WK_EN)[d.wd])} ${esc(date)}</b><span>${esc(t('wk_lab', { s: mv(d.billed), p: mv(d.profit) + (d.part && d.billed > 0 ? '+' : '') }))}</span>`;
+    lab.innerHTML = `<b>${esc((bn ? WK_BN : WK_EN)[d.wd])} ${esc(date)}</b><span>${esc(t('wk_lab', { s: mv(d.billed), p: wkP(d.profit) + (d.part && d.billed > 0 ? '+' : '') }))}</span>`;
     lab.onclick = (e) => { e.stopPropagation(); openDay(); };
     box.appendChild(lab);
     // over the bar, inside the card (flipped to fit at the first and last bars)
@@ -7801,6 +7804,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         const refunded = f.refunded.value.trim() === '' ? 0 : M.toPaisa(f.refunded.value);
         if (Number.isNaN(refunded) || refunded < 0 || refunded > amount) fail(t('bad_number'));
         await call('svc.createReturn', { customerId: c.id, amount, refunded, note: f.note.value }, { quiet: true });
+        weekStale(); // (b130)
         toast(t('saved'));
       },
     });
@@ -7953,6 +7957,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       async onSubmit(f) {
         if (!f.reason.value.trim()) fail(t('reason_needed'));
         await call('svc.voidEntry', { entryId, reason: f.reason.value }, { quiet: true });
+        weekStale(); // (b130: a cancelled return's profit is back)
         toast(t('saved'));
       },
     });
@@ -9032,6 +9037,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     return bar;
   }
   function txAfter() {
+    weekStale(); // (b130)
     feedRefresh(); updateTodayStrip();
     if (S.tab === 'history') loadHistory(true);
     reloadCustomers().then(() => { if (S.tab === 'khata') renderKhata(); if (S.current) reloadDetail(); }).catch(() => {});
@@ -9391,6 +9397,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         for (const l of lines) if (l.qty > back[l.line] + 1e-9) fail(t('hs_too_many'));
         const cashBack = d.cash || !!f.querySelector('.rt-how [data-h=cash].on');
         const r = await call('svc.returnItems', { saleId: e.id, lines, refund: cashBack ? true : 0 }, { quiet: true });
+        weekStale(); // (b130: the chart's profit follows)
         toast(cashBack ? t('hs_returned_cash', { a: fmt(r.refunded) }) : t('hs_returned_baki', { a: fmt(r.amount) }));
         setTimeout(() => entrySheet(e.id), 0);
       } });
@@ -10672,7 +10679,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         let kind = info.kind;
         $$('[data-klk]', f).forEach((b) => (b.onclick = () => { kind = b.dataset.klk; $$('[data-klk]', f).forEach((x) => x.classList.toggle('on', x === b)); }));
         const sub = `${label || t('kl_note_tag')}${info.note ? '' : ' · ' + fmt(info.amount)}`;
-        const after = async (msg) => { toast(msg); S.kpBottom = false; await reloadCustomers(); if (S.current === info.customerId) reloadDetail(); if (S.tab === 'counter' && typeof loadToday === 'function') { try { loadToday(); } catch (e) { /* */ } } };
+        const after = async (msg) => { weekStale(); toast(msg); S.kpBottom = false; await reloadCustomers(); if (S.current === info.customerId) reloadDetail(); if (S.tab === 'counter' && typeof loadToday === 'function') { try { loadToday(); } catch (e) { /* */ } } };
         const more = $('#kleMore', f); if (more) more.onclick = () => { closeDialog(); entrySheet(id); };
         const pay = $('#klePay', f); if (pay) pay.onclick = () => { closeDialog(); collectFromRow({ ...row }, id); };
         const goBtn = $('#kleGo', f);
@@ -11195,7 +11202,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   }
   /** b129: the three sums as text — { sp, ex, net } and how sure they are: unk (no buying price at all), part (some missing: "+"). */
   function profitParts(T, m) {
-    const sg = (v) => (v < 0 ? '−' : '') + m(Math.abs(v)), unk = T.sales > 0 && T.costedRevenue <= 0, part = !unk && T.uncostedRevenue > 0, X = T.expensesTotal, N = T.netProfit;
+    const sg = (v) => (v < 0 ? '−' : '') + m(Math.abs(v)), unk = T.sales > 0 && !T.costedLines && T.uncostedRevenue > 0, part = !unk && T.uncostedRevenue > 0, X = T.expensesTotal, N = T.netProfit;
     return { unk, part, sp: unk ? t('rp_unknown') : sg(T.profit) + (part ? '+' : ''), spc: unk ? 'grey' : T.profit < 0 ? 'bad' : 'good', ex: X > 0 ? '− ' + m(X) : m(0),
       net: unk ? t('rp_unknown') : sg(N) + (part && N >= 0 ? '+' : ''), nc: unk ? 'grey' : N < 0 ? 'bad' : 'good' };
   }
@@ -11217,20 +11224,22 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const T = rep.totals, per = repPeriod(), range = S.rep.preset === 'custom', P = profitParts(T, m0);
     const title = `<div class="rpc-h"><span>${t('rep_profit')} · ${esc(per)}</span></div>`;
     const canCost = can('product.manage');
-    if (!T.sales && !T.expensesTotal) {
+    if (!T.sales && !T.expensesTotal && !T.returnsProfit && !T.returnsUnknown) {
       return `<section class="rep-profit st-a" id="repProfit"><div class="rpc-h"><span>${t('rep_profit')} · ${esc(per)}</span><b class="rpc-v grey">${m(0)}</b></div><p class="rpc-t">${t(S.rep.preset === 'today' ? 'rp_none_today' : 'rp_none_past')}</p></section>`;
     }
-    const known = T.billed - T.uncostedRevenue, B = T.uncostedRevenue;
-    const pct = T.costedRevenue > 0 ? Math.round((T.profit / Math.max(1, T.costedRevenue - T.costedDiscount)) * 100) : null;
-    const share = T.billed > 0 ? Math.max(0, Math.min(100, Math.round((known / T.billed) * 100))) : 0;
+    const known = Math.max(0, T.costedRevenue - T.costedDiscount), B = T.uncostedRevenue, left = T.billed - T.returnedRevenue; // (b130: after what came back)
+    const pct = known > 0 ? Math.round((T.profit / known) * 100) : null;
+    const share = left > 0 ? Math.max(0, Math.min(100, Math.round((known / left) * 100))) : 0;
     const bar = `<div class="rpc-bar"><i style="width:${share}%"></i></div>`;
     const row = (cls, name, sub, val, vc) => `<div class="rpn ${cls}"><span class="rpn-l"><b>${name}</b><small>${sub}</small></span><b class="${vc} rp-nw">${val}</b></div>`;
     const avgN = Math.round(T.netProfit / repDays() / 100) * 100, avg = range && repDays() > 1 && !P.unk && avgN ? ` · ${t('rp_avg', { a: `<span class="rp-nw">${avgN < 0 ? '−' : ''}${m0(Math.abs(avgN))}</span>` })}` : ''; // (b129: of আসল লাভ; none when it is ৳0)
     const exp = row('ex', t('rp_shop_exp'), T.expensesCount ? I18N.count(T.expensesCount, 'rp_exp_n') : t('rp_exp_none'), P.ex, 'rpn-v ' + (T.expensesTotal > 0 ? 'bad' : 'grey'));
-    const net = row('net', t('rp_real'), (P.part ? t(T.netProfit < 0 ? 'rp_may_rise' : 'rp_min_after') : t('rp_after_exp')) + avg, P.net, 'rpn-v ' + P.nc);
+    const net = row('net', t('rp_real'), (P.part ? t(T.netProfit < 0 ? 'rp_may_rise' : 'rp_min_after') : t('rp_after_exp')) + avg, P.net, 'rpn-v ' + P.nc) + (T.returnsUnknown > 0 ? `<p class="rpc-unk">${t('rp_ret_unknown', { a: m(T.returnsUnknown) })}</p>` : ''); // (b130: under আসল লাভ, so that stays on the first screen)
     const big = P.unk ? '' : bigExpHtml(rep, m0);
     const links = (pbp) => `${pbp ? `<button type="button" class="rpc-link" id="repPbp">${t('rp_by_product')} ›</button>` : ''}<button type="button" class="rpc-link" id="repAllExp">${t('xp_all')} ›</button>`;
-    const sp = (sub) => row('sp', t('rp_sales_profit'), sub, P.sp, 'rpc-v ' + P.spc);
+    // b130: what came back in the period was taken off (put back, when it had been sold at a loss); returns by amount only can't be
+    const R = T.returnsProfit, ret = R ? `<small class="rpc-ret">${t(R > 0 ? 'rp_ret_off' : 'rp_ret_back', { a: `<span class="rp-nw">${R > 0 ? '−' : '+'}${m0(Math.abs(R))}</span>` })}</small>` : '';
+    const sp = (sub) => row('sp', t('rp_sales_profit'), sub, P.sp, 'rpc-v ' + P.spc).replace('</small></span>', `</small>${ret}</span>`);
     if (!T.sales) return `<section class="rep-profit st-n" id="repProfit">${title}${sp(t('rp_no_sale'))}${exp}${net}${big}<div class="rpc-links">${links(false)}</div></section>`;
     // b119: the button — products with no price: "<n>টি পণ্যের…" (only those); all priced, earlier sales not: "আগের বিক্রিতে…";
     // only typed amounts: the guess ("আন্দাজ বদলান (১০%)" once one is set)
@@ -11238,14 +11247,14 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const guessTxt = rep.guessPct > 0 ? t('rp_guess_edit', { n: digits(rep.guessPct) }) : t('rp_guess_go');
     const goTxt = (first) => (nNo ? (first ? t('rp_give') : t('rp_give_n', { n: digits(nNo) })) : rows.length ? t('rp_apply_prev') : guessTxt);
     const go = (first) => (canCost ? `<button type="button" class="rpc-go" id="repCost">${goTxt(first)} ›</button>` : '');
-    if (P.unk) return `<section class="rep-profit st-b amber" id="repProfit">${title}${sp(t('rp_none_cost', { a: m(T.billed) }))}${bar}${exp}${net}${go(true)}<div class="rpc-links">${links(false)}</div></section>`;
+    if (P.unk) return `<section class="rep-profit st-b amber" id="repProfit">${title}${sp(t('rp_none_cost', { a: m(B) }))}${bar}${exp}${net}${go(true)}<div class="rpc-links">${links(false)}</div></section>`;
     if (B > 0) {
       const gn = T.netProfit + rep.guessAll;
       const guess = rep.guessPct > 0 ? `<p class="rpc-guess">${t('rp_guess_line', { q: m(T.profit + rep.guessAll), b: m(B), n: digits(rep.guessPct) })} · ${t('rp_guess_net', { a: `<span class="rp-nw">${gn < 0 ? '−' : ''}${m0(Math.abs(gn))}</span>` })}</p>` : '';
       const glink = canCost && rows.length && amt > 0 ? `<button type="button" class="rpc-link" id="repGuess">${guessTxt} ›</button>` : ''; // (b119: the guess, a second small link)
       return `<section class="rep-profit st-c amber" id="repProfit">${title}${sp(t('rp_part_line', { k: m(known), b: m(B) }))}${bar}${exp}${net}${big}${guess}${go(false)}<div class="rpc-links">${glink}${links(true)}</div></section>`;
     }
-    return `<section class="rep-profit st-d" id="repProfit">${title}${sp(`${T.profit < 0 ? `<b class="bad">${t('rp_loss')}</b> · ` : ''}${t('rp_on_sales', { a: m(T.costedRevenue - T.costedDiscount) })}${pct != null ? ' · ' + pctText(pct) : ''}`)}${exp}${net}${big}<div class="rpc-links">${links(true)}</div></section>`;
+    return `<section class="rep-profit st-d" id="repProfit">${title}${sp(`${T.profit < 0 ? `<b class="bad">${t('rp_loss')}</b> · ` : ''}${t('rp_on_sales', { a: m(known) })}${pct != null ? ' · ' + pctText(pct) : ''}`)}${exp}${net}${big}<div class="rpc-links">${links(true)}</div></section>`;
   }
   // ---------- b129: "মাস ধরে" under the card for এই মাস — the last 3 months ("আরও মাস": up to 12), read one at a time after the paint ----------
   const monthOf = (i) => { const d = new Date(), a = new Date(d.getFullYear(), d.getMonth() - i, 1).getTime(), z = new Date(d.getFullYear(), d.getMonth() - i + 1, 1).getTime(), n = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(); return { from: a, to: Math.min(z, n) }; };
@@ -11258,7 +11267,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const m = (v) => (amountsHidden() ? '•••' : fmt(v, false)), body = $('.rm-b', box);
     const draw = () => {
       if (!box.isConnected) return;
-      const list = [...C.m.entries()].filter(([i]) => i < C.want).sort((a, b) => a[0] - b[0]).map((x) => x[1]).filter((x) => x.T.sales || x.T.expensesTotal), wait = C.m.size < C.want;
+      const list = [...C.m.entries()].filter(([i]) => i < C.want).sort((a, b) => a[0] - b[0]).map((x) => x[1]).filter((x) => x.T.sales || x.T.expensesTotal || x.T.returnsProfit), wait = C.m.size < C.want;
       const yr = new Date().getFullYear(), last = C.m.get(C.m.size - 1);
       body.innerHTML = `<div class="rm rm-h"><span>${t('rp_mon')}</span><span>${t('rp_sales_profit')}</span><span>${t('rep_expenses')}</span><span>${t('rp_real')}</span></div>
         ${list.map((x) => { const P = profitParts(x.T, m), y = new Date(x.from).getFullYear(); return `<button type="button" class="rm" data-rpm="${x.from}|${x.to}"><b>${fmtDate(x.from, { month: 'long' })}${y !== yr ? ` <small>${digits(y)}</small>` : ''}</b><span class="${P.unk ? 'grey' : ''}">${P.sp}</span><span class="${x.T.expensesTotal > 0 ? 'bad' : ''}">${m(x.T.expensesTotal)}</span><span class="net ${P.nc}">${P.net}</span></button>`; }).join('')}
@@ -11283,9 +11292,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   }
   /** "দিন অনুযায়ী লাভ" (a range, ৭ দিন, এই মাস): newest day first; over 62 days → by month. Tap → that day / month. */
   function profitDaysHtml(rep, m) {
-    if (!['custom', '7d', 'month'].includes(S.rep.preset) || !rep.totals.sales) return '';
+    if (!['custom', '7d', 'month'].includes(S.rep.preset) || (!rep.totals.sales && !rep.totals.returnsProfit)) return '';
     const atTime = (d) => new Date(d + 'T00:00:00').getTime();
-    let rows = rep.days.filter((d) => d.billed > 0).map((d) => ({ from: atTime(d.day), to: atTime(d.day) + DAY, label: repShort(atTime(d.day)), profit: d.profit, unc: d.uncosted > 0 }));
+    let rows = rep.days.filter((d) => d.billed > 0 || d.profit !== 0).map((d) => ({ from: atTime(d.day), to: atTime(d.day) + DAY, label: repShort(atTime(d.day)), profit: d.profit, unc: d.uncosted > 0 }));
     let byMonth = false;
     if (repDays() > 62) {
       byMonth = true;
@@ -11549,7 +11558,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         ${isRange ? `<div class="rp-range on"><button type="button" class="rr-open" id="repRange">${li(CAL_IC, 20)}<b>${esc(repRangeLabel(from, to))}</b></button><button type="button" class="rr-x" id="repRangeX" aria-label="${t('rp_range_clear')}">✕</button></div>`
           : `<button type="button" class="rp-range" id="repRange">${li(CAL_IC, 20)}<b>${t('rp_range_btn')}</b><i>›</i></button>`}</div>
       <section class="panel rep-sales"><div class="panel-h"><h3>${t('rep_total_sales')} · ${esc(repPeriod())}</h3></div>
-        <div class="rep-sales-b"><div class="rep-salesbig">${m(T.billed)}<small>${t('rep_sales_n', { n: fmtNum(T.sales) })}</small></div>${bigW(T.billed)}
+        <div class="rep-sales-b${T.returns > 0 ? ' ret' : ''}"><div class="rep-salesbig">${m(T.billed)}<small>${t('rep_sales_n', { n: fmtNum(T.sales) })}</small></div>${bigW(T.billed)}${T.returns > 0 ? `<div class="rs-ret">${t('rep_ret_line', { a: m(T.returns) })}</div>` : ''}
         <div class="rep-split"><i class="good" style="width:${Math.round((cashPart / splitTotal) * 100)}%"></i><i class="bad" style="width:${Math.round((creditPart / splitTotal) * 100)}%"></i></div>
         <div class="split-key"><span><b class="kdot good"></b>${t('cash')} ${m(cashPart, false)}</span><span><b class="kdot bad"></b>${t('baki')} ${m(creditPart, false)}</span></div></div></section>
       ${profitCard}${monthsHtml()}
@@ -11562,14 +11571,14 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       ${profitDays}
       ${isToday && dc ? `<div class="rep-drawer"><div><span>${t('cd_should_be')}</span><b>${m(dc.closed ? dc.closed.expected : dc.expected)}</b></div><button type="button" class="big navy" id="repCloseDay">${t(dc.closed ? 'day_closed_short' : 'close_day')}</button></div>` : ''}
       ${T.voidedCount ? `<p class="muted"><small>${t('rep_voided', { n: T.voidedCount })}</small></p>` : ''}
-      <section class="panel"><div class="panel-h"><h3>${t('rep_items')}</h3></div>${!rep.items.length ? none : `<div class="ri-list"><div class="ri ri-head"><span></span><span></span><span class="ri-q">${t('th_qty')}</span><span class="ri-a">${t('th_sales')}</span></div>${rep.items.map((i) => `<div class="ri"><span class="ri-th">${prodPic(prodOf(i), i.name, 'ri-pic')}</span><div class="ri-m"><b>${esc(i.name)}</b><div class="bar"><i style="width:${(i.amount / maxItem) * 100}%"></i></div></div><span class="ri-q">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</span><span class="ri-a">${fmt(i.amount, false)}</span></div>`).join('')}</div>`}</section>
+      <section class="panel"><div class="panel-h"><h3>${t('rep_items')}</h3></div>${!rep.items.length ? none : `<div class="ri-list"><div class="ri ri-head"><span></span><span></span><span class="ri-q">${t('th_qty')}</span><span class="ri-a">${t('th_sales')}</span></div>${rep.items.map((i) => `<div class="ri"><span class="ri-th">${prodPic(prodOf(i), i.name, 'ri-pic')}</span><div class="ri-m"><b>${esc(i.name)}</b><div class="bar"><i style="width:${Math.max(0, (i.amount / maxItem) * 100)}%"></i></div></div><span class="ri-q">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</span><span class="ri-a">${fmt(i.amount, false)}</span></div>`).join('')}</div>`}</section>
       ${chart}
       ${expPanelHtml(rep, m)}
       <section class="panel rep-cust"><div class="panel-h"><h3>${t('rep_customers_h')}</h3></div><div class="rep-cust-b"><div><b>${fmtNum(rep.visitors)}</b><span>${t('customers_recognised')}</span></div><div><b>${fmtNum(rep.newCustomers)}</b><span>${t('rep_new')}</span></div></div></section>
       <button type="button" class="rep-note" id="goHist"><span>${t('hs_all_tx')}</span><i>›</i></button>
       <button type="button" class="rep-note" id="goKhata"><span>${t('rep_khata_note')}</span><i>›</i></button>
       <details class="rep-more"><summary>${t('more_details')}</summary><div class="rep-grid">
-        ${T.sales && rep.items.length && hasFeature('profit') ? `<section class="panel" id="repPbpPanel"><div class="panel-h"><h3>${t('rep_profit_by_product')}</h3></div><div class="scroll"><table><thead><tr><th>${t('product')}</th><th class="num">${t('rep_sold')}</th><th class="num">${t('rep_revenue')}</th><th class="num">${t('rep_profit')}</th></tr></thead><tbody>${[...rep.items].sort((a, b) => (b.cost > 0) - (a.cost > 0) || b.profit - a.profit).slice(0, 20).map((i) => `<tr><td>${esc(i.name)}</td><td class="num">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</td><td class="num">${fmt(i.amount, false)}</td><td class="num"${i.cost > 0 ? ` style="color:${i.profit > 0 ? 'var(--ok)' : i.profit < 0 ? 'var(--due)' : 'var(--ink)'};font-weight:600"` : ' style="color:var(--muted)" title="' + t('add_cost_profit') + '"'}>${i.cost > 0 ? fmt(i.profit, false) + (i.costed < i.amount ? '*' : '') : '—'}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+        ${(T.sales || T.returnsProfit) && rep.items.length && hasFeature('profit') ? `<section class="panel" id="repPbpPanel"><div class="panel-h"><h3>${t('rep_profit_by_product')}</h3></div><div class="scroll"><table><thead><tr><th>${t('product')}</th><th class="num">${t('rep_sold')}</th><th class="num">${t('rep_revenue')}</th><th class="num">${t('rep_profit')}</th></tr></thead><tbody>${[...rep.items].sort((a, b) => (b.cost !== 0) - (a.cost !== 0) || b.profit - a.profit).slice(0, 20).map((i) => `<tr><td>${esc(i.name)}</td><td class="num">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</td><td class="num">${fmt(i.amount, false)}</td><td class="num"${i.cost !== 0 ? ` style="color:${i.profit > 0 ? 'var(--ok)' : i.profit < 0 ? 'var(--due)' : 'var(--ink)'};font-weight:600"` : ' style="color:var(--muted)" title="' + t('add_cost_profit') + '"'}>${i.cost !== 0 ? fmt(i.profit, false) + (i.costed < i.amount ? '*' : '') : '—'}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
         ${anal && anal.totalVisits ? (() => {
           const maxH = Math.max(1, ...anal.footfallHour), maxD = Math.max(1, ...anal.footfallDay);
           const wk = [t('dow_sun'), t('dow_mon'), t('dow_tue'), t('dow_wed'), t('dow_thu'), t('dow_fri'), t('dow_sat')];
@@ -11598,9 +11607,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           ${T.discounts ? `<tr><td class="muted">${t('rep_discounts')}</td><td class="num muted">${fmt(T.discounts, false)}</td></tr>` : ''}
           ${T.returns ? `<tr><td class="muted">${t('rep_returns')}</td><td class="num muted">${fmt(T.returns, false)}</td></tr>` : ''}
           ${T.roundoff ? `<tr><td class="muted">${t('rep_roundoff')}</td><td class="num muted">${(T.roundoff > 0 ? '+' : '') + fmt(T.roundoff, false)}</td></tr>` : ''}
-          ${T.sales && hasFeature('profit') ? (T.costedRevenue > 0 // (b129: then the three lines of the card)
+          ${(T.sales || T.returnsProfit) && hasFeature('profit') ? (T.costedLines > 0 // (b129: then the three lines of the card)
             ? `<tr><td class="muted">${t('rep_cogs')}${T.uncostedRevenue > 0 ? ` <i class="pt">${t('partial')}</i>` : ''}</td><td class="num muted">${fmt(T.cogs, false)}</td></tr>`
-            : `<tr><td class="muted">${t('rep_cogs')}</td><td class="num muted">—</td></tr>`) : ''}${(T.sales || T.expensesTotal) && hasFeature('profit') ? (() => { const P = profitParts(T, (v) => fmt(v, false)), col = { good: 'var(--ok)', bad: 'var(--due)', grey: 'var(--muted)' }, tag = P.part ? ` <i class="pt">${t('partial')}</i>` : ''; return `<tr class="rp3"><td><b>${t('rp_sales_profit')}</b>${tag}</td><td class="num" style="color:${col[P.spc]}"><b>${P.sp}</b></td></tr><tr class="rp3"><td>${t('rep_expenses')}</td><td class="num${T.expensesTotal > 0 ? ' plus' : ''}">${P.ex}</td></tr><tr class="rp3"><td><b>${t('rp_real')}</b>${tag}</td><td class="num" style="color:${col[P.nc]}"><b>${P.net}</b></td></tr>`; })() : ''}
+            : `<tr><td class="muted">${t('rep_cogs')}</td><td class="num muted">—</td></tr>`) : ''}${(T.sales || T.expensesTotal || T.returnsProfit) && hasFeature('profit') ? (() => { const P = profitParts(T, (v) => fmt(v, false)), col = { good: 'var(--ok)', bad: 'var(--due)', grey: 'var(--muted)' }, tag = P.part ? ` <i class="pt">${t('partial')}</i>` : ''; return `<tr class="rp3"><td><b>${t('rp_sales_profit')}</b>${tag}</td><td class="num" style="color:${col[P.spc]}"><b>${P.sp}</b></td></tr><tr class="rp3"><td>${t('rep_expenses')}</td><td class="num${T.expensesTotal > 0 ? ' plus' : ''}">${P.ex}</td></tr><tr class="rp3"><td><b>${t('rp_real')}</b>${tag}</td><td class="num" style="color:${col[P.nc]}"><b>${P.net}</b></td></tr>`; })() : ''}
         </tbody></table></div></section>
       </div></details>`;
     if (stock) $$('[data-prod]', el).forEach((r) => (r.onclick = () => { const p = stock.items.find((x) => x.id === r.dataset.prod); if (p && can('product.manage')) productDialog(p); }));

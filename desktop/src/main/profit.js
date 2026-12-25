@@ -25,6 +25,60 @@ module.exports = {
     for (const r of l) if (r.from <= at && at < r.to && r.cost > 0) return r.cost;
     return 0;
   },
+  /**
+   * b130: one line of a sale as the report counts it — the ONE rule for sales and for what came back from them:
+   * its own cost (while its product still has a cost price), else a late cost covering the SALE's time, else unknown.
+   * kind: 'amount' (typed as an amount) · 'costed' · 'typed' (a name with no product behind it) · 'unc' (no buying price)
+   * → { kind, unit: the cost of one }
+   */
+  lineCost(it, soldAt, prodCost, late) {
+    if (it.amount) return { kind: 'amount', unit: 0 };
+    const own = Number(it.cost) || 0, known = own > 0 && (!it.product_id || (prodCost.get(it.product_id) || 0) > 0);
+    const unit = known ? own : !(own > 0) && it.product_id ? this.lateCostAt(late, it.product_id, soldAt) : 0;
+    if (unit > 0 && Math.round((Number(it.qty) || 0) * unit) > 0) return { kind: 'costed', unit };
+    return { kind: !it.product_id || !prodCost.has(it.product_id) ? 'typed' : 'unc', unit: 0 };
+  },
+  /**
+   * b130: what each return takes off, worked out from its SALE (also one outside the period): nothing is written.
+   * rets: the returns asked about. Returns of one sale are counted one after another, so that all of it back leaves
+   * exactly 0 whatever the rounding. → Map: id → { lines: [{ kind, name, unit, product_id, qty, amt, cost }], costed,
+   * cd (their share of the bill discount), cogs, returned (all lines, after the discount) } · null (its sale is not
+   * counted any more) · nothing (the goods aren't known)
+   */
+  returnParts(rets, voided, prodCost, late) {
+    const out = new Map(), want = [...new Set(rets.filter((r) => r.ref_id && Array.isArray(r.items) && r.items.length).map((r) => r.ref_id))];
+    for (let n = 0; n < want.length; n += 400) {
+      const ids = want.slice(n, n + 400), q = ids.map(() => '?').join(','), of = new Map();
+      const get = (sql) => this.db.all(sql, ...ids).map((e) => this.db.decode('entries', e));
+      for (const r of get(`SELECT * FROM entries WHERE type = 'return' AND deleted = 0 AND ref_id IN (${q}) ORDER BY created_at, id`)) { if (voided.has(r.id)) continue; if (!of.has(r.ref_id)) of.set(r.ref_id, []); of.get(r.ref_id).push(r); }
+      for (const s of get(`SELECT * FROM entries WHERE type = 'sale' AND id IN (${q})`)) {
+        const list = of.get(s.id) || [];
+        if (s.deleted || voided.has(s.id)) { for (const r of list) out.set(r.id, null); continue; }
+        const its = s.items || [], back = its.map(() => 0), info = its.map((it) => this.lineCost(it, s.created_at, prodCost, late));
+        const gross = its.reduce((a, it) => a + Math.round(it.qty * it.price), 0), off = (s.discount || 0) - (s.roundoff || 0);
+        const share = (v) => (gross > 0 ? Math.round(off * (v / gross)) : 0); // (the bill discount's share, as for the sale)
+        let G = 0, C = 0; // (what has come back so far: every line, the costed lines)
+        for (const r of list) {
+          const x = { lines: [], costed: 0, cd: 0, cogs: 0, returned: 0 }, g0 = G, c0 = C;
+          for (const b of r.items || []) {
+            const it = its[b.line]; if (!Number.isInteger(b.line) || !it) continue;
+            const a0 = back[b.line]; let a1 = Math.min(Number(it.qty) || 0, Math.round((a0 + (Number(b.qty) || 0)) * 1000) / 1000); if (!(a1 > a0)) continue;
+            if (Math.round((it.qty - a1) * 1000) <= 0) a1 = it.qty; // (sold by taka, 0.333333 kg: 0.333 back is all of it)
+            back[b.line] = a1;
+            const { kind, unit } = info[b.line], amt = Math.round(a1 * it.price) - Math.round(a0 * it.price), cost = Math.round(a1 * unit) - Math.round(a0 * unit);
+            G += amt; if (kind === 'costed') { C += amt; x.cogs += cost; }
+            x.lines.push({ kind, name: String(it.name || '').trim(), unit: it.unit || '', product_id: it.product_id || '', qty: Math.round((a1 - a0) * 1000) / 1000, amt, cost });
+          }
+          if (!x.lines.length) continue;
+          x.costed = C - c0; x.cd = share(C) - share(c0); x.returned = G - g0 - (share(G) - share(g0));
+          out.set(r.id, x);
+        }
+      }
+    }
+    return out;
+  },
+  /** b130: what came back is no longer "sold with no buying price" (by: product_id → { qty, amount, … }) */
+  takeBack(by, l) { const u = by.get(l.product_id); if (!u) return; u.qty = Math.round((u.qty - l.qty) * 1000) / 1000; u.amount -= l.amt; if (!(u.qty > 0)) by.delete(l.product_id); },
   /** The guess % for sales typed as an amount (no product, so no buying price): 0 · 5 · 8 · 10 · 15. */
   guessPct() {
     const v = Number(((this.getSettings().profit) || {}).guessPct) || 0;
@@ -83,6 +137,13 @@ module.exports = {
         cur.qty += Number(it.qty) || 0; cur.amount += amt;
         by.set(p.id, cur);
       }
+    }
+    // b130: what came back in the period, as the report takes it off
+    const rets = this.db.all("SELECT * FROM entries WHERE deleted = 0 AND type = 'return' AND created_at >= ? AND created_at < ?", from, to).map((e) => this.db.decode('entries', e)).filter((e) => !voided.has(e.id));
+    const parts = rets.length ? this.returnParts(rets, voided, new Map([...prods.values()].map((p) => [p.id, Number(p.cost) || 0])), late) : null;
+    for (const r of rets) {
+      const x = parts.get(r.id); if (!x) continue;
+      for (const l of x.lines) { if (l.kind === 'unc') this.takeBack(by, l); else if (l.kind !== 'costed') amountSales = Math.max(0, amountSales - l.amt); }
     }
     return { rows: this.sortUncosted([...by.values()]), amountSales, guessPct: this.guessPct() };
   },

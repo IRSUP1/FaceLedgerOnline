@@ -2005,12 +2005,15 @@ class Service {
     const prodCost = new Map(this.db.all('SELECT id, cost FROM products WHERE deleted = 0').map((r) => [r.id, Number(r.cost) || 0]));
     const dayKey = (ts) => new Date(ts + 6 * 3600e3).toISOString().slice(0, 10); // Bangladesh date
     const late = this.lateCostMap(); // b118: buying prices given afterwards for sales already made
+    const backUnc = [];
     const uncBy = new Map(); // b118: product lines with no buying price (the card's button; no second pass)
+    const retParts = this.returnParts(rows.filter((e) => e.type === 'return' && !voided.has(e.id)), voided, prodCost, late); // b130: what came back, at its sale's own prices
+    Object.assign(t, { costedLines: 0, returnsProfit: 0, returnedRevenue: 0, returnsUnknown: 0 }); // (returnsProfit: taken off the profit; returnsUnknown: returns whose goods aren't known)
     t.amountSales = 0; // b118: sales typed as an amount (or a name with no product): no buying price can be given
     for (const e of rows) {
       if (voided.has(e.id)) { t.voidedCount++; continue; }
       const st = byStaff.get(e.staff_id) || { id: e.staff_id, name: staffNames[e.staff_id] || '—', sales: 0, billed: 0, collected: 0 };
-      const d = byDay.get(dayKey(e.created_at)) || { day: dayKey(e.created_at), billed: 0, collected: 0, credit: 0, costedRevenue: 0, cogs: 0, costedDiscount: 0 };
+      const d = byDay.get(dayKey(e.created_at)) || { day: dayKey(e.created_at), billed: 0, collected: 0, credit: 0, costedRevenue: 0, cogs: 0, costedDiscount: 0, returnsProfit: 0, returnedRevenue: 0 };
       if (e.type === 'sale') {
         t.sales++; t.billed += e.total; t.cashFromSales += e.paid; t.credit += e.total - e.paid; t.discounts += e.discount || 0; t.roundoff += e.roundoff || 0;
         if (DRAWER(e.method)) t.drawerSales += e.paid; else t.digital += e.paid;
@@ -2023,15 +2026,14 @@ class Service {
           if (it.amount) { const a = Math.round(it.qty * it.price); gross += a; t.amountSales += a; continue; } // a sale by amount: in the totals, not a product line, no profit
           const k = it.name.trim();
           const cur = items.get(k) || { name: k, qty: 0, amount: 0, cost: 0, costed: 0, unit: it.unit || '' };
-          const known = (it.cost || 0) > 0 && (!it.product_id || (prodCost.get(it.product_id) || 0) > 0);
-          // b118: no cost of its own → a late cost covering the sale's time (newest wins); its own always wins
-          const lateC = !known && !((it.cost || 0) > 0) && it.product_id ? this.lateCostAt(late, it.product_id, e.created_at) : 0;
-          const lineAmt = Math.round(it.qty * it.price), lineCost = known ? Math.round(it.qty * it.cost) : lateC > 0 ? Math.round(it.qty * lateC) : 0;
-          if (!lineCost && (!it.product_id || !prodCost.has(it.product_id))) t.amountSales += lineAmt; // (no product behind it: like an amount)
-          else if (!lineCost) { const u = uncBy.get(it.product_id) || { qty: 0, amount: 0, unit: it.unit || '' }; u.qty += Number(it.qty) || 0; u.amount += lineAmt; uncBy.set(it.product_id, u); }
+          // (its own cost, else a late cost covering the sale's time: one rule, also for what came back — profit.js)
+          const lc = this.lineCost(it, e.created_at, prodCost, late);
+          const lineAmt = Math.round(it.qty * it.price), lineCost = Math.round(it.qty * lc.unit);
+          if (lc.kind === 'typed') t.amountSales += lineAmt; // (no product behind it: like an amount)
+          else if (lc.kind === 'unc') { const u = uncBy.get(it.product_id) || { qty: 0, amount: 0, unit: it.unit || '' }; u.qty += Number(it.qty) || 0; u.amount += lineAmt; uncBy.set(it.product_id, u); }
           cur.qty += it.qty; cur.amount += lineAmt; cur.cost += lineCost;
           gross += lineAmt;
-          if (lineCost > 0) { cur.costed += lineAmt; costed += lineAmt; }
+          if (lineCost > 0) { cur.costed += lineAmt; costed += lineAmt; t.costedLines++; }
           items.set(k, cur);
           t.cogs += lineCost; d.cogs += lineCost;
         }
@@ -2041,15 +2043,34 @@ class Service {
         t.payments += e.amount; t.paymentCount++; st.collected += e.amount; d.collected += e.amount;
         if (DRAWER(e.method)) t.drawerDues += e.amount; else t.digital += e.amount;
       } else if (e.type === 'adjust') { t.adjustments += e.amount; if (e.note === '#change-back') t.changeBack += e.amount; }
-      else if (e.type === 'return') { t.returns += e.amount || 0; t.refunds += e.refunded || 0; }
+      else if (e.type === 'return') {
+        t.returns += e.amount || 0; t.refunds += e.refunded || 0;
+        // b130: the goods' profit comes off on the day they came back (the sale's own day does not change)
+        const x = retParts.get(e.id);
+        if (x) {
+          for (const o of [t, d]) { o.costedRevenue -= x.costed; o.costedDiscount -= x.cd; o.cogs -= x.cogs; o.returnedRevenue += x.returned; o.returnsProfit += x.costed - x.cd - x.cogs; }
+          for (const l of x.lines) {
+            if (l.kind === 'costed') t.costedLines++; else if (l.kind === 'unc') backUnc.push(l); else t.amountSales -= l.amt;
+            if (l.kind === 'amount') continue;
+            const cur = items.get(l.name) || { name: l.name, qty: 0, amount: 0, cost: 0, costed: 0, unit: l.unit };
+            cur.qty = Math.round((cur.qty - l.qty) * 1000) / 1000; cur.amount -= l.amt; cur.cost -= l.cost; if (l.kind === 'costed') cur.costed -= l.amt;
+            items.set(l.name, cur);
+          }
+        } else if (x !== null) t.returnsUnknown += e.amount || 0;
+      }
       byStaff.set(e.staff_id, st); byDay.set(d.day, d);
     }
+    for (const l of backUnc) this.takeBack(uncBy, l);
+    t.amountSales = Math.max(0, t.amountSales);
+    for (const [k, i] of items) if (!i.qty && !i.amount && !i.cost) items.delete(k); // (all of it came back)
+    // b130: sales with no known profit: what was sold less what came back, never below 0
+    const uncOf = (x) => Math.max(0, x.billed - x.returnedRevenue - (x.costedRevenue - x.costedDiscount));
     const expenseRows = this.db.all('SELECT id, amount, category, note, method, at, staff_id FROM expenses WHERE deleted = 0 AND at >= ? AND at < ? ORDER BY at DESC', from, to);
     const expensesTotal = expenseRows.reduce((s, x) => s + x.amount, 0);
     const cashIn = t.cashFromSales + t.payments; // all money received, any method
     const profit = t.costedRevenue - t.costedDiscount - t.cogs;
     // b129: netProfit = the sales profit less ALL the shop's expenses of the period, however they were paid
-    const totals = { ...t, collected: cashIn, profit, uncostedRevenue: Math.max(0, t.billed - (t.costedRevenue - t.costedDiscount)), netDueChange: t.credit - t.payments + t.adjustments - (t.returns - t.refunds), expensesTotal, expensesCount: expenseRows.length, netProfit: profit - expensesTotal };
+    const totals = { ...t, collected: cashIn, profit, uncostedRevenue: uncOf(t), netDueChange: t.credit - t.payments + t.adjustments - (t.returns - t.refunds), expensesTotal, expensesCount: expenseRows.length, netProfit: profit - expensesTotal };
     // (lite: only the totals — হিসাব's months; older: is there anything before this period)
     if (lite) return { from, to, totals, older: !!(this.db.get("SELECT 1 x FROM entries WHERE deleted = 0 AND type = 'sale' AND created_at < ? LIMIT 1", from) || this.db.get('SELECT 1 x FROM expenses WHERE deleted = 0 AND at < ? LIMIT 1', from)) };
     const customers = this.listCustomers();
@@ -2084,7 +2105,7 @@ class Service {
       guessPct: this.guessPct(),
       guessProfit: Math.round((t.amountSales * this.guessPct()) / 100),
       uncosted: this.uncostedRows(uncBy, t.amountSales, from, to, late),
-      guessAll: Math.round((Math.max(0, t.billed - (t.costedRevenue - t.costedDiscount)) * this.guessPct()) / 100),
+      guessAll: Math.round((totals.uncostedRevenue * this.guessPct()) / 100),
       cash: { in: drawerIn, fromSales: t.drawerSales, fromDues: t.drawerDues, refunds: t.refunds, changeBack: t.changeBack, expenses: expensesCash, suppliers: supplierCash, out: cashOut, net: drawerIn - cashOut, digital: t.digital, received: cashIn, suppliersAll: supplierAll },
       dena: this.totalDena(),
       closings: this.dayClosings({ limit: 30 }), // the latest days closed, whatever the period
@@ -2098,7 +2119,7 @@ class Service {
       visitors: visitors.n, visits: visitors.v,
       items: [...items.values()].map((i) => ({ ...i, profit: i.costed - i.cost })).sort((a, b) => b.amount - a.amount).slice(0, 30),
       staff: [...byStaff.values()].sort((a, b) => b.billed - a.billed).map((s) => ({ ...s, photo: (this.db.get('SELECT photo FROM staff WHERE id = ?', s.id || '') || {}).photo || null })),
-      days: [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1)).map((d) => ({ ...d, profit: d.costedRevenue - d.costedDiscount - d.cogs, uncosted: Math.max(0, d.billed - (d.costedRevenue - d.costedDiscount)) })),
+      days: [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1)).map((d) => ({ ...d, profit: d.costedRevenue - d.costedDiscount - d.cogs, uncosted: uncOf(d) })),
       transactions: rows.map((e) => ({ id: e.id, at: e.created_at, type: e.type, customerId: e.customer_id, cash: e.customer_id === CASH_SALE_ID, customer: custNames[e.customer_id] || '', total: e.total, paid: e.paid, amount: e.amount, items: Array.isArray(e.items) ? e.items.map((i) => i.name) : [], staff: staffNames[e.staff_id] || '', voided: voided.has(e.id), note: e.note, ...bkFields(bk, e) })),
     };
   }

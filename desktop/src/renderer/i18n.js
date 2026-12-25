@@ -2226,6 +2226,10 @@
     xf_warn: "A product's buying price is already taken off the sales profit. Written here, it is taken off twice.",
     xf_warn_go: "Write it under Suppliers",
     xp_title: "Expenses",
+    rp_ret_off: "{a} for returns",
+    rp_ret_back: "{a} for returns",
+    rp_ret_unknown: "Returns of {a}: the goods aren't known, so nothing was taken off the profit",
+    rep_ret_line: "Returns {a}",
     // b055 (en) end
   };
 
@@ -4448,6 +4452,10 @@
     xf_warn: "পণ্যের কেনা দাম বিক্রির লাভ থেকে আগেই বাদ যায়। এখানে লিখলে দুইবার বাদ যাবে।",
     xf_warn_go: "সাপ্লায়ারে লিখুন",
     xp_title: "সব খরচ",
+    rp_ret_off: "ফেরতের জন্য {a} বাদ দেওয়া হয়েছে",
+    rp_ret_back: "ফেরতের জন্য {a} যোগ হয়েছে",
+    rp_ret_unknown: "{a} ফেরতের পণ্য জানা নেই, লাভ থেকে বাদ যায়নি",
+    rep_ret_line: "ফেরত {a}",
     // b055 (bn) end
   };
 
