@@ -7860,10 +7860,11 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     openDialog({ sheet: 'up', html: `<div class="kn xd"><span class="cs-grip" aria-hidden="true"></span>
       <div class="xd-h">${expIcon(k.code)}<h2>${esc(k.name)}</h2><b>${expMoney(x.amount)}</b></div>
       ${line(t('exp_note'), x.note ? esc(x.note) : '—')}${line(t('xp_when'), esc(`${fmtDate(x.at, { day: 'numeric', month: 'long', ...(new Date(x.at).getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) })}, ${fmtTime(x.at)}`))}${line(t('paid_by'), esc(methodName(x.method)))}${line(t('xp_who'), esc(x.staff || '—'))}
-      ${can('entry.void') ? `<button type="button" class="xd-del" id="xpDel">${li('<path d="M5 7h14M10 7V4.500h4V7M7 7l1 13h8l1-13"/>', 20)}<span>${t('xp_del')}</span></button><p class="xd-s">${t('xp_del_sub')}</p>` : ''}
+      ${can('entry.void') ? `<button type="button" class="xd-edit" id="xpEdit">${li(TX_EDIT, 20)}<span>${t('xp_edit')}</span></button><button type="button" class="xd-del" id="xpDel">${li('<path d="M5 7h14M10 7V4.500h4V7M7 7l1 13h8l1-13"/>', 20)}<span>${t('xp_del')}</span></button><p class="xd-s">${t('xp_del_sub')}</p>` : ''}
       <button type="button" class="linkish xd-close" data-close>${t('close')}</button></div>`,
       onOpen(f) {
         const d = $('#xpDel', f); if (d) d.onclick = () => txVerify(x.id, null, { title: t('xp_del_t'), sub: `${k.name} · ${expMoney(x.amount)}`, run: (args) => fl.call('svc.deleteExpense', { id: x.id, ...args }), after: () => { toast(t('xp_deleted')); expAfter(); } });
+        const ed = $('#xpEdit', f); if (ed) ed.onclick = () => expenseDialog(x);
         sheetSwipe(f);
       } });
   }
@@ -7910,37 +7911,68 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   }
   /** b129: the amount, the category as buttons (the SAME values as before are saved), how it was paid, a note — and why stock isn't an expense. */
   const XF_CATS = [['rent', 'Rent'], ['salary', 'Salary'], ['electricity', 'Electricity'], ['transport', 'Transport'], ['tea', 'Tea/Snacks'], ['supplies', 'Supplies', 'xf_sup_sm'], ['other', 'Other']];
-  function expenseDialog() {
-    const sup = settingsTabs().some(([k]) => k === 'suppliers');
-    openDialog({ sheet: 'up', html: `<div class="kn xf"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('expense_title')}</h2></div>${txX()}</div>
-      <label><span>${t('exp_amount')}</span><span class="xf-amt"><i aria-hidden="true">৳</i><input name="amount" inputmode="decimal" autocomplete="off" autofocus></span></label>
+  /**
+   * b130: x = the expense being corrected ("খরচ বদলান"): the same form filled in, plus "কখন"; saved only once something
+   * changed and the owner's PIN / fingerprint was given. was = what the form held (the PIN was cancelled: nothing is lost).
+   */
+  function expenseDialog(x, was) {
+    const sup = settingsTabs().some(([k]) => k === 'suppliers'), kc = x ? expKind(x.category).code : '';
+    const v = was || (x ? { amount: locDigits(M.toInputString(x.amount)), xc: kc ? (XF_CATS.find(([k]) => k === kc) || [])[1] : null, own: kc ? '' : String(x.category || '').trim(), method: x.method || 'cash', note: x.note || '', d: toDateInput(x.at), h: toTimeInput(x.at) } : null);
+    openDialog({ sheet: 'up', html: `<div class="kn xf"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t(x ? 'xp_edit_t' : 'expense_title')}</h2></div>${txX()}</div>
+      <label><span>${t('exp_amount')}</span><span class="xf-amt"><i aria-hidden="true">৳</i><input name="amount" inputmode="decimal" autocomplete="off"${x ? '' : ' autofocus'}></span></label>
       <div><div class="xf-lab" id="xfCatL">${t('exp_category')}</div><div class="xf-cats" role="radiogroup" aria-labelledby="xfCatL">${XF_CATS.map(([k, v, sm]) => `<button type="button" role="radio" aria-checked="false" data-xc="${v}"><b>${t('exp_c_' + k).replace('/', '/<wbr>')}</b>${sm ? `<small>${t(sm)}</small>` : ''}</button>`).join('')}<button type="button" role="radio" aria-checked="false" data-xc=""><b>+ ${t('xf_own')}</b></button></div>
         <div class="xf-own hidden"><input name="category" maxlength="40" autocomplete="off" placeholder="${t('xf_own_ph')}" aria-label="${t('xf_own')}"><div class="xf-old" aria-label="${t('xf_own_old')}"></div></div></div>
-      <div><div class="xf-lab">${t('paid_by')}</div>${methodPick('cash')}</div>
+      <div><div class="xf-lab">${t('paid_by')}</div>${methodPick(v ? v.method : 'cash')}</div>
       <label><span>${t('exp_note')}</span><input name="note" autocomplete="off"></label>
+      ${x ? `<div><div class="xf-lab">${t('xp_when')} <span id="xfWhen"></span></div><div class="xf-when"><input type="date" name="d" max="${toDateInput(Date.now())}" aria-label="${t('kl_date')}"><input type="time" name="h" aria-label="${t('rm_time')}"></div></div>` : ''}
       <div class="xf-warn"><b>${t('xf_warn_b')}</b> ${t('xf_warn')}${sup ? `<button type="button" class="linkish" id="xfSup">${t('xf_warn_go')} ›</button>` : ''}</div>
-      <div class="err" role="alert"></div><button class="primary big xf-go" type="submit">${t('save')}</button></div>`,
+      <div class="err" role="alert"></div><button class="primary big xf-go" type="submit">${t('save')}</button></div>`, noFocus: !!x,
       onOpen(f) {
         const own = $('.xf-own', f), old = $('.xf-old', f); let asked = false;
         f._xc = ''; // (the chosen button's value; null = the typed one)
-        $$('.xf-cats button', f).forEach((b) => (b.onclick = async () => {
+        const pick = async (b, quiet) => {
           $$('.xf-cats button', f).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); });
           f._xc = b.dataset.xc || null; own.classList.toggle('hidden', f._xc !== null);
+          if (!quiet && f._sync) f._sync();
           if (f._xc !== null) return;
-          f.category.focus();
+          if (!quiet) f.category.focus();
           if (asked) return; asked = true;
           let l = []; try { if (can('reports.view')) l = await fl.call('svc.listExpenses', { from: 0 }); } catch (e) { l = []; }
           const seen = new Map(); for (const x of l) { const k = expKind(x.category); if (!k.code && !seen.has(k.key)) { seen.set(k.key, String(x.category).trim()); if (seen.size === 4) break; } } // (newest first)
           old.innerHTML = [...seen.values()].map((v) => `<button type="button" data-xo="${esc(v)}">${esc(v)}</button>`).join('');
-          $$('button', old).forEach((o) => (o.onclick = () => { f.category.value = o.dataset.xo; $$('button', old).forEach((x) => x.classList.toggle('on', x === o)); }));
-        }));
-        f.category.oninput = () => $$('button', old).forEach((x) => x.classList.toggle('on', x.dataset.xo === f.category.value.trim()));
+          $$('button', old).forEach((o) => (o.onclick = () => { f.category.value = o.dataset.xo; $$('button', old).forEach((y) => y.classList.toggle('on', y === o)); if (f._sync) f._sync(); }));
+          onOld();
+        };
+        const onOld = () => $$('button', old).forEach((y) => y.classList.toggle('on', y.dataset.xo === f.category.value.trim()));
+        $$('.xf-cats button', f).forEach((b) => (b.onclick = () => pick(b)));
+        f.category.oninput = onOld;
         // "নগদ" is always whole; the brand word in brackets only if it fits
         $$('.mpick button', f).forEach((b) => { if (b.scrollWidth > b.clientWidth) { b.setAttribute('aria-label', b.textContent); b.textContent = b.textContent.replace(/\s*\(.*$/, ''); } });
         const sg = $('#xfSup', f); if (sg) sg.onclick = () => { closeDialog(); S.settingsTab = 'suppliers'; S.settingsOpen = true; setTab('settings'); };
         sheetSwipe(f);
+        if (!x) return;
+        f.amount.value = v.amount; f.note.value = v.note; f.category.value = v.own; f.d.value = v.d; f.h.value = v.h;
+        pick($(`[data-xc="${v.xc || ''}"]`, f), true);
+        const go = $('.xf-go', f), er = $('.err', f), same0 = { d: toDateInput(x.at), h: toTimeInput(x.at) };
+        /** what would be saved (an untouched field keeps its exact old value: the seconds, "tea" for চা-নাশতা) */
+        f._now = () => {
+          const own1 = f.category.value.trim(), cat = f._xc === null ? own1 : f._xc, when = f.d.value === same0.d && f.h.value === same0.h ? x.at : new Date(`${f.d.value}T${f.h.value || '00:00'}:00`).getTime();
+          return { id: x.id, amount: M.toPaisa(f.amount.value), category: f._xc === null ? (own1 === String(x.category || '').trim() ? x.category : cat) : (expKind(cat).code === kc ? x.category : cat), note: f.note.value.trim(), method: f.method.value, at: when };
+        };
+        f._sync = () => {
+          const n = f._now(), late = n.at > Date.now(), diff = n.amount !== x.amount || (n.category || '') !== (x.category || '') || n.note !== String(x.note || '').trim() || n.method !== (x.method || 'cash') || n.at !== x.at;
+          $('#xfWhen', f).textContent = Number.isFinite(n.at) ? `· ${fmtDate(n.at, { day: 'numeric', month: 'long', year: 'numeric' })}, ${fmtTime(n.at)}` : ''; // (in words: the phone draws the two boxes in its own way)
+          er.textContent = late ? t('xp_future') : ''; go.disabled = !diff || late || !(n.amount > 0) || !Number.isFinite(n.at);
+        };
+        f.addEventListener('input', f._sync); f.addEventListener('change', f._sync); f._sync();
       },
       async onSubmit(f) {
+        if (x) {
+          f._sync(); if ($('.xf-go', f).disabled) return false;
+          const n = f._now(), keep = { amount: f.amount.value, xc: f._xc, own: f.category.value, method: f.method.value, note: f.note.value, d: f.d.value, h: f.h.value };
+          txVerify(x.id, null, { title: t('xp_edit_t'), sub: `${expKind(n.category).name} · ${expMoney(n.amount)}`, run: (args) => fl.call('svc.editExpense', { ...n, ...args }), after: () => { toast(t('xp_edited')); expAfter(); }, cancelled: () => expenseDialog(x, keep) });
+          return false;
+        }
         const amount = M.toPaisa(f.amount.value);
         if (!(amount > 0)) fail(t('amount_needed'));
         await call('svc.addExpense', { amount, category: f._xc === null ? f.category.value.trim() : f._xc, note: f.note.value, method: f.method.value }, { quiet: true });
@@ -9291,6 +9323,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     let bio = { usable: false }; if (who.owner) { try { bio = await fl.call('bio.status'); } catch (e) { bio = { usable: false }; } }
     const useBio = who.owner && bio && bio.usable;
     const dg = (n) => (I18N.getLang() === 'bn' ? M.asciiToBnDigits(String(n)) : String(n));
+    let form = null;
     openDialog({ sheet: 'up', html: `<div class="txv">
         <h2>${opt && opt.title ? esc(opt.title) : t('tx_verify_t')}</h2>
         <p class="muted txv-sub">${opt ? esc(opt.sub || '') : `${esc(txWho(x))} · ${fmt(x.amount)} ${esc(txKind(x))}`}</p>
@@ -9323,7 +9356,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
             else errMsg(e.message);
             return;
           }
-          clearInterval(waitT); closeDialog();
+          f._txvOk = true; clearInterval(waitT); closeDialog();
           if (opt && opt.after) { opt.after(r); return; }
           { const fw = $('.txf-wrap'); if (fw && fw.__close) fw.__close(); } // (b088: the details screen of a deleted entry closes)
           actBar(t('tx_deleted_bar'), async () => { try { await call('tx.undoDelete', { token: r.token }, { quiet: true }); } catch (e) { toast(t('tx_undo_late'), 'bad'); } txAfter(); });
@@ -9345,9 +9378,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         if (who.wait > 0) lock(who.wait);
         else if (useBio) setTimeout(tryBio, 150); // (the fingerprint first; "PIN দিন" falls back to the keypad)
         f.__txvKeys = (e) => { if (!f.isConnected) return; if (/^\d$/.test(e.key)) { const b = $(`.txv-pad [data-k="${e.key}"]`, f); if (b) b.click(); } else if (e.key === 'Backspace') $('.txv-pad [data-k="del"]', f).click(); else if (e.key === 'Enter') $('.txv-pad [data-k="ok"]', f).click(); };
-        document.addEventListener('keydown', f.__txvKeys);
+        document.addEventListener('keydown', f.__txvKeys); form = f;
       },
-      onClose() { /* */ },
+      // (b130: closed without an answer → back to the form it came from; not when the app was locked or another sheet took over)
+      onClose() { if (opt && opt.cancelled && !(form && form._txvOk)) setTimeout(() => { if (!dlg.open && S.screen === 'main') opt.cancelled(); }, 0); },
     });
   }
   /** Edit a sale in the Sell sheet; saving replaces it (the old one is kept as "edited"). */
@@ -11486,6 +11520,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       default: return [today, today + DAY];
     }
   }
+  const toTimeInput = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   const toDateInput = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   /** b120: the key of what হিসাব shows (period, data, login) — the same key: nothing to work out or draw again */
   const repKey = () => { const [from, to] = rangeFor(S.rep.preset); return [from, to, S.dv || 0, sessKey(), hasFeature('analytics') ? 1 : 0, I18N.getLang(), amountsHidden() ? 1 : 0].join('|'); };
@@ -14724,6 +14759,11 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       let o; try { o = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { return ''; }
       if (!o || typeof o !== 'object') return '';
       const out = [];
+      if (o.o && o.n && o.n.category !== undefined) { // b130: a corrected expense: what it is, then each change, old → new
+        out.push(`${esc(expKind(o.n.category).name)} ${amt(o.n.amount)}`);
+        const sh = { amount: (v) => amt(v), category: (v) => esc(expKind(v).name), method: (v) => esc(methodName(v)), at: (v) => esc(fmtDate(v, { day: 'numeric', month: 'short' }) + ' ' + fmtTime(v)) };
+        for (const k of Object.keys(sh)) if (o.o[k] !== o.n[k]) out.push(`<s>${sh[k](o.o[k])}</s> → <b>${sh[k](o.n[k])}</b>`);
+      }
       const span = typeof o.from === 'number' && typeof o.to === 'number' && I18N.okTs(o.from) && I18N.okTs(o.to) && o.to > o.from; // (b118: a late cost's period)
       for (const [k, v] of Object.entries(o)) {
         if (v == null || v === '' || typeof v === 'boolean' || typeof v === 'object') continue;

@@ -150,7 +150,7 @@ async function main() {
   await toRep('7d'); const c0 = await p.evaluate(async () => { const S = window.__fl.S, r = await window.fl.call('svc.report', { from: S.rep.from, to: S.rep.to }); return { out: r.cash.expenses, net: r.cash.net }; });
   await p.click('#expAll'); await p.waitForSelector('#xpList .xp-r'); await sleep(300);
   await p.evaluate(() => [...document.querySelectorAll('#xpList .xp-r')].find((x) => /৳৩,০০০/.test(x.innerText)).click()); await p.waitForSelector('.xd'); await sleep(350); await p.screenshot({ path: path.join(OUT, 'b129-detail.png') });
-  const D = await T('.xd'); must(/^বেতন ৳৩,০০০ নোট রাসেল কখন [০-৯]+ \S+, রাত ১২:০৩ কীভাবে দিলেন ক্যাশ কে লিখেছেন করিম মুছুন \(পিন লাগবে\) মুছলে মোট খরচ আর ক্যাশ হিসাব ঠিক হয়ে যাবে/.test(D), `the details: "${D}"`);
+  const D = await T('.xd'); must(/^বেতন ৳৩,০০০ নোট রাসেল কখন [০-৯]+ \S+, রাত ১২:০৩ কীভাবে দিলেন ক্যাশ কে লিখেছেন করিম বদলান \(পিন লাগবে\) মুছুন \(পিন লাগবে\) মুছলে মোট খরচ আর ক্যাশ হিসাব ঠিক হয়ে যাবে/.test(D), `the details: "${D}"`);
   const id = await p.evaluate(async () => (await window.fl.call('svc.listExpenses', { from: 0 })).find((x) => x.amount === 300000).id);
   let r1 = await F('svc.deleteExpense', { id }); must(r1.err && r1.code === 'bad_pin', `svc.deleteExpense called directly: refused ("${r1.err}")`);
   r1 = await F('svc.deleteExpense', { id, ticket: 'x' }); must(r1.code === 'bad_pin', '…and with a made-up ticket'); r1 = await F('svc.deleteExpense', { id, approverId: 'x', via: 'pin' }); must(r1.code === 'bad_pin', '…and with a made-up approval');

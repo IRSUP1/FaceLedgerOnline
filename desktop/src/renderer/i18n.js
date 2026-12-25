@@ -2230,6 +2230,11 @@
     rp_ret_back: "{a} for returns",
     rp_ret_unknown: "Returns of {a}: the goods aren't known, so nothing was taken off the profit",
     rep_ret_line: "Returns {a}",
+    xp_edit: "Edit (PIN needed)",
+    xp_edit_t: "Edit expense",
+    xp_edited: "Expense corrected",
+    xp_future: "The date can't be in the future",
+    act_expense_edit: "Expense corrected",
     // b055 (en) end
   };
 
@@ -4456,6 +4461,11 @@
     rp_ret_back: "ফেরতের জন্য {a} যোগ হয়েছে",
     rp_ret_unknown: "{a} ফেরতের পণ্য জানা নেই, লাভ থেকে বাদ যায়নি",
     rep_ret_line: "ফেরত {a}",
+    xp_edit: "বদলান (পিন লাগবে)",
+    xp_edit_t: "খরচ বদলান",
+    xp_edited: "খরচ বদলানো হয়েছে",
+    xp_future: "সামনের তারিখ বা সময় দেওয়া যাবে না",
+    act_expense_edit: "খরচ বদলানো",
     // b055 (bn) end
   };
 
@@ -4540,6 +4550,7 @@
    "This line is cut": "এই লাইন কাটা হয়েছে",
    "The amount cannot be less than what was paid on it": "টাকার অঙ্ক এই লাইনে পাওয়া টাকার চেয়ে কম হতে পারে না",
    "The date is invalid": "তারিখ ঠিক নয়",
+   "The date can't be in the future": "সামনের তারিখ বা সময় দেওয়া যাবে না",
    "Nothing to save": "সেভ করার মতো কিছু নেই",
    "Amount is invalid": "টাকার অঙ্ক ঠিক নয়",
    "Pick a different customer": "অন্য কাস্টমার বেছে নিন",

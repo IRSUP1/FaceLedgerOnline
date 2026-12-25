@@ -1174,6 +1174,24 @@ class Service {
     this.changed('expenses');
     return { ok: true };
   }
+  /** b130: an expense written wrong is corrected in place (who wrote it first stays) — the same approval as for deleting it. */
+  editExpense({ id, amount, category, note, method: how, at }, ok) {
+    this.session.require('entry.void');
+    if (!ok || !ok.approverId) throw err('Wrong PIN', 'bad_pin');
+    const r = this.db.getRow('expenses', id);
+    if (!r || r.deleted) throw err('Not found', 'not_found');
+    const amt = Number(amount);
+    if (!money.isValidPaisa(amt) || amt <= 0) throw err('Enter an amount', 'invalid');
+    const when = at == null ? r.at : Number(at);
+    if (!Number.isFinite(when) || when <= 0) throw err('The date is invalid', 'invalid');
+    if (when > Date.now()) throw err("The date can't be in the future", 'invalid');
+    const n = { amount: amt, category: str(category, 40), note: str(note, 300), method: method(how), at: when };
+    this.save('expenses', { ...r, ...n });
+    const f = (x) => ({ amount: x.amount, category: x.category || '', method: x.method || 'cash', at: x.at });
+    this.audit('expense.edit', id, { o: f(r), n: f(n), via: ok.via === 'bio' ? 'bio' : 'pin', approver: (this.db.getRow('staff', ok.approverId) || {}).name || '' });
+    this.changed('expenses');
+    return { ok: true };
+  }
   listExpenses({ from, to }) {
     this.session.require('reports.view');
     from = Number(from) || 0; to = Number(to) || Date.now() + 1;

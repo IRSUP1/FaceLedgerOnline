@@ -497,6 +497,11 @@ function createBackend({ db, config, appVersion, platform, emit, log, fetchImpl,
     if (!a || !(a.pin || a.ticket)) throw authErr('Wrong PIN', 'bad_pin'); // (not a wrong guess: no wait)
     return svc.deleteExpense({ id: a.id }, ownerCheck(a, u));
   };
+  handlers['svc.editExpense'] = (a) => { // b130: the same for a correction
+    const u = sess.require('entry.void');
+    if (!a || !(a.pin || a.ticket)) throw authErr('Wrong PIN', 'bad_pin');
+    return svc.editExpense({ id: a.id, amount: a.amount, category: a.category, note: a.note, method: a.method, at: a.at }, ownerCheck(a, u));
+  };
   handlers['tx.undoDelete'] = (a) => svc.txUndoDelete({ token: a && a.token });
   // ---- b114: several at once (hold a row on Home / সব দেখুন). Hide: no PIN. Delete: ONE owner PIN / fingerprint for the batch. ----
   handlers['tx.hideMany'] = (a) => svc.txHideMany({ entryIds: a && a.entryIds, hidden: !(a && a.hidden === false) });

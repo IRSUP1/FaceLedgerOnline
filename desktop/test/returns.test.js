@@ -1,5 +1,5 @@
 'use strict';
-// b130: a return takes its goods' profit off — at the SALE's own prices, on the day it came back; no entry is changed.
+// b130: an expense corrected with the owner's PIN (at the end); a return takes its goods' profit off — at the SALE's own prices, on the day it came back; no entry is changed.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
@@ -112,4 +112,18 @@ test('many sales and returns over 30 days: every period adds up', () => {
   }
   let sum = 0; for (let d = 29; d >= 0; d--) sum += k.rep(D0 - d * DAY, D0 - (d - 1) * DAY).totals.profit;
   assert.equal(k.rep(D0 - 29 * DAY, D0 + DAY).totals.profit, sum);
+});
+
+test('an expense is corrected only with the owner\'s PIN; the report, the cash book and the log follow', async () => {
+  const k = shop(), x = k.at(D0 + 1000, () => k.s.addExpense({ amount: 50000, category: 'Rent', note: 'a' })), get = () => k.s.listExpenses({ from: 0 }).find((e) => e.id === x.id), b0 = JSON.stringify(get());
+  const good = { id: x.id, amount: 60000, category: 'Salary', note: 'b', method: 'bkash', at: D0 - DAY + 5000 };
+  assert.throws(() => k.s.editExpense(good), /Wrong PIN/);
+  for (const a of [good, { ...good, pin: '9999' }, { ...good, ticket: 'x' }, { ...good, approverId: 'x', via: 'pin' }]) assert.equal((await k.be.invoke('svc.editExpense', a)).code, 'bad_pin');
+  for (const a of [{ ...good, at: real() + 3600e3 }, { ...good, amount: 0 }, { ...good, amount: 1.5 }, { ...good, at: 'x' }]) assert.equal((await k.be.invoke('svc.editExpense', { ...a, pin: '1234' })).code, 'invalid');
+  assert.equal(JSON.stringify(get()), b0);
+  const row0 = k.db.getRow('expenses', x.id); assert.equal((await k.be.invoke('svc.editExpense', { ...good, pin: '1234' })).ok, true); const row = k.db.getRow('expenses', x.id);
+  assert.deepEqual([row.amount, row.category, row.note, row.method, row.at, row.staff_id], [60000, 'Salary', 'b', 'bkash', D0 - DAY + 5000, row0.staff_id]);
+  assert.equal(k.rep(D0, D0 + DAY).totals.expensesTotal, 0); const y = k.rep(D0 - DAY, D0); assert.equal(y.totals.netProfit, -60000); assert.equal(y.cash.expenses, 0); assert.deepEqual(y.expensesByCategory, [{ category: 'Salary', amount: 60000 }]);
+  const d = JSON.parse(k.s.auditLog({ limit: 9 }).find((a) => a.action === 'expense.edit').detail);
+  assert.deepEqual([d.o, d.n, d.via, d.approver], [{ amount: 50000, category: 'Rent', method: 'cash', at: D0 + 1000 }, { amount: 60000, category: 'Salary', method: 'bkash', at: D0 - DAY + 5000 }, 'pin', 'Owner']);
 });
