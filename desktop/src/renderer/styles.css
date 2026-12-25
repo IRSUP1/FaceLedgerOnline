@@ -3356,7 +3356,7 @@ html[data-theme="dark"] .kh-over{color:#FFD27A;background:#3A2C10}
 .rep-tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .rt{background:var(--panel);border:1px solid var(--card-line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;border-left:4px solid var(--line);min-width:0}
 .rt span{font-size:13.5px;color:var(--muted);font-weight:600}
-.rt b{font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rt b{font-size:20px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .rt small{font-size:12px;color:var(--muted)}
 .rt.good{border-left-color:var(--ok)}.rt.good b{color:var(--ok)}
 .rt.bad{border-left-color:var(--due)}.rt.bad b{color:var(--due)}
@@ -6737,16 +6737,19 @@ html .kn.xf .mpick button{min-height:46px!important}
 
 /* ---- b130 A: returns come off the profit ---- */
 .rep-sales-b.ret{padding-top:9px;padding-bottom:10px}
-.rs-ret{margin-top:0;font-size:13.5px;line-height:1.35;color:var(--muted)}
-.rpn-l>small.rpc-ret{color:#C9342B}
+.rep-sales-b.ret{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:12px}.rep-sales-b.ret>:not(.bigw):not(.rs-ret){flex:0 0 100%;min-width:0}.rep-sales-b.ret>.bigw{margin:0}
+.rs-ret{font-size:13.5px;line-height:1.35;color:var(--muted)}
+.rpc-ret{margin:-8px 0 0;font-size:13.5px;line-height:1.45;color:#C9342B}
 .rpc-unk{margin:0;font-size:13.5px;line-height:1.45;color:#8A5A00}
-.wk-ret{fill:#C9342B;font-weight:800;text-anchor:middle}
+.wk-ret{fill:#C9342B;font-weight:800;text-anchor:middle;paint-order:stroke;stroke:var(--panel);stroke-width:3px;stroke-linejoin:round}
 .wk-top b.wk-p.bad{color:#C9342B}
-html[data-theme="dark"] .rpn-l>small.rpc-ret,html[data-theme="dark"] .wk-top b.wk-p.bad{color:#FF8A80}html[data-theme="dark"] .wk-ret{fill:#FF8A80}
+html[data-theme="dark"] .rpc-ret,html[data-theme="dark"] .wk-top b.wk-p.bad{color:#FF8A80}html[data-theme="dark"] .wk-ret{fill:#FF8A80}
 html[data-theme="dark"] .rpc-unk{color:#FFB938}
 
 /* ---- b130 B: "খরচ বদলান" ---- */
 :is(html.phone,html) .xd .xd-edit{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:54px;margin-top:8px;border:1.5px solid #1E3A5F;border-radius:14px;background:none;color:#1E3A5F;font-size:16.5px;font-weight:800;box-shadow:none;white-space:normal}
 html[data-theme="dark"] .xd .xd-edit{border-color:#8CB8FF;color:#8CB8FF}
 .xf-when{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8px}.xf-when input{width:100%;min-width:0;min-height:48px}
+@media (max-width:340px){html .kn.xf .xf-when{grid-template-columns:1fr 1fr}html .kn.xf .xf-when input{padding:4px 7px;font-size:14.5px!important}}
+html[data-ts="l"] .kn.xf .xf-when{grid-template-columns:1fr 1fr}html[data-ts="l"] .kn.xf .xf-when input{padding:4px 7px;font-size:14.5px!important}
 .kn.xf .xf-go:disabled{opacity:.45}

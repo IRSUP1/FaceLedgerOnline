@@ -11272,14 +11272,14 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const big = P.unk ? '' : bigExpHtml(rep, m0);
     const links = (pbp) => `${pbp ? `<button type="button" class="rpc-link" id="repPbp">${t('rp_by_product')} ›</button>` : ''}<button type="button" class="rpc-link" id="repAllExp">${t('xp_all')} ›</button>`;
     // b130: what came back in the period was taken off (put back, when it had been sold at a loss); returns by amount only can't be
-    const R = T.returnsProfit, ret = R ? `<small class="rpc-ret">${t(R > 0 ? 'rp_ret_off' : 'rp_ret_back', { a: `<span class="rp-nw">${R > 0 ? '−' : '+'}${m0(Math.abs(R))}</span>` })}</small>` : '';
-    const sp = (sub) => row('sp', t('rp_sales_profit'), sub, P.sp, 'rpc-v ' + P.spc).replace('</small></span>', `</small>${ret}</span>`);
+    const R = T.returnsProfit, ret = R ? `<p class="rpc-ret">${t(R > 0 ? 'rp_ret_off' : 'rp_ret_back', { a: `<span class="rp-nw">${R > 0 ? '−' : '+'}${m0(Math.abs(R))}</span>` })}</p>` : '';
+    const sp = (sub) => row('sp', t('rp_sales_profit'), sub, P.sp, 'rpc-v ' + P.spc) + ret;
     if (!T.sales) return `<section class="rep-profit st-n" id="repProfit">${title}${sp(t('rp_no_sale'))}${exp}${net}${big}<div class="rpc-links">${links(false)}</div></section>`;
     // b119: the button — products with no price: "<n>টি পণ্যের…" (only those); all priced, earlier sales not: "আগের বিক্রিতে…";
     // only typed amounts: the guess ("আন্দাজ বদলান (১০%)" once one is set)
     const rows = unc ? unc.rows : [], nNo = rows.filter((r) => !r.priced).length, amt = unc ? unc.amountSales : 0;
     const guessTxt = rep.guessPct > 0 ? t('rp_guess_edit', { n: digits(rep.guessPct) }) : t('rp_guess_go');
-    const goTxt = (first) => (nNo ? (first ? t('rp_give') : t('rp_give_n', { n: digits(nNo) })) : rows.length ? t('rp_apply_prev') : guessTxt);
+    const goTxt = (first) => (nNo ? (first ? t('rp_give') : I18N.count(nNo, 'rp_give_n')) : rows.length ? t('rp_apply_prev') : guessTxt);
     const go = (first) => (canCost ? `<button type="button" class="rpc-go" id="repCost">${goTxt(first)} ›</button>` : '');
     if (P.unk) return `<section class="rep-profit st-b amber" id="repProfit">${title}${sp(t('rp_none_cost', { a: m(B) }))}${bar}${exp}${net}${go(true)}<div class="rpc-links">${links(false)}</div></section>`;
     if (B > 0) {
@@ -11524,10 +11524,20 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   const toDateInput = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   /** b120: the key of what হিসাব shows (period, data, login) — the same key: nothing to work out or draw again */
   const repKey = () => { const [from, to] = rangeFor(S.rep.preset); return [from, to, S.dv || 0, sessKey(), hasFeature('analytics') ? 1 : 0, I18N.getLang(), amountsHidden() ? 1 : 0].join('|'); };
+  /** b130: the four small tiles: a long amount gets smaller until it fits (13px at the least), then takes a second line — never "…" */
+  function fitTiles(el) {
+    for (const b of $$('.rep-tiles .rt b', el)) {
+      b.style.fontSize = ''; b.style.whiteSpace = 'nowrap'; if (!b.clientWidth) { b.style.whiteSpace = ''; continue; }
+      let fs = parseFloat(getComputedStyle(b).fontSize) || 20;
+      while (b.scrollWidth > b.clientWidth && fs > 13) { fs = Math.max(13, fs - 0.5); b.style.fontSize = fs + 'px'; }
+      if (b.scrollWidth > b.clientWidth) b.style.whiteSpace = '';
+    }
+  }
+  window.addEventListener('resize', () => { if (S.tab === 'reports') fitTiles($('#v-reports')); });
   async function renderReports(opt = {}) {
     const el = $('#v-reports');
     // b120: shown again (or drawn ahead while Home was idle) with nothing changed → it stays as drawn
-    if (opt.show && S.rep.drawnK && S.rep.drawnK === repKey() && el.querySelector('.rep-sales')) { if (S.rep.menu && S.tab === 'reports') setHeaderMenu(S.rep.menu); repMonths(); return; }
+    if (opt.show && S.rep.drawnK && S.rep.drawnK === repKey() && el.querySelector('.rep-sales')) { if (S.rep.menu && S.tab === 'reports') setHeaderMenu(S.rep.menu); fitTiles(el); repMonths(); return; }
     if (!S.rep.from) { const [a, b] = rangeFor('today'); S.rep.from = a; S.rep.to = b; }
     const [from, to] = rangeFor(S.rep.preset);
     S.rep.from = from; S.rep.to = to;
@@ -11652,6 +11662,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const ae = $('#addExp'); if (ae) ae.onclick = () => expenseDialog();
     // b118: the profit card, the range; a chip's word never breaks — a long one ("Yesterday" at 320dp) gets smaller
     $$('.rep-periods.four button', el).forEach((b) => { let fs = parseFloat(getComputedStyle(b).fontSize) || 14; let n = 0; while (b.scrollWidth > b.clientWidth + 1 && fs > 10.5 && n++ < 12) { fs -= 0.5; b.style.fontSize = fs + 'px'; } });
+    fitTiles(el);
     const rcs = $('#repCost'); if (rcs) rcs.onclick = costSheet;
     const rgs = $('#repGuess'); if (rgs) rgs.onclick = costSheet;
     $$('#repPbp', el).forEach((b) => (b.onclick = () => { const d = $('details.rep-more', el); if (d) d.open = true; const pn = $('#repPbpPanel', el); if (pn) setTimeout(() => pn.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60); }));

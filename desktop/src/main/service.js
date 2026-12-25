@@ -2025,7 +2025,7 @@ class Service {
     const late = this.lateCostMap(); // b118: buying prices given afterwards for sales already made
     const backUnc = [];
     const uncBy = new Map(); // b118: product lines with no buying price (the card's button; no second pass)
-    const retParts = this.returnParts(rows.filter((e) => e.type === 'return' && !voided.has(e.id)), voided, prodCost, late); // b130: what came back, at its sale's own prices
+    const retParts = this.returnParts(rows.filter((e) => e.type === 'return' && !voided.has(e.id)), voided, prodCost, late, rows); // b130: what came back, at its sale's own prices
     Object.assign(t, { costedLines: 0, returnsProfit: 0, returnedRevenue: 0, returnsUnknown: 0 }); // (returnsProfit: taken off the profit; returnsUnknown: returns whose goods aren't known)
     t.amountSales = 0; // b118: sales typed as an amount (or a name with no product): no buying price can be given
     for (const e of rows) {

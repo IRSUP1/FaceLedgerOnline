@@ -45,13 +45,14 @@ module.exports = {
    * cd (their share of the bill discount), cogs, returned (all lines, after the discount) } · null (its sale is not
    * counted any more) · nothing (the goods aren't known)
    */
-  returnParts(rets, voided, prodCost, late) {
-    const out = new Map(), want = [...new Set(rets.filter((r) => r.ref_id && Array.isArray(r.items) && r.items.length).map((r) => r.ref_id))];
+  returnParts(rets, voided, prodCost, late, rows = []) { // (rows: entries already read, so they aren't read again)
+    const out = new Map(), have = new Map(rets.concat(rows).map((e) => [e.id, e])), want = [...new Set(rets.filter((r) => r.ref_id && Array.isArray(r.items) && r.items.length).map((r) => r.ref_id))];
     for (let n = 0; n < want.length; n += 400) {
       const ids = want.slice(n, n + 400), q = ids.map(() => '?').join(','), of = new Map();
-      const get = (sql) => this.db.all(sql, ...ids).map((e) => this.db.decode('entries', e));
-      for (const r of get(`SELECT * FROM entries WHERE type = 'return' AND deleted = 0 AND ref_id IN (${q}) ORDER BY created_at, id`)) { if (voided.has(r.id)) continue; if (!of.has(r.ref_id)) of.set(r.ref_id, []); of.get(r.ref_id).push(r); }
-      for (const s of get(`SELECT * FROM entries WHERE type = 'sale' AND id IN (${q})`)) {
+      const read = (list) => { const miss = list.filter((id) => !have.has(id)); if (miss.length) for (const e of this.db.all(`SELECT * FROM entries WHERE id IN (${miss.map(() => '?').join(',')})`, ...miss)) have.set(e.id, this.db.decode('entries', e)); return list.map((id) => have.get(id)).filter(Boolean); };
+      const back1 = this.db.all(`SELECT id FROM entries WHERE type = 'return' AND deleted = 0 AND ref_id IN (${q}) ORDER BY created_at, id`, ...ids).map((r) => r.id).filter((id) => !voided.has(id));
+      for (const r of read(back1)) { if (!of.has(r.ref_id)) of.set(r.ref_id, []); of.get(r.ref_id).push(r); }
+      for (const s of read(ids).filter((e) => e.type === 'sale')) {
         const list = of.get(s.id) || [];
         if (s.deleted || voided.has(s.id)) { for (const r of list) out.set(r.id, null); continue; }
         const its = s.items || [], back = its.map(() => 0), info = its.map((it) => this.lineCost(it, s.created_at, prodCost, late));
