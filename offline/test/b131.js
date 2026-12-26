@@ -4,7 +4,7 @@
  *   1  nothing of it at start and unlock          2  every use works the first time from a fresh page (no BarcodeDetector),
  *      and the payment QR on a sent page / picture / print reads back exactly
  *   3  a phone with its own BarcodeDetector doesn't read it      4  the file missing: a plain message; back again: it works
- *   5  a double tap, a sheet closed meanwhile     6  the page's size
+ *   5  a double tap, a sheet closed meanwhile     6  the page's size     7  "Close the day" beside / under a big amount
  *   node test/b131.js          (made-up codes and QRs only)
  */
 'use strict';
@@ -182,6 +182,23 @@ async function main() {
   step('3 · a phone with its own BarcodeDetector');
   const E = await phone(V.ean, { own: EAN }); await E.fresh(); await E.sell(); await E.onBill(); must((await E.p.evaluate(() => window.__det)) >= 3 && !(await E.lib()) && E.reads.length === 0, 'the Sell camera uses it: the library is not read');
   await E.browser.close();
+
+  step('7 · হিসাব: "দিন বন্ধ করুন" beside a small amount, under one with no room');
+  const G = await phone(V.ean), g = G.p; await G.fresh();
+  const box = () => g.evaluate(() => { const d = document.querySelector('.rep-drawer'), r = (e) => { const x = e.getBoundingClientRect(); return { l: x.left, r: x.right, t: x.top, b: x.bottom }; }, rg = document.createRange(); rg.selectNodeContents(d.querySelector('b')); const w = r(rg), s = r(d.querySelector('span')), b = r(d.querySelector('button')), c = r(d); return { amt: d.querySelector('b').textContent, w, s, b, c, below: b.t >= w.b - 0.5, hit: b.l < w.r + 4 && w.l < b.r && b.t < w.b && w.t < b.b, out: Math.max(w.r, b.r, s.r) > c.r - 10 || b.b > c.b, h: Math.round(c.b - c.t) }; });
+  const views = [['bn', 360, 'm', 'light'], ['bn', 360, 'm', 'dark'], ['bn', 320, 'm', 'light'], ['bn', 360, 'l', 'light'], ['bn', 320, 'l', 'dark'], ['en', 360, 'm', 'light'], ['en', 320, 'm', 'light'], ['en', 320, 'm', 'dark'], ['en', 360, 'l', 'dark'], ['en', 320, 'l', 'light']];
+  for (const [what, add] of [['small', 0], ['crore', 24691300000]]) {
+    if (add) await g.evaluate((v) => window.fl.call('svc.createSale', { customerId: 'cash-sale', amount: v, paid: null, method: 'cash' }), add);
+    else await g.evaluate(() => window.fl.call('svc.createSale', { customerId: 'cash-sale', amount: 25000, paid: null, method: 'cash' }));
+    for (const [l, w, ts, th] of views) {
+      await g.setViewportSize({ width: w, height: 780 }); await g.evaluate(async ([a, b, c]) => { await window.fl.call('local.set', { textSize: a, lang: b, theme: c }); }, [ts, l, th]); await sleep(700); await G.tab('counter'); await G.tab('reports'); await g.waitForSelector('.rep-drawer'); await g.evaluate(() => document.querySelector('.rep-drawer').scrollIntoView({ block: 'center' })); await sleep(250);
+      const B = await box(); await g.screenshot({ path: path.join(OUT, `b131-drawer-${what}-${l}-${w}-${ts}-${th}.png`) });
+      must(!B.hit && !B.out && (what === 'crore' || !B.below), `${l} ${w}dp${ts === 'l' ? ' large text' : ''} ${th}: ${B.amt}, the button ${B.below ? 'below' : 'beside'} it`);
+      (global.__dr = global.__dr || []).push([what, l, w, ts, B]);
+    }
+  }
+  if (process.env.B131_BOX) fs.writeFileSync(process.env.B131_BOX, J(global.__dr));
+  await G.browser.close();
   await lab.context().browser().close();
   if (errs.length) throw new Error('FAILED: console errors: ' + errs.slice(0, 4).join(' | '));
   console.log('\nb131 PASSED');

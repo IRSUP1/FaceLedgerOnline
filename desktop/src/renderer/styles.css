@@ -3366,9 +3366,11 @@ html[data-theme="dark"] .kh-over{color:#FFD27A;background:#3A2C10}
 .rep-profit small{flex-basis:100%;color:var(--muted)}
 .rep-drawer{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--panel);border:1px solid var(--card-line);border-radius:12px;padding:12px 14px}
 .rep-drawer>div{display:flex;flex-direction:column;min-width:0}
+/* b131: the amount decides the room (its label wraps beside the button as before): no room → the button goes below, full width */
+.rep-drawer{flex-wrap:wrap}.rep-drawer>div{flex:9999 1 auto}.rep-drawer>div>span{width:0;min-width:100%}.rep-drawer>.big{flex:1 0 auto}
 .rep-drawer span{font-size:13.5px;color:var(--muted);font-weight:600}
 .rep-drawer b{font-size:20px;font-variant-numeric:tabular-nums}
-.rep-drawer .big{flex:none;min-height:48px;padding:0 18px;background:var(--navy-fill);color:var(--on-fill);border:none;border-radius:12px;font-weight:700}
+.rep-drawer .big{min-height:48px;padding:0 18px;background:var(--navy-fill);color:var(--on-fill);border:none;border-radius:12px;font-weight:700}
 .rep-cust-b{display:flex;gap:24px;padding:4px 2px}
 .rep-cust-b>div{display:flex;flex-direction:column}.rep-cust-b b{font-size:20px}.rep-cust-b span{font-size:13px;color:var(--muted)}
 .rep-periods button svg{vertical-align:middle}
