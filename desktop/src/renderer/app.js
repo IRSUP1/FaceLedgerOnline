@@ -1163,6 +1163,14 @@
     } finally { setTimeout(() => { window.__flScanning = false; }, 1500); }
   }
 
+  /**
+   * b131: the barcode library (ZXing) is a file next to the page, read when a scan or a payment QR first needs it.
+   * → the library, or null when the file can't be read (the next try reads it again; two calls at once read it once).
+   */
+  async function needZXing() {
+    if (!window.ZXing) { try { await FLAssets.script('lib/zxing.js'); } catch (e) { /* null: the caller says so */ } }
+    return window.ZXing || null;
+  }
   // Read a QR code / barcode out of a picture from the gallery. Resolves the text, '' when the picture
   // has no readable code, or null when nothing was picked.
   function scanFromPhoto() {
@@ -1190,7 +1198,7 @@
         if (r && r[0] && r[0].rawValue) return String(r[0].rawValue).trim();
       } catch (e) { /* fall through to our own reader */ }
     }
-    const Z = window.ZXing; if (!Z) return '';
+    const Z = await needZXing(); if (!Z) { toast(t('scan_unavailable'), 'bad'); return null; }
     const F = Z.BarcodeFormat, hints = new Map();
     hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [F.QR_CODE, F.DATA_MATRIX, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.CODE_93, F.ITF, F.CODABAR]);
     hints.set(Z.DecodeHintType.TRY_HARDER, true);
@@ -1215,9 +1223,17 @@
     return '';
   }
 
+  let pageScanWait = false;
   async function pageScan() {
-    const hasDetector = 'BarcodeDetector' in window, Z = window.ZXing;
-    if (!hasDetector && !Z) { toast(t('scan_unavailable'), 'bad'); return null; }
+    const hasDetector = 'BarcodeDetector' in window;
+    let Z = null;
+    if (!hasDetector) { // (b131: read first; a second tap meanwhile, or the sheet closed, opens nothing)
+      if (pageScanWait) return null;
+      const from = document.querySelector('dialog[open]'), tab = S.tab;
+      pageScanWait = true; try { Z = await needZXing(); } finally { pageScanWait = false; }
+      if ((from && !(from.isConnected && from.open)) || S.tab !== tab) return null;
+      if (!Z) { toast(t('scan_unavailable'), 'bad'); return null; }
+    }
     S.scanPause = true; applyCameras();
     const dlg = document.createElement('dialog');
     dlg.className = 'scan-dlg';
@@ -5626,13 +5642,14 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
             ${st.rows.length ? `<div class="scroll" style="max-height:220px"><table>${st.rows.map(line).join('')}</table></div>` : emptyState({ art: 'sales', title: t('no_tx_month') })}`;
         };
         f.month.onchange = load; load();
-        $('#stPrint').onclick = async () => { if (st) printHtml(Receipts.statement({ pay: await payPrint(dueOf(c, null)), detail: d, shop: S.settings.shop, t, fmt, fmtDate, qp: (i) => itemQPText(i), tag: (e) => (e.type === 'sale' && e.paid > 0 && e.paid < e.total ? t('gv_line', { a: fmt(e.paid) }) : saleFull(e)), adj: (e) => saleAdjLines(e).concat(e.type === 'sale' && e.paid > 0 && e.paid < e.total ? t('gv_line', { a: fmt(e.paid) }) : saleFull(e) || []), nameOf: (i) => itemName({ n: i.name, p: i.product_id }) }), 'A4'); }; // (b110: quantity × price under each item)
-        $('#stImg').onclick = async () => { if (!st) return; const blob = await statementImage(st, S.settings.shop || {}, dueOf(c, null)); downloadBlob(blob, `statement-${esc(c.name)}-${f.month.value}.png`); toast(t('image_saved')); };
-        $('#stWa').onclick = async () => {
-          if (!st) return;
+        // b131: the QR's library may be read first: one tap at a time, nothing goes out once the dialog is closed, a failure is said
+        const act = (sel, run) => { const b = $(sel, f); b.onclick = async () => { if (!st || b._on) return; b._on = true; try { await run(() => b.isConnected && dlg.open); } catch (e) { toast(e.message, 'bad'); } b._on = false; }; };
+        act('#stPrint', async (up) => { const pay = await payPrint(dueOf(c, null)); if (up()) printHtml(Receipts.statement({ pay, detail: d, shop: S.settings.shop, t, fmt, fmtDate, qp: (i) => itemQPText(i), tag: (e) => (e.type === 'sale' && e.paid > 0 && e.paid < e.total ? t('gv_line', { a: fmt(e.paid) }) : saleFull(e)), adj: (e) => saleAdjLines(e).concat(e.type === 'sale' && e.paid > 0 && e.paid < e.total ? t('gv_line', { a: fmt(e.paid) }) : saleFull(e) || []), nameOf: (i) => itemName({ n: i.name, p: i.product_id }) }), 'A4'); }); // (b110: quantity × price under each item)
+        act('#stImg', async (up) => { const blob = await statementImage(st, S.settings.shop || {}, dueOf(c, null)); if (!up()) return; downloadBlob(blob, `statement-${esc(c.name)}-${f.month.value}.png`); toast(t('image_saved')); });
+        act('#stWa', async (up) => {
           const num = waNumber(f.phone.value);
           const msg = `*${S.settings.shop && S.settings.shop.name ? S.settings.shop.name : 'FaceLedger'}*\n${t('statement')} — ${esc(c.name)}\n${f.month.value}\n\n${t('opening')}: ${fmtPlain(st.opening)}\n${t('rep_billed')}: ${fmtPlain(st.billed)}\n${t('rep_collected')}: ${fmtPlain(st.paid)}\n*${t('amount_due')}: ${fmtPlain(st.closing)}*`;
-          const blob = await statementImage(st, S.settings.shop || {}, dueOf(c, null));
+          const blob = await statementImage(st, S.settings.shop || {}, dueOf(c, null)); if (!up()) return;
           const file = new File([blob], 'statement.png', { type: 'image/png' });
           if (navigator.canShare && navigator.canShare({ files: [file] })) {
             try { await navigator.share({ files: [file], text: msg }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -5640,7 +5657,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           downloadBlob(blob, `statement-${esc(c.name)}-${f.month.value}.png`);
           window.open(`https://wa.me/${num}?text=${encodeURIComponent(msg)}`, '_blank');
           toast(t('wa_image_hint'));
-        };
+        });
       },
     });
   }
@@ -11144,6 +11161,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     for (const k of ns) out.push({ n: k, blob: await kpPageImage(K, c, k) });
     return { K, list: out };
   }
+  /** b131: a picture that couldn't be made: the reason, tapped to try again. */
+  const loadFail = (box, e, again) => { box.innerHTML = `<button type="button" class="linkish" data-again>${esc(e.message)}</button>`; box.firstChild.onclick = again; };
   async function pageSendSheet(c) {
     let scope = 'this', imgs = null, urls = [];
     const fileName = (n) => `khata-${c.page_no ? 'k' + c.page_no + '-' : ''}${String(c.name || 'customer').replace(/[^\wঀ-৿-]+/g, '-').slice(0, 30)}-p${n}.png`;
@@ -11156,7 +11175,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       onOpen(f) {
         const draw = async () => {
           const box = $('#kpsPrev', f); box.innerHTML = `<div class="muted">${t('loading')}…</div>`;
-          const want = scope; const r = await kpPageImages(c, scope); if (want !== scope || !f.isConnected) return;
+          const want = scope; let r = null; try { r = await kpPageImages(c, scope); } catch (e) { r = null; if (want === scope && box.isConnected) loadFail(box, e, draw); } // (b131)
+          if (!r && want === scope) imgs = null;
+          if (!r || want !== scope || !f.isConnected) return;
           imgs = r.list; urls.forEach((u) => URL.revokeObjectURL(u)); urls = imgs.map((q) => URL.createObjectURL(q.blob));
           box.innerHTML = urls.map((u, i) => `<img src="${u}" alt="${esc(t('kp_page_n', { n: digits(imgs[i].n) }))}">`).join('') + (imgs.length > 1 ? `<p class="muted kps-n">${t('kp_n_pictures', { n: digits(imgs.length) })}</p>` : '');
           window.__flPageImg = { scope, pages: imgs.map((q) => q.n), size: imgs.reduce((a, q) => a + q.blob.size, 0), qr: !!window.__flPayBox, qrPage: window.__flPayBox ? r.K.pages.length : 0, due: r.K.st.closing };
@@ -11182,6 +11203,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         $$('[data-kpr]', f).forEach((b) => (b.onclick = async () => {
           $$('[data-kpr]', f).forEach((x) => (x.disabled = true));
           let r; try { r = await kpPageImages(c, b.dataset.kpr); } catch (e) { $('#kprErr', f).textContent = e.message; $$('[data-kpr]', f).forEach((x) => (x.disabled = false)); return; }
+          if (!b.isConnected || !dlg.open) return; // (b131: closed meanwhile)
           const srcs = await Promise.all(r.list.map((q) => new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(q.blob); })));
           const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(c.name || '')}</title><style>@page{margin:8mm}body{margin:0}img{display:block;width:100%;height:auto;page-break-after:always;break-after:page}img:last-child{page-break-after:auto;break-after:auto}</style></head><body>${srcs.map((u) => `<img src="${u}">`).join('')}</body></html>`;
           window.__flKpPrint = { scope: b.dataset.kpr, pages: r.list.map((q) => q.n), qr: !!window.__flPayBox };
@@ -12146,7 +12168,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           const first = st.rows.length ? st.rows[0].created_at : a;
           st.label = range === 'all' ? `${fmtDate(first || Date.now(), { day: 'numeric', month: 'short', year: 'numeric' })} – ${fmtDate(Date.now(), { day: 'numeric', month: 'short', year: 'numeric' })}` : `${fmtDate(Math.max(a, 1), { day: 'numeric', month: 'short', year: 'numeric' })} – ${fmtDate(Math.min(b - 1, Date.now()), { day: 'numeric', month: 'short', year: 'numeric' })}`;
           st.due = st.closing;
-          blob = await khataImage(st, c);
+          const box = $('#skPrev', f); blob = null;
+          try { blob = await khataImage(st, c); } catch (e) { if (box.isConnected) loadFail(box, e, load); return; } // (b131)
+          if (!box.isConnected) return;
           if (url) URL.revokeObjectURL(url);
           url = URL.createObjectURL(blob);
           $('#skPrev').innerHTML = `<img src="${url}" alt="${esc(t('share_khata'))}">`;
@@ -13094,8 +13118,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       if ('BarcodeDetector' in window) {
         try { let sup = null; try { sup = await window.BarcodeDetector.getSupportedFormats(); } catch (e) { sup = null; } const f = sup ? fmts.filter((x) => sup.includes(x)) : fmts; if (f.length) det = new window.BarcodeDetector({ formats: f }); } catch (e) { det = null; }
       }
-      if (!det && window.ZXing) {
-        const Z = window.ZXing, F = Z.BarcodeFormat, h = new Map();
+      if (!det) {
+        const Z = await needZXing(); if (!Z) { if (video.isConnected) toast(t('scan_unavailable'), 'bad'); return; } // (b131)
+        const F = Z.BarcodeFormat, h = new Map();
         h.set(Z.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128].concat(o.qr ? [F.QR_CODE] : []));
         h.set(Z.DecodeHintType.TRY_HARDER, true); // (b107: the box picture is small; without this ZXing reads nothing from it)
         zx = new Z.MultiFormatReader(); zx.setHints(h);
@@ -15193,13 +15218,21 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const c = document.createElement('canvas'); c.width = c.height = (m.n + 8) * mod;
     qrDraw(c.getContext('2d'), m, 0, 0, mod); return c;
   }
+  /** b131: before anything with the payment QR on it is made. Not readable → a plain message, never a page without its QR. */
+  async function payQrReady() { if (!(await needZXing())) throw new Error(t('fd_load_fail')); }
+  /** b131: draws a QR into its place on the screen, once, if that place is still there. */
+  async function qrPut(host, text, mod) {
+    const Z = await needZXing(); if (!host.isConnected || host.firstChild) return;
+    if (!Z) { toast(t('fd_load_fail'), 'bad'); return; }
+    const cv = qrCanvas(text, mod); if (cv) host.appendChild(cv);
+  }
   let PAYQR = { src: '', img: null };
   /** What the pay box shows: the drawn QR ({ m }) — or, for a b116 shop not moved over yet, its old picture ({ img }). */
-  function payQr() {
+  async function payQr() {
     const c = payCfg();
-    if (c.qrText) { const m = qrMatrix(c.qrText); return Promise.resolve(m ? { m } : null); }
-    if (!c.qr) return Promise.resolve(null);
-    if (PAYQR.src === c.qr && PAYQR.img) return Promise.resolve({ img: PAYQR.img });
+    if (c.qrText) { await payQrReady(); const m = qrMatrix(c.qrText); return m ? { m } : null; }
+    if (!c.qr) return null;
+    if (PAYQR.src === c.qr && PAYQR.img) return { img: PAYQR.img };
     return new Promise((res) => { const im = new Image(); im.onload = () => { PAYQR = { src: c.qr, img: im }; res({ img: im }); }; im.onerror = () => res(null); im.src = c.qr; });
   }
   /**
@@ -15231,7 +15264,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   /** For the printed page (and its PDF): the lines and the QR (each module 4 px). */
   async function payPrint(due) {
     if (!payShows('onPage', due)) return null;
-    const c = payCfg();
+    const c = payCfg(); if (c.qrText) await payQrReady();
     const qr = c.qrText ? (qrCanvas(c.qrText, 4) || { toDataURL: () => '' }).toDataURL('image/png') : c.qr || '';
     return { title: t('pn_box_t'), lines: payLines().map(payLineText), qr };
   }
@@ -15307,7 +15340,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     $$('[data-pt]', host).forEach((s) => (s.onchange = () => save({ [s.dataset.pt + 'Type']: s.value })));
     const sw = (id, key) => { const e = $('#' + id, host); if (e) e.onchange = async () => { await save({ [key]: String(e.checked) }); payPvRedraw(host); }; };
     sw('payOnPage', 'onPage'); sw('payInMsg', 'inMsg');
-    const pv = $('#qrPrev', host); if (pv) { const cv = qrCanvas(payCfg().qrText, 3); if (cv) pv.appendChild(cv); }
+    const pv = $('#qrPrev', host); if (pv) qrPut(pv, payCfg().qrText, 3);
     $$('[data-qrw]', host).forEach((b) => (b.onclick = () => (b.dataset.qrw === 'cam' ? qrCamera(redraw) : qrGallery(null, redraw))));
     const ag = $('#qrAgain', host); if (ag) ag.onclick = () => { const w = $('#qrWaysAgain', host); if (w) w.classList.toggle('hidden'); };
     const rm = $('#qrRm', host); if (rm) rm.onclick = async () => { if (await save({ qr: '', qrText: '', qrName: '', qrCity: '', qrKind: '', qrAt: '' })) redraw(); };
@@ -15316,10 +15349,11 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   /** A b116 shop with only the QR's picture: read it once; the text then replaces the picture. */
   async function payMoveOld(redraw) {
     const c = payCfg(); if (!c.qr || c.qrText) return;
+    if (!(await needZXing())) return; // (b131: not marked as tried: read again next time)
     const key = 'fl.qrOld.' + c.qr.length + '.' + c.qr.slice(-24);
     try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch (e) { /* once a session */ }
     const img = await qrImg(c.qr); if (!img) return;
-    const hits = await qrFind(img);
+    const hits = (await qrFind(img)) || [];
     const ok = hits.map((h) => ({ h, r: window.FLEmvQr.check(h.text) })).find((x) => x.r.kind === 'bangla');
     if (!ok) return;
     if (await qrKeep(ok.h.text, ok.r, true)) redraw();
@@ -15334,7 +15368,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
    * photo read again. → [{ text, box: { x, y, w, h } (photo pixels) }]
    */
   async function qrFind(img) {
-    const Z = window.ZXing; if (!Z) return [];
+    const Z = await needZXing(); if (!Z) return null; // (null: the reader itself isn't there)
     const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
     const base = document.createElement('canvas'); base.width = W; base.height = H;
     const bg = base.getContext('2d', { willReadFrequently: true }); bg.drawImage(img, 0, 0);
@@ -15382,9 +15416,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   }
   /** Keep a QR: draw it, read the drawing back — it must give exactly the same text — then save the text only. */
   async function qrKeep(text, r, quiet) {
+    const Z = await needZXing(); if (!Z) { toast(t('fd_load_fail'), 'bad'); return false; }
     const cv = qrCanvas(text, 4);
     let back = '';
-    try { const Z = window.ZXing, h = new Map(); h.set(Z.DecodeHintType.TRY_HARDER, true); back = new Z.QRCodeReader().decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv))), h).getText(); } catch (e) { back = ''; }
+    try { const h = new Map(); h.set(Z.DecodeHintType.TRY_HARDER, true); back = new Z.QRCodeReader().decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv))), h).getText(); } catch (e) { back = ''; }
     if (!cv || back !== text) { toast(t('qr_draw_bad'), 'bad'); return false; }
     try {
       S.settings = await call('svc.saveSettings', { key: 'pay', value: { qrText: text, qrName: r.name || '', qrCity: r.city || '', qrKind: r.kind === 'bangla' ? 'bangla' : 'other', qrAt: String(Date.now()), qr: '' } }, { quiet: true });
@@ -15483,7 +15518,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       }
       body.innerHTML = pic + msg; foot.innerHTML = btns;
       window.__flQrResult = { n: hits.length, pick, kind: r ? r.kind : hits.length ? 'pick' : 'none', name: r && r.name, city: r && r.city }; // (tests)
-      const dr = $('#qrrDrawn', d); if (dr && h) { const cv = qrCanvas(h.text, 3); if (cv) dr.appendChild(cv); }
+      const dr = $('#qrrDrawn', d); if (dr && h) qrPut(dr, h.text, 3);
       $$('[data-qi]', d).forEach((b) => (b.onclick = () => { pick = +b.dataset.qi; agreed = false; draw(); }));
       const an = $('#qrrAnother', d); if (an) an.onclick = () => { close(); qrGallery(null, after); };
       const cm = $('#qrrCam', d); if (cm) cm.onclick = () => { close(); qrCamera(after); };
@@ -15498,6 +15533,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       img = await qrImg(src.photo);
       hits = img ? await qrFind(img) : [];
       if (!d.isConnected) return;
+      if (!hits) { hits = []; close(); toast(t('fd_load_fail'), 'bad'); return; } // (b131: not "no QR in this picture")
       pick = hits.length === 1 ? 0 : -1;
       draw();
     })();

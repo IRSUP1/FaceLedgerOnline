@@ -87,6 +87,7 @@ const FAKE = (jpeg) => {
     ok('right sticker -> found on 192.168.0.47 among 2 cameras, picture shown, saved');
 
     // 3. the sticker from a PHOTO in the gallery (settings): a big photo with the sticker small and off-centre
+    await page.evaluate(() => window.FLAssets.script('lib/zxing.js')); // (b131: the library is read when needed)
     const photo = async (text) => Buffer.from(await page.evaluate((text) => {
       const c = document.createElement('canvas'); c.width = 3000; c.height = 2200;
       const g = c.getContext('2d');

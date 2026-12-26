@@ -162,6 +162,7 @@ async function main() {
 
   step('Bangla QR from the gallery: a pink QR in a phone screenshot');
   // the pictures, drawn in the page with ZXing's encoder (synthetic payloads only)
+  await p.evaluate(() => window.FLAssets.script('lib/zxing.js')); // (b131: the library is read when needed)
   const pic = (o) => p.evaluate((o) => {
     const Z = window.ZXing;
     const mx = (text) => { const h = new Map(); h.set(Z.EncodeHintType.ERROR_CORRECTION, Z.QRCodeDecoderErrorCorrectionLevel.M); return Z.QRCodeEncoder.encode(text, Z.QRCodeDecoderErrorCorrectionLevel.M, h).getMatrix(); };

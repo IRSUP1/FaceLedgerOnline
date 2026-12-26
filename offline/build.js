@@ -95,6 +95,9 @@ async function main() {
     put(`models/face/${name}.bin`, path.join(fa, 'model', `${name}_model.bin`));
   }
   put('lib/face-api.js', path.join(fa, 'dist', 'face-api.js'));
+  // b131: barcode reading on the camera picture (phones without Google's scanner) and the payment QR, offline: read
+  // when first needed (needZXing() in app.js), not inside the page (≈ 336 KB less to run at every start)
+  put('lib/zxing.js', path.join(NM, '@zxing', 'library', 'umd', 'index.min.js'));
   put('models/product-net.bin', path.join(__dirname, 'models', 'product-net.bin'));
   put('wasm/sql-wasm.wasm', path.join(NM, 'sql.js', 'dist', 'sql-wasm.wasm'));
   for (const f of ['tfjs-backend-wasm.wasm', 'tfjs-backend-wasm-simd.wasm']) put('wasm/' + f, path.join(NM, '@tensorflow', 'tfjs-backend-wasm', 'dist', f));
@@ -196,8 +199,6 @@ async function main() {
     // the asset reader first, and the database engine's file starts loading at once (needed to open the books)
     script(await minify(read(path.join(DESK, 'renderer', 'assets.js')))),
     script('FLAssets.bytes("wasm/sql-wasm.wasm").catch(function(){});'),
-    // barcode reading on the camera picture, for phones without Google's scanner (works offline)
-    script(read(path.join(NM, '@zxing', 'library', 'umd', 'index.min.js'))),
     ...(await Promise.all(['money.js', 'matcher.js', 'phone.js', 'productmatch.js', 'productscan.js', 'textmatch.js', 'bnvoice.js', 'starter.js', 'calc.js', 'paymsg.js', 'emvqr.js'].map(async (f) => script(await minify(read(path.join(DESK, 'shared', f))))))),
     script(engine),
     ...(await Promise.all(['i18n.js', 'vision.js', 'producteye.js', 'packreader.js', 'importread.js', 'receipt.js', 'illus.js', 'app.js'].map(async (f) => script(await minify(read(path.join(DESK, 'renderer', f)).replace('__WA_LOGO_DATA__', waLogoData())))))),
