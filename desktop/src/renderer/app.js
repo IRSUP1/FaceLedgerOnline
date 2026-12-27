@@ -8684,7 +8684,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     $$('#hvRange [data-hr]').forEach((b) => (b.onclick = () => { if (b.dataset.hr === 'custom') { histCalendar(); return; } H.range = b.dataset.hr; renderHistory(); }));
     $$('#hvTypes [data-ht]').forEach((b) => (b.onclick = () => { H.type = b.dataset.ht; $$('#hvTypes [data-ht]').forEach((x) => x.classList.toggle('on', x === b)); loadHistory(true); }));
     $('#hvMenu').onclick = histStaffPick;
-    const top = $('#hvTop'), putTop = () => el.style.setProperty('--hv-top', Math.ceil(top.getBoundingClientRect().height) + 'px');
+    const top = $('#hvTop'), putTop = () => el.style.setProperty('--hv-top', Math.ceil(top.offsetHeight) + 'px');
     if (window.ResizeObserver) { if (S.histRO) S.histRO.disconnect(); S.histRO = new ResizeObserver(putTop); S.histRO.observe(top); }
     putTop();
     if (window.IntersectionObserver) {
@@ -13868,7 +13868,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         if (!$('#cdQList', f)) { // (the section had gone with the last card: put it back)
           const at = $('.cd-sheet > .muted', f);
           if (at) at.insertAdjacentHTML('afterend', `<section class="cdq" id="cdQ"><h3 class="cdq-h" id="cdQh"></h3><small class="cdq-sub">${t('cd_q_sub')}</small><div class="cdq-list" id="cdQList"></div></section><hr class="cdq-div" id="cdQdiv">`);
-          const ft = $('.dlg-foot', f); if (ft && !$('#cdQleft', f)) ft.insertAdjacentHTML('afterend', `<small class="cdq-left" id="cdQleft">${t('cd_q_left')}</small>`);
+          const ft = $('.dlg-foot', f); if (ft && !$('#cdQleft', f)) ft.insertAdjacentHTML('beforeend', `<small class="cdq-left" id="cdQleft">${t('cd_q_left')}</small>`);
         }
         qList.splice(Math.min(i, qList.length), 0, c); open = Math.min(i, qList.length - 1);
         draw();
@@ -13920,7 +13920,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <div id="cdDiff"></div>
         <label class="cd-note hidden" id="cdNoteL">${t('cd_note')}<input name="note" autocomplete="off" placeholder="${t('optional')}"></label>
         <div class="cd-dena"><span>${t('total_dena')}</span><b>${fmt(d.dena)}</b></div>
-        ${foot(t('cd_save'))}${qList.length ? `<small class="cdq-left" id="cdQleft">${t('cd_q_left')}</small>` : ''}</div>`,
+        ${qList.length ? foot(t('cd_save')).replace(/<\/div>$/, `<small class="cdq-left" id="cdQleft">${t('cd_q_left')}</small></div>`) : foot(t('cd_save'))}</div>`,
       onOpen(f) {
         if (qList.length) dayCloseQuick(f, qList);
         const out = $('#cdCount');

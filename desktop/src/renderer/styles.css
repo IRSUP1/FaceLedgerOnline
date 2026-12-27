@@ -263,7 +263,8 @@ dialog label.check input{margin-top:3px}
 .row-btns{display:flex;gap:8px;margin:10px 0}.row-btns button{flex:1}
 table.ledger{width:100%}table.ledger td{padding:7px 2px;border-bottom:1px solid var(--line,#eef1f4);vertical-align:top}table.ledger .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 table.ledger tr.voided td{opacity:.5;text-decoration:line-through}
-.st-preview{margin:10px 0;min-height:60px}
+.st-preview{flex:none;margin:10px 0;min-height:60px} /* (b132: never squeezed — its table ran on under the buttons and the phone's bar) */
+.st-preview .scroll{overflow:auto}
 .st-sum{display:flex;flex-wrap:wrap;gap:6px 18px;padding:10px 0;border-bottom:1px solid var(--line,#eef1f4);margin-bottom:8px;font-size:14px}
 .st-sum span.owes b{color:var(--due)}.st-preview table{width:100%}.st-preview td{padding:5px 2px;border-bottom:1px solid var(--line,#f1f3f5);font-size:13.5px}.st-preview .num{text-align:right}
 .ffwrap{padding:4px 12px 12px}.ffttl{font-size:12px;color:var(--muted);margin:8px 0 4px}
@@ -1428,6 +1429,7 @@ html[lang=bn] .debt-row .da button{font-size:14px}
 .rm-two a.btnlink,[data-theme="dark"] .rm-two a.btnlink{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;border-radius:12px;font-weight:600;font-size:15.5px;text-decoration:none;padding:6px 8px}
 .rm-two .wa-logo{width:20px;height:20px;flex:none;display:block}
 .rm-close,html.phone .rm-close{width:100%;min-height:48px;margin-top:14px}
+html.phone .rm-close{margin-bottom:calc(16px + var(--sa-bottom))} /* b132: the last thing in its sheet (no foot): clear of the phone's buttons */
 .off,button.off:disabled,a.btnlink.off{opacity:.35;pointer-events:none}
 /* after a call: one sheet at the bottom */
 .sheet-back{position:fixed;inset:0;z-index:1200;background:rgba(13,21,32,.5);display:flex;align-items:flex-end;justify-content:center}
@@ -1591,8 +1593,8 @@ html.kb .fab,body:has(dialog[open]) .fab,body:has(#callSheet) .fab{display:none!
 #root .ob-link.strong{font-weight:700}
 #root .ob-or{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:13.5px;margin:6px 0 14px}
 #root .ob-or::before,#root .ob-or::after{content:"";flex:1;height:1px;background:var(--line)}
-#root .ob-device{margin:auto 0 0;padding-top:18px;text-align:center;font-size:13px;color:var(--muted)}
-#root .ob-alt{margin:auto 0 0;padding-top:20px;text-align:center;font-size:14.5px;color:var(--muted)}
+#root .ob-device{margin:auto 0 0;padding:18px 0 3px;text-align:center;font-size:13px;color:var(--muted)}
+#root .ob-alt{margin:auto 0 0;padding:20px 0 3px;text-align:center;font-size:14.5px;color:var(--muted)}
 #root .ob-steps{margin:0 0 16px}
 #root .ob-bar{display:flex;gap:6px;margin-bottom:8px}
 #root .ob-bar i{flex:1;height:6px;border-radius:3px;background:var(--line)}
@@ -2630,6 +2632,12 @@ button.wa-btn .wa-logo{width:22px;height:22px}
 .cl-acc{font-weight:700}
 dialog#dlg.sheet .sheet-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:18px 16px 0;display:flex;flex-direction:column;gap:12px}
 dialog#dlg.sheet .sheet-body>.dlg-foot{position:sticky;bottom:0;margin-top:auto}
+/* b132: a sheet of this kind without a foot of its own ends 16px above the phone's buttons, like the other sheets (its
+   scrolling part carries the space, so the sheet's colour still goes to the edge). On a web view too old for :has()
+   neither this rule nor the padding:0 one for the form below is used: the form keeps its own 16px + the bar there. */
+dialog#dlg.sheet .sheet-body:not(:has(>.dlg-foot)){padding-bottom:calc(16px + var(--sa-bottom))}
+/* …and a sheet whose form has a foot: the foot carries the space, not both */
+dialog#dlg.sheet:not(.morph) form:has(>.dlg-foot){padding-bottom:0}
 .prwrap .sfx{color:var(--muted);flex:none;font-size:13px}
 .bl-row .prwrap .bc{flex:1 1 auto;width:auto;min-width:48px}
 .bl-row .bl-c{min-width:0}
@@ -3872,6 +3880,7 @@ html[data-theme="dark"] .cdq-chip{background:#16202E;color:#F4F7FB;border-color:
 html[data-theme="dark"] .cdq-chip.on{border-color:#F5A524;background:#2A2210;color:#F5A524}
 html[data-theme="dark"] .cdq-chip.other{background:transparent;border-color:#AEB8C4}
 .cdq-div{border:none;border-top:1px solid var(--line);margin:14px 0 4px}
+.dlg-foot>.cdq-left{flex:1 0 100%;margin:0} /* b132: in the foot, so it is above the phone's buttons */
 .cdq-left{display:block;text-align:center;color:#55606C;font-size:13px;margin-top:8px}
 html[data-theme="dark"] .cdq-left{color:#AEB8C4}
 .wq-chip,.cdq-chip,.wq-newarea input,.wq-newarea button{height:40px!important;min-height:40px!important;max-height:40px}
@@ -5828,11 +5837,11 @@ dialog.imp-dlg::backdrop{background:rgba(8,18,32,.55)}
 .imp-t{margin:0;font-size:20px;font-weight:800;color:#fff;min-width:0;overflow-wrap:anywhere}
 .imp-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px calc(16px + var(--sa-right)) 18px calc(16px + var(--sa-left));display:flex;flex-direction:column;gap:12px}
 .imp-foot{flex:none;display:flex;flex-direction:column;gap:10px;padding:10px calc(16px + var(--sa-right)) calc(12px + var(--sa-bottom)) calc(16px + var(--sa-left))}
-.imp-foot:empty{display:none}
+.imp-foot:empty{padding:0 0 var(--sa-bottom)} /* (b132: no button: the page still ends above the phone's bar) */
 .imp-lead{margin:0;color:#5B6879;font-size:15px;line-height:1.5}
 .imp-note,.imp-fnote{margin:2px 0 0;color:#6B7888;font-size:13px;line-height:1.45}
 .imp-fnote{text-align:center}
-.imp-card{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:16px;border-radius:16px;border:1.5px solid #E2E7EE!important;background:#fff!important;color:#12263F!important;font:inherit;min-height:76px}
+.imp-card{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:16px;border-radius:16px;border:1.5px solid #E2E7EE!important;background:#fff!important;color:#12263F!important;font:inherit;min-height:76px;flex:none}
 .imp-card.hot{border-color:#F5A524!important;background:#FFF8E9!important;box-shadow:0 0 0 1px #F5A524}
 .imp-ci{flex:none;width:52px;height:52px;border-radius:14px;display:grid;place-items:center;background:#EEF2F7;color:#1E3A5F}
 .imp-card.hot .imp-ci{background:#F5A524;color:#3A2400}
@@ -6168,7 +6177,7 @@ section.rep-profit.amber{border-color:#F5A524;background:#FFFBF1}
 .kd-apply{margin-top:12px;font-size:14px;line-height:1.4}
 .kd-save{width:100%;min-height:54px;margin-top:12px;border-radius:14px;background:#F5A524!important;border:0!important;color:#3A2400!important;font-size:17px;font-weight:800;white-space:normal!important}
 .kd-save:disabled{opacity:.5}
-.kd,.rg{padding-bottom:calc(80px + var(--sa-bottom))} /* (the sheet's end clears the mic: its height + 16) */
+.kd,.rg{padding-bottom:80px} /* (the sheet's end clears the mic: its height + 16; b132: the form around it adds the phone's bar) */
 .rg-boxes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .rg-box{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:64px;padding:8px 12px;border-radius:14px;border:1.5px solid #D5DEE9!important;background:var(--panel,#fff)!important;color:inherit!important;text-align:left;white-space:normal!important;font:inherit;min-width:0}
 .rg-box.on{border:2px solid #F5A524!important;background:#FFFBF1!important}
@@ -6422,7 +6431,7 @@ dialog#dlg.sheet.morph.pre-up:not([open]){display:block;visibility:hidden;pointe
 html[data-theme="dark"] .dock2 .d2-part{background:#2E2512!important;color:#FFE2A8}
 html[data-theme="dark"] .dock2 .d2-part svg,html[data-theme="dark"] .dock2 .d2-part small{color:#FFC861}
 /* the dock stays nearly as tall as before: the link has its 44px under the finger, not on the eye */
-.sell-dock.dock2.d2p{gap:6px;padding:8px 14px calc(4px + var(--sa-bottom))!important}
+.sell-dock.dock2.d2p{gap:6px;padding:8px 14px calc(12px + var(--sa-bottom))!important} /* (b132: 8px between "পরে করব" and the phone's buttons) */
 .sell-dock.dock2.d2p .d2-total{line-height:1.15}
 .sell-dock.dock2.d2p .d2-go button{min-height:54px}
 .dock2 .d2-hold{border:0!important;min-height:44px;margin:-8px 0 -4px;font-size:14.5px;text-decoration:underline!important;text-underline-offset:3px}
