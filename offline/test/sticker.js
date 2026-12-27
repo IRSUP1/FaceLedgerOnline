@@ -2,7 +2,9 @@
 /* Camera sticker QR -> auto-connect (Android plugins simulated):
  * scanning an Imou sticker reads the safety code, the app searches the Wi-Fi, tries the code on
  * every camera found and keeps the one that answers. Also: the "nothing accepted the code" case.
- *   xvfb-run -a node test/sticker.js
+ * (b132: Home shows a camera only when there is one — before that a card "Add a camera", whose button goes to
+ *  Settings > Cameras. Part 4 takes that way; it used to tap a box on Home that is not shown any more.)
+ *   node test/sticker.js
  */
 'use strict';
 const { chromium } = require('../../desktop/node_modules/playwright-core');
@@ -49,7 +51,7 @@ const FAKE = (jpeg) => {
     await page.goto('file://' + APP);
     await page.waitForSelector('#setupForm', { timeout: 60000 });
     await page.evaluate(async () => { await window.fl.call('local.set', { lang: 'en' }); await window.fl.call('auth.setupOwner', { name: 'Owner', pin: '1234' }); });
-    await page.waitForSelector('#camGrid', { timeout: 30000 });
+    await page.waitForSelector('#homeReceive', { timeout: 30000 }); // Home is up (b132: its camera picture is hidden until a camera is added)
 
     // the sticker parser
     const parsed = await page.evaluate(() => {
@@ -87,8 +89,8 @@ const FAKE = (jpeg) => {
     ok('right sticker -> found on 192.168.0.47 among 2 cameras, picture shown, saved');
 
     // 3. the sticker from a PHOTO in the gallery (settings): a big photo with the sticker small and off-centre
-    await page.evaluate(() => window.FLAssets.script('lib/zxing.js')); // (b131: the library is read when needed)
-    const photo = async (text) => Buffer.from(await page.evaluate((text) => {
+    const photo = async (text) => Buffer.from(await page.evaluate(async (text) => {
+      await window.FLAssets.script('lib/zxing.js'); // (b131: the library is read when needed)
       const c = document.createElement('canvas'); c.width = 3000; c.height = 2200;
       const g = c.getContext('2d');
       g.fillStyle = '#b9b3a8'; g.fillRect(0, 0, c.width, c.height);
@@ -113,14 +115,20 @@ const FAKE = (jpeg) => {
     await page.screenshot({ path: path.join(OUT, 'st-photo.png') });
     ok('settings: "Scan sticker from a photo" reads a small sticker in a big gallery photo and connects the camera');
 
-    // 4. the same from the "No camera set up" box on the counter
+    // 4. the same from Home with no camera set up: its "Add a camera" card -> Settings > Cameras -> the sticker's photo
     await page.evaluate(async () => { await window.fl.call('local.set', { cameras: [] }); });
     await page.click('#nav [data-tab=counter]');
-    await page.waitForSelector('#qrPhotoCam', { timeout: 30000 });
+    await page.reload(); await page.waitForFunction(() => document.querySelector('.pinpad') || document.querySelector('#homeReceive') || [...document.querySelectorAll('button')].some((b) => /Owner/.test(b.textContent)), null, { timeout: 60000 }); // (a fresh start: no camera anywhere)
+    if (!(await page.$('.pinpad')) && !(await page.$('#homeReceive'))) { await page.getByText('Owner', { exact: true }).first().click(); await page.waitForSelector('.pinpad'); }
+    if (await page.$('.pinpad')) for (const k of ['1', '2', '3', '4', 'ok']) await page.click(`.pinpad [data-k="${k}"]`);
+    await page.waitForSelector('#cdSwitch.add', { timeout: 30000 });
     await page.screenshot({ path: path.join(OUT, 'st-empty.png') });
-    await pick('#qrPhotoCam', await photo('{SN:8H0A1B2PAZ12345,DT:IPC-A26LP-D,SC:L2AB34CD,NC:009}'));
+    await page.click('#cdSwitch'); await page.waitForSelector('#addStream'); await page.click('#addStream'); await page.waitForSelector('.cqrp');
+    await pick('.cam-cfg:last-of-type .cqrp', await photo('{SN:8H0A1B2PAZ12345,DT:IPC-A26LP-D,SC:L2AB34CD,NC:009}'));
+    await page.waitForFunction(() => document.querySelector('.cip') && document.querySelector('.cip').value === '192.168.0.47', null, { timeout: 30000 });
+    await page.click('#camSave');
     await until(page, async () => { const c = (await window.fl.call('local.get')).cameras || []; return c.length === 1 && c[0].enabled && c[0].ip === '192.168.0.47' && c[0].pass === 'L2AB34CD'; }, null, 30000, 'camera added from the photo');
-    ok('counter: "Scan sticker from a photo" in the No-camera box adds and connects the Wi-Fi camera');
+    ok('Home with no camera: "Add a camera" -> "Scan sticker from a photo" adds and connects the Wi-Fi camera');
 
     if (errs.length) throw new Error('page errors: ' + errs.join(' | '));
     console.log('\nSTICKER TEST PASSED');
