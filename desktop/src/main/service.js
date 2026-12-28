@@ -104,7 +104,8 @@ const RETENTION_CHOICES = ['0', '6', '12', '24'];
  * what is left here minus any advance).
  *   baki entries: a sale's unpaid part (total − paid), and a positive adjustment (opening / moved due)
  *   money in: payments, returns (amount − refunded) and negative adjustments
- *   1. a payment made for one entry (ref_id = that entry; "টাকা পেলাম" on a row) goes to it first;
+ *   1. a payment made for one entry (ref_id = that entry; "টাকা পেলাম" on a row) goes to it first
+ *      (b133: when that sale was edited since, to the sale that took its place);
  *   2. everything else — customer-level আদায় and every payment from before b073 — pays the oldest
  *      unpaid entries first (FIFO). Nothing stored is changed, so every old due is exactly what it was,
  *      and a backup from b072 or older reads the same way.
@@ -116,6 +117,8 @@ function allocateBaki(rows) {
   const live = rows.filter((e) => !e.deleted && e.type !== 'void' && !voided.has(e.id))
     .sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const debts = new Map(), applies = new Map(), pool = [];
+  const next = new Map(rows.filter((e) => e.type === 'sale' && e.ref_id && !e.deleted).map((e) => [e.ref_id, e.id])); // an edited sale → the one in its place
+  const nowOf = (id) => { for (let n = 0; next.has(id) && n < 1000; n++) id = next.get(id); return id; };
   for (const e of live) {
     const d = e.type === 'sale' ? (e.total || 0) - (e.paid || 0) : e.type === 'adjust' && e.amount > 0 ? e.amount : 0;
     if (d > 0) debts.set(e.id, { id: e.id, at: e.created_at, orig: d, left: d, pays: [] });
@@ -129,7 +132,7 @@ function allocateBaki(rows) {
     const amt = e.type === 'payment' ? e.amount || 0 : e.type === 'return' ? (e.amount || 0) - (e.refunded || 0) : e.type === 'adjust' && e.amount < 0 ? -e.amount : 0;
     if (!(amt > 0)) continue;
     let rest = amt;
-    const target = (e.type === 'payment' || e.type === 'return') && e.ref_id ? debts.get(e.ref_id) : null;
+    const target = (e.type === 'payment' || e.type === 'return') && e.ref_id && e.note !== '#change' ? debts.get(nowOf(e.ref_id)) : null; // (#change: extra money left with the shop — linked to its sale, but not paid for it)
     if (target && target.left > 0) { const u = Math.min(target.left, rest); give(e, target, u); rest -= u; }
     if (rest > 0) pool.push({ e, rest });
   }
@@ -1022,13 +1025,17 @@ class Service {
       if (!money.isValidPaisa(amt)) throw err('Amount is invalid', 'invalid');
       { const nm = str(amountName, 120); items = [{ name: (nm === 'টাকায় বিক্রি' ? '' : nm) || 'Sale by amount', qty: 1, price: amt, amountOnly: true }]; } // (b102: one stored name for the default; the screen shows it in its language)
     }
+    // b133: an edited sale keeps the buying prices it was sold with (also "none"): only a product new to the bill takes today's
+    const oldCost = new Map();
+    if (replaces) for (const it of replaces.items || []) if (it.product_id) { if (!oldCost.has(it.product_id)) oldCost.set(it.product_id, []); oldCost.get(it.product_id).push(Math.max(0, Number(it.cost) || 0)); }
     const clean = (items || []).map((it) => {
       const name = str(it.name, 120);
       if (!name) return null;
       if (it.amountOnly) return { name, qty: 1, price: Number(it.price), product_id: '', amount: true };
       const pid = it.productId || productId(name);
       const p = this.db.getRow('products', pid);
-      const cost = it.cost !== undefined && it.cost !== null ? Math.max(0, Number(it.cost) || 0) : (p && Number.isFinite(p.cost) ? p.cost : 0);
+      const was = oldCost.get(pid);
+      const cost = was ? (was.length > 1 ? was.shift() : was[0]) : it.cost !== undefined && it.cost !== null ? Math.max(0, Number(it.cost) || 0) : (p && Number.isFinite(p.cost) ? p.cost : 0);
       const unit = str(it.unit || (p && p.unit) || '', 16);
       const line = { name, qty: Number(it.qty), price: Number(it.price), cost, product_id: pid };
       if (unit) line.unit = unit;
@@ -1047,7 +1054,8 @@ class Service {
     const disc = Math.max(0, Math.min(gross, Number(discount) || 0));
     const net = gross - disc;
     const roundTo = Math.min(50000, Math.max(0, Number((this.getSettings().counter || {}).roundTo) || 0));
-    const total = roundTo > 0 ? Math.round(net / roundTo) * roundTo : net;
+    // (b133: an edit that leaves the bill's sum as it was keeps its rounding too, whatever the setting is now)
+    const total = replaces && net === (replaces.total || 0) - (replaces.roundoff || 0) ? replaces.total : roundTo > 0 ? Math.round(net / roundTo) * roundTo : net;
     const roundoff = total - net;
     if (!(total > 0)) throw err('The total is ৳0. Enter a price', 'zero_total'); // (b114: a ৳0 sale is never saved, whatever the path)
     // more money than the bill (no change in the drawer): the bill is paid in full, and the rest is
@@ -1076,7 +1084,8 @@ class Service {
       for (const it of clean) { // learn the last-sold price without wiping managed cost/unit/barcode
         if (!it.product_id) continue; // (a sale by amount has no product)
         const ex = this.db.getRow('products', it.product_id);
-        this.save('products', { ...(ex || {}), id: it.product_id, ...(ex ? {} : namesOf(it.name)), price: it.oneOff && ex ? ex.price : it.price, active: ex && ex.active != null ? ex.active : 1 });
+        // (b133: an edit never writes a product that is there: the price on an old bill is not today's)
+        if (!(replaces && ex)) this.save('products', { ...(ex || {}), id: it.product_id, ...(ex ? {} : namesOf(it.name)), price: it.oneOff && ex ? ex.price : it.price, active: ex && ex.active != null ? ex.active : 1 });
         this.stockMove(it.product_id, -toQtyMilli(it.qty), 'sale', entry.id); // goods leave stock
       }
       this.audit('sale.create', entry.id, { customerId, total, paid: entry.paid, discount: disc, roundoff });

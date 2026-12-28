@@ -6535,7 +6535,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     let cash = !cur;                             // current mode; the Cash / Baki toggle flips it
     const catOf = (name) => (S.catalog || []).find((x) => x.name.toLowerCase() === String(name).trim().toLowerCase());
     const byPid = (id) => (id && (S.catalog || []).find((x) => x.id === id)) || null;
-    const roundNet = (net) => { const roundTo = Math.min(50000, Math.max(0, Number(((S.settings || {}).counter || {}).roundTo) || 0)); return roundTo > 0 ? Math.round(net / roundTo) * roundTo : net; }; // (b127: read when needed — + may be tapped before the settings are in)
+    const roundNet = (net) => { if (preset && preset.editOf && net === preset.net) return preset.total; /* (b133: the same sum keeps its rounding) */ const roundTo = Math.min(50000, Math.max(0, Number(((S.settings || {}).counter || {}).roundTo) || 0)); return roundTo > 0 ? Math.round(net / roundTo) * roundTo : net; }; // (b127: read when needed — + may be tapped before the settings are in)
     const camOk = CAN_CAM_SCAN && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
     const qtyText = (q) => locDigits(Number(Number(q).toFixed(3)));
 
@@ -6545,11 +6545,12 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const id = it.productId || it.product_id || '';
       const p = byPid(id) || catOf(it.name || '');
       const price = it.price != null && Number.isFinite(Number(it.price)) ? Number(it.price) : (p && p.price) || 0;
-      const l = { k: ++seq, pid: (p && p.id) || id, name: String(it.name || (p && p.name) || '').trim(), qty: Number(it.qty) > 0 ? Number(it.qty) : 1, price, unit: (p && p.unit) || it.unit || '', oneOff: !!it.oneOff, taka: 0 };
+      // (old, b133: a line of an earlier bill — kept, voice-note, sold again, being edited: its price never becomes the product's)
+      const l = { k: ++seq, old: !!it.old, pid: (p && p.id) || id, name: String(it.name || (p && p.name) || '').trim(), qty: Number(it.qty) > 0 ? Number(it.qty) : 1, price, unit: (p && p.unit) || it.unit || '', oneOff: !!it.oneOff, taka: 0 };
       if (Number(it.taka) > 0 && price > 0) { l.taka = Number(it.taka); l.qty = l.taka / price; }
       return l;
     };
-    if (prefill && prefill.length) cart = prefill.filter((x) => x && String(x.name || '').trim()).map(mkLine);
+    if (prefill && prefill.length) cart = prefill.filter((x) => x && String(x.name || '').trim()).map((x) => mkLine({ ...x, old: true }));
     let picks = { top: [], stock: {} };
 
     const P_CASH = '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.600"/><path d="M6.500 9.500v5M17.500 9.500v5"/>';
@@ -6696,7 +6697,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         f._updateDock = updateDock;
         // the bill as the service wants it
         const billArgs = () => {
-          const its = cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, productId: l.pid || undefined, oneOff: l.oneOff || undefined, taka: l.taka || undefined }));
+          const its = cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, productId: l.pid || undefined, oneOff: l.oneOff || l.old || undefined, taka: l.taka || undefined }));
           if (!its.length) throw new Error(t('need_item'));
           if (its.some((x) => Number.isNaN(x.qty) || !(x.qty > 0) || Number.isNaN(x.price) || x.price < 0)) throw new Error(t('bad_number'));
           const discount = f.discount.value.trim() === '' ? 0 : M.toPaisa(f.discount.value);
@@ -7391,7 +7392,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       },
       async onSubmit(f) {
         if (!(preset && preset.editOf)) return false; // (ক্যাশ / বাকি save by themselves; Enter in a box never sells)
-        const its = cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, productId: l.pid || undefined, oneOff: l.oneOff || undefined, taka: l.taka || undefined }));
+        const its = cart.map((l) => ({ name: l.name, qty: l.qty, price: l.price, productId: l.pid || undefined, oneOff: l.oneOff || l.old || undefined, taka: l.taka || undefined }));
         if (!its.length) fail(t('need_item'));
         if (its.some((i) => Number.isNaN(i.qty) || !(i.qty > 0) || Number.isNaN(i.price) || i.price < 0)) fail(t('bad_number'));
         const gross = cart.reduce((a, l) => a + (l.taka > 0 ? l.taka : M.lineTotal(l.qty, l.price)), 0);
@@ -9406,7 +9407,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const e = d.entry;
     const cust = d.cash ? cashCustomer() : (S.byId.get(d.customer.id) || { id: d.customer.id, name: d.customer.name, due: d.customer.due });
     const prefill = (e.items || []).map((i) => ({ name: i.name, qty: i.qty, price: i.price, productId: i.product_id, taka: i.taka || undefined }));
-    saleDialog(cust, prefill, { discount: e.discount || 0, paid: d.cash ? null : e.paid || 0, method: e.method, note: e.note, editOf: e.id, no: d.no });
+    saleDialog(cust, prefill, { discount: e.discount || 0, paid: d.cash ? null : e.paid || 0, method: e.method, note: e.note, editOf: e.id, no: d.no, total: e.total || 0, net: (e.total || 0) - (e.roundoff || 0) });
   }
   function voidSheet(d) {
     const e = d.entry;
