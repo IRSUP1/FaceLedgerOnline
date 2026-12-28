@@ -1732,17 +1732,28 @@ class Service {
     const entry = { id: uid(), supplier_id: supplierId, type: 'purchase', items: clean, total, paid: Number(paid) || 0, note: str(note, 300), method: method(how), due_at: due, staff_id: staff.id, device_id: this.ctx.deviceId() };
     const e = validatePurchase(entry);
     if (e) throw err(e, 'invalid');
+    // b133: an edited purchase keeps its own date and time (the drawer of its day)
+    const old = replaces ? this.db.getRow('purchases', replaces) : null;
+    if (old) entry.created_at = old.created_at;
     this.db.tx(() => {
-      if (replaces) this.voidPurchaseTx(replaces, 'Edited', staff, supplierId);
+      // b133: each line remembers the buying price the product had before it (was), for when the purchase is cancelled
+      for (const it of clean) {
+        const o = old && (old.items || []).find((x) => x.product_id === it.product_id), p = o ? null : this.db.getRow('products', it.product_id);
+        const was = o ? o.was : p && !p.deleted ? p.cost : 0;
+        if (was > 0) it.was = was;
+      }
+      const costs = old ? this.costsBefore(old, clean) : null;
+      if (replaces) this.voidPurchaseTx(replaces, 'Edited', staff, supplierId, true);
       this.save('purchases', entry);
       for (const it of clean) {
         const ex = this.db.getRow('products', it.product_id);
         const live = ex && !ex.deleted ? ex : null;
-        this.save('products', { ...(live || {}), id: it.product_id, ...(live ? {} : { ...namesOf(it.name), price: 0, deleted: 0, ...(ex ? { created_at: ex.created_at } : {}) }), cost: it.cost,
+        this.save('products', { ...(live || {}), id: it.product_id, ...(live ? {} : { ...namesOf(it.name), price: 0, deleted: 0, ...(ex ? { created_at: ex.created_at } : {}) }), cost: costs && live ? live.cost : it.cost, // (an edit: costsAfter)
           ...(!live && it.unit ? { unit: it.unit } : {}), supplier_id: (live && live.supplier_id) || supplierId, ordered_at: 0,
           active: live && live.active != null ? live.active : 1, ...(it.expiry ? { expiry: it.expiry } : {}) });
         this.stockMove(it.product_id, toQtyMilli(it.qty), 'purchase', entry.id); // goods arrive
       }
+      if (costs) this.costsAfter(costs, entry);
       this.audit(replaces ? 'purchase.edit' : 'purchase.create', entry.id, { supplierId, total, paid: entry.paid, replaces: replaces || undefined });
     });
     this.changed('purchases', 'products', 'stock_moves');
@@ -1756,6 +1767,8 @@ class Service {
     const entry = { id: uid(), supplier_id: supplierId, type: 'payment', amount: Math.round(Number(amount) || 0), note: str(note, 300), method: method(how), staff_id: staff.id, device_id: this.ctx.deviceId() };
     const e = validatePurchase(entry);
     if (e) throw err(e, 'invalid');
+    const old = replaces ? this.db.getRow('purchases', replaces) : null;
+    if (old) entry.created_at = old.created_at; // (b133: an edit keeps its own date and time)
     this.db.tx(() => {
       if (replaces) this.voidPurchaseTx(replaces, 'Edited', staff, supplierId);
       this.save('purchases', entry); this.audit(replaces ? 'supplier.pay.edit' : 'supplier.pay', entry.id, { supplierId, amount: entry.amount, method: entry.method });
@@ -1763,14 +1776,48 @@ class Service {
     this.changed('purchases', 'stock_moves');
     return { id: entry.id };
   }
-  voidPurchaseTx(purchaseId, reason, staff, supplierId) {
+  /** b133: the latest purchase still valid that has this product → { id, cost, was } (its last line of it) | null */
+  lastBuy(productId) {
+    for (const r of this.db.all("SELECT id, items FROM purchases p WHERE type = 'purchase' AND deleted = 0 AND NOT EXISTS (SELECT 1 FROM purchases v WHERE v.type = 'void' AND v.ref_id = p.id AND v.deleted = 0) AND instr(items, ?) > 0 ORDER BY created_at DESC, rowid DESC", JSON.stringify(productId))) {
+      const it = (this.db.decode('purchases', r).items || []).filter((x) => x.product_id === productId).pop();
+      if (it) return { id: r.id, cost: it.cost, was: it.was || 0 };
+    }
+    return null;
+  }
+  /**
+   * b133: before a purchase is cancelled or edited — for each of its products, may its buying price follow? Only when
+   * this purchase is the latest one with the product and the price is still the one it set (a price typed since stays).
+   * more: the lines of the edited purchase (a product new to it had no price from it).
+   */
+  costsBefore(target, more = []) {
+    const out = new Map();
+    for (const it of [...(target.items || []), ...more]) {
+      if (!it.product_id || out.has(it.product_id)) continue;
+      const p = this.db.getRow('products', it.product_id), b = this.lastBuy(it.product_id), mine = (target.items || []).some((x) => x.product_id === it.product_id);
+      if (p && !p.deleted) out.set(p.id, { ok: mine ? !!b && b.id === target.id && b.cost === p.cost : true, was: mine && b && b.id === target.id ? b.was : 0, mine });
+    }
+    return out;
+  }
+  /** …and after it: the price of the latest purchase still valid; none left: the one before this purchase, if known. */
+  costsAfter(costs, entry) {
+    for (const [id, c] of costs) {
+      const b = this.lastBuy(id);
+      if (!c.ok || (!c.mine && !(b && entry && b.id === entry.id))) continue; // (new to an edited purchase: its price counts when no later purchase has the product)
+      const cost = b ? b.cost : c.was, p = this.db.getRow('products', id);
+      // (nothing known before it: left as it is — a price of 0 would take the profit off what was sold meanwhile)
+      if (cost > 0 && p && p.cost !== cost) this.save('products', { ...p, cost });
+    }
+  }
+  voidPurchaseTx(purchaseId, reason, staff, supplierId, keepCost) {
     const target = this.db.getRow('purchases', purchaseId);
     if (!target || target.deleted) throw err('Entry not found', 'not_found');
     if (supplierId && target.supplier_id !== supplierId) throw err('Entry not found', 'not_found');
     if (target.type === 'void') throw err('This entry cannot be cancelled', 'invalid');
     if (this.db.get("SELECT 1 FROM purchases WHERE type = 'void' AND ref_id = ? AND deleted = 0", purchaseId)) throw err('Already cancelled', 'invalid');
     const entry = { id: uid(), supplier_id: target.supplier_id, type: 'void', ref_id: purchaseId, note: str(reason, 300), staff_id: staff.id, device_id: this.ctx.deviceId() };
+    const costs = target.type === 'purchase' && !keepCost ? this.costsBefore(target) : null; // (b133; an edit does it with its new lines)
     this.save('purchases', entry);
+    if (costs) this.costsAfter(costs);
     if (target.type === 'purchase') for (const it of target.items || []) {
       if (it.product_id) this.stockMove(it.product_id, -toQtyMilli(it.qty), 'reverse', entry.id); // undo the stock-in
     }
@@ -1782,7 +1829,7 @@ class Service {
     if (!str(reason, 300)) throw err('Please give a reason', 'invalid');
     let entry;
     this.db.tx(() => { entry = this.voidPurchaseTx(purchaseId, reason, staff); });
-    this.changed('purchases', 'stock_moves');
+    this.changed('purchases', 'stock_moves', 'products');
     return { id: entry.id };
   }
   /** Editing an entry is cancelling it and saving the corrected one in its place (both stay in the history). */

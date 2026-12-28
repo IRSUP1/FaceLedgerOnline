@@ -2236,6 +2236,8 @@
     xp_edited: "Expense corrected",
     xp_future: "The date can't be in the future",
     act_expense_edit: "Expense corrected",
+    sup_del_owed: "Delete \"{name}\"? You still owe them {a}. Their purchase history stays, but this {a} will no longer be in your dena.",
+    sup_del_adv: "Delete \"{name}\"? They still hold {a} you paid in advance. Their purchase history stays.",
     // b055 (en) end
   };
 
@@ -4468,6 +4470,8 @@
     xp_edited: "খরচ বদলানো হয়েছে",
     xp_future: "সামনের তারিখ বা সময় দেওয়া যাবে না",
     act_expense_edit: "খরচ বদলানো",
+    sup_del_owed: "\"{name}\" মুছবেন? ওনাকে এখনো {a} দেওয়া বাকি। কেনার হিসাব থাকবে, তবে এই {a} আর মোট দেনায় ধরা হবে না।",
+    sup_del_adv: "\"{name}\" মুছবেন? আপনার আগাম দেওয়া {a} এখনো ওনার কাছে আছে। কেনার হিসাব থাকবে।",
     // b055 (bn) end
   };
 

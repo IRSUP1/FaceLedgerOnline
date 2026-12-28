@@ -13533,7 +13533,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <div class="err"></div>
         <div class="dlg-foot">${s ? `<button type="button" class="danger ghost" id="delSup">${t('delete')}</button>` : '<span></span>'}<div><button type="button" class="ghost" data-close>${t('cancel')}</button><button class="primary">${t('save')}</button></div></div>`,
       onOpen() {
-        if (s) $('#delSup').onclick = async () => { if (!confirm(t('delete_supplier_confirm', { name: s.name }))) return; await call('svc.deleteSupplier', { id: s.id }); closeDialog(); toast(t('deleted')); refreshSupPage(); };
+        if (s) $('#delSup').onclick = async () => {
+          let owed = 0; try { owed = (await fl.call('svc.getSupplier', { id: s.id })).owed || 0; } catch (e) { /* asked without the amount */ } // (b133: what would be left open)
+          if (!confirm(t(owed > 0 ? 'sup_del_owed' : owed < 0 ? 'sup_del_adv' : 'delete_supplier_confirm', { name: s.name, a: fmt(Math.abs(owed)) }))) return;
+           await call('svc.deleteSupplier', { id: s.id }); closeDialog(); toast(t('deleted')); refreshSupPage(); };
       },
       async onSubmit(f) {
         if (!f.name.value.trim()) fail(t('name_required'));
