@@ -1853,7 +1853,10 @@ class Service {
     const now = Date.now();
     const kept = new Set(this.db.all(this.keptStockSql()).map((r) => r.product_id)); // (b102: a count of its own, not just sales)
     const level = {}; for (const r of this.db.all('SELECT product_id, SUM(qty) m FROM stock_moves WHERE deleted = 0 GROUP BY product_id')) level[r.product_id] = r.m || 0;
-    const sold = {}; for (const r of this.db.all("SELECT product_id, -SUM(qty) m FROM stock_moves WHERE deleted = 0 AND kind IN ('sale') AND at >= ? GROUP BY product_id", now - 14 * DAY_MS)) sold[r.product_id] = Math.max(0, r.m || 0);
+    // b133: what a sale's edit, cancel or return put back comes off (a cancelled purchase is no sale), all on the SALE's date:
+    // e = the entry that moved the goods, t = what it points at (a void's or a return's), u = a cancelled return's sale
+    const sold = {}; for (const r of this.db.all(`SELECT m.product_id, -SUM(m.qty) m FROM stock_moves m LEFT JOIN entries e ON e.id = m.ref_id LEFT JOIN entries t ON t.id = e.ref_id AND e.type IN ('void', 'return')
+        LEFT JOIN entries u ON u.id = t.ref_id AND t.type = 'return' WHERE m.deleted = 0 AND (m.kind = 'sale' OR (m.kind = 'reverse' AND e.id IS NOT NULL)) AND COALESCE(u.created_at, t.created_at, e.created_at, m.at) >= ? GROUP BY m.product_id`, now - 14 * DAY_MS)) sold[r.product_id] = Math.max(0, r.m || 0);
     const sups = Object.fromEntries(this.db.all('SELECT id, name, phone FROM suppliers WHERE deleted = 0').map((x) => [x.id, x]));
     const rows = [];
     for (const p of this.db.all("SELECT id, name, name_en, name_bn, unit, reorder, pack, supplier_id, ordered_at FROM products WHERE deleted = 0 AND (active IS NULL OR active = 1)")) {

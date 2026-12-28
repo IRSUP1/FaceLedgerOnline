@@ -6439,6 +6439,7 @@ html[data-theme="dark"] .dock2 .d2-part svg,html[data-theme="dark"] .dock2 .d2-p
 .dock2 .d2-hold{border:0!important;min-height:44px;margin:-8px 0 -4px;font-size:14.5px;text-decoration:underline!important;text-underline-offset:3px}
 @media (max-height:660px){.dock2 .d2-part small{display:none}}
 .sell-dock.dock2 .d2-go{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sell-dock.dock2 .d2-go.one{grid-template-columns:minmax(0,1fr)} /* b133: an old sale being changed has one button, সেভ: the whole width */
 .dock2 .d2-go button span{min-width:0}.dock2 .d2-go button small{white-space:normal;text-align:left;line-height:1.2}
 /* the part-pay sheet, over the bill */
 .gp-host{position:relative}
@@ -6592,7 +6593,8 @@ html[data-theme="dark"] .ckp-m .r{color:#FF8178}html[data-theme="dark"] .ckp-m .
 .dock2 .d2-go button span{min-width:0}
 html .sell-dock.dock2 small.one{white-space:nowrap!important;overflow:hidden;text-overflow:clip;max-width:100%;font-size:12.5px!important;letter-spacing:-.1px}
 .dock2.has-c .d2-go button{padding:0 6px;gap:6px}
-.dock2.has-c .d2-go button svg{width:20px;height:20px;flex:none}
+.dock2.has-c .d2-go button svg,.dock2 .d2-go button.tight svg{width:20px;height:20px;flex:none}
+html .sell-dock.dock2 .d2-go button.tight{padding-left:6px;padding-right:6px;gap:6px}
 /* ---- "কার খাতায়?" ---- */
 .ckw .who-head{align-items:center}
 .ckw .sh-x{flex:none;width:44px;height:44px;min-height:44px;padding:0;border:none;border-radius:12px;background:#EEF2F6;color:#1E3A5F;display:flex;align-items:center;justify-content:center}

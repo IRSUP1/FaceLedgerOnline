@@ -333,7 +333,10 @@ module.exports = {
     }
     if (!back.length) throw err('Pick what came back', 'invalid');
     const value = back.reduce((sum, it) => sum + Math.round(it.qty * it.price), 0);
-    const amount = Math.max(0, Math.round(value * factor));
+    // b133: never more than the bill; and what completes the bill takes what is left of it (no paisa stays on the khata)
+    const left = Math.max(0, (s.total || 0) - d.returns.reduce((a, r) => a + (r.voided ? 0 : r.amount || 0), 0));
+    const all = d.returnable.every((q, i) => q - back.reduce((a, b) => a + (b.line === i ? b.qty : 0), 0) < 0.0005);
+    const amount = all ? left : Math.min(left, Math.max(0, Math.round(value * factor)));
     const cash = s.customer_id === CASH_SALE_ID;
     // a cash sale gives the money back; a credit sale takes it off the baki first, unless asked to hand it back
     const refunded = cash ? amount : refund === true ? amount : Math.max(0, Math.min(amount, Math.round(Number(refund) || 0)));

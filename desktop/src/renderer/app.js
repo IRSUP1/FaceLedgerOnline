@@ -6662,8 +6662,11 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         /** in the next frame: a name that leaves no room → the title goes; a text that does not fit its button → the short one */
         const custFit = () => {
           if (!f.isConnected) { window.removeEventListener('resize', custFit); return; }
-          const hd = custBox.parentElement; hd.classList.remove('no-t', 'no-av'); f.querySelectorAll('.d2-go .no-ic').forEach((b) => b.classList.remove('no-ic'));
-          if (!cur) return;
+          const hd = custBox.parentElement; hd.classList.remove('no-t', 'no-av'); f.querySelectorAll('.d2-go .no-ic, .d2-go .tight').forEach((b) => b.classList.remove('no-ic', 'tight'));
+          if (!cur) { // (b133: a line under ক্যাশ / বাকি that takes two lines gets more room, then the picture's place too)
+            for (const x of f.querySelectorAll('.d2-go small')) { const b = x.closest('button'), two = () => x.offsetHeight > parseFloat(getComputedStyle(x).fontSize) * 1.9; if (two()) b.classList.add('tight'); if (two()) b.classList.add('no-ic'); }
+            return;
+          }
           const nm = custBox.querySelector('.ckp-m b'), du = custBox.querySelector('.ckp-m small');
           if (nm && (nm.clientWidth < Math.min(60, nm.scrollWidth) || du.scrollWidth > du.clientWidth + 1 || hd.scrollWidth > hd.clientWidth + 1)) hd.classList.add('no-t');
           if (du && du.scrollWidth > du.clientWidth + 1) hd.classList.add('no-av'); // (the baki is never cut)
@@ -7379,7 +7382,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           const ttl = document.createElement('div'); ttl.className = 'edit-ban'; ttl.textContent = t('hs_editing', { n: digits(preset.no || '') });
           const top = f.querySelector('.sell-body') || f.firstElementChild; if (top) top.prepend(ttl);
         }
-        if (cur) renderCust(); else { const b = $('#sellCustBtn'); if (b) b.onclick = chooseCust; } // (b127; nobody: the button is in the sheet already)
+        if (cur) renderCust(); else { const b = $('#sellCustBtn'); if (b) b.onclick = chooseCust; requestAnimationFrame(custFit); } // (b127; nobody: the button is in the sheet already)
         if (preset) {
           if (preset.discount) f.discount.value = M.toInputString(preset.discount);
           if (preset.method && f.method) { const mb = f.querySelector(`.sell-meth [data-m="${preset.method}"]`); if (mb) mb.click(); }
@@ -8872,7 +8875,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         ${acts.length ? `<div class="ed-acts eb-acts n${acts.length}">${acts.join('')}</div>` : ''}
         ${txHdHtml({ hidden: d.hidden, voided, moved })}
         ${moved ? `<p class="muted ed-note">${t('hs_moved_note')}</p>` : ''}
-        ${d.edited ? `<div class="ed-foot muted">${t('hs_edited_by', { time: fmtDateTime(d.edited.at), name: d.edited.by || '—' })} · <button type="button" class="linkish" data-he="${esc(d.edited.prevId)}">${t('hs_see_earlier')}</button></div>` : ''}</div>`,
+        ${d.edited ? `<div class="ed-foot muted">${t('hs_edited_by', { time: fmtDateTime(d.edited.at), name: d.edited.by || '—' })} <button type="button" class="linkish" data-he="${esc(d.edited.prevId)}">${t('hs_see_earlier')}</button></div>` : ''}</div>`,
       onOpen(f) {
         $$('[data-he]', f).forEach((b) => (b.onclick = () => entrySheet(b.dataset.he)));
         const k = $('#edKhata'); if (k) k.onclick = () => { closeDialog(); if (c.quick && cq) quickDetails(cq); else { if (S.tab === 'history') S.custBackHist = true; showCustomer(c.id, false, false); } };
@@ -9435,7 +9438,11 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         ${d.cash ? `<p class="muted">${t('hs_cash_back_all')}</p>` : `<div class="seg rt-how"><button type="button" data-h="baki" class="${due > 0 ? 'on' : ''}">${t('hs_off_baki')}</button><button type="button" data-h="cash" class="${due > 0 ? '' : 'on'}">${t('hs_give_cash')}</button></div>`}
         ${foot(t('hs_save_return'))}</div>`,
       onOpen(f) {
-        const calc = () => { let v = 0; $$('.rt-row', f).forEach((r) => { const q = M.toQty(r.querySelector('input').value) || 0, it = e.items[+r.dataset.l]; v += Math.round(q * it.price); }); $('#rtVal').textContent = fmt(Math.round(v * factor)); return v; };
+        // (b133: as the service counts it — never more than is left of the bill; all of it back: exactly what is left)
+        const left = Math.max(0, (e.total || 0) - d.returns.reduce((a, r) => a + (r.voided ? 0 : r.amount || 0), 0));
+        const allBack = () => back.every((q, i) => { const r = f.querySelector(`.rt-row[data-l="${i}"] input`); return q - (r ? M.toQty(r.value) || 0 : 0) < 0.0005; });
+        const worth = (v) => (v > 0 && allBack() ? left : Math.min(left, Math.round(v * factor)));
+        const calc = () => { let v = 0; $$('.rt-row', f).forEach((r) => { const q = M.toQty(r.querySelector('input').value) || 0, it = e.items[+r.dataset.l]; v += Math.round(q * it.price); }); $('#rtVal').textContent = fmt(worth(v)); return v; };
         $$('.rt-row', f).forEach((r) => {
           const inp = r.querySelector('input'), max = Number(inp.dataset.max);
           r.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { const q = Math.max(0, Math.min(max, (M.toQty(inp.value) || 0) + Number(b.dataset.d))); inp.value = locDigits(Number(q.toFixed(3))); calc(); }));
