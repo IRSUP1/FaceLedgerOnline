@@ -1061,9 +1061,11 @@ class Service {
     // more money than the bill (no change in the drawer): the bill is paid in full, and the rest is
     // kept on the customer's account - it clears an old due first, and what is left is change the shop owes
     const given = cash ? total : Number(paid) || 0; // (a cash sale is always paid in full; change is handed back, not kept)
-    const extra = Number.isFinite(given) && given > total ? Math.round(given - total) : 0;
+    // (b133: the extra this sale brought in already is not taken a second time when the sale is edited)
+    const had = replaces && !cash ? this.saleExtras(replaces).reduce((a, x) => a + x.amount, 0) : 0;
+    const extra = Number.isFinite(given) && given > total + had ? Math.round(given - total - had) : 0;
     if (extra > 0) this.session.require('payment.create');
-    paid = extra > 0 ? total : given;
+    paid = given > total ? total : given;
     const entry = { id: uid(), customer_id: customerId, type: 'sale', items: clean, total, discount: disc, roundoff, paid: Number(paid) || 0, note: str(note, 300), method: method ? str(method, 30) : '', staff_id: staff.id, device_id: this.ctx.deviceId() };
     if (replaces) { entry.ref_id = replaces.id; entry.created_at = replaces.created_at; }
     const e = validateEntry(entry);
@@ -1090,7 +1092,7 @@ class Service {
       }
       this.audit('sale.create', entry.id, { customerId, total, paid: entry.paid, discount: disc, roundoff });
       if (extra > 0) {
-        const pay = { id: uid(), customer_id: customerId, type: 'payment', amount: extra, note: '#change', method: str(method, 30), staff_id: staff.id, device_id: this.ctx.deviceId() };
+        const pay = { id: uid(), customer_id: customerId, type: 'payment', amount: extra, note: '#change', method: str(method, 30), ref_id: entry.id, staff_id: staff.id, device_id: this.ctx.deviceId(), ...(replaces ? { created_at: replaces.created_at } : {}) }; // (b133: ref_id = its sale; it goes when the sale goes)
         const pe = validateEntry(pay);
         if (pe) throw err(pe, 'invalid');
         this.save('entries', pay);
@@ -1361,6 +1363,12 @@ class Service {
       this.save('entries', entry);
       if (target.type === 'sale') for (const it of target.items || []) { // cancelling a sale puts the goods back
         if (it.product_id) this.stockMove(it.product_id, toQtyMilli(it.qty), 'reverse', entry.id);
+      }
+      // b133: the extra money that came with the sale goes with it (what was handed back already is not taken twice)
+      if (target.type === 'sale') for (const x of this.extrasPlan([target])) {
+        if (x.rest >= x.row.amount) continue;
+        this.save('entries', { id: uid(), customer_id: x.row.customer_id, type: 'void', ref_id: x.row.id, note: str(reason, 300), ...(entry.method ? { method: entry.method } : {}), staff_id: staff.id, device_id: this.ctx.deviceId() });
+        if (x.rest > 0) this.keepRest(x);
       }
       if (target.type === 'return') for (const it of target.items || []) { // cancelling a return takes them out again
         if (it.product_id) this.stockMove(it.product_id, -toQtyMilli(it.qty), 'reverse', entry.id);
