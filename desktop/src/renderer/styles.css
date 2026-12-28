@@ -3377,6 +3377,8 @@ html[data-theme="dark"] .kh-over{color:#FFD27A;background:#3A2C10}
 /* b131: the amount decides the room (its label wraps beside the button as before): no room → the button goes below, full width */
 .rep-drawer{flex-wrap:wrap}.rep-drawer>div{flex:9999 1 auto}.rep-drawer>div>span{width:0;min-width:100%}.rep-drawer>.big{flex:1 0 auto}
 .rep-drawer span{font-size:13.5px;color:var(--muted);font-weight:600}
+.cd-skip{display:block;margin:4px 2px;font-size:13px;line-height:1.4;color:var(--muted);font-weight:600;white-space:normal}
+.rep-drawer .cd-skip{margin:2px 0 0;font-size:12.5px;width:0;min-width:100%} /* b133 */
 .rep-drawer b{font-size:20px;font-variant-numeric:tabular-nums}
 .rep-drawer .big{min-height:48px;padding:0 18px;background:var(--navy-fill);color:var(--on-fill);border:none;border-radius:12px;font-weight:700}
 .rep-cust-b{display:flex;gap:24px;padding:4px 2px}

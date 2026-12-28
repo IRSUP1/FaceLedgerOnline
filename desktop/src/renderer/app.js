@@ -11637,7 +11637,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <div class="rt bad"><span>${t('total_due_now')}</span><b>${m(rep.outstanding)}</b><small>${t('owed_by_all_now')}</small></div>
       </div>
       ${profitDays}
-      ${isToday && dc ? `<div class="rep-drawer"><div><span>${t('cd_should_be')}</span><b>${m(dc.closed ? dc.closed.expected : dc.expected)}</b></div><button type="button" class="big navy" id="repCloseDay">${t(dc.closed ? 'day_closed_short' : 'close_day')}</button></div>` : ''}
+      ${isToday && dc ? `<div class="rep-drawer"><div><span>${t('cd_should_be')}</span><b>${m(dc.closed ? dc.closed.expected : dc.expected)}</b>${drawerNotes(dc, m)}</div><button type="button" class="big navy" id="repCloseDay">${t(dc.closed ? 'day_closed_short' : 'close_day')}</button></div>` : ''}
       ${T.voidedCount ? `<p class="muted"><small>${t('rep_voided', { n: T.voidedCount })}</small></p>` : ''}
       <section class="panel"><div class="panel-h"><h3>${t('rep_items')}</h3></div>${!rep.items.length ? none : `<div class="ri-list"><div class="ri ri-head"><span></span><span></span><span class="ri-q">${t('th_qty')}</span><span class="ri-a">${t('th_sales')}</span></div>${rep.items.map((i) => `<div class="ri"><span class="ri-th">${prodPic(prodOf(i), i.name, 'ri-pic')}</span><div class="ri-m"><b>${esc(i.name)}</b><div class="bar"><i style="width:${Math.max(0, (i.amount / maxItem) * 100)}%"></i></div></div><span class="ri-q">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</span><span class="ri-a">${fmt(i.amount, false)}</span></div>`).join('')}</div>`}</section>
       ${chart}
@@ -13880,6 +13880,13 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     };
     draw();
   }
+  /** b133: days after the last count that were not closed are in the opening cash — said in a line; and one when the sum is below zero. */
+  function drawerNotes(d, m) {
+    const k = d.skipped, out = [];
+    if (k) out.push(t(k.days === 1 ? 'cd_skip1' : 'cd_skip', { d: fmtDayKey(k.from, { day: 'numeric', month: 'short' }), n: digits(k.days), a: m(k.net) }));
+    if (!d.closed && !d.firstTime && (d.opening < 0 || d.expected < 0)) out.push(t('cd_below'));
+    return out.map((x) => `<small class="cd-skip">${x}</small>`).join('');
+  }
   async function closeDayDialog(day) {
     let d;
     try { d = await call('svc.dayCash', { day: day || bdDay() }); } catch (e) { return; }
@@ -13888,7 +13895,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       ['cd_exp_cash', x.expensesCash, '−'], ['cd_sup_cash', x.supplierCash, '−'], ...(x.otherCash ? [['cd_other_cash', x.otherCash, '−']] : []),
     ];
     const calcHtml = (x, editOpen) => `<div class="cd-calc">${lines(x).map(([k, v, sg, kind]) => `<div class="cd-l${kind ? ' ' + kind : ''}"><span>${sg ? `<i class="sg">${sg}</i>` : ''}${t(k)}</span>${kind === 'open' && editOpen ? `<span class="prwrap cd-open"><span class="cur">৳</span><input id="cdOpen" inputmode="decimal" value="${x.opening ? esc(locDigits(M.toInputString(x.opening))) : ''}" placeholder="0" aria-label="${t('cd_opening')}"></span>` : `<b>${fmt(v)}</b>`}</div>`).join('')}
-      <div class="cd-l total"><span><i class="sg">=</i>${t('cd_expected')}</span><b id="cdExp">${fmt(x.expected)}</b></div></div>
+      <div class="cd-l total"><span><i class="sg">=</i>${t('cd_expected')}</span><b id="cdExp">${fmt(x.expected)}</b></div></div>${drawerNotes(x, fmt)}
       <div class="cd-digital">${t('cd_digital', { a: fmt(x.digital) })}</div>`;
     if (d.closed) { // already closed: the record, and Reopen for the Owner
       const c = d.closed;

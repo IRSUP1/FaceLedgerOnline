@@ -1881,6 +1881,17 @@ class Service {
   }
 
   // ---------- close the day (দিন শেষের হিসাব) ----------
+  /** b133: the cash that went into the drawer less what went out of it in [a, b) — dayCash's own sum, over many days. */
+  drawerNet(a, b) {
+    const cash = "(COALESCE(method, '') IN ('', 'cash'))";
+    const e = this.db.get(`SELECT SUM(CASE type WHEN 'sale' THEN CASE WHEN ${cash} THEN paid END WHEN 'payment' THEN CASE WHEN ${cash} THEN amount END WHEN 'return' THEN -refunded
+        WHEN 'adjust' THEN CASE WHEN note = '#change-back' THEN -amount END END) v FROM entries WHERE deleted = 0 AND type != 'void' AND created_at >= ? AND created_at < ?
+        AND id NOT IN (SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL)`, a, b).v || 0;
+    const x = this.db.get(`SELECT SUM(amount) v FROM expenses WHERE deleted = 0 AND ${cash} AND at >= ? AND at < ?`, a, b).v || 0;
+    const p = this.db.get(`SELECT SUM(CASE type WHEN 'purchase' THEN paid ELSE amount END) v FROM purchases WHERE deleted = 0 AND type IN ('purchase', 'payment') AND ${cash} AND created_at >= ? AND created_at < ?
+        AND id NOT IN (SELECT ref_id FROM purchases WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL)`, a, b).v || 0;
+    return e - x - p;
+  }
   /** Everything that moved cash in or out of the drawer on one shop day, and what else came in (bKash...). */
   dayCash({ day } = {}) {
     this.session.require('sale.create');
@@ -1912,10 +1923,13 @@ class Service {
     const closed = rec && !rec.deleted && !rec.reopened ? rec : null;
     const prev = this.db.get("SELECT day, counted FROM day_closings WHERE deleted = 0 AND COALESCE(reopened, 0) = 0 AND day < ? ORDER BY day DESC LIMIT 1", day);
     const firstTime = !prev;
-    const opening = closed ? closed.opening : prev ? prev.counted : Math.max(0, Number(this.db.kvGet('drawer.opening', 0)) || 0);
+    // b133: the last count, and the cash of every day after it that was not closed (skipped: { from: the day last counted, days, net })
+    let skipped = null;
+    if (!closed && prev) { const from = dayRange(prev.day)[1], days = Math.round((a - from) / DAY_MS); if (days > 0) skipped = { from: prev.day, days, net: this.drawerNet(from, a) }; }
+    const opening = closed ? closed.opening : prev ? prev.counted + (skipped ? skipped.net : 0) : Math.max(0, Number(this.db.kvGet('drawer.opening', 0)) || 0);
     const expected = opening + x.cashSales + x.bakiCash - x.expensesCash - x.supplierCash - x.otherCash;
     const staff = closed && closed.staff_id ? (this.db.get('SELECT name FROM staff WHERE id = ?', closed.staff_id) || {}).name || '' : '';
-    return { day, ...x, opening, firstTime, expected, closed: closed ? { counted: closed.counted, diff: closed.diff, note: closed.note, at: closed.closed_at, by: staff, expected: closed.expected } : null, reopened: !!(rec && rec.reopened), dena: this.totalDena() };
+    return { day, ...x, opening, firstTime, skipped, expected, closed: closed ? { counted: closed.counted, diff: closed.diff, note: closed.note, at: closed.closed_at, by: staff, expected: closed.expected } : null, reopened: !!(rec && rec.reopened), dena: this.totalDena() };
   }
   closeDay({ day, counted, note, opening }) {
     const staff = this.session.require('day.close');

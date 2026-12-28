@@ -2238,6 +2238,9 @@
     act_expense_edit: "Expense corrected",
     sup_del_owed: "Delete \"{name}\"? You still owe them {a}. Their purchase history stays, but this {a} will no longer be in your dena.",
     sup_del_adv: "Delete \"{name}\"? They still hold {a} you paid in advance. Their purchase history stays.",
+    cd_skip1: "Last counted {d}. 1 day since then was not closed: cash {a}.",
+    cd_skip: "Last counted {d}. {n} days since then were not closed: cash {a}.",
+    cd_below: "Below zero: some cash was probably not written down.",
     // b055 (en) end
   };
 
@@ -4472,6 +4475,9 @@
     act_expense_edit: "খরচ বদলানো",
     sup_del_owed: "\"{name}\" মুছবেন? ওনাকে এখনো {a} দেওয়া বাকি। কেনার হিসাব থাকবে, তবে এই {a} আর মোট দেনায় ধরা হবে না।",
     sup_del_adv: "\"{name}\" মুছবেন? আপনার আগাম দেওয়া {a} এখনো ওনার কাছে আছে। কেনার হিসাব থাকবে।",
+    cd_skip1: "শেষ গোনা {d}। এরপর ১ দিন \"দিন শেষ\" করা হয়নি, সেদিনের ক্যাশ {a}।",
+    cd_skip: "শেষ গোনা {d}। এরপর {n} দিন \"দিন শেষ\" করা হয়নি, ওই কয় দিনের ক্যাশ {a}।",
+    cd_below: "শূন্যের নিচে: কিছু ক্যাশ হয়তো লেখা হয়নি।",
     // b055 (bn) end
   };
 
