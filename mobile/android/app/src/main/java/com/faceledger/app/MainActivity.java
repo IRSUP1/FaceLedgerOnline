@@ -54,6 +54,7 @@ public class MainActivity extends BridgeActivity {
                 return r != null ? r : super.shouldInterceptRequest(view, request);
             }
         });
+        UsageNotes.first(this); // b134: (the WebView is there now, with a crash handler of its own)
         // full-quality camera video, laid over the camera tiles of the page
         VideoLayer.attach(this, getBridge().getWebView());
         // b102: the screen is kept on only while camera watching is on (FLDevicePlugin.keepScreenOn, from keepRunning)

@@ -58,7 +58,7 @@
     cloudDeleteAll: () => { if (!uid()) return { error: 'signin' }; mine(srvUid()).backups = {}; dev.prefs = { last: 0, lastBytes: 0, lastHash: '', error: '' }; return { ok: true }; },
     cloudDeleteAccount: () => { if (!uid()) return { error: 'signin' }; mine(srvUid()).backups = {}; dev.key = ''; dev.prefs = { last: 0, lastBytes: 0, lastHash: '', error: '' }; return { ok: true }; },
     usageConsent: (o) => { dev.consent = !!o.on; return {}; },
-    usageEvent: (o) => { (dev.events || (dev.events = [])).push(o); return {}; },
+    usageNotes: () => { const notes = dev.notes || []; dev.notes = []; return { android: '13', notes }; }, // b134: Android's crash notes, once
   };
   window.__cloud = { srv, dev, net, calls, save, uid };
   window.__flCloudMock = {

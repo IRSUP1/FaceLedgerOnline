@@ -61,7 +61,11 @@ async function main() {
   const home = (p) => p.waitForFunction(() => { const v = document.querySelector('#v-counter'); return v && !v.classList.contains('hidden') && document.querySelector('#homeReceive'); }, null, { timeout: 30000 });
   const toTab = async (p, x) => { await p.evaluate((tb) => { const d = document.querySelector('#dlg'); if (d.open) d.close(); [...document.querySelectorAll('#nav button')].find((b) => b.dataset.tab === tb).click(); }, x); await p.waitForTimeout(650); };
   const toBackup = async (p) => { await toTab(p, 'settings'); await p.click('.snav [data-st="backup"]'); await p.waitForSelector('#cloudBox'); await p.waitForTimeout(300); };
-  const usageSent = (p) => p.evaluate(() => window.__cloud.calls.filter((c) => c.m === 'usageEvent').map((c) => c.o));
+  // (b134: the counts are kept by the page itself, no longer handed to Android one by one; the same list, checked the same way)
+  const usageSent = (p) => p.evaluate(() => (window.__flUsageLog || []).map((e) => ({ name: e.name, params: e.p })));
+  // (b134: a count that outlives the reload after a restore: it waits on the phone, or it was in a request)
+  const counted = async (p, event, detail) => (await p.evaluate(([e, d]) => Object.keys((JSON.parse(localStorage.getItem('fl.usage')) || { c: {} }).c).some((k) => k.endsWith(`|${e}|${d}`)), [event, detail]))
+    || srv.requests.some((r) => r.path === '/api/v1/usage' && r.body.parts.some((x) => x.rows.some((w) => w.event === event && w.detail === detail)));
   const server = (p) => p.evaluate(() => JSON.parse(JSON.stringify(window.__cloud.srv)));
   const readyOf = (s, uid) => Object.entries((s.users[uid] || { backups: {} }).backups);
   const callErr = (p, name, args) => p.evaluate(async ([n, a]) => { try { await window.fl.call(n, a); return null; } catch (e) { return { code: e.code, message: e.message }; } }, [name, args]);
@@ -298,7 +302,7 @@ async function main() {
   must(st.signedIn && st.hasKey && st.remembered, 'logged in = backup account, and the password remembered on the new phone for the next backups');
   must(!(await q.$('#htCloud')), 'the fresh-install card is gone');
   must((await q.evaluate(() => window.fl.call('usage.get'))).consent === true, 'this phone keeps its own usage answer (হ্যাঁ) through the restore (the backup carries না)');
-  must(await q.evaluate(() => (window.__cloud.dev.events || []).some((x) => x.name === 'restore_done' && x.params.where === 'cloud')), 'restore_done{where:cloud}');
+  must(await counted(q, 'restore_done', 'where=cloud'), 'restore_done{where:cloud}');
 
   step('5 · file export / import with no internet');
   await B.ctx.setOffline(true); await q.evaluate(() => { window.__cloud.net.online = false; });
@@ -312,7 +316,7 @@ async function main() {
   await unlock(q); await home(q);
   const fromFile = await snapshot(q);
   must(JSON.stringify(fromFile.customers) === JSON.stringify(after.customers), 'offline: the file comes back (the customer added after it is gone)');
-  must(await q.evaluate(() => (window.__cloud.dev.events || []).some((x) => x.name === 'restore_done' && x.params.where === 'file')), 'restore_done{where:file}');
+  must(await counted(q, 'restore_done', 'where=file'), 'restore_done{where:file}');
   await B.ctx.setOffline(false); await q.evaluate(() => { window.__cloud.net.online = true; });
 
   step('5b · delete online backups, delete account');

@@ -22,5 +22,6 @@
 # the phone checks (androidTest) wait on them with calls the app itself does not make
 -keep class com.google.android.gms.common.moduleinstall.** { *; }
 -keep class com.google.android.gms.tasks.Tasks { *; }
-# Firebase (usage / crash data) ships its own consumer rules
+# b134: our own crash notes say "class and line": our classes keep their names and their code as written
+-keep,allowshrinking class com.faceledger.app.** { *; }
 -keep class com.faceledger.app.BakiReminders { *; }

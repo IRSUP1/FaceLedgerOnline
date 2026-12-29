@@ -43,7 +43,7 @@ async function startMockServer({ now = () => Date.now() } = {}) {
   let offline = false; // true: drop connections, like no internet
   const signup = { on: true, days: 14, plan: 'basic', limit: false }; // self sign-up settings (the admin page's)
   const usedInstalls = new Set();
-  let noLogout = false, noProfile = false;
+  let noLogout = false, noProfile = false, usageMode = 'ok'; // b134: 'ok' | 'old' (no such address) | 'lost' (counted, but the answer never arrives) | 'busy'
 
   const sign = (payload, key = privateKey) => ({ payload, sig: crypto.sign(null, Buffer.from(canonical(payload)), key).toString('base64') });
   function makeLicence(shop, deviceId) {
@@ -160,6 +160,14 @@ async function startMockServer({ now = () => Date.now() } = {}) {
         if (body.extraPhone != null) shop.extraPhone = String(body.extraPhone).trim().slice(0, 20);
         return send(res, 200, { shopName: shop.name, ownerName: shop.ownerName || '', phone: shop.phone, address: shop.address || '', extraPhone: shop.extraPhone || '', plan: shop.plan, validUntil: shop.validUntil, suspended: !!shop.suspended });
       }
+      if (path === '/api/v1/usage' && req.method === 'POST') { // (what the real worker does with it: cloudflare/test/usage.test.js)
+        if (usageMode === 'old') return fail(res, 404, 'not_supported', 'Not available on this server');
+        if (usageMode === 'busy') return fail(res, 500, 'server_error', 'Server error, try again');
+        if (usageMode === 'lost') { req.socket.destroy(); return; }
+        const d = deviceOf(req);
+        if (!d || d.revoked) return fail(res, 401, 'device_revoked', 'This device was removed from the shop account.');
+        return send(res, 200, { ok: true });
+      }
       if (path === '/api/v1/logout' && req.method === 'POST') {
         const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
         if (noLogout) return fail(res, 404, 'not_found', 'Unknown route'); // an older server without this route
@@ -207,6 +215,7 @@ async function startMockServer({ now = () => Date.now() } = {}) {
     },
     setNoLogout(v) { noLogout = !!v; },
     setNoProfile(v) { noProfile = !!v; },
+    setUsage(v) { usageMode = v; },
     devicesOf: (shop) => [...devices.values()].filter((d) => d.shop === shop),
     revokeAll(shop) { for (const d of devices.values()) if (d.shop === shop) d.revoked = true; },
     setRelease(r) { release = r; },

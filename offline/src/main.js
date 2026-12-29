@@ -21,6 +21,7 @@ import { createBackground, nativeDevice as nativeApp } from './background.js';
 import { createCameraManager } from './cameras.js';
 import { createBiometric } from './biometric.js';
 import { createVoiceNotes } from './voicenotes.js';
+import { createUsage } from './usage.js';
 
 const CHECK_IN_MS = 10 * 60e3; // licence check-in: when the app opens, then every 10 minutes while it is open
 const VERSION = window.FL_VERSION || 'offline';
@@ -508,7 +509,13 @@ const ready = (async () => {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') voiceNotes.wake().catch(() => {}); });
   { const cap = nativeApp(); if (cap) { try { cap.addListener('FLDevice', 'voiceNote', (d) => { voiceNotes.wake().catch(() => {}).then(() => emit('voice-note', d || {})); }); } catch (e) { /* older app */ } } }
   setTimeout(() => { voiceNotes.wake().catch(() => {}); voiceNotes.purgeDeleted().catch(() => {}); }, 3000);
+  // b134: the saved answer, the first count of the day, and the day's one request (never at once, never while in use)
+  { const a = localDb.kvGet('usage.consent'); if (a === true || a === false || usageStore.on()) usageApply(a === true); } // (not asked in these books: nothing kept from before)
   usage('app_open');
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { usage('app_open'); usageSendSoon(20000); } });
+  window.addEventListener('online', () => usageSendSoon(10000));
+  setInterval(() => usageSendSoon(0), 60 * 60e3);
+  usageSendSoon(15000);
 })();
 
 // ---------- automatic backup to a folder the owner chose ----------
@@ -811,7 +818,7 @@ function usage(name, params) {
       if (allow === 'bool') { if (typeof v === 'boolean') p[k] = v; } else if (allow.includes(v)) p[k] = v;
     }
     (window.__flUsageLog || (window.__flUsageLog = [])).push({ name, p });
-    const n = cloudNative(); if (n) n.call('usageEvent', { name, params: p }).catch(() => {});
+    usageStore.count(name, p);
     return true;
   } catch (e) { return false; }
 }
@@ -825,7 +832,23 @@ const USAGE_HOOK = {
   'backup.export': (a, r) => (r ? ['backup_done', { where: 'file' }] : null),
   'backup.restore': (a, r) => (r ? ['restore_done', { where: 'file' }] : null),
 };
-const usageConsent = (on) => { localDb.kvSet('usage.consent', !!on); const n = cloudNative(); if (n) n.call('usageConsent', { on: !!on }).catch(() => {}); return { consent: !!on }; };
+// b134: counted on the phone, sent once a day to FaceLedger's own server (usage.js); Android keeps its own crash notes
+const usageStore = createUsage({
+  build: +((/· b0*(\d+)/.exec(VERSION) || [])[1] || 0),
+  account: () => cloudAccount(),
+  notes: () => { const n = cloudNative(); return n ? n.call('usageNotes', {}) : null; },
+  idle: () => Date.now() - lastInputAt > 4000 && !jQueue.length,
+});
+let usageTimer = null;
+const usageSendSoon = (ms) => { clearTimeout(usageTimer); usageTimer = setTimeout(async () => {
+  if (Date.now() - lastInputAt < 4000) { usageSendSoon(30000); return; } // (someone is working: later)
+  usageStore.send();
+}, ms); };
+const usageApply = (on) => { usageStore.consent(on); const n = cloudNative(); if (n) n.call('usageConsent', { on }).catch(() => {}); };
+const usageConsent = (on) => { localDb.kvSet('usage.consent', !!on); usageApply(!!on); if (on) usageSendSoon(10000); return { consent: !!on }; };
+// errors of the page itself (type, line, column); an answer of the app like "no internet" carries a code and is not one
+window.addEventListener('error', (e) => { if (e && (e.error || e.lineno)) usageStore.pageError(e.error, e.lineno, e.colno); });
+window.addEventListener('unhandledrejection', (e) => { const r = e && e.reason; if (r instanceof Error && !r.code) usageStore.pageError(r); });
 
 ready.catch((e) => showFatal(e.message));
 

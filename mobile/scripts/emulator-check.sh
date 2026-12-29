@@ -98,12 +98,14 @@ PY
   # the page checks need a web view that allows WebAssembly under the page's rules (Chrome 97+); on an
   # older one only the in-app checks (face engine, ML Kit) are run
   # b093: ReminderTest — the baki reminders (alarms, buttons, পরে, restart) on every Android version here (5 checks)
-  if [ "${WV:-0}" -ge 97 ]; then CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest,com.faceledger.app.AppSmokeTest,com.faceledger.app.ReminderTest; WANT=10
-  else CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest,com.faceledger.app.ReminderTest; WANT=9; echo "(web view $WV: the page checks run on the Android 14 image)"; fi
+  if [ "${WV:-0}" -ge 97 ]; then CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest,com.faceledger.app.AppSmokeTest,com.faceledger.app.ReminderTest,com.faceledger.app.UsageNotesTest; WANT=12
+  else CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest,com.faceledger.app.ReminderTest,com.faceledger.app.UsageNotesTest; WANT=11; echo "(web view $WV: the page checks run on the Android 14 image)"; fi
+  # b134: UsageNotesTest — the crash notes (a crash is made at this line of CloudBackup.java; the note must name it)
+  LINE=$(grep -n "static SharedPreferences prefs(Context c)" ../mobile/android/app/src/main/java/com/faceledger/app/CloudBackup.java | cut -d: -f1)
   : > "inst-$ABI.txt"; PASSED=0
   for C in ${CLASSES//,/ }; do  # one class at a time, so one crash does not hide the others
     adb logcat -c
-    adb shell am instrument -w -r -e class "$C" com.faceledger.online.test/androidx.test.runner.AndroidJUnitRunner > "inst-one.txt" 2>&1
+    adb shell am instrument -w -r -e crashLine "${LINE:-0}" -e class "$C" com.faceledger.online.test/androidx.test.runner.AndroidJUnitRunner > "inst-one.txt" 2>&1
     cat inst-one.txt >> "inst-$ABI.txt"
     R=$(grep -E "^OK \(|FAILURES|shortMsg" inst-one.txt | head -1)
     echo "  ${C##*.}: ${R:-no result}"

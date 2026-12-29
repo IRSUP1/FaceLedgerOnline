@@ -1311,58 +1311,15 @@ public class FLDevicePlugin extends Plugin {
         });
     }
 
-    // ---------- anonymous usage + crash data: OFF until the shopkeeper says হ্যাঁ; only allow-listed events ----------
-    private static final java.util.Map<String, String[]> USAGE_EVENTS = new java.util.HashMap<>();
-    static {
-        USAGE_EVENTS.put("app_open", new String[]{});
-        USAGE_EVENTS.put("sale_done", new String[]{"mode", "by"});
-        USAGE_EVENTS.put("baki_collected", new String[]{"part"});
-        USAGE_EVENTS.put("customer_added", new String[]{"has_name", "has_photo"});
-        USAGE_EVENTS.put("product_added", new String[]{"via"});
-        USAGE_EVENTS.put("camera_on", new String[]{});
-        USAGE_EVENTS.put("backup_done", new String[]{"where"});
-        USAGE_EVENTS.put("restore_done", new String[]{"where"});
-    }
-
+    // ---------- anonymous usage + crash data: OFF until the shopkeeper says হ্যাঁ ----------
+    // (b134: the counts are kept and sent by the page to FaceLedger's own server, offline/src/usage.js; here only the crash notes)
     @PluginMethod
     public void usageConsent(PluginCall call) {
-        Context c = getContext();
-        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
-        c.getSharedPreferences(CloudBackup.PREFS, Context.MODE_PRIVATE).edit().putBoolean("usage", on).apply();
-        if (CloudBackup.configured(c)) {
-            try {
-                com.google.firebase.analytics.FirebaseAnalytics fa = com.google.firebase.analytics.FirebaseAnalytics.getInstance(c);
-                fa.setAnalyticsCollectionEnabled(on);
-                java.util.Map<com.google.firebase.analytics.FirebaseAnalytics.ConsentType, com.google.firebase.analytics.FirebaseAnalytics.ConsentStatus> m = new java.util.EnumMap<>(com.google.firebase.analytics.FirebaseAnalytics.ConsentType.class);
-                m.put(com.google.firebase.analytics.FirebaseAnalytics.ConsentType.ANALYTICS_STORAGE, on ? com.google.firebase.analytics.FirebaseAnalytics.ConsentStatus.GRANTED : com.google.firebase.analytics.FirebaseAnalytics.ConsentStatus.DENIED);
-                m.put(com.google.firebase.analytics.FirebaseAnalytics.ConsentType.AD_STORAGE, com.google.firebase.analytics.FirebaseAnalytics.ConsentStatus.DENIED);
-                m.put(com.google.firebase.analytics.FirebaseAnalytics.ConsentType.AD_USER_DATA, com.google.firebase.analytics.FirebaseAnalytics.ConsentStatus.DENIED);
-                m.put(com.google.firebase.analytics.FirebaseAnalytics.ConsentType.AD_PERSONALIZATION, com.google.firebase.analytics.FirebaseAnalytics.ConsentStatus.DENIED);
-                fa.setConsent(m);
-                if (!on) fa.resetAnalyticsData();
-            } catch (Exception ignored) { /* no analytics */ }
-            try {
-                com.google.firebase.crashlytics.FirebaseCrashlytics.getInstance().setCrashlyticsCollectionEnabled(on);
-                if (!on) com.google.firebase.crashlytics.FirebaseCrashlytics.getInstance().deleteUnsentReports();
-            } catch (Exception ignored) { /* no crash reports */ }
-        }
+        UsageNotes.first(getContext());
+        UsageNotes.consent(getContext(), Boolean.TRUE.equals(call.getBoolean("on", false)));
         call.resolve();
     }
 
     @PluginMethod
-    public void usageEvent(PluginCall call) {
-        Context c = getContext();
-        String name = call.getString("name", "");
-        String[] allowed = USAGE_EVENTS.get(name);
-        if (allowed == null || !c.getSharedPreferences(CloudBackup.PREFS, Context.MODE_PRIVATE).getBoolean("usage", false) || !CloudBackup.configured(c)) { call.resolve(); return; }
-        android.os.Bundle b = new android.os.Bundle();
-        JSObject params = call.getObject("params", new JSObject());
-        for (String k : allowed) {
-            Object v = params == null ? null : params.opt(k);
-            if (v instanceof Boolean) b.putString(k, ((Boolean) v) ? "yes" : "no");
-            else if (v instanceof String && ((String) v).matches("[a-z_]{1,12}")) b.putString(k, (String) v);
-        }
-        try { com.google.firebase.analytics.FirebaseAnalytics.getInstance(c).logEvent(name, b); } catch (Exception ignored) { /* no analytics */ }
-        call.resolve();
-    }
+    public void usageNotes(PluginCall call) { call.resolve(UsageNotes.take(getContext())); }
 }

@@ -137,6 +137,38 @@ dependencies {
 
 apply from: 'capacitor.build.gradle'
 
+// b134: R8 replaces line numbers by its own. Our crash notes name the real line, so the release APK carries a small
+// table for our own classes, made from R8's mapping file: "CloudBackup.prefs|1,4,63" = positions 1–4 are line 63.
+abstract class CrashLines extends DefaultTask {
+    @InputFile abstract RegularFileProperty getMapping()
+    @InputDirectory abstract DirectoryProperty getAssetsIn()
+    @OutputDirectory abstract DirectoryProperty getAssetsOut()
+    @javax.inject.Inject abstract FileSystemOperations getFs()
+    @TaskAction void write() {
+        def out = assetsOut.get().asFile, from1 = assetsIn.get().asFile
+        fs.sync { from(from1); into(out) }
+        String cls = null
+        def table = new TreeMap<String, List<String>>()
+        mapping.get().asFile.eachLine('UTF-8') { l ->
+            def c = (l =~ /^\S+ -> com\.faceledger\.app\.(\S+):$/)
+            if (!l.startsWith(' ')) { if (!l.startsWith('#')) cls = c ? c[0][1] : null; return }
+            if (!cls) return
+            def m = (l =~ /^ +(\d+):(\d+):\S+ [^:]*\):(\d+)(?::\d+)? -> (\S+)$/)
+            if (m) table.computeIfAbsent(cls + '.' + m[0][4], { [] }).add(m[0][1] + ',' + m[0][2] + ',' + m[0][3])
+        }
+        if (table.size() < 100) throw new GradleException("crash lines: only ${table.size()} methods found in the mapping file")
+        new File(out, 'crash-lines.txt').setText(table.collect { k, v -> k + '|' + v.join(';') }.join('\n') + '\n', 'UTF-8')
+        logger.lifecycle("crash lines: ${table.size()} methods, ${new File(out, 'crash-lines.txt').length()} bytes")
+    }
+}
+androidComponents {
+    onVariants(selector().withBuildType('release')) { v ->
+        def t = tasks.register("crashLines${v.name.capitalize()}", CrashLines)
+        t.configure { mapping.set(v.artifacts.get(com.android.build.api.artifact.SingleArtifact.OBFUSCATION_MAPPING_FILE.INSTANCE)) }
+        v.artifacts.use(t).wiredWithDirectories({ it.assetsIn }, { it.assetsOut }).toTransform(com.android.build.api.artifact.SingleArtifact.ASSETS.INSTANCE)
+    }
+}
+
 try {
     def servicesJSON = file('google-services.json')
     if (servicesJSON.text) {
