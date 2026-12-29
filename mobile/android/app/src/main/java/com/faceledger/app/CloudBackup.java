@@ -14,7 +14,6 @@ import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.NetworkType;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
-import com.google.firebase.FirebaseApp;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -63,14 +62,6 @@ final class CloudBackup {
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
     static File staged(Context c) { return new File(c.getFilesDir(), "cloud-stage.json"); }
-
-    /** Is a Firebase project built in (google-services.json)? Only the opt-in usage / crash data needs it now. */
-    static boolean configured(Context c) {
-        try {
-            if (!FirebaseApp.getApps(c).isEmpty()) return true;
-            return FirebaseApp.initializeApp(c) != null;
-        } catch (Exception e) { return false; }
-    }
 
     // ================= the account: the shop's FaceLedger login =================
     /** The page's login (server, device token, uid); an empty token = logged out (the nightly job stops). */

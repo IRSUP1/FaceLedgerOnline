@@ -162,6 +162,10 @@ jobs:
       - name: Check 16 KB pages
         run: bash mobile/scripts/check-16k.sh "$APK_NAME"
 
+      # b134: usage data and crash notes go to FaceLedger's own server: no Google Analytics or Crashlytics in the app
+      - name: Check there is no Google Analytics or Crashlytics
+        run: bash mobile/scripts/check-no-analytics.sh "$APK_NAME"
+
       # for the ARM phone check (next job): the face engine test and the APK under test
       - name: Build the phone-check files
         run: |

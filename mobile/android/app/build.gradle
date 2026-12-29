@@ -117,12 +117,6 @@ dependencies {
     // barcode scanning with the phone camera (Google's code scanner: no camera permission, Play services)
     implementation "com.google.android.gms:play-services-code-scanner:16.1.0"
     implementation "com.google.android.gms:play-services-base:18.10.1" // download the scanner in advance
-    // b071: opt-in anonymous usage / crash data (Firebase). The Firebase project comes from google-services.json;
-    // without it the app runs with these switched off. (b077: the online backup moved to FaceLedger's own
-    // server, so Firestore, Firebase Auth, App Check and Google sign-in are gone.)
-    implementation platform("com.google.firebase:firebase-bom:35.3.0") // (b109: 35.x needs Android 7.0, this app's minSdk 24)
-    implementation "com.google.firebase:firebase-analytics"
-    implementation "com.google.firebase:firebase-crashlytics"
     implementation platform("org.jetbrains.kotlin:kotlin-bom:2.2.20") // (one Kotlin standard library for all of the above)
     // the nightly online backup, with the app closed and after restarts
     implementation "androidx.work:work-runtime:2.12.0"
@@ -167,14 +161,4 @@ androidComponents {
         t.configure { mapping.set(v.artifacts.get(com.android.build.api.artifact.SingleArtifact.OBFUSCATION_MAPPING_FILE.INSTANCE)) }
         v.artifacts.use(t).wiredWithDirectories({ it.assetsIn }, { it.assetsOut }).toTransform(com.android.build.api.artifact.SingleArtifact.ASSETS.INSTANCE)
     }
-}
-
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
-        apply plugin: 'com.google.firebase.crashlytics' // (its build id; crash reports stay off until the user agrees)
-    }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
 }
