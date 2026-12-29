@@ -16,6 +16,9 @@
 //        The shared product catalog: barcode -> English name, Bangla name, size, MRP, category. Nothing
 //        else (no shop, staff, customer or sales data, no photos). Each shop counts once per barcode
 //        (kept as a one-way hash, not the shop's id); a lookup gives the most-confirmed value per field.
+//   POST /api/v1/usage { parts }  Authorization: Bearer <device token>   (b134, only if the shopkeeper said yes)
+//        Counts, not events: how often each allowed thing happened per day and app build, and crashes (type and
+//        code line only). The token is only checked: no shop, device, phone, address or id is kept with the counts.
 //   GET  /dl/<build>/FaceLedger-b<build>.apk?e=..&s=..            -> APK from R2 (signed, expiring link)
 // Admin:
 //   GET  /admin             admin page
@@ -89,6 +92,8 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 4px;b
 .row2{display:grid;grid-template-columns:1fr;gap:8px}
 .info{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;font-size:14px;align-items:center}.info .k{color:var(--muted)}
 .grid4{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.grid4 button{width:100%}
+.bars{display:flex;align-items:flex-end;gap:2px;height:120px}.bars div{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:9px;color:var(--muted)}.bars i{display:block;width:100%;background:var(--acc);border-radius:3px 3px 0 0;min-height:1px}
+.axis{display:flex;justify-content:space-between;margin-top:4px}td.r,th.r{text-align:right}.mono{font-family:ui-monospace,monospace;font-size:12px;word-break:break-all}
 .callmini{padding:4px 10px;font-size:13px;margin-left:8px}
 </style></head><body>
 <header><b>Face<span>Ledger</span> admin</b><span class="sp"></span><button class="s" id="lg">\u09ac\u09be\u0982\u09b2\u09be</button><button class="s" id="th">Dark</button><button class="s" id="logout" style="display:none">Log out</button></header>
@@ -100,7 +105,41 @@ const DAY=86400000;
 const fmt=t=>t?new Date(t).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"Asia/Dhaka"}):"\u2014";
 const fmtT=t=>t?new Date(t).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Asia/Dhaka"}):"never";
 let TOKEN=""; try{TOKEN=localStorage.getItem("fla.t")||""}catch{}
-const BN={'(cleared)':'(\u09ae\u09c1\u099b\u09c7 \u09ab\u09c7\u09b2\u09be)',
+const BN={'Usage':'\u09ac\u09cd\u09af\u09ac\u09b9\u09be\u09b0',
+'App opened (once per phone per day)':'\u0985\u09cd\u09af\u09be\u09aa \u0996\u09cb\u09b2\u09be (\u09aa\u09cd\u09b0\u09a4\u09bf \u09ab\u09cb\u09a8\u09c7 \u09a6\u09bf\u09a8\u09c7 \u098f\u0995\u09ac\u09be\u09b0)',
+'Sales':'\u09ac\u09bf\u0995\u09cd\u09b0\u09bf',
+'Baki collected':'\u09ac\u09be\u0995\u09bf \u0986\u09a6\u09be\u09af\u09bc',
+'Customers added':'\u09a8\u09a4\u09c1\u09a8 \u0995\u09be\u09b8\u09cd\u099f\u09ae\u09be\u09b0',
+'Products added':'\u09a8\u09a4\u09c1\u09a8 \u09aa\u09a3\u09cd\u09af',
+'Camera used':'\u0995\u09cd\u09af\u09be\u09ae\u09c7\u09b0\u09be \u09ac\u09cd\u09af\u09ac\u09b9\u09be\u09b0',
+'Backups':'\u09ac\u09cd\u09af\u09be\u0995\u0986\u09aa',
+'Restores':'\u09ac\u09cd\u09af\u09be\u0995\u0986\u09aa \u09ab\u09c7\u09b0\u09a4 \u0986\u09a8\u09be',
+'baki':'\u09ac\u09be\u0995\u09bf',
+'by amount':'\u099f\u09be\u0995\u09be\u09b0 \u0985\u0999\u09cd\u0995\u09c7',
+'by items':'\u09aa\u09a3\u09cd\u09af \u09a7\u09b0\u09c7',
+'part':'\u0986\u0982\u09b6\u09bf\u0995',
+'full':'\u09aa\u09c1\u09b0\u09cb',
+'with name':'\u09a8\u09be\u09ae\u09b8\u09b9',
+'no name':'\u09a8\u09be\u09ae \u099b\u09be\u09a1\u09bc\u09be',
+'with photo':'\u099b\u09ac\u09bf\u09b8\u09b9',
+'no photo':'\u099b\u09ac\u09bf \u099b\u09be\u09a1\u09bc\u09be',
+'typed':'\u09b2\u09bf\u0996\u09c7',
+'scanned':'\u09b8\u09cd\u0995\u09cd\u09af\u09be\u09a8 \u0995\u09b0\u09c7',
+'online':'\u0985\u09a8\u09b2\u09be\u0987\u09a8',
+'file':'\u09ab\u09be\u0987\u09b2',
+'7 days':'\u09ed \u09a6\u09bf\u09a8',
+'30 days':'\u09e9\u09e6 \u09a6\u09bf\u09a8',
+'Only from phones whose owner said yes. Totals only: no shop, phone or person is kept.':'\u09b6\u09c1\u09a7\u09c1 \u09af\u09c7 \u09ae\u09be\u09b2\u09bf\u0995 \u09b9\u09cd\u09af\u09be\u0981 \u09ac\u09b2\u09c7\u099b\u09c7\u09a8 \u09a4\u09be\u0981\u09b0 \u09ab\u09cb\u09a8 \u09a5\u09c7\u0995\u09c7\u0964 \u09b6\u09c1\u09a7\u09c1 \u09ae\u09cb\u099f \u09b8\u0982\u0996\u09cd\u09af\u09be: \u0995\u09cb\u09a8\u09cb \u09a6\u09cb\u0995\u09be\u09a8, \u09ab\u09cb\u09a8 \u09ac\u09be \u09ae\u09be\u09a8\u09c1\u09b7\u09c7\u09b0 \u09aa\u09b0\u09bf\u099a\u09af\u09bc \u09b0\u09be\u0996\u09be \u09b9\u09af\u09bc \u09a8\u09be\u0964',
+'Phones that opened the app per day, last 30 days':'\u09a6\u09bf\u09a8\u09c7 \u0995\u09a4\u099f\u09bf \u09ab\u09cb\u09a8 \u0985\u09cd\u09af\u09be\u09aa \u0996\u09c1\u09b2\u09c7\u099b\u09c7, \u0997\u09a4 \u09e9\u09e6 \u09a6\u09bf\u09a8',
+'What is used':'\u0995\u09c0 \u0995\u09c0 \u09ac\u09cd\u09af\u09ac\u09b9\u09be\u09b0 \u09b9\u09af\u09bc',
+'Event':'\u0995\u09be\u099c',
+'By version':'\u09ad\u09be\u09b0\u09cd\u09b8\u09a8 \u0985\u09a8\u09c1\u09af\u09be\u09af\u09bc\u09c0',
+'Version':'\u09ad\u09be\u09b0\u09cd\u09b8\u09a8',
+'Crashes, newest first':'\u0985\u09cd\u09af\u09be\u09aa \u09ac\u09a8\u09cd\u09a7 \u09b9\u09af\u09bc\u09c7 \u09af\u09be\u0993\u09af\u09bc\u09be, \u09a8\u09a4\u09c1\u09a8 \u0986\u0997\u09c7',
+'What and where':'\u0995\u09c0 \u0986\u09b0 \u0995\u09cb\u09a5\u09be\u09af\u09bc',
+'Times':'\u0995\u09a4\u09ac\u09be\u09b0',
+'App not responding':'\u0985\u09cd\u09af\u09be\u09aa \u09b8\u09be\u09a1\u09bc\u09be \u09a6\u09bf\u099a\u09cd\u099b\u09bf\u09b2 \u09a8\u09be',
+'(cleared)':'(\u09ae\u09c1\u099b\u09c7 \u09ab\u09c7\u09b2\u09be)',
 'email changed':'\u0987\u09ae\u09c7\u0987\u09b2 \u09ac\u09a6\u09b2',
 'off':'\u09ac\u09a8\u09cd\u09a7',
 'on':'\u099a\u09be\u09b2\u09c1',
@@ -616,7 +655,7 @@ async function home(){
    '<div class="chips" id="fl">'+F.map(f=>'<button type="button" data-f="'+f[0]+'">'+L(f[1]==="Expiring \u22647d"?"Expiring":f[1])+' <i>'+bd(f[2])+'</i></button>').join("")+'</div>'+
    '<div class="sortline">'+L("Sort by")+': <select id="so"><option value="expiry">'+L("Expiry date (soonest first)")+'</option><option value="new">'+L("Newest first")+'</option><option value="name">'+L("Name")+'</option><option value="seen">'+L("Last seen")+'</option></select></div>'+
    '<div id="list"></div></div>'+
-   (own?'<div class="actions"><button id="set">'+L("Settings and tools")+'</button></div>':'<p class="muted">'+staffNote+'</p>');
+   (own?'<div class="actions"><button id="set">'+L("Settings and tools")+'</button><button id="usg">'+L("Usage")+'</button></div>':'<p class="muted">'+staffNote+'</p>');
   $("#so").value=SORT;
   const draw=()=>{const q=$("#q").value.toLowerCase();
     document.querySelectorAll("#fl button").forEach(b=>{b.classList.toggle("on",!PERIOD&&b.dataset.f===FILTER);if(b.dataset.f==="expiring")b.classList.toggle("amberchip",c.expiring>0)});
@@ -640,7 +679,28 @@ async function home(){
   $("#q").oninput=draw;$("#so").onchange=()=>{SORT=$("#so").value;PERIOD="";draw()};
   document.querySelectorAll("#fl button").forEach(b=>b.onclick=()=>{FILTER=b.dataset.f;PERIOD="";draw()});
   document.querySelectorAll(".tile").forEach(t=>t.onclick=()=>{if(t.dataset.p){PERIOD=PERIOD===t.dataset.p?"":t.dataset.p}else{FILTER=t.dataset.c;PERIOD=""}draw()});
-  draw();$("#new").onclick=newShop;if($("#set"))$("#set").onclick=settings;
+  draw();$("#new").onclick=newShop;if($("#set"))$("#set").onclick=settings;if($("#usg"))$("#usg").onclick=usagePage;
+}
+
+const EVN={app_open:"App opened (once per phone per day)",sale_done:"Sales",baki_collected:"Baki collected",customer_added:"Customers added",product_added:"Products added",camera_on:"Camera used",backup_done:"Backups",restore_done:"Restores"};
+const EVD={"mode=cash":"cash","mode=baki":"baki","by=amount":"by amount","by=items":"by items","part=yes":"part","part=no":"full","has_name=yes":"with name","has_name=no":"no name","has_photo=yes":"with photo","has_photo=no":"no photo","via=type":"typed","via=scan":"scanned","where=cloud":"online","where=file":"file"};
+async function usagePage(){
+  let u;try{u=await api("/usage")}catch(e){toast(e.message);return}
+  const max=Math.max(1,...u.days.map(d=>d.n)),dl=d=>fmtD(Date.parse(d+"T06:00:00Z")).split(" ").slice(0,2).join(" ");
+  const num=r=>'<td class="r">'+bd(r.d1)+'</td><td class="r">'+bd(r.d7)+'</td><td class="r">'+bd(r.d30)+'</td>',hd=a=>'<tr><th>'+L(a)+'</th><th class="r">'+L("Today")+'</th><th class="r">'+L("7 days")+'</th><th class="r">'+L("30 days")+'</th></tr>';
+  const add=l=>l.reduce((a,r)=>({d1:a.d1+r.d1,d7:a.d7+r.d7,d30:a.d30+r.d30}),{d1:0,d7:0,d30:0});
+  const ev=u.names.map(k=>{const l=u.events.filter(r=>r.event===k).sort((a,b)=>b.d30-a.d30);
+    return '<tr><td><b>'+L(EVN[k]||k)+'</b></td>'+num(add(l))+'</tr>'+l.filter(r=>r.detail).map(r=>'<tr><td class="muted">\u2003'+esc(r.detail.split(",").map(x=>L(EVD[x]||x)).join(", "))+'</td>'+num(r)+'</tr>').join("")}).join("");
+  const bs=[...new Set(u.builds.map(r=>r.build))].sort((a,b)=>b-a),bv=bs.map(b=>{const l=u.builds.filter(r=>r.build===b);
+    return '<tr><td><b>b'+esc(b)+'</b></td>'+num(add(l.filter(r=>r.event==="app_open")))+'</tr><tr><td class="muted">\u2003'+L("Sales")+'</td>'+num(add(l.filter(r=>r.event==="sale_done")))+'</tr>'}).join("");
+  const none='<p class="muted">'+L("Nothing yet.")+'</p>';
+  $("#app").innerHTML='<div class="actions" style="margin:0 0 10px"><button id="hm">'+L("\u2190 All shops")+'</button></div>'+
+   '<div class="card"><h2>'+L("Usage")+'</h2><p class="muted">'+L("Only from phones whose owner said yes. Totals only: no shop, phone or person is kept.")+'</p>'+
+   '<h3>'+L("Phones that opened the app per day, last 30 days")+'</h3><div class="bars">'+u.days.map(d=>'<div title="'+esc(dl(d.day))+': '+d.n+'">'+(d.n?bd(d.n):"")+'<i style="height:'+Math.round(d.n/max*85)+'%"></i></div>').join("")+'</div><div class="axis muted"><span>'+esc(dl(u.days[0].day))+'</span><span>'+esc(dl(u.today))+'</span></div></div>'+
+   '<div class="card"><h2>'+L("What is used")+'</h2>'+(u.events.length?'<table>'+hd("Event")+ev+'</table>':none)+'</div>'+
+   '<div class="card"><h2>'+L("By version")+'</h2>'+(bs.length?'<table>'+hd("Version")+bv+'</table>':none)+'</div>'+
+   '<div class="card"><h2>'+L("Crashes, newest first")+'</h2>'+(u.crashes.length?'<table><tr><th>'+L("Date")+'</th><th>'+L("What and where")+'</th><th class="r">'+L("Times")+'</th></tr>'+u.crashes.map(c=>'<tr><td>'+esc(dl(c.day))+'<div class="muted">b'+esc(c.build)+(c.android?' \u00b7 Android '+esc(c.android):'')+'</div></td><td class="mono">'+(c.kind==="not_responding"?L("App not responding"):esc(c.kind))+(c.place?'<div class="muted">'+esc(c.place)+'</div>':'')+'</td><td class="r">'+bd(c.n)+'</td></tr>').join("")+'</table>':none)+'</div>';
+  $("#hm").onclick=home;
 }
 
 function settings(){
@@ -1523,6 +1583,7 @@ async function admin(req, env, path) {
   let m;
 
   if (path === "/admin/api/me" && req.method === "GET") return json({ role: who.role, name: who.name });
+  if (path === "/admin/api/usage" && req.method === "GET") return json(await usageReport(env)); // (not in STAFF_MAY: owner only)
 
   if (path === "/admin/api/dashboard" && req.method === "GET") {
     const d = new Date(now + TZ), y = d.getUTCFullYear(), mo = d.getUTCMonth();
@@ -1971,6 +2032,156 @@ async function backupDeleteAll(req, env) {
 }
 
 // ---------- router ----------
+// ---------- b134: usage counts and crash counts (only from phones whose owner said yes) ----------
+// Two tables of totals: one row per day + build + event + detail (or crash), with n added up. Nothing here says
+// who sent anything. Everything about it is separate from login, licence and backup: its tables are made here, not
+// in setupDb, every database error ends in a polite answer, and it stops itself long before the free daily limit.
+const USAGE_MAX_BODY = 8192, USAGE_MAX_ROWS = 60, USAGE_MAX_PARTS = 8, USAGE_MAX_N = 5000;
+const USAGE_CALLS_PER_DAY = 4;          // requests per phone per day (the app sends one)
+const USAGE_WRITES_PER_DAY = 30000;     // of the free plan's 100,000 row writes a day: the rest stays for logins and backups
+const USAGE_KEEP = 400, CRASH_KEEP = 90; // days
+const USAGE_AGE = 30;                   // days: older counts are not accepted, so a part's number needs no longer memory
+const YN = ["yes", "no"];
+const USAGE_EVENTS = {                  // the same list as USAGE in offline/src/main.js
+  app_open: {}, sale_done: { mode: ["cash", "baki"], by: ["amount", "items"] }, baki_collected: { part: YN },
+  customer_added: { has_name: YN, has_photo: YN }, product_added: { via: ["type", "scan"] }, camera_on: {},
+  backup_done: { where: ["cloud", "file"] }, restore_done: { where: ["cloud", "file"] },
+};
+const USAGE_TABLES = [ // WITHOUT ROWID: the key is the table, so an upsert writes one row and there is no extra index
+  `CREATE TABLE IF NOT EXISTS usage_days (day TEXT NOT NULL, build INTEGER NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, build, event, detail)) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS crashes (day TEXT NOT NULL, build INTEGER NOT NULL, android TEXT NOT NULL, kind TEXT NOT NULL, place TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, build, android, kind, place)) WITHOUT ROWID`,
+  // k = 'r:' + a part's own random number (seen before? then it is not counted again), 'p:' + a one-way mark for
+  // "this phone today" (made with the token, which this server does not have), or 't:' + day (rows written today)
+  `CREATE TABLE IF NOT EXISTS usage_calls (k TEXT PRIMARY KEY, day TEXT NOT NULL, n INTEGER NOT NULL) WITHOUT ROWID`,
+];
+let usageTablesPromise;
+function usageTables(env) {
+  if (!usageTablesPromise) usageTablesPromise = env.DB.batch(USAGE_TABLES.map((q) => env.DB.prepare(q))).catch((e) => { usageTablesPromise = null; throw e; });
+  return usageTablesPromise;
+}
+const bdDay = (t) => new Date(t + 6 * 3600000).toISOString().slice(0, 10); // the day in Bangladesh
+/** "mode=cash,by=items" in the list's order with only allowed values → itself; anything else → null. */
+function usageDetail(event, detail) {
+  const spec = Object.prototype.hasOwnProperty.call(USAGE_EVENTS, event) ? USAGE_EVENTS[event] : null;
+  if (!spec || typeof detail !== "string" || detail.length > 60) return null;
+  if (!detail) return "";
+  const got = {};
+  for (const p of detail.split(",")) { const i = p.indexOf("="); if (i < 1) return null; got[p.slice(0, i)] = p.slice(i + 1); }
+  const clean = Object.keys(spec).filter((k) => got[k] !== undefined && spec[k].includes(got[k])).map((k) => k + "=" + got[k]).join(",");
+  return clean === detail ? clean : null;
+}
+/** Is this a crash's type and place, in one of the three shapes the app writes? (never a sentence, a name or a number) */
+function crashShape(kind, place) {
+  if (typeof kind !== "string" || typeof place !== "string" || kind.length > 90 || place.length > 70) return false;
+  if (kind === "not_responding") return place === "";
+  if (/^page:[A-Z][A-Za-z]{2,30}$/.test(kind)) return /^\d{1,7}:\d{1,7}$/.test(place);
+  return /^[a-z][a-z0-9_]{0,20}(\.[A-Za-z_$][A-Za-z0-9_$]{0,60})+$/.test(kind) && (place === "" || /^[A-Z][A-Za-z0-9_]{1,60}:\d{1,6}$/.test(place));
+}
+/** The body as text, or null when it is over the limit (reading stops there). */
+async function smallBody(req, max) {
+  if (+req.headers.get("content-length") > max) return null;
+  if (!req.body) return "";
+  const rd = req.body.getReader(), got = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) { await rd.cancel().catch(() => {}); return null; }
+    got.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const u of got) { all.set(u, at); at += u.length; }
+  return new TextDecoder().decode(all);
+}
+
+// POST /api/v1/usage { parts: [{ id, rows: [{ day, build, event, detail, n }], crashes: [{ day, build, android, kind, place, n }] }] }
+async function usageIn(req, env) {
+  const raw = await smallBody(req, USAGE_MAX_BODY);
+  if (raw === null) return fail(413, "too_big", "Too much data.");
+  try {
+    const dev = await deviceFromToken(req, env);
+    if (!dev || dev.revoked) return fail(401, "device_revoked", "This device was removed from the shop account.");
+    let body = null;
+    try { body = JSON.parse(raw); } catch {}
+    const parts = body && Array.isArray(body.parts) ? body.parts : null;
+    if (!parts || !parts.length || parts.length > USAGE_MAX_PARTS) return fail(400, "bad_request", "Invalid request");
+    const list = (v) => (Array.isArray(v) ? v : []);
+    if (parts.reduce((n, p) => n + list(p && p.rows).length + list(p && p.crashes).length, 0) > USAGE_MAX_ROWS) return fail(413, "too_big", "Too much data.");
+
+    const now = Date.now(), today = bdDay(now), last = bdDay(now + DAY), first = bdDay(now - USAGE_AGE * DAY);
+    const okRow = (r) => r && typeof r.day === "string" && /^\d{4}-\d\d-\d\d$/.test(r.day) && r.day >= first && r.day <= last
+      && Number.isInteger(r.build) && r.build >= 0 && r.build < 1e6 && Number.isInteger(r.n) && r.n >= 1 && r.n <= USAGE_MAX_N;
+    const clean = [], seen = new Set();
+    for (const p of parts) {
+      if (!p || typeof p.id !== "string" || !/^[A-Za-z0-9]{16,40}$/.test(p.id) || seen.has(p.id)) continue;
+      seen.add(p.id);
+      const rows = list(p.rows).filter((r) => okRow(r) && usageDetail(r.event, r.detail) !== null);
+      const crashes = list(p.crashes).filter((r) => okRow(r) && typeof r.android === "string" && /^(\d{1,2}(\.\d)?)?$/.test(r.android) && crashShape(r.kind, r.place));
+      if (rows.length || crashes.length) clean.push({ id: p.id, rows, crashes });
+    }
+    if (!clean.length) return json({ ok: true, stored: 0 });
+
+    await usageTables(env);
+    const token = /^Bearer (.+)$/.exec(req.headers.get("authorization") || "")[1];
+    const pk = "p:" + (await sha256("usage|" + today + "|" + token)), tk = "t:" + new Date(now).toISOString().slice(0, 10); // (the free limit's day is UTC)
+    const keys = [pk, tk, ...clean.map((p) => "r:" + p.id)];
+    const { results } = await env.DB.prepare(`SELECT k, n FROM usage_calls WHERE k IN (${keys.map(() => "?").join(",")})`).bind(...keys).all();
+    const have = new Map(results.map((r) => [r.k, r.n]));
+    if ((have.get(pk) || 0) >= USAGE_CALLS_PER_DAY) return fail(429, "too_many", "Enough for today.");
+    const fresh = clean.filter((p) => !have.has("r:" + p.id));
+    if (!fresh.length) return json({ ok: true, stored: 0 }); // the same request again: already counted
+    const n = fresh.reduce((a, p) => a + p.rows.length + p.crashes.length, 0), writes = n + 2 * fresh.length + 3; // (+ what the clean-up deletes later)
+    if ((have.get(tk) || 0) + writes > USAGE_WRITES_PER_DAY) return json({ ok: true, stored: 0 });
+
+    const up = "INSERT INTO usage_calls (k, day, n) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET n = n + excluded.n";
+    const q = [];
+    // one transaction: a part's number and its counts are stored together, or not at all (no ON CONFLICT on the number)
+    for (const p of fresh) q.push(env.DB.prepare("INSERT INTO usage_calls (k, day, n) VALUES (?, ?, 1)").bind("r:" + p.id, today));
+    q.push(env.DB.prepare(up).bind(pk, today, 1), env.DB.prepare(up).bind(tk, today, writes));
+    for (const p of fresh) {
+      for (const r of p.rows) q.push(env.DB.prepare("INSERT INTO usage_days (day, build, event, detail, n) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET n = n + excluded.n").bind(r.day, r.build, r.event, r.detail, r.n));
+      for (const r of p.crashes) q.push(env.DB.prepare("INSERT INTO crashes (day, build, android, kind, place, n) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET n = n + excluded.n").bind(r.day, r.build, r.android, r.kind, r.place, r.n));
+    }
+    try { await env.DB.batch(q); }
+    catch (e) { if (/UNIQUE|constraint/i.test(String(e && e.message))) return json({ ok: true, stored: 0 }); throw e; } // (the same request twice at the same moment)
+
+    // the first request of a day clears what is too old
+    if (!have.has(tk)) {
+      try {
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM usage_days WHERE day < ?").bind(bdDay(now - USAGE_KEEP * DAY)),
+          env.DB.prepare("DELETE FROM crashes WHERE day < ?").bind(bdDay(now - CRASH_KEEP * DAY)),
+          env.DB.prepare("DELETE FROM usage_calls WHERE k >= 'p:' AND k < 'p;' AND day < ?").bind(today),
+          env.DB.prepare("DELETE FROM usage_calls WHERE k >= 'r:' AND k < 'u' AND day < ?").bind(bdDay(now - (USAGE_AGE + 2) * DAY)),
+        ]);
+      } catch (e) { /* tomorrow */ }
+    }
+    return json({ ok: true, stored: n });
+  } catch (e) {
+    // the database is busy or its free daily limit is reached: this data is not worth an error, it is dropped
+    return json({ ok: true, stored: 0 });
+  }
+}
+
+/** The admin page's Usage tab (owner only). */
+async function usageReport(env) {
+  await usageTables(env);
+  const now = Date.now(), today = bdDay(now), d7 = bdDay(now - 6 * DAY), d30 = bdDay(now - 29 * DAY);
+  const sums = "SUM(CASE WHEN day = ?1 THEN n ELSE 0 END) d1, SUM(CASE WHEN day >= ?2 THEN n ELSE 0 END) d7, SUM(n) d30";
+  const [opens, events, builds, crashes] = (await env.DB.batch([
+    env.DB.prepare("SELECT day, SUM(n) n FROM usage_days WHERE day >= ?1 AND day <= ?2 AND event = 'app_open' GROUP BY day").bind(d30, today),
+    env.DB.prepare(`SELECT event, detail, ${sums} FROM usage_days WHERE day >= ?3 AND day <= ?1 GROUP BY event, detail`).bind(today, d7, d30),
+    env.DB.prepare(`SELECT build, event, ${sums} FROM usage_days WHERE day >= ?3 AND day <= ?1 GROUP BY build, event`).bind(today, d7, d30),
+    env.DB.prepare("SELECT day, build, android, kind, place, n FROM crashes ORDER BY day DESC, build DESC, n DESC LIMIT 200"),
+  ])).map((r) => r.results);
+  const by = new Map(opens.map((r) => [r.day, r.n]));
+  const days = [];
+  for (let i = 29; i >= 0; i--) { const d = bdDay(now - i * DAY); days.push({ day: d, n: by.get(d) || 0 }); }
+  return { today, days, names: Object.keys(USAGE_EVENTS), events, builds, crashes };
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -1993,6 +2204,7 @@ export default {
       if (path === "/api/v1/backups" && req.method === "GET") return await backupList(req, env);
       if (path === "/api/v1/backups" && req.method === "POST") return await backupUpload(req, env);
       if (path === "/api/v1/backups" && req.method === "DELETE") return await backupDeleteAll(req, env);
+      if (path === "/api/v1/usage" && req.method === "POST") return await usageIn(req, env);
       let bk;
       if ((bk = /^\/api\/v1\/backups\/([A-Za-z0-9]{10,40})$/.exec(path)) && req.method === "GET") return await backupDownload(req, env, bk[1]);
       let dl;
