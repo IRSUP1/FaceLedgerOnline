@@ -20,6 +20,8 @@ JNIEXPORT jboolean JNICALL Java_com_faceledger_app_FaceNative_nInit(JNIEnv* env,
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT void JNICALL Java_com_faceledger_app_FaceNative_nRelease(JNIEnv*, jclass) { flface::release(); }
+
 JNIEXPORT jstring JNICALL Java_com_faceledger_app_FaceNative_nError(JNIEnv* env, jclass) {
     return env->NewStringUTF(lastError.c_str());
 }

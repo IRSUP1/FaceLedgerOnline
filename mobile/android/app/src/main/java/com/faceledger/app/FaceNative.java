@@ -11,6 +11,8 @@ final class FaceNative {
     private FaceNative() {}
     static native boolean nInit(String yunetPath, String sfacePath);
     static native String nError();
+    /** b135: gives the memory of both models back; nInit reads them again. */
+    static native void nRelease();
     /** A Bitmap (ARGB_8888) as a BGR picture; 0 if it could not be read. Free it with nFree. */
     static native long nImage(Bitmap bitmap);
     static native void nFree(long image);

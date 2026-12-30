@@ -2127,6 +2127,9 @@
   }
   /** Unlock accepted: the lock screen turns into the app background with a small spinner (never black). */
   function lockOpening() { const ls = $('#lockLayer .lockscreen'); if (ls) ls.classList.add('opening'); }
+  /** b135: work that can wait (see "calm" in offline/src/main.js): once Home is drawn and nobody is typing, one at a time. */
+  const later = (name, fn) => (fl.later ? fl.later(name, fn) : setTimeout(fn, 4000));
+  const homeDrawn = () => { if (S.app && !S.app.locked && S.screen === 'main') window.dispatchEvent(new Event('fl-home')); };
   const afterPaint = (fn) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fn, 0)));
   function renderLock() {
     const layer = $('#lockLayer');
@@ -2136,7 +2139,7 @@
         layer.innerHTML = '';
         // Home shows first; the camera and the reading of what waited behind the lock come right after
         afterPaint(() => {
-          if (vision && vision.ready && !homeCamOff()) vision.start();
+          camWatch();
           // what could not be read behind the lock (products with their photos, settings) is read now
           if (!S.catalogOk || !S.settingsOk) Promise.all([S.catalogOk ? null : reloadProducts(), S.settingsOk ? null : reloadSettings()]).then(() => { if (S.current) renderDetail(); });
         });
@@ -2581,7 +2584,8 @@
 
   // ---------- vision ----------
   const camKey = () => JSON.stringify(S.app.local.cameras || []);
-  function startVision() {
+  /** The recogniser itself; its face engine is NOT loaded by this (b135: vision.need() does, when a face is really looked at). */
+  function ensureVision() {
     if (!vision) {
       vision = new Vision({
         settings: () => S.app.local.recognition,
@@ -2597,13 +2601,46 @@
         onRecognized,
         onUnknown,
         onFaceTap,
+        onEngine: (st, e) => {
+          const failed = e && (t('models_failed') + ': ' + (e.code === 'face_engine_unavailable' ? t('face_engine_unavailable') : e.message));
+          setVisionMsg(st === 'loading' ? t('models_loading') : failed || '');
+          const h = $('#enHint'); if (h && (st === 'loading' || h.dataset.eng)) { h.textContent = st === 'loading' ? t('models_loading') : failed || ''; h.dataset.eng = st === 'loading' ? '1' : ''; } // (adding a face with the camera)
+        },
       });
-      setVisionMsg(t('models_loading'));
-      vision.init().then(async () => { setVisionMsg(''); await reloadFaces(); if (!homeCamOff() && (!S.app.locked || keepWatching())) vision.start(); setTimeout(() => { migrateFromPhotos().catch(() => {}); }, 6000); })
-        .catch((e) => { console.error(e); setVisionMsg(t('models_failed') + ': ' + (e.code === 'face_engine_unavailable' ? t('face_engine_unavailable') : e.message)); });
     }
+    return vision;
+  }
+  function startVision() {
+    ensureVision();
     applyCameras();
-    if (vision.ready && !homeCamOff() && (!S.app.locked || keepWatching())) { reloadFaces(); vision.start(); }
+    if (!NATIVE) vision.need().then(() => (vision.faces ? null : reloadFaces())).catch(() => {}); // (a PC / the web page: as always, ready before the camera is)
+    camWatch();
+    later('faces', () => moveOldFaces().catch(() => {}));
+  }
+  /** The Home camera is on (and may run): the known faces, then the recogniser. The face engine loads with it, not before. */
+  const camMay = () => !!vision && !homeCamOff() && !!S.app && (!S.app.locked || keepWatching());
+  async function camWatch() {
+    if (!camMay()) return;
+    const known = reloadFaces();
+    if (!vision.faces) await known; // (never look at a face before the known ones are in)
+    if (camMay()) vision.start();
+  }
+  /**
+   * b135: is anyone still waiting for a phone-engine face code? The database is asked first; the engine is loaded only
+   * when there is a saved face photo that has not been tried yet. (Those it could not read stay "waiting": the Home line says so.)
+   */
+  async function moveOldFaces() {
+    if (!NATIVE || !vision || vision.kind !== 'sface' || S.faceMigrating) return;
+    let st; try { st = await fl.call('svc.faceMoveStatus'); } catch (e) { return; }
+    if (!st.waiting.length) { S.faceMigrateDone = true; return; }
+    let tried = {}; try { tried = JSON.parse(localStorage.getItem('fl.faceTried') || '{}') || {}; } catch (e) { /* storage off */ }
+    const mark = (c) => String(c.updated_at || 0);
+    const todo = st.waiting.map((w) => S.byId.get(w.id)).filter((c) => c && c.has_photo !== 0 && c.photo_own !== 1 && tried[c.id] !== mark(c));
+    await reloadFaces();
+    if (!todo.length) { S.faceMigrateDone = true; renderBanners(); return; }
+    await vision.need();
+    await migrateFromPhotos();
+    try { const now = {}; for (const w of st.waiting) { const c = S.byId.get(w.id); if (c) now[c.id] = mark(c); } localStorage.setItem('fl.faceTried', JSON.stringify(now)); } catch (e) { /* storage off */ }
   }
   /**
    * Customers saved with the classic face engine get a phone-engine code from their saved face photo
@@ -5504,13 +5541,15 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const cl = list.map((x) => (x.kind === 'sface' ? x.old : x.descriptor)).filter((d) => Array.isArray(d) && d.length === 128);
     return { descriptors: cl.length ? cl : null, sface: sf.length ? sf : null };
   };
+  /** Adding a face with the camera while the face engine is still loading: say so (cleared when it is ready, see ensureVision). */
+  const enWait = () => { const h = $('#enHint'); if (!vision.awake) { if (h) { h.textContent = t('models_loading'); h.dataset.eng = '1'; } vision.need().catch(() => {}); } };
   function pickFacePhoto(onResult) {
     const inp = document.createElement('input');
     inp.type = 'file'; inp.accept = 'image/*';
     inp.onchange = async () => {
       const file = inp.files && inp.files[0]; if (!file) return;
       const url = URL.createObjectURL(file);
-      try { toast(t('reading_photo')); const img = await loadImage(url); const r = await vision.describeImage(img); onResult(r); }
+      try { const v = ensureVision(); toast(t(v.awake ? 'reading_photo' : 'models_loading')); const img = await loadImage(url); const r = await v.describeImage(img); onResult(r); } // (b135: the face engine loads here if it is not in memory)
       catch (e) { toast(e && e.code === 'many_faces' ? t('photo_many_faces') : e && e.code === 'no_face' ? t('photo_no_face') : t('photo_failed'), 'bad'); }
       finally { URL.revokeObjectURL(url); }
     };
@@ -5518,7 +5557,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   }
 
   function registerDialog(unknown, manual, afterCreate) {
-    const hasCams = vision && vision.ready && vision.cameraCount > 0;
+    const hasCams = vision && !vision.failed && vision.cameraCount > 0; // (b135: the engine may still be loading: the hint says so)
     const enrolling = hasCams && !manual;
     const samples = unknown ? [unknown] : [];
     let photo = unknown ? unknown.photo : '';
@@ -5545,6 +5584,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
           return;
         }
         f.link.onchange = () => { $('#newFields').style.display = f.link.value ? 'none' : 'flex'; };
+        enWait();
         vision.beginEnroll({
           max: 6 - samples.length,
           onSample: (s) => { samples.push(s); if (!photo) { photo = s.photo; $('#enPhoto').src = photo; } $('#enCount').textContent = Math.min(5, samples.length); $('#enBar').style.width = Math.min(100, samples.length * 20) + '%'; },
@@ -5663,7 +5703,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   }
 
   function addFaceDialog(c) {
-    const cams = !!(vision && vision.ready && vision.cameraCount);
+    const cams = !!(vision && !vision.failed && vision.cameraCount);
     const samples = []; let photo = ''; let photoUsed = false;
     const refresh = () => { $('#enCount').textContent = Math.min(5, samples.length); $('#enBar').style.width = Math.min(100, samples.length * 20) + '%'; if (photo) $('#enPhoto').src = photo; };
     openDialog({
@@ -5675,6 +5715,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <label class="check"><input type="checkbox" name="setPhoto" ${c.photo || c.photo_own === 1 ? '' : 'checked'}> ${t('set_photo')}</label>${foot()}`,
       onOpen() {
         $('#fromPhoto').onclick = () => pickFacePhoto((r) => { samples.push(r); photo = r.photo; photoUsed = true; refresh(); });
+        if (cams) enWait();
         if (cams) vision.beginEnroll({
           max: 6,
           onSample: (s) => { samples.push(s); if (!photo) { photo = s.photo; } refresh(); },
@@ -11904,7 +11945,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         <p class="muted" style="margin-top:10px"><small>${t('bg_note')}</small></p>` : ''}`;
     const save = async () => {
       await saveLocal({ background: { watch: $('#bgWatch').checked, notify: $('#bgNotify').value, newFaces: $('#bgNew').checked } });
-      if (vision && vision.ready && keepWatching()) vision.start();
+      camWatch();
     };
     $('#bgWatch').onchange = save; $('#bgNotify').onchange = save; $('#bgNew').onchange = save;
     $$('[data-bgopen]', body).forEach((b) => (b.onclick = () => { if (b.dataset.bgopen === 'battery') toast(t('rm_batt_hint')); fl.call('device.openSettings', { what: b.dataset.bgopen }).catch(() => {}); }));
