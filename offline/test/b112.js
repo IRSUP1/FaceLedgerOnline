@@ -109,7 +109,7 @@ async function main() {
   const B = await p.evaluate(() => ({ primary: (window.FL_BRAND_SVG || {}).primary || '', mono: (window.FL_BRAND_SVG || {}).mono || '' }));
   must(B.primary.includes('#FFC414') && B.primary.includes('M50.2 56.6') && B.mono.includes('M50.2 56.6') && !B.mono.includes('#FFC414'), 'in the app: the header icon is the amber logo, the receipt icon the one-ink version');
   // the lockup (activation / About): the new icon at its left
-  const lk = await p.evaluate(async () => { const u = await window.FLAssets.blobUrl('brand/lockup_en_light.png', 'image/png'); const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0); return [...x.getImageData(110, 228, 1, 1).data].slice(0, 3); });
+  const lk = await p.evaluate(async () => { const u = await window.FLAssets.blobUrl('brand/lockup_en_light.webp', 'image/webp'); const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0); return [...x.getImageData(110, 228, 1, 1).data].slice(0, 3); });
   must(lk[0] > 240 && lk[1] > 170 && lk[1] < 215 && lk[2] < 60, `lockup: the amber tile (${lk})`);
 
   step('Khata → Home → Khata within a minute: the list reused, Options still there');

@@ -163,13 +163,13 @@
   /** The FaceLedger lockup, as the shop sees it now: Bangla or English, light or night. (Filled in by the
    *  watcher below, so any screen can just put lockupHtml() in its markup.) */
   const lockupHtml = (cls) => `<img class="brand-lockup ${cls || ''}" data-lockup alt="FaceLedger" decoding="async">`;
-  const lockupKey = () => `brand/lockup_${I18N.getLang() === 'bn' ? 'bn' : 'en'}_${document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'}.png`;
+  const lockupKey = () => `brand/lockup_${I18N.getLang() === 'bn' ? 'bn' : 'en'}_${document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'}.webp`; // (b135: lossless WebP, the same picture in under half the bytes)
   async function fillLockups(all) {
     const imgs = [...document.querySelectorAll('img[data-lockup]')].filter((i) => all || i.dataset.key !== lockupKey());
     if (!imgs.length) return;
     const key = lockupKey();
     let url = null;
-    try { if (window.FLAssets && FLAssets.has('brand')) url = await FLAssets.blobUrl(key, 'image/png'); } catch (e) { url = null; }
+    try { if (window.FLAssets && FLAssets.has('brand')) url = await FLAssets.blobUrl(key, 'image/webp'); } catch (e) { url = null; }
     for (const i of imgs) {
       if (url) { i.src = url; i.dataset.key = key; i.classList.remove('as-text'); }
       else if (!i.dataset.key) { i.dataset.key = 'text'; i.replaceWith(Object.assign(document.createElement('div'), { className: 'ob-word', innerHTML: 'Face<span>Ledger</span>' })); }
@@ -2324,6 +2324,16 @@
     api.ready = part(first);
     if (!items.length) finish();
     return api;
+  }
+  /** b135: fn once `el` has not been scrolled (and nothing touched) for 500 ms. */
+  function whenStill(el, fn, ms = 500) {
+    if (!el) { fn(); return; }
+    let t = 0;
+    const evs = ['scroll', 'touchstart', 'touchmove', 'pointerdown'], opt = { passive: true };
+    const go = () => { for (const e of evs) el.removeEventListener(e, again, opt); fn(); };
+    const again = () => { clearTimeout(t); t = setTimeout(go, ms); };
+    for (const e of evs) el.addEventListener(e, again, opt);
+    again();
   }
   /** fn when the page is idle (at the latest after `ms`). */
   const whenIdle = (fn, ms = 800) => (window.requestIdleCallback ? requestIdleCallback(() => fn(), { timeout: ms }) : setTimeout(fn, 50));
@@ -10014,8 +10024,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     box.innerHTML = html;
     wire(box);
     const tail = $('#khTail'); if (tail) tail.style.display = 'none';
-    const done = () => { if (foot) box.insertAdjacentHTML('beforeend', foot); if (tail) tail.style.display = 'contents'; if (S.khTailDraw) S.khTailDraw(); };
-    lazyList(box, html.startsWith('<div class="empty"') ? [] : rows, row, { prep: photosFor, added: (ns) => ns.forEach(wire), done, ...(rows.filter((c) => c.has_photo).length > 40 ? { step: 20 } : {}) }); // (b126: a shop with many photos: smaller parts, so scrolling stays smooth)
+    const done = () => { if (foot) box.insertAdjacentHTML('beforeend', foot); if (tail) tail.style.display = 'contents'; const dr = S.khTailDraw; if (dr && rows.length <= 60) dr(); else if (dr) whenStill($('#v-khata'), () => { if (S.khTailDraw === dr) dr(); }); }; // (b135: in a long list the month's report is counted only once the scrolling has stopped)
+    lazyList(box, html.startsWith('<div class="empty"') ? [] : rows, row, { prep: photosFor, added: (ns) => ns.forEach(wire), done, ...(rows.filter((c) => c.has_photo).length > 40 ? { step: 10 } : {}) }); // (b126: a shop with many photos: smaller parts, so scrolling stays smooth)
   }
   /** "২, ৩, ৪, ৭" → "২–৪, ৭" */
   const pageRanges = (ps) => { const out = []; for (let i = 0; i < ps.length; i++) { let j = i; while (j + 1 < ps.length && ps[j + 1] === ps[j] + 1) j++; out.push(j > i ? `${locDigits(ps[i])}–${locDigits(ps[j])}` : locDigits(ps[i])); i = j; } return out.join(', '); };
