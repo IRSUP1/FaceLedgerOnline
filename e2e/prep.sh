@@ -14,7 +14,7 @@ assert a in s and k in s; s=s.replace(a,'http://localhost:8788').replace(k,sys.a
 note='''<script>window.__at={};new MutationObserver(function(){var a=window.__at;if(!a.pin&&document.querySelector('.pinpad'))requestAnimationFrame(function(){a.pin=a.pin||Date.now()});if(!a.home&&document.querySelector('#homeReceive'))a.home=Date.now()}).observe(document,{childList:true,subtree:true});</script>'''
 i=s.index('</head>'); s=s[:i]+note+s[i:]
 open(P,'w',encoding='utf8').write(s)
-P='capacitor.config.json'; s=open(P).read(); assert '"webContentsDebuggingEnabled": false' in s; open(P,'w').write(s.replace('"webContentsDebuggingEnabled": false','"webContentsDebuggingEnabled": true').replace('"appName"','"loggingBehavior": "production", "appName"'))
+P='capacitor.config.json'; s=open(P).read(); assert '"webContentsDebuggingEnabled": false' in s; open(P,'w').write(s.replace('"webContentsDebuggingEnabled": false','"webContentsDebuggingEnabled": true'))
 PY
 npx cap sync android >/dev/null
 cd android; chmod +x gradlew; ./gradlew :app:assembleRelease --no-daemon -q

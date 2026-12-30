@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 110
     env:
-      QUICK: '1'
+      ROUNDS: '5'
       FL_RELEASE_KEYSTORE: ${{ github.workspace }}/check.keystore
       FL_RELEASE_STOREPASS: checkonly
       FL_RELEASE_KEYALIAS: faceledger-online
@@ -42,9 +42,9 @@ jobs:
       - name: b135
         run: |
           bash e2e/prep.sh "$PWD" 135 /tmp/b135.apk
-          touch /tmp/test.apk
+          (cd mobile/android && FL_BUILD=135 ./gradlew :app:assembleReleaseAndroidTest --no-daemon -q && cp app/build/outputs/apk/androidTest/release/app-release-androidTest.apk /tmp/test.apk)
       - name: b134
-        run: cp /tmp/b135.apk /tmp/b134.apk
+        run: bash e2e/prep.sh /tmp/b134 134 /tmp/b134.apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
