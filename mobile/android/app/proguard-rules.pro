@@ -25,3 +25,6 @@
 # b134: our own crash notes say "class and line": our classes keep their names and their code as written
 -keep,allowshrinking class com.faceledger.app.** { *; }
 -keep class com.faceledger.app.BakiReminders { *; }
+# b135: FaceIdleTest looks at what is loaded
+-keep class com.faceledger.app.FaceEngine { *; }
+-keep interface com.faceledger.app.FaceEngine$Done { *; }

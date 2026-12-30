@@ -26,19 +26,24 @@ import java.io.OutputStream;
  * same scale the page's matcher has always used.
  *
  * One engine thread for the whole app; calls are answered in order.
+ *
+ * b135: the models (tens of MB) are read when a call first needs them, and given back when no call has come for
+ * 3 minutes (with a camera on, one comes every few seconds). The next call reads them again. Loading, freeing and
+ * the calls all happen on the one engine thread, so a call never meets a half-loaded or freed engine.
  */
 final class FaceEngine {
     interface Done { void done(JSObject result); void failed(String error); }
 
     private static final String TAG = "FLFace";
     static final float SCALE = 0.5f / 1.128f;
+    static final long IDLE_MS = 3 * 60_000;
     private static FaceEngine instance;
 
     private final Context ctx;
     private final Handler h;
     private volatile String error;
     private volatile boolean ready;
-    private long loadMs;
+    private long loadMs, triedAt;
     // the last picture decoded (a native handle; for face codes asked for afterwards, see codes())
     private long cached;
     private String cachedKey;
@@ -48,8 +53,28 @@ final class FaceEngine {
         HandlerThread t = new HandlerThread("fl-face");
         t.start();
         h = new Handler(t.getLooper());
-        h.post(this::load);
     }
+
+    /** On the engine thread, before every call: the models are in memory (read now if they are not); the rest starts again. */
+    private void need() {
+        h.removeCallbacks(idle);
+        if (!ready && (error == null || SystemClock.elapsedRealtime() - triedAt > 30_000)) load(); // (one that fails is not tried for every picture)
+        h.postDelayed(idle, IDLE_MS);
+    }
+
+    private final Runnable idle = this::free;
+
+    /** On the engine thread: nobody needed a face for a while. */
+    private void free() {
+        h.removeCallbacks(idle);
+        if (cached != 0) { FaceNative.nFree(cached); cached = 0; cachedKey = null; }
+        if (!ready) return;
+        ready = false;
+        try { FaceNative.nRelease(); frees++; Log.i(TAG, "face engine put away"); } catch (Throwable e) { Log.w(TAG, "face engine not put away", e); }
+    }
+    volatile int loads, frees; // (read by the device test)
+    boolean loaded() { return ready; }
+    void freeNow() { h.post(this::free); } // (the device test)
 
     static synchronized FaceEngine get(Context c) {
         if (instance == null) instance = new FaceEngine(c);
@@ -58,13 +83,14 @@ final class FaceEngine {
 
     private void load() {
         long t0 = SystemClock.elapsedRealtime();
+        triedAt = t0;
         try {
             File dir = new File(ctx.getNoBackupFilesDir(), "faces");
             String yunet = copyAsset("faces/yunet.onnx", new File(dir, "yunet.onnx"));
             String sface = copyAsset("faces/sface_int8.onnx", new File(dir, "sface_int8.onnx"));
             // loads both models and runs each once (the first run sets itself up: now, not on the first customer)
             if (!FaceNative.nInit(yunet, sface)) throw new IllegalStateException("face models did not load: " + FaceNative.nError());
-            ready = true;
+            ready = true; error = null; loads++;
             loadMs = SystemClock.elapsedRealtime() - t0;
             Log.i(TAG, "face engine ready in " + loadMs + " ms");
         } catch (Throwable e) {
@@ -88,9 +114,10 @@ final class FaceEngine {
         return out.getAbsolutePath();
     }
 
-    /** Is it ready (models loaded)? Answers after loading has finished. */
+    /** Load it if it is not in memory; answers when it is ready (or failed). */
     void status(Done d) {
         h.post(() -> {
+            need();
             JSObject r = new JSObject();
             r.put("ready", ready);
             r.put("engine", "yunet+sface");
@@ -109,6 +136,7 @@ final class FaceEngine {
     /** key: names the picture (camera + number), so face codes asked for later can reuse it. */
     void faces(byte[] jpeg, long seq, String key, int detectWidth, float score, boolean features, int[] roi, Done d) {
         h.post(() -> {
+            need();
             if (!ready) { d.failed(error != null ? error : "face_engine_loading"); return; }
             long t0 = SystemClock.elapsedRealtime();
             Bitmap bmp = null;
@@ -174,6 +202,7 @@ final class FaceEngine {
      */
     void codes(byte[] jpeg, String key, float[][] rows, Done d) {
         h.post(() -> {
+            need();
             if (!ready) { d.failed("face_engine_loading"); return; }
             long t0 = SystemClock.elapsedRealtime();
             long bgr = 0;

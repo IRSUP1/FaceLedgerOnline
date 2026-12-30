@@ -180,7 +180,11 @@
    * small, far, dark and turned faces. Its face codes differ from the classic engine's, so customers
    * are moved over as they are recognised (see Vision.maybeMove).
    */
-  const nat = (method, o) => root.fl.faceNative(method, o);
+  const nat = (method, o) => { natAt = Date.now(); return root.fl.faceNative(method, o); };
+  let natAt = 0; // when the phone's engine was last asked something
+  // the app frees the engine's models after 3 minutes without a face to look at (FaceEngine.IDLE_MS); a little earlier
+  // here, so a request after a long rest shows "loading" while they are read again
+  const NAT_IDLE = 170000;
   class NativeFaceEngine {
     async init() {
       const t0 = performance.now();
@@ -281,6 +285,7 @@
         this.display.srcObject = this.stream;
         await this.display.play();
         this.ready = true; this.setStatus('live');
+        root.dispatchEvent(new Event('fl-camlive')); // (b135: offline/src/background.js tells the service that the phone's camera is on)
         this.stream.getVideoTracks()[0].addEventListener('ended', () => this.retry('ended'));
       } catch (e) {
         this.retry(e.name === 'NotFoundError' || e.name === 'OverconstrainedError' ? 'not found' : e.message);
@@ -487,7 +492,10 @@
       this.o = opts; // {onRecognized(id, cam), onUnknown(info), onFaceCount(n), labelFor(id), settings()}
       this.views = new Map();
       this.index = new FaceIndex();
-      this.ready = false; this.running = false; this.rr = 0; this.enroll = null;
+      this.ready = false; this.running = false; this.rr = 0; this.enroll = null; this.failed = false;
+      // b135: the engine is loaded when first needed (need()). Which kind of face codes this phone uses is known before.
+      this.kind = this.phoneEngine() ? 'sface' : 'classic';
+      if (this.kind === 'sface' && !classicShipped()) this.classicFailed = true;
       this.stats = { loops: 0, detections: 0, background: 0, faces: 0, skipped: 0 }; // for tests and diagnostics
       this.lastFaceAt = 0;
       root.fl.on('cam-frame', (id, bytes, nseq) => {
@@ -503,11 +511,33 @@
       });
       root.fl.on('cam-status', (id, st, detail) => { const v = this.views.get(id); if (v) v.setStatus(st === 'live' ? (v.ready ? 'live' : 'connecting') : st, detail); });
     }
+    /** Will the phone's own face engine be used here? */
+    phoneEngine() {
+      const want = (this.o.settings && this.o.settings()) || {};
+      return !!(root.fl && root.fl.nativeDevice && root.fl.faceNative && want.engine !== 'classic' && !root.__flNoNativeFaces);
+    }
+    /** Is the engine in memory now? */
+    get awake() { return this.ready && !(this.engine && this.engine.kind === 'sface' && Date.now() - natAt > NAT_IDLE); }
+    /**
+     * b135: the face engine, loaded when it is first needed (a camera is on, a photo is read, old faces are moved), and
+     * read again after a long rest. Many may ask at once: it is loaded once. onEngine('loading' | 'ready' | 'failed', error).
+     */
+    need() {
+      if (this.awake) return Promise.resolve();
+      if (!this.loading) {
+        const say = (st, e) => { if (this.o.onEngine) this.o.onEngine(st, e); };
+        const again = this.ready && this.engine; // (it was freed: the same engine reads its models again)
+        this.ready = false; this.failed = false; say('loading');
+        this.loading = (again ? this.engine.init().then(() => { this.ready = true; }) : this.init())
+          .then(() => say('ready'), (e) => { console.error(e); this.failed = true; say('failed', e); throw e; })
+          .finally(() => { this.loading = null; });
+      }
+      return this.loading;
+    }
     async init() {
       // Android app: the phone's own face engine (builds that still carry the classic engine fall back to
       // it in a worker); on a PC, the classic engine on the GPU
-      const want = (this.o.settings && this.o.settings()) || {};
-      if (root.fl && root.fl.nativeDevice && root.fl.faceNative && want.engine !== 'classic' && !root.__flNoNativeFaces) {
+      if (this.phoneEngine()) {
         try { const n = new NativeFaceEngine(); await n.init(); this.engine = n; } catch (e) { console.warn('[vision] phone face engine unavailable, using the classic engine', e); }
       }
       if (!this.engine && root.fl && root.fl.nativeDevice) {
@@ -560,7 +590,7 @@
     }
     // Enroll from a still photo: detect one face in an <img> and return its descriptor + a square crop.
     async describeImage(img) {
-      if (!this.ready) await this.init();
+      await this.need();
       const area = (b) => b.width * b.height;
       const spec = this.engine.hasSsd ? { accurate: true, minConfidence: 0.4 } : { inputSize: 512, scoreThreshold: 0.4, nativeWidth: 960, nativeScore: 0.5 };
       const dets = await this.engine.detect(img, spec);
@@ -592,7 +622,7 @@
         const waiting = this.faces.filter((f) => (!has(f.sface) || f.prov) && has(f.descriptors));
         this.oldIndex = FaceIndex.from(waiting.map((f) => ({ id: f.id, descriptors: f.descriptors })));
         this.stats.toMove = waiting.length;
-        if (waiting.length) this.classic(); // loads in the background
+        if (waiting.length) { if (this.running || !classicShipped()) this.classic(); } // loads in the background (b135: with the camera, see start())
         else if (this.classicP) this.dropClassic();
       } else {
         this.index = FaceIndex.from(this.faces.filter((f) => has(f.descriptors)).map((f) => ({ id: f.id, descriptors: f.descriptors })));
@@ -674,7 +704,7 @@
       this.setCameras(this.lastCams || [], this.host);
       return this.views.has(id);
     }
-    start() { if (this.running) return; this.running = true; this.loop(); }
+    start() { if (this.running) return; this.running = true; this.failed = false; if (this.oldIndex && this.oldIndex.entries.length) this.classic(); this.loop(); }
     stop() { this.running = false; for (const v of this.views.values()) v.clearOverlay(); }
 
     async loop() {
@@ -682,6 +712,7 @@
       const bg = hidden();
       // in the background: keep watching only if the owner wants it (Android app); otherwise rest
       if (bg && !bgWatch()) { await sleep(1000); this.loop(); return; }
+      if (!this.ready && this.views.size && !this.loading && !this.failed) this.need().catch(() => {}); // (b135: a camera is on)
       const s = this.o.settings();
       const started = performance.now();
       try {

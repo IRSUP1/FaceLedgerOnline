@@ -17,7 +17,7 @@ import ONLINE from '../online.config.json';
 import VaultCrypto from '../../shared/vault-crypto.js';
 import BackupCrypto from '../../shared/backup-crypto.js';
 import Phone from '../../shared/phone.js';
-import { createBackground, nativeDevice as nativeApp } from './background.js';
+import { createBackground, homeCamOn, nativeDevice as nativeApp } from './background.js';
 import { createCameraManager } from './cameras.js';
 import { createBiometric } from './biometric.js';
 import { createVoiceNotes } from './voicenotes.js';
@@ -131,7 +131,7 @@ let store = null, driver = null, localDb = null, seq = 0, saveTimer = null, savi
 let vaultKey = null, protMeta = null;
 let bg = null; // Android: background watching (service, alerts, restart)
 let cams = null; // Wi-Fi/IP camera reader (Android plugin or the PC Camera Helper) // set when the owner turns on at-rest encryption
-let changesSinceAuto = 0;
+let changesSinceAuto = 1; // (b135: 1 = "look" at the start; whether anything really changed since the last copy is read from the data, see dataMark)
 // b079: set once a restore has written its database — no ordinary save may land after it (the old database in
 // memory would otherwise be saved with a newer number and opened again after the reload: the restore lost)
 let restoring = false;
@@ -487,9 +487,12 @@ const ready = (async () => {
   createBiometric({ backend }).install(); // fingerprint unlock (phone app)
   // Wi-Fi/IP cameras: start/stop readers whenever the camera list changes
   bg = createBackground({ backend, emit });
-  cams = createCameraManager({ emit, getCameras: () => backend.localSettings().cameras, keepInBackground: () => bg.watching() });
+  cams = createCameraManager({ emit, getCameras: () => backend.localSettings().cameras, keepInBackground: () => bg.watching(), homeOn: homeCamOn });
   if (!listeners.has('state')) listeners.set('state', new Set());
   listeners.get('state').add(() => { cams.sync(); bg.apply(); });
+  // b135: the Home camera switched on or off, a recording begun or ended: the Wi-Fi readers follow at once (bg listens itself)
+  for (const ev of ['fl-watch', 'fl-recording']) window.addEventListener(ev, () => cams.sync());
+  await cams.recState();
   await bg.start();
   cams.sync();
   await save();
@@ -501,22 +504,80 @@ const ready = (async () => {
     if (document.visibilityState === 'visible' && Date.now() - lastCheckIn > CHECK_IN_MS) backend.sync.syncNow();
   });
   setInterval(() => backend.pushState(), 10 * 60e3); // licence countdown, backup reminder
-  setTimeout(() => autoBackup.run({ reason: 'start' }), 5000);
-  setInterval(() => autoBackup.run({ reason: 'timer' }), 60 * 60e3); // hourly
-  setInterval(() => cloudBackup.stage().catch(() => {}), 60 * 60e3); // what the 11 PM online backup sends
-  setTimeout(() => cloudBackup.stage().catch(() => {}), 20000);
+  // b135: at the start and every hour, one after the other and never while someone is typing or selling (see "calm")
+  const hourly = () => { calmLater('backup', () => autoBackup.run({ reason: 'timer' })); calmLater('cloud', () => cloudBackup.stage().catch(() => {})); }; // (cloud: what the 11 PM online backup sends)
+  calmLater('voice', () => { voiceNotes.wake().catch(() => {}); voiceNotes.purgeDeleted().catch(() => {}); });
+  hourly(); setInterval(hourly, 60 * 60e3);
   // b083: a recording finished while the page was asleep (the notification's থামান, the 10-minute limit)
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') voiceNotes.wake().catch(() => {}); });
   { const cap = nativeApp(); if (cap) { try { cap.addListener('FLDevice', 'voiceNote', (d) => { voiceNotes.wake().catch(() => {}).then(() => emit('voice-note', d || {})); }); } catch (e) { /* older app */ } } }
-  setTimeout(() => { voiceNotes.wake().catch(() => {}); voiceNotes.purgeDeleted().catch(() => {}); }, 3000);
   // b134: the saved answer, the first count of the day, and the day's one request (never at once, never while in use)
   { const a = localDb.kvGet('usage.consent'); if (a === true || a === false || usageStore.on()) usageApply(a === true); } // (not asked in these books: nothing kept from before)
   usage('app_open');
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { usage('app_open'); usageSendSoon(20000); } });
   window.addEventListener('online', () => usageSendSoon(10000));
   setInterval(() => usageSendSoon(0), 60 * 60e3);
-  usageSendSoon(15000);
+  usageSendSoon(0);
+  // the barcode scanner and the English text reader of Google Play services: asked for at most once a day, until both are here
+  { const cap = nativeApp(); if (cap) calmLater('modules', () => cap.nativePromise('FLDevice', 'prefetchModules', {}).catch(() => {})); }
+  calmStart();
 })();
+
+// ---------- b135: a calm start ----------
+// The PIN screen and Home come first. What can wait stands in this line: one job at a time, only while Home is drawn
+// (or nobody has come for a while), nobody has touched the phone for 4 seconds, nothing was just saved and no sheet is
+// open; after a job that did real work the next one waits a few seconds more. A job already in the line is not added twice.
+const CALM_PAUSE = 4000, CALM_GAP = 5000, CALM_NOHOME = 90000;
+const calm = { q: [], home: false, from: Date.now(), next: 0, busy: false, timer: null };
+window.__flCalm = []; // (tests: [name, started at, took ms])
+window.addEventListener('fl-home', () => { calm.home = true; });
+let lastScrollAt = 0; document.addEventListener('scroll', () => { lastScrollAt = Date.now(); }, { capture: true, passive: true }); // (a list still gliding counts as being used)
+function calmLater(name, fn) { const i = calm.q.findIndex((j) => j.name === name); if (i >= 0) calm.q[i].fn = fn; else calm.q.push({ name, fn }); calmStart(); }
+const CALM_ORDER = ['voice', 'faces', 'update', 'backup', 'cloud', 'usage', 'stats', 'modules'];
+const CALM_AWAY = new Set(['voice', 'backup', 'cloud', 'usage', 'modules']); // (put away: nobody is disturbed; what shows something waits)
+function calmFree() {
+  const now = Date.now(), rest = Math.min(now - lastInputAt, now - lastUnitAt, now - lastScrollAt);
+  if (calm.busy || now < calm.next) return false;
+  if (document.hidden) return rest >= CALM_PAUSE && !jQueue.length && !saving && calm.q.some((j) => CALM_AWAY.has(j.name));
+  if (!calm.home && now - calm.from < CALM_NOHOME) return false;
+  if (rest < CALM_PAUSE || jQueue.length || saving) return false;
+  return !document.querySelector('dialog[open]') || rest >= 60000; // (a sale or a form is open: not now)
+}
+async function calmTick() {
+  calm.timer = null;
+  if (calm.q.length && calmFree()) {
+    calm.q.sort((a, b) => CALM_ORDER.indexOf(a.name) - CALM_ORDER.indexOf(b.name));
+    const j = calm.q.splice(document.hidden ? calm.q.findIndex((x) => CALM_AWAY.has(x.name)) : 0, 1)[0], t0 = Date.now();
+    calm.busy = true;
+    try { await Promise.race([Promise.resolve(j.fn()), sleep(120000)]); } catch (e) { console.warn('[calm]', j.name, e); }
+    calm.busy = false;
+    const ms = Date.now() - t0;
+    window.__flCalm.push([j.name, t0, ms]); if (window.__flCalm.length > 60) window.__flCalm.shift();
+    calm.next = Date.now() + (ms > 60 ? CALM_GAP : 500);
+  }
+  if (calm.q.length) calmStart();
+}
+function calmStart() { if (!calm.timer && calm.q.length) calm.timer = setTimeout(calmTick, document.hidden ? 5000 : 500); }
+
+// Copies of the whole shop (the phone's backup file, the online backup) are heavy: never two at once.
+let heavyLast = Promise.resolve();
+function heavy(fn) { const p = heavyLast.then(fn, fn); heavyLast = p.catch(() => {}); return p; }
+
+/**
+ * A short mark of the shop's data: two equal marks = nothing a backup holds has changed. Read from the data itself (row
+ * counts and change times of every table, and the settings), so it is right also after the app was killed. Left out: the
+ * log of who logged in, and what the app notes for itself (last check-in, clock, licence).
+ */
+const MARK_SKIP = /^(sync\.|clock\.|device\.|install\.|offline\.|licence|backup\.lastExport|app\.firstUse|resume\.staff|privacy\.lastPurge|usage\.consent|account\.(signedOut|created))/;
+function dataMark() {
+  const out = [];
+  for (const { name } of localDb.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('kv', 'sync_errors', 'audit') ORDER BY name")) {
+    try { const r = localDb.get(`SELECT COUNT(*) n, COALESCE(SUM(updated_at % 1000003), 0) s, COALESCE(MAX(updated_at), 0) m, COALESCE(SUM(deleted), 0) d FROM ${name}`); out.push(`${name}:${r.n}:${r.s}:${r.m}:${r.d}`); } catch (e) { /* a table without change times: not one of the shop's */ }
+  }
+  let h = 5381, g = 52711;
+  for (const r of localDb.all('SELECT k, v FROM kv ORDER BY k')) if (!MARK_SKIP.test(r.k)) for (const c of [r.k + '=' + r.v + ';']) for (let i = 0; i < c.length; i++) { const x = c.charCodeAt(i); h = (Math.imul(h, 33) ^ x) >>> 0; g = (Math.imul(g, 31) + x) >>> 0; }
+  return out.join('|') + '|kv:' + h.toString(36) + g.toString(36);
+}
 
 // ---------- automatic backup to a folder the owner chose ----------
 // Writes ONE file, FaceLedger-backup.db, replaced about every hour (and when the app is put away) whenever
@@ -562,7 +623,8 @@ const autoBackup = {
     return this.status();
   },
   async off() { await idbPut(store, 'backupDir', null); await this.setMeta({ error: '' }); return this.status(); },
-  async run({ force = false, ask = false } = {}) {
+  run(o) { return this.running ? this.status() : heavy(() => this.run0(o)); }, // (b135: never beside the online backup)
+  async run0({ force = false, ask = false } = {}) {
     if (this.running) return this.status();
     this.running = true;
     try {
@@ -575,6 +637,8 @@ const autoBackup = {
       const m = await this.meta();
       const name = this.FILE;
       if (!force && m.file === name && changesSinceAuto === 0) return this.status();
+      const mark = dataMark();
+      if (!force && m.file === name && !m.error && m.mark === mark) { changesSinceAuto = 0; return this.status(); } // (b135: the file already holds all this)
       await flushAll();
       const bytes = await voiceNotes.withAudio(driver.export(), SqlJsDriver, SQL); // (b083: with the voice notes' audio)
       changesSinceAuto = 0;
@@ -583,7 +647,7 @@ const autoBackup = {
         let bin = '';
         for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
         await nativeApp().nativePromise('FLDevice', 'backupWrite', { uri: dir.uri, name, base64: btoa(bin), keep: 0, pattern: this.OLD.source }); // never the offline app's files
-        await this.setMeta({ last: Date.now(), file: name, size: bytes.length, error: '' });
+        await this.setMeta({ last: Date.now(), file: name, size: bytes.length, error: '', mark });
         emit('auto-backup', await this.status());
         return this.status();
       }
@@ -597,7 +661,7 @@ const autoBackup = {
       const autos = [];
       for await (const [n, h] of dir.entries()) if (h.kind === 'file' && this.OLD.test(n)) autos.push(n);
       for (const old of autos) await dir.removeEntry(old).catch(() => {});
-      await this.setMeta({ last: Date.now(), file: name, size: bytes.length, error: '' });
+      await this.setMeta({ last: Date.now(), file: name, size: bytes.length, error: '', mark });
       emit('auto-backup', await this.status());
     } catch (e) {
       console.warn('[auto-backup]', e);
@@ -607,8 +671,16 @@ const autoBackup = {
     return this.status();
   },
 };
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && changesSinceAuto > 0 && backend) autoBackup.run({ reason: 'hidden' }); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && changesSinceCloud > 0 && backend) cloudBackup.stage().catch(() => {}); });
+// Put away: first the whole copy in the app's own storage (every sale is already in the journal), then the phone's backup
+// file, then the online backup — one after the other (b135). Back before they are all done: the rest waits for a pause.
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'hidden' || !backend || !jOn) return;
+  await flushAll().catch(() => {});
+  if (changesSinceAuto > 0) await autoBackup.run({ reason: 'hidden' }).catch(() => {});
+  if (changesSinceCloud <= 0) return;
+  if (document.visibilityState === 'hidden') await cloudBackup.stage().catch(() => {});
+  else calmLater('cloud', () => cloudBackup.stage().catch(() => {}));
+});
 // ---------- FaceLedger ক্লাউড: the online backup, encrypted on the phone first (b071; b077: on FaceLedger's server) ----------
 // The account is the shop's FaceLedger login (this device's token, the shop's id); the Android app talks to
 // the server (the same Worker as the login and licence: /api/v1/backups). The page makes the backup:
@@ -705,7 +777,8 @@ const cloudBackup = {
     } finally { c.close(); }
   },
   /** Seal this shop's data and hand it to the app (kept until the next one). → true | false (nothing to do) */
-  async stage(force) {
+  stage(force) { return heavy(() => this.stage0(force)); }, // (b135: never beside the phone's backup file)
+  async stage0(force) {
     const n = cloudNative(); if (!n) return false;
     const k = await this.key(); if (!k) return false;
     let st = {}; try { st = (await n.call('cloudStatus', cloudAccount())) || {}; } catch (e) { return false; }
@@ -714,16 +787,21 @@ const cloudBackup = {
     // an empty shop (a new phone before its restore) never replaces the backups online
     const has = localDb.get('SELECT (SELECT COUNT(*) FROM customers WHERE deleted = 0) + (SELECT COUNT(*) FROM entries) + (SELECT COUNT(*) FROM products WHERE deleted = 0) n').n;
     if (!has) return false;
+    // b135: these very data were sealed (or sent) already: nothing to do, and nothing is read or packed
+    const mark = dataMark(), kept = (await idbGet(store, 'cloudMark').catch(() => null)) || {};
+    if (!force && kept.mark === mark && kept.uid === st.uid && (kept.hash === st.lastHash || st.staged === true)) { changesSinceCloud = 0; return true; }
+    const keep = (hash) => idbPut(store, 'cloudMark', { mark, uid: st.uid, hash }).catch(() => {});
     const plain = await this.plainBytes();
     const plainHash = await BackupCrypto.sha256hex(plain);
     changesSinceCloud = 0;
-    if (!force && plainHash === st.lastHash) return true; // unchanged since the last online backup
+    if (!force && plainHash === st.lastHash) { await keep(plainHash); return true; } // unchanged since the last online backup
     const backupId = Array.from(crypto.getRandomValues(new Uint8Array(15)), (b) => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[b % 62]).join('');
     const sealed = await BackupCrypto.sealChunks(plain, k, { uid: st.uid, backupId });
     if (sealed.bytes > MAX_CLOUD_BYTES) throw cloudErr('too_big');
     const stage = { uid: st.uid, backupId, appVersion: String(VERSION).slice(0, 20), bytes: sealed.bytes, sha256: sealed.sha256, salt: sealed.salt, iter: sealed.iter,
       plainHash, force: !!force, parts: sealed.parts.map((x) => ({ data: BackupCrypto.b64(x.data), iv: BackupCrypto.b64(x.iv) })) };
     await n.call('cloudStage', { json: JSON.stringify(stage) });
+    await keep(plainHash);
     return true;
   },
   async signIn() {
@@ -840,10 +918,7 @@ const usageStore = createUsage({
   idle: () => Date.now() - lastInputAt > 4000 && !jQueue.length,
 });
 let usageTimer = null;
-const usageSendSoon = (ms) => { clearTimeout(usageTimer); usageTimer = setTimeout(async () => {
-  if (Date.now() - lastInputAt < 4000) { usageSendSoon(30000); return; } // (someone is working: later)
-  usageStore.send();
-}, ms); };
+const usageSendSoon = (ms) => { clearTimeout(usageTimer); usageTimer = setTimeout(() => calmLater('usage', () => usageStore.send()), ms); }; // (b135: in the line, never while someone is working)
 const usageApply = (on) => { usageStore.consent(on); const n = cloudNative(); if (n) n.call('usageConsent', { on }).catch(() => {}); };
 const usageConsent = (on) => { localDb.kvSet('usage.consent', !!on); usageApply(!!on); if (on) usageSendSoon(10000); return { consent: !!on }; };
 // errors of the page itself (type, line, column); an answer of the app like "no internet" carries a code and is not one
@@ -1210,6 +1285,7 @@ window.fl = {
   get nativeWebcam() { const c = window.Capacitor; return !!(c && c.isNativePlatform && c.isNativePlatform() && c.Plugins && c.Plugins.FLCamera); },
   get nativeDevice() { const c = window.Capacitor; return !!(c && c.isNativePlatform && c.isNativePlatform() && c.Plugins && c.Plugins.FLDevice); },
   watchInBackground() { return !!(bg && bg.watching()); },
+  later: (name, fn) => { calmLater(String(name), fn); }, // b135
   flush: () => flushAll(),
   // used by the automated tests (a real shop picks the folder with the browser's folder dialog)
   setBackupFolderForTest: async (dir) => { await ready; return autoBackup.useFolder(dir); },

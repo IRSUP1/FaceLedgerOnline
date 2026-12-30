@@ -38,7 +38,10 @@ function splitJpegs(buf) {
   return { frames, rest: rest.length > 8 * 1024 * 1024 ? new Uint8Array(0) : rest };
 }
 
-export function createCameraManager({ emit, getCameras, helper = HELPER, keepInBackground = () => false }) {
+/** b135: cameras being recorded now (ids); they are read also with the Home camera off. */
+const recIds = () => window.__flRecIds || new Set();
+
+export function createCameraManager({ emit, getCameras, helper = HELPER, keepInBackground = () => false, homeOn = () => true }) {
   const running = new Map(); // id -> { url, stop }
   const busy = new Map();
   const status = new Map();
@@ -142,12 +145,14 @@ export function createCameraManager({ emit, getCameras, helper = HELPER, keepInB
 
   function wanted() {
     const native = !!nativeCap();
-    return (getCameras() || []).filter((c) => c.enabled && (
+    // b135: with the Home camera off nothing is read, except a camera that is being recorded
+    const home = homeOn(), rec = recIds();
+    return (getCameras() || []).filter((c) => c.enabled && (home || rec.has(c.id)) && (
       (c.kind === 'stream' && c.url && !c.bridgeId)
       // Android app: the phone's own camera goes through the native reader as well
       // Android app, in the background: the phone's own camera through the native reader
       // (on screen it is live video in the page, much smoother)
-      || (native && c.kind === 'webcam' && document.hidden && keepInBackground())))
+      || (native && home && c.kind === 'webcam' && document.hidden && !window.__flScanning && keepInBackground())))
       .map((c) => (c.kind === 'webcam' ? { ...c, url: 'phone:' + (c.facing === 'user' ? 'front' : 'back'), fps: 6, width: 720 }
         // a smooth picture: ~12 pictures a second (the camera's own stream is unchanged; the recogniser
         // still checks at its own pace, and in the background the native side drops to 3 a second)
@@ -219,7 +224,23 @@ export function createCameraManager({ emit, getCameras, helper = HELPER, keepInB
     } catch (e) { return { native: false, available: false }; }
   }
 
-  return { sync, restart, stopAll, ack, snapshot, scan, helperInfo, place, overlay, rec, status: () => Object.fromEntries(status) };
+  /**
+   * b135: what the app is recording, asked once before anything is started or stopped (the page may have been loaded
+   * again while a recording runs). A reader left over from before, for a camera nobody needs now, is closed.
+   */
+  async function recState() {
+    const cap = nativeCap(), wifi = (getCameras() || []).filter((c) => c.kind === 'stream');
+    if (!cap || !wifi.length) return; // (only Wi-Fi cameras are recorded)
+    let ids = [];
+    try {
+      const st = await Promise.race([rec('recordState'), new Promise((r) => setTimeout(() => r(null), 1500))]);
+      ids = ((st && st.list) || []).map((r) => r.id);
+    } catch (e) { /* an older app */ }
+    window.__flRecIds = new Set(ids); window.__flRecording = ids.length;
+    if (!homeOn()) for (const c of wifi) if (!ids.includes(c.id)) cap.nativePromise('FLCamera', 'stop', { id: c.id }).catch(() => {});
+  }
+
+  return { sync, recState, restart, stopAll, ack, snapshot, scan, helperInfo, place, overlay, rec, status: () => Object.fromEntries(status) };
 }
 
 export const _test = { splitJpegs };

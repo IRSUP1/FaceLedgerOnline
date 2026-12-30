@@ -159,7 +159,7 @@ async function main() {
   }
   // the logo (brand/): the name lockups as files, the two small icons inline (no Play Store icon in the app)
   const BRAND = path.join(__dirname, '..', 'brand');
-  for (const l of ['bn', 'en']) for (const th of ['light', 'dark']) put(`brand/lockup_${l}_${th}.png`, path.join(BRAND, 'png', `lockup_${l}_${th}.png`));
+  for (const l of ['bn', 'en']) for (const th of ['light', 'dark']) put(`brand/lockup_${l}_${th}.webp`, path.join(BRAND, 'webp', `lockup_${l}_${th}.webp`)); // (b135: lossless, made from brand/png)
   const brandSvg = (n) => { const x = read(path.join(BRAND, 'svg', n)).trim(); if (/<script|on\w+=|href|foreignObject/i.test(x)) throw new Error('brand svg not plain: ' + n); return x; };
   const BRAND_SVG = { primary: brandSvg('icon_primary.svg'), mono: brandSvg('icon_mono_black.svg') };
   const manifest = { faceClassic: !!TEST_CONFIG, tour: !TEST_CONFIG, productNet: true, sounds: { tung: true }, voiceBn, ocr: { core: true, ben: true, eng: !!TEST_CONFIG }, brand: true };

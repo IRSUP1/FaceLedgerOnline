@@ -10,6 +10,8 @@ namespace flface {
 // load both models (file paths); false + error text if they cannot be read
 bool init(const std::string& yunet, const std::string& sface, std::string& error);
 bool ready();
+// b135: both models out of memory (init reads them again)
+void release();
 // faces in a BGR picture: only the roi (x, y, w, h; w <= 0: all), shrunk to detectWidth for finding.
 // Each face: 15 numbers (x, y, w, h, 5 landmark points, score), in the full picture's pixels.
 std::vector<float> detect(const cv::Mat& bgr, int rx, int ry, int rw, int rh, int detectWidth, float score);

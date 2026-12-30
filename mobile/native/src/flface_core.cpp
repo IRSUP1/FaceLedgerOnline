@@ -29,6 +29,11 @@ bool init(const std::string& yunet, const std::string& sface, std::string& error
 
 bool ready() { return !det.empty() && !rec.empty(); }
 
+void release() {
+    std::lock_guard<std::mutex> g(mu);
+    det.release(); rec.release();
+}
+
 std::vector<float> detect(const cv::Mat& bgr, int rx, int ry, int rw, int rh, int detectWidth, float score) {
     std::lock_guard<std::mutex> g(mu);
     std::vector<float> outv;
