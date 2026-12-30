@@ -35,9 +35,9 @@ const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
     await sleep(3000); await tour(); await sleep(5000); return c;
   };
   const services = () => (sh(`adb shell dumpsys activity services ${PKG}`).match(/ServiceRecord\{[^}]*FLWatchService/g) || []).length;
-  const cpuLock = () => (sh('adb shell dumpsys power').split('\n').filter((l) => /faceledger:/.test(l) && /WAKE_LOCK/.test(l) && !/REL|ACQ|^\s*\d\d-\d\d/.test(l))).length;
+  const cpuLock = () => (sh('adb shell dumpsys power').split('\n').filter((l) => /_WAKE_LOCK\s+'faceledger/.test(l))).length;
   const wifiLock = () => (sh('adb shell dumpsys wifi').split('\n').filter((l) => /WifiLock\{faceledger/.test(l))).length;
-  const keepOn = () => /KEEP_SCREEN_ON/.test(sh('adb shell dumpsys window windows').split(/Window #/).filter((w) => w.includes(PKG + '/')).join('\n'));
+  const keepOn = () => { const l = sh('adb shell dumpsys window windows').split('\n'), i = l.findIndex((x) => /Window #\d+ Window\{/.test(x) && x.includes(PKG + '/')), a = i < 0 ? '' : l.slice(i, i + 14).find((x) => /mAttrs=/.test(x)) || ''; const j = l.slice(i + 1, i + 14).filter((x) => /KEEP_SCREEN_ON/.test(x)); if (!keepOn.said) { keepOn.said = true; console.log('  (window: ' + l.slice(i, i + 12).join(' ').replace(/\s+/g, ' ').slice(0, 900) + ' … hold ' + sh('adb shell dumpsys window | grep -iE "mHoldScreen"') + ' … power ' + sh('adb shell dumpsys power | grep -E "_WAKE_LOCK"') + ')'); } return i >= 0 && j.length > 0; };
   const watch = () => ({ service: services(), cpuLock: cpuLock(), wifiLock: wifiLock(), screenOn: keepOn() });
   const mem = () => { const m = sh(`adb shell dumpsys meminfo ${PKG}`), g = (re) => Math.round(Number((re.exec(m) || [])[1] || 0) / 1024); return { total: g(/TOTAL PSS:\s+(\d+)/) || g(/^\s*TOTAL\s+(\d+)/m), native: g(/Native Heap:\s+(\d+)/) || g(/^\s*Native Heap\s+(\d+)/m), java: g(/Java Heap:\s+(\d+)/) }; };
   const homeCam = async (on) => { await page.evaluate((x) => { const s = document.querySelector('#cdSwitch'); if ((s.getAttribute('aria-pressed') === 'true') !== x) s.click(); }, on); };
@@ -50,7 +50,7 @@ const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
     for (const x of ['CAMERA', 'POST_NOTIFICATIONS']) sh(`adb shell pm grant ${PKG} android.permission.${x}`);
     await launch(); cust[b] = await setup(); sh(`adb shell am force-stop ${PKG}`); await sleep(3000);
     const R = T[b] = { cold: [], pin: [], mem30: [], native30: [], cpu: [] };
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < Number(process.env.ROUNDS || 5); i++) {
       await launch(); await pin(); const at = await page.evaluate(() => window.__at.pin); R.cold.push(cold); R.pin.push(at - t0);
       await unlock(); await sleep(30000); const m = mem(); R.mem30.push(m.total); R.native30.push(m.native);
       const tk = sh(`adb shell cat /proc/$(adb shell pidof ${PKG})/stat`).split(' '); R.cpu.push((Number(tk[13]) + Number(tk[14])) * 10); // (ms of processor time since the start)
@@ -70,7 +70,7 @@ const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
   await unlock(); await sleep(2000); is('the same shop', (await call('svc.listCustomers')).map((x) => [x.name, x.due]), [['রহিম স্টোর', 20000]]);
 
   console.log('▶ b135: on and off'); await sleep(12000); const m0 = mem();
-  await homeCam(true); await sleep(12000); const on = watch(), m1 = mem(); shot('b135-on'); console.log('  on ' + J(on) + ' ' + J(m1) + ' ' + await page.evaluate(() => J([window.__fl.vision.ready, (document.querySelector('#visionMsg') || {}).textContent])));
+  await homeCam(true); await sleep(12000); const on = watch(), m1 = mem(); shot('b135-on'); console.log('  on ' + J(on) + ' ' + J(m1) + ' ' + await page.evaluate(() => JSON.stringify([window.__fl.vision.ready, (document.querySelector('#visionMsg') || {}).textContent])));
   is('on: the service, the lock and the screen, no Wi-Fi lock', on, { service: 1, cpuLock: 1, wifiLock: 0, screenOn: true }); is('on: the face engine is ready', await page.evaluate(() => window.__fl.vision.ready));
   sh('adb shell input keyevent 3'); await sleep(8000); is('put away: still watching', [services(), cpuLock()], [1, 1]);
   sh(`adb shell am start -n ${PKG}/com.faceledger.app.MainActivity`); await sleep(3000);

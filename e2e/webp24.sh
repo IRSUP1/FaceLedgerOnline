@@ -11,4 +11,4 @@ H
 echo "API $(adb shell getprop ro.build.version.sdk), WebView $(adb shell dumpsys package com.google.android.webview com.android.webview | grep -m1 versionName)"
 adb reverse tcp:8799 tcp:8799; adb shell am start -a android.intent.action.VIEW -d http://localhost:8799/index.html org.chromium.webview_shell; sleep 25
 adb exec-out screencap -p > webp24.png; grep RESULT /tmp/w.log || { sleep 5; adb shell pm list packages | grep -iE "webview|chrome|browser"; adb shell am start -a android.intent.action.VIEW -d http://localhost:8799/index.html; sleep 25; adb exec-out screencap -p > webp24.png; }
-grep RESULT /tmp/w.log | python3 -c "import sys,urllib.parse;print('WEBP '+urllib.parse.unquote(sys.stdin.read()))"; [ "$(grep RESULT /tmp/w.log | grep -o same | wc -l)" -ge 4 ]
+grep RESULT /tmp/w.log | python3 -c "import sys,urllib.parse;print('WEBP '+urllib.parse.unquote(sys.stdin.read()))"; [ "$(grep RESULT /tmp/w.log | grep -o same | wc -l)" -ge 4 ]; R=$?; pkill -f "http.server 8799"; exit $R
