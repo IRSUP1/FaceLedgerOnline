@@ -895,7 +895,7 @@
     updateChrome();
     setTab('counter');
     // the camera and face engine start once Home is on screen (so they never hold up the first picture)
-    loadAll().then(() => afterHome(startVision));
+    loadAll().then(() => afterHome(() => { homeDrawn(); startVision(); }));
     vnInfo(); fl.call('vn.status').then((st) => { VN.st = st; if (st.state !== 'idle') vnPoll(); vnFab(); }).catch(() => {}); // b083
   }
   /** Run fn when Home has drawn its numbers and the page is idle (at most 1.5 s later). */
@@ -951,12 +951,12 @@
     if (OFFLINE) fl.call('backup.status').then((b) => { S.backup = b; renderBanners(); }).catch(() => {});
     if (NATIVE) fl.call('device.status').then((st) => { S.bgStatus = st; renderBanners(); }).catch(() => {});
     if (NATIVE && !window.__native && !S.updateTimer) {
-      setTimeout(() => maybeCheckUpdate(false), 4000);                                // once when the app is opened
-      S.updateTimer = setInterval(() => maybeCheckUpdate(false, true), UPDATE_EVERY); // then at most every 6 hours
+      later('update', () => maybeCheckUpdate(false));                                 // once when the app is opened (b135: when there is a pause)
+      S.updateTimer = setInterval(() => later('update', () => maybeCheckUpdate(false, true)), UPDATE_EVERY); // then at most every 6 hours
       // Android pauses timers while the app is put away: on coming back, look only if 6 hours have passed
-      document.addEventListener('visibilitychange', () => { if (!document.hidden) maybeCheckUpdate(false, true); });
+      document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastUpdateCheck() >= UPDATE_EVERY) later('update', () => maybeCheckUpdate(false, true)); });
     }
-    if (OFFLINE && !window.__native) setTimeout(() => maybeSendStats(), 8000);
+    if (OFFLINE && !window.__native) later('stats', () => maybeSendStats());
     if (vision && S.camKey !== camKey()) applyCameras();
     setupIdleLock();
   }
@@ -2139,7 +2139,7 @@
         layer.innerHTML = '';
         // Home shows first; the camera and the reading of what waited behind the lock come right after
         afterPaint(() => {
-          camWatch(); camSeen();
+          camWatch(); camSeen(); setTimeout(homeDrawn, 1000);
           // what could not be read behind the lock (products with their photos, settings) is read now
           if (!S.catalogOk || !S.settingsOk) Promise.all([S.catalogOk ? null : reloadProducts(), S.settingsOk ? null : reloadSettings()]).then(() => { if (S.current) renderDetail(); });
         });

@@ -28,7 +28,7 @@
   };
   let clock = Date.now();
   const handlers = {
-    cloudStatus: (o) => { take(o); const u = uid(); return { configured: true, available: true, signedIn: !!u, uid: u || '', email: '', ...dev.prefs, lastBytes: dev.prefs.lastBytes, remembered: !!dev.key }; },
+    cloudStatus: (o) => { take(o); const u = uid(); return { configured: true, available: true, signedIn: !!u, uid: u || '', email: '', ...dev.prefs, lastBytes: dev.prefs.lastBytes, remembered: !!dev.key, staged: !!dev.stage }; },
     cloudSignIn: (o) => { take(o); const u = uid(); return u ? { uid: u, email: '' } : { error: 'signin' }; },
     cloudSignOut: () => { dev.acct = { server: '', token: '', uid: '' }; return {}; },
     cloudKeyPut: (o) => { dev.key = o.key || ''; return {}; },

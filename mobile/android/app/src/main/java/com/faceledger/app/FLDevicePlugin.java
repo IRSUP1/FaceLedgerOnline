@@ -75,7 +75,6 @@ public class FLDevicePlugin extends Plugin {
     public void load() {
         instance = this;
         resumed = true;
-        prefetchScanner();
         // the nightly online backup (FaceLedger's own server, b077)
         CloudBackup.schedule(getContext());
     }
@@ -126,12 +125,28 @@ public class FLDevicePlugin extends Plugin {
 
     // ---------- barcode scanning with the phone's camera (Google's code scanner, Play services) ----------
 
-    /** Google downloads the scanner and the English text reader on first use; fetch both now, while the
-     *  phone may be online, so the first scan and the first pack read also work without internet later. */
-    private void prefetchScanner() {
-        prefetch(com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(getContext()));
-        prefetch(textReader());
+    /** Google downloads the scanner and the English text reader on first use; fetch both early, while the
+     *  phone may be online, so the first scan and the first pack read also work without internet later.
+     *  b135: the page asks for it when there is a pause; at most once a day, and no more once both are on the phone. */
+    @PluginMethod
+    public void prefetchModules(PluginCall call) {
+        call.resolve();
+        try {
+            final SharedPreferences p = getContext().getSharedPreferences(MODULES, Context.MODE_PRIVATE);
+            String today = UsageNotes.day(System.currentTimeMillis());
+            if (p.getBoolean("here", false) || today.equals(p.getString("asked", ""))) return;
+            p.edit().putString("asked", today).apply();
+            final com.google.android.gms.common.api.OptionalModuleApi scan = (com.google.android.gms.common.api.OptionalModuleApi) com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(getContext());
+            final com.google.android.gms.common.api.OptionalModuleApi read = (com.google.android.gms.common.api.OptionalModuleApi) textReader();
+            com.google.android.gms.common.moduleinstall.ModuleInstall.getClient(getContext()).areModulesAvailable(scan, read)
+                    .addOnSuccessListener((r) -> {
+                        if (r.areModulesAvailable()) p.edit().putBoolean("here", true).apply();
+                        else { prefetch(scan); prefetch(read); }
+                    })
+                    .addOnFailureListener((e) -> { prefetch(scan); prefetch(read); });
+        } catch (Throwable ignored) { /* no Play services: the scan button explains it when used */ }
     }
+    static final String MODULES = "fl_modules";
     private void prefetch(Object api) {
         try {
             com.google.android.gms.common.moduleinstall.ModuleInstallRequest req = com.google.android.gms.common.moduleinstall.ModuleInstallRequest.newBuilder()
@@ -291,7 +306,7 @@ public class FLDevicePlugin extends Plugin {
                 call.resolve(out);
             } catch (Throwable e) {
                 // not downloaded yet: ask for it again (it arrives in the background) and say so
-                if (notReady(e)) { prefetch(textReader()); call.reject("ocr_not_ready", "ocr_not_ready"); }
+                if (notReady(e)) { getContext().getSharedPreferences(MODULES, Context.MODE_PRIVATE).edit().putBoolean("here", false).apply(); prefetch(textReader()); call.reject("ocr_not_ready", "ocr_not_ready"); }
                 else call.reject(String.valueOf(e.getMessage()));
             } finally {
                 if (rec != null) rec.close();
@@ -1219,6 +1234,7 @@ public class FLDevicePlugin extends Plugin {
         o.put("auto", p.getBoolean("auto", true));
         o.put("wifiOnly", p.getBoolean("wifiOnly", true));
         o.put("remembered", CloudBackup.keyGet(c) != null);
+        o.put("staged", CloudBackup.staged(c).exists()); // b135: a sealed backup waits for 11 PM
         call.resolve(o);
     }
 
