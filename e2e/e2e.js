@@ -1,28 +1,27 @@
 'use strict';
-const { _android } = require('../desktop/node_modules/playwright-core');
 const { execSync } = require('child_process'); const fs = require('fs');
 const PKG = 'com.faceledger.online', J = JSON.stringify, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sh = (c) => { try { return execSync(c, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 5e7 }).trim(); } catch (e) { return 'ERR ' + String(e.stderr || e.message).slice(0, 300); } };
 const bad = []; const is = (what, got, want = true) => { if (J(got) === J(want)) console.log('  ✓ ' + what); else { bad.push(what); console.log(`::error::${what}: ${J(got)}, want ${J(want)}`); } };
 const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
 (async () => {
-  let [dev] = await _android.devices(); dev.setDefaultTimeout(90000);
-  let page = null, t0 = 0, cold = 0;
+  let t0 = 0, cold = 0;
+  // the page is reached with one short DevTools call at a time: while DevTools is connected, Chromium itself keeps the screen on
+  const target = async () => { const pid = sh('adb shell pidof ' + PKG).split(' ')[0]; sh(`adb forward tcp:9333 localabstract:webview_devtools_remote_${pid}`); const l = await (await fetch('http://127.0.0.1:9333/json')).json(); return l.find((x) => x.type === 'page' && /localhost/.test(x.url)).webSocketDebuggerUrl.replace(/\/\/[^/]*\//, '//127.0.0.1:9333/'); };
+  const cdp = (url, expr) => new Promise((ok, no) => { const w = new WebSocket(url), t = setTimeout(() => { w.close(); no(new Error('no answer to ' + expr.slice(0, 90))); }, 60000); w.onopen = () => w.send(J({ id: 1, method: 'Runtime.evaluate', params: { expression: expr, awaitPromise: true, returnByValue: true, userGesture: true } })); w.onerror = (e) => { clearTimeout(t); no(new Error('ws ' + (e.message || e.type))); };
+    w.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id !== 1) return; clearTimeout(t); w.close(); if (d.error || d.result.exceptionDetails) no(new Error(J(d.error || d.result.exceptionDetails).slice(0, 400))); else ok(d.result.result.value); }; });
+  const ev = async (fn, a) => cdp(await target(), `(${fn})(${a === undefined ? '' : J(a)})`);
+  const until = async (fn, a, ms = 120000) => { const t = Date.now(); for (;;) { try { if (await ev(fn, a)) return; } catch (e) { if (Date.now() - t > ms) throw e; } if (Date.now() - t > ms) throw new Error('not within ' + ms + ' ms: ' + String(fn).slice(0, 120)); await sleep(400); } };
+  const has = (q) => ev((x) => !!document.querySelector(x), q), click = (q) => ev((x) => { const e = document.querySelector(x); if (!e) throw new Error('no ' + x); e.click(); }, q);
+  const page = { evaluate: ev, $: has, click, waitForSelector: (q) => until((x) => !!document.querySelector(x), q) };
   const shot = (n) => { try { fs.writeFileSync(n + '.png', execSync('adb exec-out screencap -p', { maxBuffer: 5e7 })); } catch (e) { /* */ } };
-  const launch = async () => {
-    for (let i = 0; ; i++) {
-      t0 = Number(sh('adb shell date +%s%3N')); cold = Number((/TotalTime: (\d+)/.exec(sh(`adb shell am start -W -n ${PKG}/com.faceledger.app.MainActivity`)) || [])[1]);
-      await sleep(4000);
-      try { const wv = await dev.webView({ pkg: PKG }, { timeout: 30000 }); page = await wv.page(); page.setDefaultTimeout(90000); return; }
-      catch (e) { shot('launch-' + i); if (i > 3) throw e; sh(`adb shell am force-stop ${PKG}`); await sleep(2000); }
-    }
-  };
-  const call = (n, a) => page.evaluate(async ([x, y]) => { try { return await window.fl.call(x, y || {}); } catch (e) { return { ERR: String(e && (e.code || e.message)) }; } }, [n, a]);
+  const launch = async () => { t0 = Number(sh('adb shell date +%s%3N')); cold = Number((/TotalTime: (\d+)/.exec(sh(`adb shell am start -W -n ${PKG}/com.faceledger.app.MainActivity`)) || [])[1]); await sleep(3000); await until(() => !!document.body); };
+  const call = (n, a) => ev(async ([x, y]) => { try { return await window.fl.call(x, y || {}); } catch (e) { return { ERR: String(e && (e.code || e.message)) }; } }, [n, a]);
   const tour = async () => { await page.evaluate(() => { const b = document.querySelector('#tourSkip'); if (b) b.click(); }); };
-  const pin = () => page.waitForFunction(() => document.querySelector('.pinpad'), null, { timeout: 120000 });
+  const pin = () => until(() => !!document.querySelector('.pinpad'));
   const unlock = async () => {
-    await page.waitForFunction(() => document.querySelector('.pinpad') || document.querySelector('#homeReceive') || /কাউন্টারে কে আছেন/.test(document.body.innerText), null, { timeout: 120000 });
-    if (!(await page.$('.pinpad')) && !(await page.$('#homeReceive'))) await page.getByText('করিম', { exact: true }).first().click();
+    await until(() => !!(document.querySelector('.pinpad') || document.querySelector('#homeReceive') || /কাউন্টারে কে আছেন/.test(document.body.innerText)));
+    if (!(await has('.pinpad')) && !(await has('#homeReceive'))) await ev(() => { [...document.querySelectorAll('button, [role=button]')].find((b) => /করিম/.test(b.textContent)).click(); });
     await sleep(500); await tour(); if (await page.$('.pinpad')) for (const k of ['1', '2', '3', '4', 'ok']) await page.click(`.pinpad [data-k="${k}"]`);
     await page.waitForSelector('#homeReceive', { timeout: 60000 }); await sleep(800); await tour();
   };
@@ -39,11 +38,7 @@ const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
   const wifiLock = () => (sh('adb shell dumpsys wifi').split('\n').filter((l) => /WifiLock\{faceledger/.test(l))).length;
   const keepOn = () => { const l = sh('adb shell dumpsys window windows').split('\n'), i = l.findIndex((x) => /Window #\d+ Window\{/.test(x) && x.includes(PKG + '/')), a = i < 0 ? '' : l.slice(i, i + 14).find((x) => /mAttrs=/.test(x)) || ''; const j = l.slice(i + 1, i + 14).filter((x) => /KEEP_SCREEN_ON/.test(x)); if (!keepOn.said) { keepOn.said = true; console.log('  (window: ' + l.slice(i, i + 12).join(' ').replace(/\s+/g, ' ').slice(0, 900) + ' … hold ' + sh('adb shell dumpsys window | grep -iE "mHoldScreen"') + ' … power ' + sh('adb shell dumpsys power | grep -E "_WAKE_LOCK"') + ')'); } return i >= 0 && j.length > 0; };
   const watch = () => ({ service: services(), cpuLock: cpuLock(), wifiLock: wifiLock(), screenOn: keepOn() });
-  // (a page that is being driven keeps the screen on by itself: Chromium's DevTools do that. So: let go, look, take hold again)
-  const free = async () => {
-    await dev.close(); await sleep(2500); const r = watch();
-    [dev] = await _android.devices(); dev.setDefaultTimeout(90000); const wv = await dev.webView({ pkg: PKG }, { timeout: 30000 }); page = await wv.page(); page.setDefaultTimeout(90000); return r;
-  };
+  const free = async () => { await sleep(2500); return watch(); };
   const mem = () => { const m = sh(`adb shell dumpsys meminfo ${PKG}`), g = (re) => Math.round(Number((re.exec(m) || [])[1] || 0) / 1024); return { total: g(/TOTAL PSS:\s+(\d+)/) || g(/^\s*TOTAL\s+(\d+)/m), native: g(/Native Heap:\s+(\d+)/) || g(/^\s*Native Heap\s+(\d+)/m), java: g(/Java Heap:\s+(\d+)/) }; };
   const homeCam = async (on) => { await page.evaluate((x) => { const s = document.querySelector('#cdSwitch'); if ((s.getAttribute('aria-pressed') === 'true') !== x) s.click(); }, on); };
   const cust = {};
@@ -84,7 +79,7 @@ const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
   await homeCam(false); let ms = Date.now(); for (;;) { if (!services()) break; if (Date.now() - ms > 8000) break; await sleep(100); } ms = Date.now() - ms; console.log(`  off: the service was gone when looked at after ${ms} ms (each look takes about 0.2 s)`);
   await sleep(1000); is('off: nothing is held', await free(), { service: 0, cpuLock: 0, wifiLock: 0, screenOn: false }); const m2 = mem();
   await sleep(215000); const m3 = mem(); console.log(`  memory, MB: before ${J(m0)} · on ${J(m1)} · just off ${J(m2)} · 3.6 minutes later ${J(m3)}`); is('the models were given back (native memory at least 25 MB lower)', m2.native - m3.native >= 25);
-  await page.keyboard.press('Shift').catch(() => {}); if (await page.$('.pinpad')) await unlock();
+  if (await page.$('.pinpad')) await unlock();
   await homeCam(true); await sleep(10000); is('on again: works', [services(), await page.evaluate(() => window.__fl.vision.ready)], [1, true]); await homeCam(false); await sleep(1500);
 
   console.log('▶ a sale, then killed at once');
@@ -95,5 +90,5 @@ const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
   await call('svc.createSale', { customerId: c.id, amount: 1100, paid: 0 }); sh('adb shell input keyevent 3'); await sleep(7000); sh(`adb shell am start -n ${PKG}/com.faceledger.app.MainActivity`); await sleep(2500); if (await page.$('.pinpad')) await unlock();
   console.log('  after leaving: ' + J(await page.evaluate(() => window.Capacitor.nativePromise('FLDevice', 'cloudStatus', {}))).replace(/"token[^,]*,/g, '').slice(0, 300) + ' ' + nStage()); is('the online copy with the new sale waits to be sent', (await page.evaluate(() => window.Capacitor.nativePromise('FLDevice', 'cloudStatus', {}))).staged);
   is('no crash', sh('adb logcat -d -b crash | grep -c "com.faceledger"').replace(/ERR.*/, '0'), '0');
-  await dev.close(); console.log(bad.length ? `FAILED: ${bad.join(' · ')}` : 'All emulator checks passed.'); process.exit(bad.length ? 1 : 0);
+  console.log(bad.length ? `FAILED: ${bad.join(' · ')}` : 'All emulator checks passed.'); process.exit(bad.length ? 1 : 0);
 })().catch((e) => { console.log('::error::' + (e && e.stack || e)); process.exit(1); });
