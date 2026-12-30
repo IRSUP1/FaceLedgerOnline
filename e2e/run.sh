@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-P=com.faceledger.online; B=$BLD
-adb install -r --abi arm64-v8a $B.apk >/dev/null; adb install -r --abi arm64-v8a test.apk >/dev/null; adb logcat -b all -c; adb shell am start -W -n $P/com.faceledger.app.MainActivity | grep TotalTime
-D=""; for i in $(seq 1 60); do sleep 2; if ! adb shell pidof $P >/dev/null; then D=$((i*2)); break; fi; done
-echo "RESULT $B $N: $( [ -n "$D" ] && echo "DIED after about $D s" || echo "alive after 2 min")"
-adb shell cat /proc/meminfo | head -3
-if [ -n "$D" ]; then sleep 2; adb logcat -b all -d | grep -iE "faceledger|lowmemorykiller|am_kill|am_proc_died|Fatal signal|DEBUG  *:" | grep -viE "Capacitor/|chatty" | tail -40 | cut -c1-260 | sed 's/^/LOG /'; adb shell dumpsys activity exit-info $P | head -24 | sed 's/^/EXIT /'; fi
+P=com.faceledger.online; mkdir -p phonecheck; cp $BLD.apk phonecheck/release.apk; cp test.apk phonecheck/; 
+cd phonecheck; (adb logcat -b all > /tmp/all.txt 2>/dev/null &); timeout 160 bash ../mobile/scripts/emulator-check.sh > /tmp/ec.txt 2>&1
+grep -E "::error|back:|TotalTime" /tmp/ec.txt | sed "s/^::error::/RESULT $BLD $N ERR /;s/^/RESULT $BLD $N /"
+grep -iE "am_kill|am_proc_died|am_proc_start|lowmemorykiller|killinfo|Fatal signal|am_crash|Killing" /tmp/all.txt | grep -iE "faceledger|lowmem|killinfo|gms" | cut -c1-240 | sed 's/^/LOG /' | tail -40
+adb shell dumpsys activity exit-info $P | head -24 | sed 's/^/EXIT /'
 exit 0
