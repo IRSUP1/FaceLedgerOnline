@@ -25,7 +25,7 @@ import androidx.core.app.NotificationManagerCompat;
 /**
  * Keeps FaceLedger watching the counter with the app in the background or the screen off:
  * a foreground service (the permanent "watching" notification Android requires), a CPU wake lock
- * and a Wi-Fi lock so cameras keep streaming. If the app is swiped away or killed, it is reopened
+ * and, while a Wi-Fi camera is in use (b135), a Wi-Fi lock so it keeps streaming. If the app is swiped away or killed, it is reopened
  * (with "Display over other apps" allowed) or the owner gets a "tap to resume" notification.
  *
  * Watchdog: once a minute the service asks the page to answer. A page that is gone (Android destroyed
@@ -137,7 +137,9 @@ public class FLWatchService extends Service {
             cpu.setReferenceCounted(false);
             cpu.acquire();
         }
-        if (wifi == null) {
+        boolean wantWifi = !restarted && intent.getBooleanExtra("wifi", false);
+        if (!wantWifi) dropWifi();
+        else if (wifi == null) {
             WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
             if (wm != null) {
                 //noinspection deprecation
@@ -189,14 +191,18 @@ public class FLWatchService extends Service {
         try { NotificationManagerCompat.from(c).notify(ID_RESUME, n); } catch (SecurityException ignored) { /* no permission */ }
     }
 
+    private void dropWifi() {
+        if (wifi != null && wifi.isHeld()) wifi.release();
+        wifi = null;
+    }
+
     @Override
     public void onDestroy() {
         running = false;
         dog.removeCallbacks(tick);
         if (cpu != null && cpu.isHeld()) cpu.release();
-        if (wifi != null && wifi.isHeld()) wifi.release();
         cpu = null;
-        wifi = null;
+        dropWifi();
         super.onDestroy();
     }
 }

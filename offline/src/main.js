@@ -17,7 +17,7 @@ import ONLINE from '../online.config.json';
 import VaultCrypto from '../../shared/vault-crypto.js';
 import BackupCrypto from '../../shared/backup-crypto.js';
 import Phone from '../../shared/phone.js';
-import { createBackground, nativeDevice as nativeApp } from './background.js';
+import { createBackground, homeCamOn, nativeDevice as nativeApp } from './background.js';
 import { createCameraManager } from './cameras.js';
 import { createBiometric } from './biometric.js';
 import { createVoiceNotes } from './voicenotes.js';
@@ -487,9 +487,12 @@ const ready = (async () => {
   createBiometric({ backend }).install(); // fingerprint unlock (phone app)
   // Wi-Fi/IP cameras: start/stop readers whenever the camera list changes
   bg = createBackground({ backend, emit });
-  cams = createCameraManager({ emit, getCameras: () => backend.localSettings().cameras, keepInBackground: () => bg.watching() });
+  cams = createCameraManager({ emit, getCameras: () => backend.localSettings().cameras, keepInBackground: () => bg.watching(), homeOn: homeCamOn });
   if (!listeners.has('state')) listeners.set('state', new Set());
   listeners.get('state').add(() => { cams.sync(); bg.apply(); });
+  // b135: the Home camera switched on or off, a recording begun or ended: the Wi-Fi readers follow at once (bg listens itself)
+  for (const ev of ['fl-watch', 'fl-recording']) window.addEventListener(ev, () => cams.sync());
+  await cams.recState();
   await bg.start();
   cams.sync();
   await save();

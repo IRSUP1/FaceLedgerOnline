@@ -1160,7 +1160,7 @@
         } catch (e) { /* no Google scanner on this phone: use our own */ }
       }
       return await pageScan();
-    } finally { setTimeout(() => { window.__flScanning = false; }, 1500); }
+    } finally { setTimeout(() => { window.__flScanning = false; window.dispatchEvent(new Event('fl-watch')); }, 1500); }
   }
 
   /**
@@ -2139,7 +2139,7 @@
         layer.innerHTML = '';
         // Home shows first; the camera and the reading of what waited behind the lock come right after
         afterPaint(() => {
-          camWatch();
+          camWatch(); camSeen();
           // what could not be read behind the lock (products with their photos, settings) is read now
           if (!S.catalogOk || !S.settingsOk) Promise.all([S.catalogOk ? null : reloadProducts(), S.settingsOk ? null : reloadSettings()]).then(() => { if (S.current) renderDetail(); });
         });
@@ -2150,7 +2150,8 @@
       return;
     }
     if (layer.innerHTML) return;
-    if (vision && !keepWatching()) vision.stop(); // the phone app keeps watching behind the lock
+    if (vision && (homeCamOff() || !keepWatching())) vision.stop(); // the phone app keeps watching behind the lock
+    camSeen();
     const pad = pinPad(async (pin) => { await fl.call('auth.unlock', { pin }); lockOpening(); await refreshState(); });
     const me = S.app.me;
     layer.innerHTML = `<div class="lockscreen"><div class="card">
@@ -2703,6 +2704,7 @@
     for (const [id, r] of S.rec) vision.setRecording && vision.setRecording(id, r.since || 0);
     renderRecBar();
     syncRecState();
+    camLook();
   }
 
   // ---------- recording (Android app, Wi-Fi cameras) ----------
@@ -2712,8 +2714,12 @@
   const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
   function renderRecBar() {
     // the app keeps running (and its cameras) while something is being recorded, see background.js
-    const n = [...S.rec.values()].filter((r) => r.on || r.waiting).length;
-    if ((window.__flRecording || 0) !== n) { window.__flRecording = n; window.dispatchEvent(new Event('fl-recording')); }
+    // (b135: until the phone has said what it is recording, what main.js learned at the start stands)
+    const ids = [...S.rec].filter(([, r]) => r.on || r.waiting).map(([id]) => id), n = ids.length;
+    if (recKnown || n) {
+      const was = window.__flRecIds || new Set(), diff = was.size !== n || ids.some((id) => !was.has(id));
+      if (diff || (window.__flRecording || 0) !== n) { window.__flRecIds = new Set(ids); window.__flRecording = n; window.dispatchEvent(new Event('fl-recording')); }
+    }
     const bar = $('#recBar');
     if (!bar) return;
     // one row per camera on screen: record (Wi-Fi cameras in the phone app) on the left, reload on the right
@@ -2792,18 +2798,19 @@
     renderRecBar();
   });
   // after the page was reloaded (an update, a restart of the screen), the phone may still be recording
-  let recSynced = false;
+  let recSynced = false, recKnown = !NATIVE;
   async function syncRecState() {
     if (recSynced || !NATIVE || !S.app) return;
     recSynced = true;
+    if (!recCams().length) { recKnown = true; renderRecBar(); return; } // (b135: no Wi-Fi camera: nothing to ask)
     try {
       const st = await fl.call('rec.state');
       for (const r of (st && st.list) || []) {
         S.rec.set(r.id, { on: !!r.on, waiting: !r.on, since: r.since || Date.now() });
         if (vision && vision.setRecording) vision.setRecording(r.id, r.since || Date.now());
       }
-      renderRecBar();
     } catch (e) { /* not available */ }
+    recKnown = true; renderRecBar();
   }
   setInterval(() => { if ([...S.rec.values()].some((r) => r.on)) $$('#recBar .rec-btn.on').forEach((b) => { const r = S.rec.get(b.dataset.rec); const tm = $('.rec-time', b); if (r && r.on && tm) tm.textContent = clock(Date.now() - r.since); }); }, 1000);
 
@@ -2988,9 +2995,28 @@
       const ti = $('#cdTitle'); if (ti) ti.textContent = t(on ? 'cam_on_short' : 'cam_is_off');
       const b = $('#cdBody'); if (b) { b.style.maxHeight = ''; b.style.opacity = ''; }
     }
+    if (on) ensureVision();
     applyCameras();
-    if (on) { if (vision && vision.ready && (!S.app.locked || keepWatching())) { reloadFaces(); vision.start(); } }
-    else { hideReco(); if (vision) vision.stop(); }
+    if (on) camWatch(); else { hideReco(); camDown.clear(); if (vision) vision.stop(); }
+    window.dispatchEvent(new Event('fl-watch')); // b135: the watch service, its locks and the Wi-Fi readers follow at once
+  }
+  /**
+   * b135: is the live camera picture really on the screen? (the screen is kept on only then, see background.js):
+   * its tile is in view (IntersectionObserver: also false on another tab), nothing is locked, the camera is on.
+   */
+  let camInView = false, camIO = null;
+  function camSeen() {
+    const v = camInView && !homeCamOff() && !!(S.app && !S.app.locked) && !!(vision && vision.cameraCount);
+    if (v === !!window.__flCamSeen) return;
+    window.__flCamSeen = v; window.dispatchEvent(new Event('fl-watch'));
+  }
+  function camLook() {
+    const g = $('#camGrid');
+    if (!NATIVE || !g || !window.IntersectionObserver || (camIO && camIO.el === g)) return camSeen();
+    if (camIO) camIO.disconnect();
+    camInView = false;
+    camIO = new IntersectionObserver((es) => { camInView = es[es.length - 1].isIntersecting; camSeen(); }); camIO.el = g;
+    camIO.observe(g); camSeen();
   }
   // the recognised-customer card over the live feed: avatar, name, baki now, and a one-tap Sell
   function showReco(c) {
@@ -14194,6 +14220,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   }
   async function refindLost() {
     if (refinding || !S.app || S.screen !== 'main' || !can('cameras.manage')) return;
+    if (homeCamOff() && !S.rec.size) return; // (b135: the camera is off: nobody misses it)
     const after = window.__flRefindAfterMs || 60000;
     for (const [id, since] of camDown) {
       if (Date.now() - since < after || Date.now() - (refindAt.get(id) || 0) < (window.__flRefindAfterMs ? 0 : 5 * 60000)) continue;

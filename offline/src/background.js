@@ -1,8 +1,10 @@
 /*
  * Android app: keep watching the counter with the app in the background or the screen off.
  *
- *  - starts/stops the native watch service (permanent notification, CPU + Wi-Fi locks) whenever
- *    background watching is on, someone is signed in and at least one camera is enabled
+ *  - starts/stops the native watch service (permanent notification, CPU lock; a Wi-Fi lock only for Wi-Fi cameras)
+ *    b135: watching = the Home camera is on, a camera is enabled, "Keep watching" is on and someone is signed in;
+ *    or a recording is running. Anything else: no service, no locks, and the screen may sleep.
+ *  - keeps the screen on only while the camera picture is on screen or a recording runs (b135)
  *  - tells the cameras to send fewer pictures while hidden (battery), normal again when shown
  *  - after Android restarted the app (reboot, swiped away), continues as the last user, locked
  *  - customer alerts as notifications; tapping one opens that customer
@@ -21,9 +23,13 @@ if (typeof window !== 'undefined') {
   window.__flBeat = () => { const cap = nativeDevice(); if (cap) cap.nativePromise('FLDevice', 'watchBeat', {}).catch(() => {}); };
 }
 
+/** b135: the Home camera's switch, as the page keeps it (off until it is turned on). */
+export const homeCamOn = () => { try { return localStorage.getItem('fl.homeCam') === 'on'; } catch (e) { return false; } };
+const recording = () => (window.__flRecording || 0) > 0;
+
 export function createBackground({ backend, emit }) {
   const cap = nativeDevice();
-  let lastKey = '', pending = false;
+  let lastKey = '', pending = false, lastScreen = null, camLive = false;
 
   const settings = () => backend.localSettings();
   const signedIn = () => !!(backend.sess && backend.sess.staff);
@@ -32,26 +38,38 @@ export function createBackground({ backend, emit }) {
   /** Should the app keep watching while hidden? */
   function watching() {
     if (!cap) return false;
+    // a camera being recorded keeps the app running too, even with the Home camera or background watching off
+    if (recording()) return true;
     if (window.__flScanning) return false; // the barcode scanner has the camera for a moment
     const bg = settings().background || {};
-    // a camera being recorded keeps the app running too, even with background watching off
-    return (bg.watch !== false && signedIn() && cams().length > 0) || (window.__flRecording || 0) > 0;
+    return homeCamOn() && bg.watch !== false && signedIn() && cams().length > 0;
+  }
+
+  /** The screen stays on only while the camera picture is really on it, or a recording runs. */
+  function applyScreen() {
+    const on = recording() || !!(window.__flCamSeen && homeCamOn() && signedIn());
+    if (on === lastScreen) return;
+    lastScreen = on;
+    cap.nativePromise('FLDevice', 'keepScreen', { on }).catch(() => { lastScreen = null; });
   }
 
   // Android only lets the camera service start while the app is on screen: changes made while hidden
-  // are applied when the app is shown again.
+  // are applied when the app is shown again. (b135: stopping is allowed at any time, so it is never put off.)
   function apply() {
     if (!cap) return;
-    if (document.hidden) { pending = true; return; }
-    pending = false;
+    applyScreen();
     const on = watching();
-    const camera = on && cams().some((c) => c.kind === 'webcam');
+    if (window.__flScanning && !on) { pending = true; return; } // (for a moment only: nothing is stopped for it)
+    if (document.hidden && on) { pending = true; return; }
+    pending = false;
+    const camera = on && homeCamOn() && cams().some((c) => c.kind === 'webcam');
+    const wifi = on && (recording() || cams().some((c) => c.kind !== 'webcam'));
     const lang = (window.I18N && window.I18N.getLang && window.I18N.getLang()) || '';
-    const key = [on, camera, lang].join('|');
+    const key = [on, camera, wifi, camera && camLive, lang].join('|');
     if (key === lastKey) return;
     lastKey = key;
     cap.nativePromise('FLDevice', 'keepRunning', {
-      on, camera,
+      on, camera, wifi,
       title: tr('bg_notif_title'), text: tr('bg_notif_text'),
       resumeTitle: tr('bg_resume_title'), resumeText: tr('bg_resume_text'),
       chWatch: tr('bg_channel_watch'), chAlert: tr('bg_channel_alerts'),
@@ -75,12 +93,15 @@ export function createBackground({ backend, emit }) {
     if (!cap) return;
     const hidden = document.hidden;
     if (cap.Plugins.FLCamera) cap.nativePromise('FLCamera', 'setBackground', { on: hidden, fps: 3 }).catch(() => {});
-    if (!hidden && pending) apply();
+    if (!hidden && pending) apply(); else applyScreen();
   }
 
   async function start() {
     if (!cap) return;
     window.addEventListener('fl-recording', apply); // recording started or stopped
+    window.addEventListener('fl-watch', apply); // b135: the Home camera's switch, its picture shown or gone, the scanner closed
+    // the phone camera's first picture: the permission is there now, and the service may use the camera too
+    window.addEventListener('fl-camlive', () => { if (!camLive) { camLive = true; apply(); } });
     // reopened by Android after a restart: keep watching as the last user, behind the lock screen
     try { await backend.invoke('auth.resumeLast'); } catch (e) { /* nobody to resume */ }
     cap.addListener('FLDevice', 'open', (d) => { if (d && d.customerId) emit('open-customer', d.customerId); });

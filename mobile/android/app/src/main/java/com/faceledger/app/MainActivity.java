@@ -57,7 +57,7 @@ public class MainActivity extends BridgeActivity {
         UsageNotes.first(this); // b134: (the WebView is there now, with a crash handler of its own)
         // full-quality camera video, laid over the camera tiles of the page
         VideoLayer.attach(this, getBridge().getWebView());
-        // b102: the screen is kept on only while camera watching is on (FLDevicePlugin.keepScreenOn, from keepRunning)
+        // b102: the screen is kept on only while it is needed (FLDevicePlugin.keepScreenOn; b135: from keepScreen)
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         // Back button: let the page close what is open (dialog, customer, settings section, other tab);

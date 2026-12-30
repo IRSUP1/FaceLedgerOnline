@@ -57,7 +57,8 @@ import androidx.documentfile.provider.DocumentFile;
  *                                Android share sheet: Files, WhatsApp, email...
  *   print({html, name})          print a receipt or report through Android printing
  *                                (Wi-Fi / Bluetooth printers via their print service, or Save as PDF)
- *   keepRunning({on, camera, texts})  start/stop the background watch service
+ *   keepRunning({on, camera, wifi, texts})  start/stop the background watch service (wifi: a Wi-Fi camera is in use)
+ *   keepScreen({on})             the screen stays on (only while the camera picture is on it, or a recording runs)
  *   status()                     what Android allows: notifications, battery, reopen-after-restart
  *   openSettings({what})         battery | overlay | notifications | autostart | app
  *   notify({title, body, customerId, urgent})   a customer alert; tapping it opens that customer
@@ -105,7 +106,7 @@ public class FLDevicePlugin extends Plugin {
         } catch (Exception ignored) { /* no page */ }
     }
 
-    /** b102: FLAG_KEEP_SCREEN_ON only while the counter phone watches with cameras (battery). */
+    /** b102: FLAG_KEEP_SCREEN_ON only while it is needed (battery). b135: the page says when (keepScreen), not the watch service. */
     void keepScreenOn(boolean on) {
         final Activity a = getActivity();
         if (a == null) return;
@@ -720,7 +721,6 @@ public class FLDevicePlugin extends Plugin {
     public void keepRunning(PluginCall call) {
         Context c = getContext();
         boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
-        keepScreenOn(on); // b102: the screen stays on only while camera watching is on
         SharedPreferences.Editor e = FLWatchService.prefs(c).edit().putBoolean("watch", on);
         for (String k : new String[]{"title", "text", "resumeTitle", "resumeText", "chWatch", "chAlert"}) {
             String v = call.getString(k);
@@ -730,6 +730,7 @@ public class FLDevicePlugin extends Plugin {
         Intent svc = new Intent(c, FLWatchService.class);
         if (on) {
             svc.putExtra("camera", Boolean.TRUE.equals(call.getBoolean("camera", false)));
+            svc.putExtra("wifi", Boolean.TRUE.equals(call.getBoolean("wifi", false)));
             try {
                 ContextCompat.startForegroundService(c, svc);
             } catch (Exception ex) {
@@ -738,7 +739,17 @@ public class FLDevicePlugin extends Plugin {
             }
         } else {
             c.stopService(svc);
+            // b135: nor does "FaceLedger stopped watching, tap to resume" stay (after an update, say) when nothing is to be watched
+            try { NotificationManagerCompat.from(c).cancel(FLWatchService.ID_RESUME); } catch (Exception ignored) { /* nothing to remove */ }
         }
+        call.resolve();
+    }
+
+    /** b135: the camera picture is on the screen, or a recording runs: the screen stays on. Otherwise it may sleep as usual. */
+    @PluginMethod
+    public void keepScreen(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        keepScreenOn(on);
         call.resolve();
     }
 
