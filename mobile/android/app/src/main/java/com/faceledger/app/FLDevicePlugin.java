@@ -736,27 +736,19 @@ public class FLDevicePlugin extends Plugin {
     public void keepRunning(PluginCall call) {
         Context c = getContext();
         boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
-        SharedPreferences.Editor e = FLWatchService.prefs(c).edit().putBoolean("watch", on);
+        SharedPreferences.Editor e = FLWatchService.prefs(c).edit();
         for (String k : new String[]{"title", "text", "resumeTitle", "resumeText", "chWatch", "chAlert"}) {
             String v = call.getString(k);
             if (v != null) e.putString(k, v);
         }
-        e.apply();
-        Intent svc = new Intent(c, FLWatchService.class);
         if (on) {
-            svc.putExtra("camera", Boolean.TRUE.equals(call.getBoolean("camera", false)));
-            svc.putExtra("wifi", Boolean.TRUE.equals(call.getBoolean("wifi", false)));
             try {
-                ContextCompat.startForegroundService(c, svc);
+                FLWatchService.on(c, e, Boolean.TRUE.equals(call.getBoolean("camera", false)), Boolean.TRUE.equals(call.getBoolean("wifi", false)));
             } catch (Exception ex) {
                 call.reject(String.valueOf(ex.getMessage()));
                 return;
             }
-        } else {
-            c.stopService(svc);
-            // b135: nor does "FaceLedger stopped watching, tap to resume" stay (after an update, say) when nothing is to be watched
-            try { NotificationManagerCompat.from(c).cancel(FLWatchService.ID_RESUME); } catch (Exception ignored) { /* nothing to remove */ }
-        }
+        } else FLWatchService.off(c, e);
         call.resolve();
     }
 

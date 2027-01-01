@@ -67,8 +67,10 @@ module.exports = {
    */
   lastPayments() {
     this.session.require('reports.view');
-    return Object.fromEntries(this.db.all("SELECT customer_id, MAX(created_at) p FROM entries WHERE deleted = 0 AND type = 'payment' GROUP BY customer_id").map((r) => [r.customer_id, r.p]));
+    return this.lastPays();
   },
+  /** (b136: a cancelled payment is not one) */
+  lastPays() { const out = {}; for (const [id, x] of this.sinceMap()) if (x.pay) out[id] = x.pay; return out; },
   /** When each customer last paid — for the খাতা list of someone without the reports permission (a cashier). */
   khataLastPay() {
     this.session.require('customer.view');

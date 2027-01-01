@@ -24,12 +24,12 @@ const RATE = 4, LIMIT = 1000;
     const ms = await p.evaluate(() => new Promise((res) => {
       const t0 = performance.now();
       document.querySelector('#rsGo').click();
-      const tick = () => { const c = document.querySelector('#repProfit'), r = document.querySelector('.rp-range.on'); if (c && r && /এই বছর|দিন/.test(document.querySelector('.rep-sales h3').textContent) && document.querySelector('#repDays')) requestAnimationFrame(() => res(performance.now() - t0)); else requestAnimationFrame(tick); };
+      const tick = () => { const c = document.querySelector('#repProfit'), r = document.querySelector('.rep-date.on'); if (c && r && /এই বছর|দিন/.test(c.innerText.split('\n')[0]) && document.querySelector('#repDays')) requestAnimationFrame(() => res(performance.now() - t0)); else requestAnimationFrame(tick); };
       tick();
     }));
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     times.push(ms);
-    const info = await p.evaluate(() => ({ h: document.querySelector('.rep-sales h3').textContent, rows: document.querySelectorAll('#repDays .rpd').length, card: document.querySelector('#repProfit').innerText.replace(/\s+/g, ' ').slice(0, 80) }));
+    const info = await p.evaluate(() => ({ h: document.querySelector('.rep-date.on').innerText.trim(), rows: document.querySelectorAll('#repDays .rpd').length, card: document.querySelector('#repProfit').innerText.replace(/\s+/g, ' ').slice(0, 80) }));
     console.log(`  run ${run + 1}: ${Math.round(ms)} ms · ${info.h} · ${info.rows} months · ${info.card}`);
     await p.click('#repRangeX'); await p.waitForTimeout(800);
   }

@@ -98,8 +98,8 @@ async function main() {
   must(/st-b/.test(C.cls) && /amber/.test(C.cls) && C.v === 'জানা নেই' && /৳৬৫ বিক্রির কোনোটারই কেনা দাম দেওয়া নেই/.test(C.t) && /লাভ · আজ/.test(C.t), `b · a sale typed as an amount only: "${C.t}"`);
   must(!(await sel('#repAddCost')), 'the old "add a buying price" link is gone');
   await chip('yesterday');
-  C = await card();
-  must(/st-a/.test(C.cls) && /grey/.test(C.vc) && C.v === '৳০' && /এই সময়ে কোনো বিক্রি নেই।/.test(C.t) && /লাভ · গতকাল/.test(C.t), `a · no sales yesterday: "${C.t}"`);
+  const none = await p.evaluate(() => ({ t: document.querySelector('.rep-sales').innerText.replace(/\s+/g, ' ').trim(), on: document.querySelector('.rep-periods .on').textContent.trim() }));
+  must(!(await card()) && none.t === 'বিক্রি ৳০ এই সময়ে কোনো বিক্রি নেই।' && none.on === 'গতকাল', `a · no sales yesterday (b136: said in the Sales card): "${none.t}"`);
 
   step('seed: চাল, তেল with no buying price; ডাল with one; sales over 12 days');
   const P = await p.evaluate(async () => {
@@ -122,8 +122,8 @@ async function main() {
 
   step('"পণ্যভিত্তিক লাভ ›" → আরও তথ্য, scrolled to the panel (now at its top)');
   await p.click('#repPbp'); await sleep(900);
-  const PB = await p.evaluate(() => { const d = document.querySelector('details.rep-more'), pn = document.querySelector('#repPbpPanel'); const r = pn && pn.getBoundingClientRect(); return { open: d && d.open, vis: r && r.top >= -2 && r.top < innerHeight - 80, first: pn && d && [...d.querySelectorAll('section.panel')][0] === pn, part: d && /আংশিক/.test(d.innerText) }; });
-  must(PB.open && PB.vis && PB.first, 'opened; the panel in view, first in আরও তথ্য');
+  const PB = await p.evaluate(() => { const d = document.querySelector('details.rep-more'), pn = document.querySelector('#repPbpPanel'); const r = pn && pn.getBoundingClientRect(); return { open: d && d.open, vis: r && r.top >= -2 && r.top < innerHeight - 80, first: pn && d && [...d.querySelectorAll('section.panel')].filter((x) => !x.classList.contains('rep-chart'))[0] === pn, part: d && /আংশিক/.test(d.innerText) }; });
+  must(PB.open && PB.vis && PB.first, 'opened; the panel in view, first in আরও তথ্য after the sales chart (b136)');
   must(PB.part, '"আংশিক" stays inside the আরও তথ্য tables');
 
   step('B · "কেনা দাম দিন": rows, the live profit, a price above the selling price, the guess %, the tick');
@@ -194,10 +194,10 @@ async function main() {
   C = await card();
   must(/bad/.test(C.vc) && /^−/.test(C.v) && /ক্ষতি/.test(C.t), `a loss: ${C.v} "${C.t.slice(0, 60)}"`);
 
-  step('C · four chips + "তারিখ থেকে তারিখ বাছুন ›"; the range sheet');
+  step('C · four chips + "তারিখ বাছুন ›"; the range sheet');
   const CH = await p.evaluate(() => ({ chips: [...document.querySelectorAll('#v-reports .rep-periods button')].map((b) => b.textContent.trim()), btn: document.querySelector('#repRange').innerText.replace(/\s+/g, ' ').trim(), dashed: getComputedStyle(document.querySelector('#repRange')).borderStyle }));
   must(CH.chips.join(' · ') === 'আজ · গতকাল · ৭ দিন · এই মাস', 'chips: ' + CH.chips.join(' · '));
-  must(/তারিখ থেকে তারিখ বাছুন ›/.test(CH.btn) && /dashed/.test(CH.dashed), `"${CH.btn}", dashed`);
+  must(CH.btn === 'তারিখ বাছুন ›', `"${CH.btn}" (b136: on the date line)`);
   await p.click('#repRange'); await p.waitForSelector('#dlg[open] .rg-grid');
   const RS = await p.evaluate(() => ({ h: document.querySelector('#dlg h2').textContent, sub: document.querySelector('#dlg .fs-ht p').textContent, boxes: [...document.querySelectorAll('.rg-box small')].map((x) => x.textContent), on: document.querySelector('.rg-box.on small').textContent, q: [...document.querySelectorAll('.rg-quick button')].map((x) => x.textContent), wk: [...document.querySelectorAll('.rg-wk span')].map((x) => x.textContent)[0], mh: document.querySelector('.rg-mh b').textContent, fut: [...document.querySelectorAll('.rg-d')].filter((b) => +b.dataset.d > Date.now()).every((b) => b.disabled), go: document.querySelector('#rsGo').disabled }));
   must(RS.h === 'তারিখ থেকে তারিখ' && RS.sub === 'শুরুর দিন চাপুন, তারপর শেষের দিন' && RS.boxes.join() === 'থেকে,পর্যন্ত' && RS.on === 'থেকে', 'the title, the boxes (থেকে active)');
@@ -230,20 +230,20 @@ async function main() {
   step('a range: the label + ✕, no chip, "মোট বিক্রি" first, the day panel, the average, share text');
   await p.click('#repRange'); await p.waitForSelector('#dlg[open] .rg-grid');
   await p.click('.rg-quick [data-q="last_30"]'); await sleep(150);
-  await p.click('#rsGo'); await p.waitForSelector('.rp-range.on'); await sleep(500);
-  const RG = await p.evaluate(() => ({ lab: document.querySelector('.rp-range.on b').textContent, x: !!document.querySelector('#repRangeX'), on: document.querySelectorAll('#v-reports .rep-periods .on').length, tile: document.querySelector('.rep-tiles .rt span').textContent, h3: document.querySelector('.rep-sales h3').textContent, days: [...document.querySelectorAll('#repDays .rpd')].map((b) => b.innerText.replace(/\s+/g, ' ')), dh: (document.querySelector('#repDays h3') || {}).textContent, card: document.querySelector('#repProfit').innerText.replace(/\s+/g, ' ') }));
+  await p.click('#rsGo'); await p.waitForSelector('.rep-date.on'); await sleep(500);
+  const RG = await p.evaluate(() => ({ lab: document.querySelector('.rep-date.on b').textContent, x: !!document.querySelector('#repRangeX'), on: document.querySelectorAll('#v-reports .rep-periods .on').length, tile: document.querySelector('.rep-halves .rh > span').textContent, h3: document.querySelector('.rep-sales h3').textContent, days: [...document.querySelectorAll('#repDays .rpd')].map((b) => b.innerText.replace(/\s+/g, ' ')), dh: (document.querySelector('#repDays h3') || {}).textContent, card: document.querySelector('#repProfit').innerText.replace(/\s+/g, ' ') }));
   must(/^[০-৯]+ [^\s]+ – [০-৯]+ [^\s]+ [০-৯]{4}$/.test(RG.lab) && RG.x && RG.on === 0, `"${RG.lab}" ✕; no chip selected`);
-  must(RG.tile === 'ক্যাশে বিক্রি' && RG.h3 === 'মোট বিক্রি · ৩০ দিন', `first tile "${RG.tile}" (b119: no double total); "${RG.h3}"`);
+  must(RG.tile === 'ক্যাশ' && RG.h3 === 'বিক্রি', `(b136) first half "${RG.tile}" (b119: no double total); "${RG.h3}"`);
   must(/লাভ · ৩০ দিন/.test(RG.card) && /দিনে গড়ে −?৳/.test(RG.card), 'the card: "লাভ · ৩০ দিন" … "দিনে গড়ে ৳…"' + RG.card);
   must(RG.dh === 'দিন অনুযায়ী বিক্রির লাভ' && RG.days.length >= 10, `"${RG.dh}": ${RG.days.length} days; ${RG.days.slice(0, 2).join(' ‖ ')}`);
   const DP = await p.evaluate(() => { const r = [...document.querySelectorAll('#repDays .rpd')]; return { firstNewest: +r[0].dataset.rpd.split('|')[0] > +r[1].dataset.rpd.split('|')[0], amber: r.some((x) => x.querySelector('.rpd-b i.amber') && /\+$/.test(x.querySelector('.rpd-v').textContent)), loss: r.some((x) => x.querySelector('.rpd-v.bad') && !x.querySelector('.rpd-b i')) }; });
   must(DP.firstNewest && DP.amber && DP.loss, 'newest first; an amber bar + "৳P+" with costs missing; a loss red, no bar');
   await p.click('#repDays .rpd >> nth=1'); await sleep(700);
-  const one = await p.evaluate(() => ({ card: document.querySelector('#repProfit').innerText.replace(/\s+/g, ' '), lab: document.querySelector('.rp-range.on b').textContent, h3: document.querySelector('.rep-sales h3').textContent, days: !!document.querySelector('#repDays .rpd') }));
-  must(/^মোট বিক্রি · [০-৯]+ [^\s]+$/.test(one.h3) && /^[০-৯]+ [^\s]+ [০-৯]{4}$/.test(one.lab) && !/–/.test(one.lab), `tap a day → that day: "${one.lab}" · "${one.h3}"`);
-  must(one.card.startsWith('লাভ · ' + one.h3.replace('মোট বিক্রি · ', '')) && !/দিনে গড়ে/.test(one.card), `one day: "${one.card.slice(0, 40)}", no "দিনে গড়ে"`);
+  const one = await p.evaluate(() => ({ card: document.querySelector('#repProfit').innerText.replace(/\s+/g, ' '), lab: document.querySelector('.rep-date.on b').textContent, h3: document.querySelector('.rep-sales h3').textContent, days: !!document.querySelector('#repDays .rpd') }));
+  must(one.h3 === 'বিক্রি' && /^[০-৯]+ [^\s]+ [০-৯]{4}$/.test(one.lab) && !/–/.test(one.lab), `tap a day → that day: "${one.lab}" · "${one.h3}"`);
+  must(((m) => m && one.lab.startsWith(m[1]))(one.card.match(/^লাভ · ([০-৯]+ [^\s]+)/)) && !/দিনে গড়ে/.test(one.card), `one day: "${one.card.slice(0, 40)}", no "দিনে গড়ে"`);
   await p.click('#repRangeX'); await sleep(600);
-  must(await p.evaluate(() => document.querySelector('#v-reports .rep-periods [data-p="today"]').classList.contains('on') && !document.querySelector('.rp-range.on')), '✕ → আজ');
+  must(await p.evaluate(() => document.querySelector('#v-reports .rep-periods [data-p="today"]').classList.contains('on') && !document.querySelector('.rep-date.on')), '✕ → আজ');
 
   step('Layout: Bangla 360 light/dark, English 320, large text — four chips fit, nothing cut, the mic covers nothing');
   const cut = () => p.evaluate(() => {
@@ -280,7 +280,7 @@ async function main() {
     if (bad.length) throw new Error(`FAILED: ${lang} ${theme} ${w} ${ts}: ${bad.join(' | ')}`);
     ok(`${lang} ${theme} ${w}dp ${ts === 'l' ? 'large text' : ''}: four chips fit, nothing cut, the mic over nothing`);
   }
-  must((await p.evaluate(() => [...document.querySelectorAll('#v-reports .rep-periods button')].map((b) => b.textContent.trim()).join(','))) === 'Today,Yesterday,7 days,This month', 'English chips: Today, Yesterday, 7 days, This month');
+  must((await p.evaluate(() => [...document.querySelectorAll('#v-reports .rep-periods button')].map((b) => b.textContent.trim()).join(','))) === 'Today,Yesterday,7 days,Month', 'English (b136): Today, Yesterday, 7 days, Month');
   await setTS('m', 360, 780, 'bn', 'light');
   if (errs.length) throw new Error("FAILED: console errors: " + errs.slice(0, 4).join(" | "));
   console.log("\nb118 PASSED");

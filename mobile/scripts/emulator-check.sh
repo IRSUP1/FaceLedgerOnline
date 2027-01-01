@@ -98,8 +98,8 @@ PY
   # the page checks need a web view that allows WebAssembly under the page's rules (Chrome 97+); on an
   # older one only the in-app checks (face engine, ML Kit) are run
   # b093: ReminderTest — the baki reminders (alarms, buttons, পরে, restart) on every Android version here (5 checks)
-  if [ "${WV:-0}" -ge 97 ]; then CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest,com.faceledger.app.AppSmokeTest,com.faceledger.app.ReminderTest,com.faceledger.app.UsageNotesTest,com.faceledger.app.FaceIdleTest; WANT=14
-  else CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest,com.faceledger.app.ReminderTest,com.faceledger.app.UsageNotesTest,com.faceledger.app.FaceIdleTest; WANT=13; echo "(web view $WV: the page checks run on the Android 14 image)"; fi
+  if [ "${WV:-0}" -ge 97 ]; then CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest,com.faceledger.app.AppSmokeTest,com.faceledger.app.ReminderTest,com.faceledger.app.UsageNotesTest,com.faceledger.app.FaceIdleTest,com.faceledger.app.WatchSwitchTest; WANT=18
+  else CLASSES=com.faceledger.app.FaceEngineTest,com.faceledger.app.MlKitTest,com.faceledger.app.ReminderTest,com.faceledger.app.UsageNotesTest,com.faceledger.app.FaceIdleTest,com.faceledger.app.WatchSwitchTest; WANT=17; echo "(web view $WV: the page checks run on the Android 14 image)"; fi
   # b134: UsageNotesTest — the crash notes (a crash is made at this line of CloudBackup.java; the note must name it)
   LINE=$(grep -n "static SharedPreferences prefs(Context c)" ../mobile/android/app/src/main/java/com/faceledger/app/CloudBackup.java | cut -d: -f1)
   : > "inst-$ABI.txt"; PASSED=0

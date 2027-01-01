@@ -228,9 +228,9 @@ async function main() {
   await bar3(); await sleep(150);
   must(!!(await p.$('#tsWeek .wk-lab')), 'a bar → its label');
   await bar3();
-  await p.waitForSelector('.rp-range.on', { timeout: 5000 }); await sleep(600);
-  const one = await p.evaluate(() => ({ h3: document.querySelector('.rep-sales h3').textContent, n: window.__fl.S.rep.to - window.__fl.S.rep.from }));
-  must(one.n === DAY && /^মোট বিক্রি · [০-৯]+ /.test(one.h3), `the same bar again → হিসাব for that one day ("${one.h3}")`);
+  await p.waitForSelector('.rep-date.on', { timeout: 5000 }); await sleep(600);
+  const one = await p.evaluate(() => ({ h3: document.querySelector('.rep-date.on').innerText.trim(), n: window.__fl.S.rep.to - window.__fl.S.rep.from }));
+  must(one.n === DAY && /^[০-৯]+ /.test(one.h3), `the same bar again → হিসাব for that one day ("${one.h3}")`);
   await toTab('counter'); await p.waitForSelector('#tsWeek svg');
   must(!(await p.evaluate(() => document.querySelector('#tsWeek svg').classList.contains('wk-grow'))), 'the bars grow only the first time per app open');
   await p.click('#tsWeek [data-wkgo]'); await sleep(700);

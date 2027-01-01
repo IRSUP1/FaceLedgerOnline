@@ -107,9 +107,9 @@ async function main() {
   await p.click('#nav [data-tab=khata]');
   await p.waitForSelector('.khata');
   await p.waitForFunction(() => /130/.test((document.querySelector('.kh-hero') || {}).textContent || ''), null, { timeout: 8000 }).catch(() => {}); // (b114: the header fills in a moment after the screen)
-  must(/130/.test(await p.textContent('.kh-hero')) && /1 owe/.test(await p.textContent('.kh-hero')), 'Total owed ৳130 · 1 owe (b101)');
+  must(/130/.test(await p.textContent('.kh-hero')) && /1 of \d+ customers? owe/.test((await p.textContent('.kh-hero')).replace(/\s+/g, ' ')), 'Total owed ৳130 · 1 of … customers owe (b136)');
   must((await p.$$eval('.kp-row', (c) => c.length)) === 1 && /Shirin Akter/.test(await p.textContent('.kp-row')) && /Paid Today/i.test(await p.textContent('.kp-row')), 'the owing customer row: name, (b090) "Paid Today" (৳50 paid at the sale), due');
-  must(/0–30 days/.test(await p.textContent('.kh-aging')) && /130/.test(await p.textContent('.kh-aging')), 'Dues by age: ৳130 in 0–30 days');
+  must(/Within 30 days/.test(await p.textContent('.kh-aging')) && /130/.test(await p.textContent('.kh-aging')), 'How long without a payment (b136): ৳130 within 30 days');
   await fits('Khata', '.khata .kh-hero *, .khata .kh-search *, .kh-sort *, .kp-row *');
   await shot('hk-03-khata');
   // receive a payment: tap the row → the customer's page → Receive
@@ -125,17 +125,17 @@ async function main() {
   await p.click('#nav [data-tab=reports]');
   await p.waitForSelector('.rep-sales');
   const chips = await p.$$eval('.rep-periods button', (b) => b.map((x) => x.textContent.trim()));
-  must(chips.join() === 'Today,Yesterday,7 days,This month', 'period chips (b118: four, short): Today / Yesterday / 7 days / This month');
-  must(!!(await p.$('.rep-sales .rep-split')) && /Cash/.test(await p.textContent('.split-key')) && /Baki/.test(await p.textContent('.split-key')), 'sales hero with a cash/credit split bar');
+  must(chips.join() === 'Today,Yesterday,7 days,Month', 'period bar (b136): Today / Yesterday / 7 days / Month');
+  must(!!(await p.$('.rep-sales .rep-split')) && /Cash/.test(await p.textContent('.rep-halves')) && /Baki given/.test(await p.textContent('.rep-halves')), 'sales hero with a cash/credit split bar');
   const cards = await p.$$eval('.rep-tiles .rt span', (s) => s.map((x) => x.textContent));
-  must(cards.join() === 'Cash sales,Baki given,Baki received,Total owed' && /Customers/.test(await p.textContent('.rep-cust')), 'tiles: ' + cards.join(', ') + '; customers further down');
+  must(cards.join() === 'Baki received,Total owed now' && /Customers/.test(await p.textContent('.rep-links')), 'tiles: ' + cards.join(', ') + '; customers further down');
   must(!!(await p.$('#goKhata')) && /Khata/.test(await p.textContent('#goKhata')) && /All transactions/.test(await p.textContent('#goHist')), 'note cards link to Khata and to All transactions (History)');
   const more = await p.$('details.rep-more');
   must(more && !(await p.$eval('details.rep-more', (e) => e.open)), 'a "More details" section, collapsed by default');
   await p.click('details.rep-more summary');
   must(await p.$eval('details.rep-more', (e) => e.open) && /Cash book/.test(await p.textContent('.rep-more')), 'it opens to reveal the cash book etc.');
   must(!(await p.$('.debtors')) && !(await p.$('.rep-grid .debt-row')), 'the who-owes lists are no longer duplicated in Reports');
-  await fits('Reports', '.rep-sales *, .cards *, .rep-note, .rep-more > summary');
+  await fits('Reports', '.rep-sales *, .rep-tiles *, .rep-links *, .rep-more > summary');
   await shot('hk-04-reports');
   await p.click('#goKhata');
   await p.waitForSelector('.khata');

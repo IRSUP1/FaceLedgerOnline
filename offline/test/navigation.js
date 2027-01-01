@@ -161,7 +161,7 @@ async function main() {
   const wh = (s) => ((s.match(/([০-৯]+) জন/) || [])[1] || '') + '+' + ((s.match(/\+ ([০-৯]+)টি/) || [])[1] || ''); // (b090: "২ জনের কাছে বাকি + ১টি নাম ছাড়া")
   must(/^মোট পাওনা ৳[০-৯,]+ · ২ জন \+ ১টি$/.test(homeCount.trim()), `Home: "${homeCount.trim()}"`);
   const whK = (x) => ((x.match(/([০-৯]+) জনের কাছে বাকি/) || [])[1] || '') + '+' + ((x.match(/([০-৯]+)টি নাম ছাড়া/) || [])[1] || ''); // (b101: "৪ জন কাস্টমার" / "২ জনের কাছে বাকি · ১টি নাম ছাড়া")
-  must(whK(K.n) === wh(homeCount) && /মোট পাওনা/.test(K.hero), `Khata: "${K.hero}" — the same count`);
+  must(whK(K.n.replace(/\s/g, ' ')) === wh(homeCount) && /মোট পাওনা/.test(K.hero), `Khata: "${K.hero}" — the same count`);
 
   step('Khata: top to bottom');
   const KO = await p.evaluate(() => {
@@ -173,7 +173,7 @@ async function main() {
       oldBtns: !!document.querySelector('#khSmsAll, #khCsv'), menu: !document.querySelector('#hdrMenu').classList.contains('hidden') };
   });
   must(KO.order.every((v, i, a) => v > 0 && (!i || v > a[i - 1])), '(b101) navy total · search + নতুন · sort chips · নাম ছাড়া বাকি line · the list');
-  must(KO.ph === 'নাম, ফোন বা খাতা নম্বর' && KO.chips.join(' · ') === 'বাকি বেশি* · সাম্প্রতিক · নাম · খাতা ১, ২, ৩…', `"${KO.ph}", chips ${KO.chips.join(' · ')}`);
+  must(KO.ph === 'নাম, ফোন বা খাতা নম্বর' && KO.chips.join(' · ') === 'খাতা নং · বাকি* · সাম্প্রতিক · নাম' /* b136 */, `"${KO.ph}", chips ${KO.chips.join(' · ')}`);
   must(KO.rows.length >= 2 && KO.rows.some((r) => r.n === 'ক্ষিতিশ দাস') && KO.rows.every((r) => /দিয়েছে$|দেয়নি$|নিয়েছে$|আগে$|গতকাল$/.test(r.s)) && KO.rows.every((r) => [...r.av].length <= 3), '(b090) the page list: ' + KO.rows.map((r) => `[${r.av}] ${r.n} ${r.d} (${r.s})`).join(', '));
   must(/^\? ?নাম ছাড়া বাকি · ১টি ?চাপ দিয়ে নাম যোগ করুন ?৳৮০/.test(KO.qhead) && !KO.qopen, `(b101) the nameless line: "${KO.qhead}" (closed)`);
   must(!KO.oldBtns && KO.menu, 'no big SMS / CSV buttons; the header ⋮ is there');
@@ -212,12 +212,12 @@ async function main() {
     return { periods: [...document.querySelectorAll('.rep-periods button')].map((b) => b.textContent.trim() || (b.querySelector('svg') ? '[cal]' : '')),
       total: document.querySelector('.rep-sales h3').textContent, tiles: [...document.querySelectorAll('.rep-tiles .rt')].map((x) => x.className.replace('rt ', '') + ':' + x.querySelector('span').textContent + (x.querySelector('small') ? ' (' + x.querySelector('small').textContent + ')' : '')),
       order: ['.rep-periods', '.rep-sales', '.rep-tiles', '.rep-drawer'].map(top), drawer: (document.querySelector('.rep-drawer') || {}).textContent || '', oldActs: !!document.querySelector('#rShare, #rPrint, #rCsv'),
-      cust: top('.rep-cust') > top('.rep-tiles') };
+      cust: top('.rep-links .rl:nth-child(3)') > top('.rep-tiles') && /^কাস্টমার/.test(document.querySelector('.rep-links .rl:nth-child(3)').textContent.trim()), halves: [...document.querySelectorAll('.rep-halves .rh > span')].map((x) => x.textContent.trim()) };
   });
   must(RO.periods.join(' · ') === 'আজ · গতকাল · ৭ দিন · এই মাস', 'periods: ' + RO.periods.join(' · '));
-  must(RO.total === 'মোট বিক্রি · আজ', `"${RO.total}"`);
-  must(RO.tiles.join(' | ') === 'good:ক্যাশে বিক্রি | bad:বাকি দিলাম | rcv:বাকি আদায় | bad:মোট পাওনা (সবার কাছে, এখন)', 'tiles: ' + RO.tiles.join(' | '));
-  must(RO.order.every((v, i, a) => v > 0 && (!i || v > a[i - 1])) && /ক্যাশ বাক্সে থাকার কথা/.test(RO.drawer) && /দিন শেষ/.test(RO.drawer), 'today: "ক্যাশ বাক্সে থাকার কথা" + the navy "দিন শেষ"');
+  must(RO.total === 'বিক্রি', `"${RO.total}"`);
+  must(RO.halves.join(' | ') === 'ক্যাশ | বাকি দিলাম' && RO.tiles.join(' | ') === 'rcv:বাকি আদায় | bad:মোট পাওনা', '(b136) halves: ' + RO.halves.join(' | ') + '; tiles: ' + RO.tiles.join(' | '));
+  must(RO.order.every((v, i, a) => v > 0 && (!i || v > a[i - 1])) && /^ক্যাশ বাক্স/.test(RO.drawer.trim()) && /এখন এত টাকা থাকার কথা/.test(RO.drawer) && /দিন শেষ/.test(RO.drawer), 'today: "ক্যাশ বাক্স" + the navy "দিন শেষ"');
   must(!RO.oldActs && RO.cust, 'share / print / file in the ⋮; camera numbers in a lower "কাস্টমার" section');
   await p.click('#hdrMenuBtn'); await p.waitForSelector('#hmWrap .hm-row');
   const rm = await p.evaluate(() => [...document.querySelectorAll('#hdrMenuList button')].map((x) => x.textContent.trim()).join(' · '));

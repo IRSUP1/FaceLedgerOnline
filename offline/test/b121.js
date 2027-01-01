@@ -164,12 +164,12 @@ async function main() {
   must(!(await p.$('#tsWeek .wk-hint')) && (await p.evaluate(() => window.__fl.S.app.local.chartHint)) === true, 'the hint goes after 4 s and is kept as seen (local)');
   await tapBar(2); await sleep(150);
   must(!(await p.$('#tsWeek .wk-hint')), 'no hint on later taps');
-  await tapBar(2); await p.waitForSelector('.rp-range.on', { timeout: 5000 }); await sleep(500);
+  await tapBar(2); await p.waitForSelector('.rep-date.on', { timeout: 5000 }); await sleep(500);
   let one = await p.evaluate(() => ({ n: window.__fl.S.rep.to - window.__fl.S.rep.from, from: window.__fl.S.rep.from, tab: window.__fl.S.tab }));
   must(one.tab === 'reports' && one.n === DAY && one.from === TODAY - 4 * DAY, 'the same bar again → হিসাব for that one day');
   await toTab('counter'); await p.waitForSelector('#tsWeek svg'); await sleep(300);
   await tapBar(5); await sleep(150);
-  await p.click('#tsWeek .wk-lab'); await p.waitForSelector('.rp-range.on', { timeout: 5000 }); await sleep(400);
+  await p.click('#tsWeek .wk-lab'); await p.waitForSelector('.rep-date.on', { timeout: 5000 }); await sleep(400);
   one = await p.evaluate(() => ({ n: window.__fl.S.rep.to - window.__fl.S.rep.from, from: window.__fl.S.rep.from }));
   must(one.n === DAY && one.from === TODAY - DAY, 'a tap on the label → that day\'s হিসাব');
   await toTab('counter'); await p.waitForSelector('#tsWeek svg'); await sleep(300);

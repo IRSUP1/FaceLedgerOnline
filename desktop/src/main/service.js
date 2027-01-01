@@ -736,9 +736,10 @@ class Service {
     const best = this.db.all("SELECT customer_id, SUM(total) spend, COUNT(*) sales FROM entries WHERE deleted = 0 AND type = 'sale' AND created_at >= ? AND created_at < ? GROUP BY customer_id", from, to)
       .filter((r) => nameOf[r.customer_id]).map((r) => ({ id: r.customer_id, name: nameOf[r.customer_id], spend: r.spend, sales: r.sales, visits: visitMap[r.customer_id] || 0 }))
       .sort((a, b) => b.spend - a.spend).slice(0, 15);
-    const lastPay = Object.fromEntries(this.db.all("SELECT customer_id, MAX(created_at) p FROM entries WHERE deleted = 0 AND type = 'payment' GROUP BY customer_id").map((r) => [r.customer_id, r.p]));
-    const slow = customers.filter((c) => c.due > 0).map((c) => { const ref = lastPay[c.id] || c.last_tx || c.last_visit || now; return { id: c.id, name: c.name, due: c.due, days: Math.max(0, Math.floor((now - ref) / 86400e3)), lastPayment: lastPay[c.id] || null }; })
-      .sort((a, b) => b.days - a.days || b.due - a.due).slice(0, 15);
+    // b136: everyone who owes, most days without a payment first (unpaidDays: one rule with the report's ages); a nameless baki is no one to ask
+    const unpaid = this.unpaidDays(now);
+    const slow = customers.filter((c) => c.due > 0 && !c.quick).map((c) => { const u = unpaid(c); return { id: c.id, name: c.name, due: c.due, days: u.days, lastPayment: u.pay || null }; })
+      .sort((a, b) => b.days - a.days || b.due - a.due);
     return { from, to, footfallHour, footfallDay, totalVisits: visits.length, best, slow };
   }
 
@@ -2064,9 +2065,9 @@ class Service {
     const kv = (k, d) => (this.db.kvGet ? this.db.kvGet(k, d) : d);
     const custs = this.listCustomers();
     let withDue = 0, dueTotal = 0; const aging = { d0: 0, d30: 0, d60: 0, d90: 0 };
-    const lastPay = Object.fromEntries(this.db.all("SELECT customer_id, MAX(created_at) p FROM entries WHERE deleted = 0 AND type = 'payment' GROUP BY customer_id").map((r) => [r.customer_id, r.p]));
+    const unpaid = this.unpaidDays(now);
     for (const c of custs) {
-      if (c.due > 0) { withDue++; dueTotal += c.due; const d = (now - (lastPay[c.id] || c.created_at || now)) / 86400000; aging[d <= 30 ? 'd0' : d <= 60 ? 'd30' : d <= 90 ? 'd60' : 'd90']++; }
+      if (c.due > 0) { withDue++; dueTotal += c.due; const d = unpaid(c).days; aging[d <= 30 ? 'd0' : d <= 60 ? 'd30' : d <= 90 ? 'd60' : 'd90']++; }
     }
     const sales30 = this.db.get("SELECT COUNT(*) n, COALESCE(SUM(total),0) billed, COALESCE(SUM(paid),0) paid FROM entries WHERE deleted = 0 AND type = 'sale' AND created_at >= ?", D30);
     const pay30 = this.db.get("SELECT COUNT(*) n, COALESCE(SUM(amount),0) s FROM entries WHERE deleted = 0 AND type = 'payment' AND created_at >= ?", D30);
@@ -2173,14 +2174,12 @@ class Service {
     // (lite: only the totals — হিসাব's months; older: is there anything before this period)
     if (lite) return { from, to, totals, older: !!(this.db.get("SELECT 1 x FROM entries WHERE deleted = 0 AND type = 'sale' AND created_at < ? LIMIT 1", from) || this.db.get('SELECT 1 x FROM expenses WHERE deleted = 0 AND at < ? LIMIT 1', from)) };
     const customers = this.listCustomers();
-    // due-aging: group outstanding by time since the customer's last payment (or since they were created)
-    const lastPay = Object.fromEntries(this.db.all("SELECT customer_id, MAX(created_at) p FROM entries WHERE deleted = 0 AND type = 'payment' GROUP BY customer_id").map((r) => [r.customer_id, r.p]));
-    const DAY = 86400000, nowTs = Date.now();
+    // due-aging: what is owed, by days without a payment (b136: unpaidDays — the same count as the slow payers)
+    const unpaid = this.unpaidDays(), lastPay = this.lastPays();
     const aging = { d0: 0, d30: 0, d60: 0, d90: 0, n0: 0, n30: 0, n60: 0, n90: 0 };
     for (const c of customers) {
       if (c.due <= 0) continue;
-      const ref = lastPay[c.id] || c.created_at || nowTs;
-      const days = (nowTs - ref) / DAY;
+      const days = unpaid(c).days;
       const k = days <= 30 ? '0' : days <= 60 ? '30' : days <= 90 ? '60' : '90';
       aging['d' + k] += c.due; aging['n' + k] += 1;
     }

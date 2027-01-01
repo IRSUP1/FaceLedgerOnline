@@ -192,7 +192,7 @@ async function main() {
 
   const L = () => p.evaluate(() => {
     const el = document.querySelector('#v-khata');
-    const rows = [...el.querySelectorAll('#khList .kp-row')].map((r) => ({ id: r.dataset.open, name: r.querySelector('.kp-l1 b').textContent, tag: (r.querySelector('.kp-tag') || {}).textContent || '', when: r.querySelector('.kp-when').textContent, r: r.querySelector('.kp-r').innerText.replace(/\s+/g, ' ').trim(), nameCut: (() => { const b = r.querySelector('.kp-l1 b'); return b.scrollWidth > b.clientWidth + 1 && getComputedStyle(b).textOverflow !== 'ellipsis'; })() }));
+    const rows = [...el.querySelectorAll('#khList .kp-row')].map((r) => ({ id: r.dataset.open, name: r.querySelector('.kp-l1 b').textContent, tag: (r.querySelector('.kp-tag') || {}).textContent || '', when: r.querySelector('.kp-when').textContent, r: r.querySelector('.kp-r').innerText.replace(/\s+/g, ' ').trim(), rem: ((r.querySelector('.kp-rem') || {}).innerText || '').replace(/\s+/g, ' ').trim(), nameCut: (() => { const b = r.querySelector('.kp-l1 b'); return b.scrollWidth > b.clientWidth + 1 && getComputedStyle(b).textOverflow !== 'ellipsis'; })() }));
     const tag = el.querySelector('.kp-tag'), tcs = tag && getComputedStyle(tag);
     const s = el.querySelector('.kp-find .kh-search'), nb = el.querySelector('#kpNew');
     return { hero: el.querySelector('.kh-hero-n').innerText.replace(/\s+/g, ' ').trim(), rows, chips: [...el.querySelectorAll('[data-kps]')].map((b) => b.textContent + (b.classList.contains('on') ? '*' : '')),
@@ -210,17 +210,16 @@ async function main() {
     await p.evaluate(async ([th, lg]) => { await window.fl.call('local.set', { theme: th, lang: lg }); }, [theme, lang]); await p.waitForTimeout(900);
     await boot(); await khata();
     const A = await L();
-    must(A.hero === (bn ? '৫ জন কাস্টমার ৪ জনের কাছে বাকি · ২টি নাম ছাড়া' : '5 customers 4 owe · 2 nameless'), `${tag}: summary "${A.hero}"`);
-    must(A.gaps === 0 && !A.find && A.ph === (vw < 340 ? (bn ? 'নাম, ফোন, খাতা নং' : 'Name, phone, khata') : (bn ? 'নাম, ফোন বা খাতা নম্বর' : 'Name, phone or khata no.')) && A.sH === 48 /* b111: the search field is 48 */ && A.nH === 46 && A.nT === (bn ? '+ নতুন' : '+ New'), `${tag}: no go-to / gap / banner rows, no header 🔍; search + "${A.nT}" both ${A.sH}/${A.nH}`);
-    must(A.chips.join('|') === (bn ? 'বাকি বেশি*|সাম্প্রতিক|নাম|খাতা ১, ২, ৩…' : 'Most baki*|Recent|Name|Khata 1, 2, 3…'), `${tag}: chips ${A.chips.join(' · ')}`);
+    must(A.hero === (bn ? '৫ জনের মধ্যে ৪ জনের কাছে বাকি + ২টি নাম ছাড়া' : '4 of 5 customers owe + 2 nameless') /* b136: one sentence, the nameless under it */, `${tag}: summary "${A.hero}"`);
+    must(A.gaps === 0 && !A.find && A.ph === (vw < 340 ? (bn ? 'নাম, ফোন, খাতা নং' : 'Name, phone, khata') : (bn ? 'নাম, ফোন বা খাতা নম্বর' : 'Name, phone or khata no.')) && A.sH === 48 /* b111: the search field is 48 */ && A.nH === 48 /* b136: as high as the field */ && A.nT === (bn ? '+ নতুন' : '+ New'), `${tag}: no go-to / gap / banner rows, no header 🔍; search + "${A.nT}" both ${A.sH}/${A.nH}`);
+    must(A.chips.join('|') === (bn ? 'খাতা নং|বাকি*|সাম্প্রতিক|নাম' : 'Khata no.|Baki*|Recent|Name') /* b136: the bar's order and names */, `${tag}: chips ${A.chips.join(' · ')}`);
     must(A.order.join(' ') === 'kh-hero kp-find kh-sort kh-quick kh-list', `${tag}: order ${A.order.join(' → ')}`);
     must(A.quick && !A.quick.open && A.quick.bd === 'dashed' && A.quick.h <= 80 && (bn ? /^\? নাম ছাড়া বাকি · ২টি চাপ দিয়ে নাম যোগ করুন ৳৫৩০ ›$/ : /^\? Nameless baki · 2 Tap to add a name ৳530 ›$/).test(A.quick.t), `${tag}: nameless in one line "${A.quick && A.quick.t}" (${A.quick && A.quick.h}px)`);
     must(A.rows.map((r) => r.id).join() === [seed.karim, seed.rahim, seed.salma, seed.rafiq, seed.joynal].join(), `${tag}: বাকি বেশি: ${A.rows.map((r) => r.name).join(', ')}`);
     const k = A.rows[0], j = A.rows[4], sa = A.rows[2];
-    must(k.tag === (bn ? 'খাতা ১২' : 'Khata 12') && (bn ? /^৳১,৭০৫ \S+ ৯টা$/ : /^৳1,705 \S+ 9 AM$/).test(k.r) && (bn ? /^১২ দিন আগে$/ : /^12 days ago$/).test(k.when), `${tag}: করিম: "${k.tag}" · "${k.when}" · "${k.r}"`);
+    must(k.tag === (bn ? 'খাতা ১২' : 'Khata 12') && k.r === (bn ? '৳১,৭০৫ কল' : '৳1,705 Call') && (bn ? /^\S+ ৯টা$/ : /^\S+ 9 AM$/).test(k.rem) /* b136: its own line */ && (bn ? /^১২ দিন আগে দিয়েছে$/ : /^Paid 12 days ago$/).test(k.when), `${tag}: করিম: "${k.tag}" · "${k.when}" · "${k.r}" · "${k.rem}"`);
     must(sa.when === (bn ? 'আজ নিয়েছে' : 'Took today') && j.when === (bn ? 'কিছু দেয়নি' : 'Never paid') && j.r === (bn ? 'বাকি নেই' : 'No baki') && A.rows.every((r) => !r.nameCut) && !A.over, `${tag}: "${sa.when}" · "${j.when}" "${j.r}"; nothing spills`);
-    if (theme === 'light') must(A.tag.bg === 'rgb(238, 242, 247)' && A.tag.c === 'rgb(74, 90, 110)' && A.tag.fs === '11.5px' && A.tag.r === '6px' && A.tag.ws === 'nowrap', `${tag}: tag #EEF2F7 / #4A5A6E, 11.5px, radius 6`);
-    else must(A.tag.bg === 'rgb(36, 52, 74)' && A.tag.c === 'rgb(180, 194, 211)', `${tag}: night tag #24344A / #B4C2D3`);
+    must(A.tag.bg === 'rgba(0, 0, 0, 0)' && parseFloat(A.tag.fs) >= 14, `${tag}: the page number is plain text, ${A.tag.fs} (b136)`);
     await p.screenshot({ path: path.join(OUT, `b101-${tag}-list.png`) });
   }
   await p.setViewportSize({ width: 360, height: 780 });
