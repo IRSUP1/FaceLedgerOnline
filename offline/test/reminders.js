@@ -47,7 +47,7 @@ const FAKE = () => {
 
     // ---- the list: a call button on every row, nothing cut off
     await khata();
-    const lay = await page.evaluate(() => [...document.querySelectorAll('#khList .kp-row')].map((r) => { const b = r.querySelector('.kp-call').getBoundingClientRect(); return { w: b.width, h: b.height, right: b.right }; }));
+    const lay = await page.evaluate(() => [...document.querySelectorAll('#khList .kp-row.owes')].map((r) => { const b = r.querySelector('.kp-call').getBoundingClientRect(); return { w: b.width, h: b.height, right: b.right }; }));
     if (lay.length !== 2 || lay.some((l) => l.h < 36 || l.right > 390)) throw new Error('list call buttons: ' + JSON.stringify(lay));
     let cut = await overflow('#khList .kp-row .kp-r, #khList .kp-call'); if (cut.length) throw new Error('cut off in the list: ' + cut.join(' | '));
     await page.screenshot({ path: path.join(OUT, 'rm-list.png') });

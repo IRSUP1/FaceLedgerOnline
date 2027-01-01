@@ -126,6 +126,56 @@ module.exports = {
     for (const q of quicks) for (const e of this.rowsOf(q)) if (!(e.type === 'adjust' && isMergeNote(e.note))) out.push({ ...e, fromQuick: q, quickTag: tags.get(q) || '' });
     return out;
   },
+  /**
+   * b136: since when has a customer not paid — the ONE count behind ধীরে শোধ, কত দিন টাকা দেননি and usageStats.
+   * From the LATER of their last payment and the day their present baki began (the last time the balance went from zero
+   * or less to above zero). The balance goes line by line as on the khata page (khataStatement): cut / cancelled / edited
+   * entries out, an edited sale once, returns and the opening baki in, a linked nameless baki at its own dates.
+   * One pass over the entries, kept while they are unchanged; after new entries only their customers are read again.
+   * Map customerId → { pay (last payment), began, since }.
+   */
+  sinceMap() {
+    const moved = this.mergeMap(), K = this._since, r0 = K ? K.r : 0;
+    // (what is there now, and how the part already read looks: an older entry changed → everything is read again)
+    const f = this.db.get(`SELECT COUNT(*) n, COALESCE(MAX(rowid), 0) r, COALESCE(SUM(updated_at % 1000003 + deleted), 0) s,
+      COALESCE(SUM(rowid <= ?), 0) n0, COALESCE(SUM(CASE WHEN rowid <= ? THEN updated_at % 1000003 + deleted END), 0) s0 FROM entries`, r0, r0);
+    const same = K && K.mk === this._merge.k && f.n0 === K.n && f.s0 === K.s;
+    if (same && f.n === K.n) return K.m;
+    const read = (m, where, args) => {
+      const q = `SELECT e.customer_id AS c, e.created_at AS at, CASE e.type WHEN 'sale' THEN e.total - e.paid WHEN 'payment' THEN -e.amount WHEN 'adjust' THEN e.amount ELSE -(e.amount - COALESCE(e.refunded, 0)) END AS d, e.type = 'payment' AS p${moved.size ? ", CASE WHEN e.type = 'adjust' AND e.note LIKE '#merged%' THEN e.note END AS mg" : ''}
+        FROM entries e WHERE e.deleted = 0 AND e.type IN ('sale', 'payment', 'adjust', 'return') AND ${where}
+        AND e.id NOT IN (SELECT ref_id FROM entries WHERE type = 'void' AND deleted = 0 AND ref_id IS NOT NULL) ORDER BY e.created_at, e.rowid`;
+      const into = new Set(moved.values()), seen = new Map();
+      for (const e of this.db.all(q, ...args)) {
+        let c = e.c;
+        if (moved.size) { // (as khataEntries: the linked baki's own lines in place of the one "moved" line)
+          const to = moved.get(c);
+          if (e.mg && (to || (e.mg === MERGE_FROM && into.has(c)))) continue;
+          if (to) c = to;
+        }
+        let x = seen.get(c); if (!x) seen.set(c, x = { bal: 0, pay: 0, began: 0, since: 0 });
+        const was = x.bal; x.bal += e.d;
+        if (was <= 0 && x.bal > 0) x.began = e.at;
+        if (e.p) x.pay = e.at;
+      }
+      for (const [c, x] of seen) { x.since = Math.max(x.pay, x.began); m.set(c, x); }
+    };
+    let m = same ? K.m : new Map();
+    if (same) {
+      const ch = new Set();
+      for (const e of this.db.all("SELECT customer_id AS c, (SELECT t.customer_id FROM entries t WHERE t.id = e.ref_id AND e.type = 'void') AS t FROM entries e WHERE rowid > ?", r0)) for (const c of [e.c, e.t]) if (c && c !== CASH_SALE_ID) ch.add(moved.get(c) || c);
+      if (ch.size > 60) m = new Map();
+      else if (ch.size) { const ids = [...ch].concat([...moved].filter(([, to]) => ch.has(to)).map(([q]) => q)); for (const c of ch) m.delete(c); if (ids.length > 300) m = new Map(); else read(m, `e.customer_id IN (${ids.map(() => '?').join(',')})`, ids); }
+    }
+    if (!same || !m.size) { m = new Map(); read(m, 'e.customer_id != ?', [CASH_SALE_ID]); }
+    this._since = { mk: this._merge.k, n: f.n, r: f.r, s: f.s, m };
+    return m;
+  },
+  /** …counted to today: (a customer of listCustomers()) → { days (whole Bangladesh days), pay (0: never) } */
+  unpaidDays(now = Date.now()) {
+    const m = this.sinceMap(), day = (ts) => Math.floor((ts + 6 * 3600e3) / 86400e3), today = day(now);
+    return (c) => { const x = m.get(c.id); return { days: Math.max(0, today - day((x && x.since) || c.created_at || now)), pay: (x && x.pay) || 0 }; };
+  },
   /** Product names for search (both names + Banglish), cached by the products table. */
   productKeys() {
     const fp = this.db.get("SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), 0) k FROM products").k;

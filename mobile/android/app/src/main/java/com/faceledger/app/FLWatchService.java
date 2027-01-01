@@ -21,6 +21,8 @@ import android.provider.Settings;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import androidx.core.app.ServiceCompat;
+import androidx.core.content.ContextCompat;
 
 /**
  * Keeps FaceLedger watching the counter with the app in the background or the screen off:
@@ -54,6 +56,33 @@ public class FLWatchService extends Service {
             dog.postDelayed(this, TICK_MS);
         }
     };
+
+    // b136: Android closes an app that asks for this service (startForegroundService) and then stops it before it has called
+    // startForeground. So: `asked` = asked for, startForeground not called yet. The plugin (its own thread) and the service
+    // (the main thread) change it, the saved "watch" setting and the service itself only under this one lock.
+    private static final Object GATE = new Object();
+    private static boolean asked;
+
+    /** Start watching (or, already watching, say what is in use now). Throws what Android throws when it may not start. */
+    static void on(Context c, SharedPreferences.Editor e, boolean camera, boolean wifi) {
+        synchronized (GATE) {
+            e.putBoolean("watch", true).apply();
+            asked = true;
+            try {
+                ContextCompat.startForegroundService(c, new Intent(c, FLWatchService.class).putExtra("camera", camera).putExtra("wifi", wifi));
+            } catch (RuntimeException x) { asked = false; throw x; }
+        }
+    }
+
+    /** Stop watching. Still on its way up: nothing is stopped here — onStartCommand finds "watch" off and stops by itself. */
+    static void off(Context c, SharedPreferences.Editor e) {
+        synchronized (GATE) {
+            e.putBoolean("watch", false).apply();
+            if (!asked) c.stopService(new Intent(c, FLWatchService.class));
+        }
+        // b135: nor does "FaceLedger stopped watching, tap to resume" stay (after an update, say) when nothing is to be watched
+        try { NotificationManagerCompat.from(c).cancel(ID_RESUME); } catch (Exception ignored) { /* nothing to remove */ }
+    }
 
     /** The page answered: it is alive. */
     static void beat(Context c) {
@@ -118,18 +147,28 @@ public class FLWatchService extends Service {
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setContentIntent(openApp(this, null, 1))
                 .build();
-        try {
-            if (Build.VERSION.SDK_INT >= 34) {
-                int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE | (camera ? ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA : 0);
-                startForeground(ID_WATCH, n, type);
-            } else {
-                startForeground(ID_WATCH, n);
+        synchronized (GATE) { // (b136: startForeground always comes first; only then is "watch" read)
+            boolean up = true;
+            try {
+                if (Build.VERSION.SDK_INT >= 34) {
+                    int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE | (camera ? ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA : 0);
+                    startForeground(ID_WATCH, n, type);
+                } else {
+                    startForeground(ID_WATCH, n);
+                }
+            } catch (Exception e) { up = false; }
+            asked = false;
+            if (!p.getBoolean("watch", false)) { // switched off on the way up (or Android brought it back with nothing to watch)
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
+                stopSelf(startId);
+                return START_NOT_STICKY;
             }
-        } catch (Exception e) {
-            // not allowed to start from here (e.g. restarted in the background): ask the owner to open the app
-            resumeNotice(this);
-            stopSelf();
-            return START_NOT_STICKY;
+            if (!up) {
+                // not allowed to start from here (e.g. restarted in the background): ask the owner to open the app
+                resumeNotice(this);
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
         }
         running = true;
         if (cpu == null) {

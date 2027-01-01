@@ -104,7 +104,7 @@ public class BackgroundWatchTest {
         } finally {
             // always leave the emulator clean, so a failure cannot keep the test run waiting
             shell("input keyevent KEYCODE_WAKEUP");
-            inst.getTargetContext().stopService(new android.content.Intent(inst.getTargetContext(), FLWatchService.class));
+            FLWatchService.off(inst.getTargetContext(), FLWatchService.prefs(inst.getTargetContext()).edit()); // (b136: never a bare stopService)
             sc.close();
         }
     }

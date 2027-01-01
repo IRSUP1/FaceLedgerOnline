@@ -164,14 +164,14 @@ async function main() {
   const RW = () => p.evaluate(() => [...document.querySelectorAll('#khList .kp-hit, #khList .kp-row')].map((r) => r.classList.contains('kp-hit') ? { hit: true, name: (r.querySelector('.kp-hit-m b') || {}).textContent, pg: (r.querySelector('.kp-hit-pg b') || {}).textContent }
     : { id: r.dataset.open, name: r.querySelector('.kp-l1 b').textContent, tag: (r.querySelector('.kp-tag') || {}).textContent || '', due: r.querySelector('.kp-r').innerText.replace(/\s+/g, ' ').trim(), call: !!r.querySelector('.kp-call') }));
   const hero = await p.$eval('.kh-hero', (e) => e.innerText.replace(/\s+/g, ' '));
-  must(/মোট পাওনা ৳৫,৮৮৫/.test(hero) && /৬ জন কাস্টমার/.test(hero) && /৪ জনের কাছে বাকি/.test(hero) && !/পাতা/.test(hero), `hero: "${hero}"`);
+  must(/মোট পাওনা ৳৫,৮৮৫/.test(hero) && /৬\sজনের মধ্যে ৪\sজনের কাছে বাকি/.test(hero) /* b136 */ && !/পাতা/.test(hero), `hero: "${hero}"`);
   const chips = await p.evaluate(() => [...document.querySelectorAll('.kh-sort [data-kps]')].map((b) => (b.classList.contains('on') ? '*' : '') + b.textContent));
-  must(chips.join('|') === '*বাকি বেশি|সাম্প্রতিক|নাম|খাতা ১, ২, ৩…', `sort chips: ${chips.join(' · ')}`);
+  must(chips.join('|') === 'খাতা নং|*বাকি|সাম্প্রতিক|নাম' /* b136 */, `sort chips: ${chips.join(' · ')}`);
   let L = await RW();
   must(!(await p.$('.kp-gap, .kp-jump, .kp-giveall, .kp-none-h')), 'no gap rows, no পাতা [ ] যান row, no banner');
   const karimRow = L.find((x) => x.id === seed.karim), jamalRow = L.find((x) => x.id === seed.jamal), noRow = L.find((x) => x.id === seed.nopage);
   must(karimRow.tag === 'খাতা ১২' && /^৳১,৭০৫/.test(karimRow.due) && noRow.tag === '', `করিম: ${karimRow.tag} · ${karimRow.due}; no number → no tag`);
-  must(/^বাকি নেই/.test(jamalRow.due) && L.every((x) => x.call), '"বাকি নেই" at 0; a call button on every row');
+  must(/^বাকি নেই/.test(jamalRow.due) && L.every((x) => x.call === /^৳/.test(x.due)), '"বাকি নেই" at 0; a call button for everyone who owes (b136), no one else');
   await p.screenshot({ path: path.join(OUT, 'b090-1-list.png') });
 
   step('2 · (b101) search: a number puts that page on top; an empty page asks; phone; sort (remembered)');
@@ -298,7 +298,7 @@ async function main() {
     const tag = `${vw}x${vh}-${theme === 'light' ? 'day' : 'night'}-${lang}`;
     const A = await p.evaluate(() => { const j = document.querySelector('.kp-find'); return { fit: j.scrollWidth <= j.clientWidth + 1 && [...document.querySelectorAll('.kp-row')].every((r) => r.scrollWidth <= r.clientWidth + 1), nw: document.querySelector('#kpNew').innerText.trim(), tag: getComputedStyle(document.querySelector('.kp-tag')).backgroundColor }; });
     must(A.fit && A.nw === (lang === 'bn' ? '+ নতুন' : '+ New'), `${tag}: (b101) the list fits; "${A.nw}"`);
-    if (theme === 'dark') must(A.tag === 'rgb(36, 52, 74)', `${tag}: night page tag #24344A`);
+    if (theme === 'dark') must(A.tag === 'rgba(0, 0, 0, 0)', `${tag}: the page number is plain text (b136)`);
     await p.screenshot({ path: path.join(OUT, `b090-${tag}-1.png`) });
     await pageOpen(seed.karim);
     const B = await p.evaluate(() => { const k = document.querySelector('#kpg'), tb = k.querySelector('.kpg-tbl'); return { th: [...tb.querySelectorAll('.lr.lh > div')].map((x) => x.textContent).join('|'), fit: tb.getBoundingClientRect().right <= innerWidth && k.scrollWidth <= k.clientWidth + 1 && [...k.querySelectorAll('.kpg-acts3 button, .kpg-main button')].every((b) => b.scrollWidth <= b.clientWidth + 1), paper: getComputedStyle(k.querySelector('.paper')).backgroundColor, band: getComputedStyle(k.querySelector('.kpg-top')).backgroundColor, red: getComputedStyle(tb.querySelector('.lr[data-ke] .c3')).color, green: getComputedStyle(tb.querySelector('.lr[data-ke] .c4')).color, rule: getComputedStyle(tb.querySelector('.lr[data-ke]')).borderBottomColor, last: window.__flKhata.last }; });

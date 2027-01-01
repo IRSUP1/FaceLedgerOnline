@@ -176,7 +176,7 @@ async function main() {
   step('খাতা rows: (b090) "২০ দিন আগে দিয়েছে" on one line');
   const sub = async () => p.evaluate(() => [...document.querySelectorAll('.kp-row .kp-when')].map((s) => ({ t: s.textContent, cut: s.scrollWidth > s.clientWidth + 1, lines: Math.round(s.getBoundingClientRect().height / parseFloat(getComputedStyle(s).lineHeight)), fs: getComputedStyle(s).fontSize })));
   const S1 = await sub();
-  must(S1.some((x) => x.t === '২০ দিন আগে' || x.t === 'আজ নিয়েছে') && S1.every((x) => !x.cut && x.lines === 1) && parseFloat(S1[0].fs) <= 13.2, `${S1.length} subtitles, one line each, none cut ("${S1[0].t}", ${S1[0].fs} = 12.5sp × the text size)` + JSON.stringify(S1.filter((x) => x.cut || x.lines !== 1)));
+  must(S1.some((x) => x.t === '২০ দিন আগে দিয়েছে' || x.t === 'আজ নিয়েছে') && S1.every((x) => !x.cut && x.lines === 1) && parseFloat(S1[0].fs) === 14 /* b136: small text at least 14px */, `${S1.length} subtitles, one line each, none cut ("${S1[0].t}", ${S1[0].fs} × the text size)` + JSON.stringify(S1.filter((x) => x.cut || x.lines !== 1)));
 
   step('আরও: the note, অ্যাপের তথ্য, সাহায্য\'s icon');
   await toTab('settings'); await p.waitForSelector('.snav [data-st]');

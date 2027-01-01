@@ -190,13 +190,13 @@ async function main() {
     else must(C.on.bg !== C.off.bg && C.on.bc !== C.off.bc, `${tag}: selected stands out at night`);
     must(!C.scrolls || (C.ox === 'auto' && C.fade), `${tag}: ${C.scrolls ? 'scrolls sideways with a fade' : 'fits'}`);
   };
-  step('3 · one chip style: khata, Home, See all');
+  step('3 · the khata bar (b136); one chip style: Home, See all');
   for (const lang of ['en', 'bn']) for (const theme of ['light', 'dark']) for (const [w, h] of [[320, 640], [360, 780]]) for (const ts of ['m', 'l']) {
     const tag = `${lang} ${theme} ${w} ${ts}`;
     await setTS(ts, w, h, lang, theme);
     await toTab('khata'); await p.waitForSelector('.kp-list'); await sleep(500);
-    const K = await CHIPS('.khata.kp .kh-sort'); chipOk(K, `${tag} khata`, theme);
-    if (K.scrolls) { await p.evaluate(() => { const r = document.querySelector('.khata.kp .kh-sort'); r.scrollLeft = r.scrollWidth; r.dispatchEvent(new Event('scroll')); }); await sleep(150); must(!(await CHIPS('.khata.kp .kh-sort')).fade, `${tag} khata: no fade once at the end`); await p.evaluate(() => { document.querySelector('.khata.kp .kh-sort').scrollLeft = 0; }); }
+    const K = await CHIPS('.khata.kp .kh-sort'); // b136: one bar of four equal parts, never scrolled sideways
+    must(K && K.n === 4 && K.hs.length === 1 && K.hs[0] >= 44 && !K.overlap && K.oneLine && !K.scrolls && K.on.bg !== K.off.bg, `${tag} khata: a bar of ${K && K.n} parts, ${K && K.hs} high, one line, fits`);
     if (w === 360 && ts === 'm') await p.screenshot({ path: path.join(OUT, `b111-chips-khata-${lang}-${theme}.png`) });
     await toTab('counter'); await sleep(600);
     chipOk(await CHIPS('.fd-chips'), `${tag} Home`, theme);

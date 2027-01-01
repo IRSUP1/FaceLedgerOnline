@@ -100,7 +100,7 @@ async function main() {
       await p.click(`.rg-d[data-d="${ts}"]`); await sleep(80);
     };
     await go(from); await go(to);
-    await p.click('#rsGo'); await p.waitForSelector('.rp-range.on'); await sleep(600);
+    await p.click('#rsGo'); await p.waitForSelector('.rep-date.on'); await sleep(600);
   }
   const ON = (ts) => new Date(ts).toISOString();
   void ON;
@@ -154,9 +154,9 @@ async function main() {
   step('2 · a 30-day range: "ক্যাশে বিক্রি" first (no double total); the card on the first screen; the day list after the tiles');
   await p.click('#repRange'); await p.waitForSelector('#dlg[open] .rg-grid');
   await p.click('.rg-quick [data-q="last_30"]'); await sleep(150);
-  await p.click('#rsGo'); await p.waitForSelector('.rp-range.on'); await sleep(600);
-  const R = await p.evaluate(() => ({ tile: document.querySelector('.rep-tiles .rt span').textContent, h3: document.querySelector('.rep-sales h3').textContent, daysAfterTiles: !!document.querySelector('.rep-tiles ~ #repDays'), daysBeforeDrawer: true }));
-  must(R.tile === 'ক্যাশে বিক্রি' && R.h3 === 'মোট বিক্রি · ৩০ দিন', `first tile "${R.tile}"; "${R.h3}"`);
+  await p.click('#rsGo'); await p.waitForSelector('.rep-date.on'); await sleep(600);
+  const R = await p.evaluate(() => ({ tile: document.querySelector('.rep-halves .rh > span').textContent, lab: document.querySelector('#repProfit').innerText.split('\n')[0], h3: document.querySelector('.rep-sales h3').textContent, daysAfterTiles: !!document.querySelector('.rep-tiles ~ #repDays'), daysBeforeDrawer: true }));
+  must(R.tile === 'ক্যাশ' && R.h3 === 'বিক্রি' && R.lab === 'লাভ · ৩০ দিন', `(b136) first half "${R.tile}"; "${R.h3}", "${R.lab}"`);
   must(R.daysAfterTiles, '"দিন অনুযায়ী লাভ" after the tiles');
   F = await firstScreen(true);
   must(F.fits && !F.over, `30 days 360×740: ${F.top}–${F.partBottom}px, the mic from ${F.micTop}`);
@@ -210,18 +210,19 @@ async function main() {
   must(full && full.d[1] === dayAt(Y, 11, 1) && !/–/.test(full.l), `a whole month: no days line ("${full && full.l}")`);
   await p.screenshot({ path: path.join(OUT, 'b119-months.png') });
   await p.click(`#repDays .rpd[data-rpd="${sep.d[0]}|${sep.d[1]}"]`); await sleep(700);
-  must(await p.evaluate(() => document.querySelector('.rep-sales h3').textContent === 'মোট বিক্রি · ১৬ দিন'), 'tap September → only its 16 days in the range');
+  must(await p.evaluate(() => document.querySelector('#repProfit').innerText.split('\n')[0] === 'লাভ · ১৬ দিন'), 'tap September → only its 16 days in the range');
   // one day
   await pickRange(TODAY - DAY, TODAY - DAY);
-  const OD = await p.evaluate(() => ({ lab: document.querySelector('.rp-range.on b').textContent, card: document.querySelector('#repProfit').innerText.replace(/\s+/g, ' '), h3: document.querySelector('.rep-sales h3').textContent }));
+  const OD = await p.evaluate(() => ({ lab: document.querySelector('.rep-date.on b').textContent, card: !!document.querySelector('#repProfit'), sales: document.querySelector('.rep-sales').innerText.replace(/\s+/g, ' ').trim() }));
   const yd = new Date(TODAY - DAY), bnMon = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'][yd.getMonth()];
   const bd = (n) => String(n).replace(/[0-9]/g, (c) => '০১২৩৪৫৬৭৮৯'[c]);
   must(OD.lab === `${bd(yd.getDate())} ${bnMon} ${bd(yd.getFullYear())}`, `the range button: "${OD.lab}"`);
-  must(/^লাভ · [০-৯]+ [^\s]+ /.test(OD.card) && !/দিনে গড়ে/.test(OD.card) && OD.h3 === 'মোট বিক্রি · ' + OD.card.split(' ').slice(2, 4).join(' '), `the card "${OD.card.slice(0, 22)}…", no "দিনে গড়ে"; "${OD.h3}"`);
+  must(!OD.card && OD.sales === 'বিক্রি ৳০ এই সময়ে কোনো বিক্রি নেই।', `(b136) nothing sold that day: "${OD.sales}", no profit card`);
   // 5c: a loss → "−২০%"
   await sellAt(TODAY - DAY + 22 * 3600e3, { customerId: 'cash-sale', items: [{ ...line(P.dal, 10), price: 5000 }], paid: null, method: 'cash' });
   await pickRange(TODAY - DAY, TODAY - DAY);
   const LS = await card();
+  must(/^লাভ · [০-৯]+ [^\s]+ /.test(LS.t) && !/দিনে গড়ে/.test(LS.t) && OD.lab.startsWith(LS.t.split(' ').slice(2, 4).join(' ')), `the card "${LS.t.slice(0, 22)}…", no "দিনে গড়ে"`);
   must(/−[০-৯]+%/.test(LS.t) && !/·\s*-[০-৯]/.test(LS.t), `a negative percentage with "−": "${(LS.t.match(/−[০-৯]+%/) || [''])[0]}"`);
 
   step('Layout: English 320 nothing cut; scrolled to the end, the mic over no button ("সব হিসাব ›" too)');

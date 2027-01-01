@@ -218,7 +218,7 @@ async function main() {
     const rr = r.getBoundingClientRect(), call = r.querySelector('.kp-call'), cr = call ? call.getBoundingClientRect() : null, w = r.querySelector('.kp-when'), own = r.querySelector('.kp-own'), rem = r.querySelector('.kp-rem');
     const wr = w && w.getBoundingClientRect();
     return { id: r.dataset.open, callIn: !cr || (cr.right <= rr.right + 0.5 && cr.left >= rr.left), whenCut: !!w && (w.scrollWidth > w.clientWidth + 1 || wr.width < 24 || wr.right > (cr ? cr.left : rr.right) + 0.5), whenTxt: w ? w.textContent : '',
-      own: own ? { txt: own.innerText.replace(/\s+/g, ' '), bg: getComputedStyle(own).backgroundColor, col: getComputedStyle(own.querySelector('strong')).color, small: getComputedStyle(own.querySelector('small')).fontSize, big: getComputedStyle(own.querySelector('strong')).fontSize } : null,
+      own: own ? { txt: [...own.children].map((x) => x.textContent).join(' ') /* (a row below the screen is not drawn yet: no innerText) */, bg: getComputedStyle(own).backgroundColor, col: getComputedStyle(own.querySelector('strong')).color, small: getComputedStyle(own.querySelector('small')).fontSize, big: getComputedStyle(own.querySelector('strong')).fontSize } : null,
       remLines: rem ? Math.round(rem.getBoundingClientRect().height / parseFloat(getComputedStyle(rem).lineHeight || 16)) : 0, remH: rem ? rem.getBoundingClientRect().height : 0 };
   }));
   step('E · the khata row: "দোকান দেবে" box, the call button inside, the "when" text never cut');

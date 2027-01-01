@@ -2928,7 +2928,7 @@
   const isAvoiding = (due, passed) => due > 0 && (passed || 0) >= AVOID_AFTER;
   const daysAgo = (ts) => Math.max(0, Math.floor((Date.now() - ts) / 86400000));
   const seenLine = (seenSince, lastPaid, passed) => (!seenSince ? '' : (lastPaid
-    ? t(seenSince === 1 ? 'seen_since_1' : 'seen_since', { n: seenSince, d: daysAgo(lastPaid) })
+    ? t(seenSince === 1 ? 'seen_since_1' : 'seen_since', { n: seenSince, d: t('n_days_ago', { n: digits(daysAgo(lastPaid)) }) })
     : t(seenSince === 1 ? 'seen_never_paid_1' : 'seen_never_paid', { n: seenSince })) + (passed ? ' · ' + (passed >= seenSince ? t('passed_all') : t(passed === 1 ? 'passed_n_1' : 'passed_n', { n: passed })) : ''));
   const fmtDay = (ts) => fmtDate(ts, { day: 'numeric', month: 'short' });
   /** Door / street cameras count people walking past; a counter camera sees only people who came in. */
@@ -3743,7 +3743,7 @@
    * b122: told by an IntersectionObserver watching a mark at the row's end (0 wide) — no layout is ever read, and a
    * save (which never changes a chip row) does no work here at all.
    */
-  const CHIP_ROWS = '.kh-sort, .fd-chips, #hvRange, #hvTypes';
+  const CHIP_ROWS = '.khata:not(.kp) .kh-sort, .fd-chips, #hvRange, #hvTypes';
   const chipIO = window.IntersectionObserver ? new IntersectionObserver((list) => {
     for (const e of list) { const r = e.target.parentElement; if (!r) continue; const more = !e.isIntersecting; if (more !== r.classList.contains('fade-r')) r.classList.toggle('fade-r', more); }
   }, { threshold: 0 }) : null;
@@ -9756,8 +9756,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const sinceText = (ts) => relDays(ts);
     const canCall = PHONE;
     el.innerHTML = `<div class="khata">
-      <div class="kh-hero"><div class="kh-hero-l"><span>${t('total_due_now')}</span><b>${amountsHidden() ? '•••' : fmt(o.total)}</b></div>
-        <div class="kh-hero-n"><b>${t('n_people', { n: digits(o.named) })}</b>${o.quick ? `<span>+ ${t('n_nameless', { n: digits(o.quick) })}</span>` : ''}</div></div>
+      <div class="kh-hero"><div class="kh-hero-l"><span>${t('total_due_now')}</span><b${fmt(o.total).length > 9 ? ` class="l${fmt(o.total).length > 11 ? ' xl' : ''}"` : ''}>${amountsHidden() ? '•••' : fmt(o.total)}</b></div>
+        <div class="kh-hero-n">${khHeroN(o)}</div></div>
       <div class="kh-search"><span class="ks-ic" aria-hidden="true">${li('<circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.200-4.200"/>', 20)}</span><input id="khSearch" type="search" placeholder="${t('kh_search_ph')}" autocomplete="off" inputmode="search" value="${esc(S.khata.q)}"><button type="button" class="micb sm hidden" id="khMic" aria-label="${t('voice_say_item')}">${MIC}</button></div>
       <div class="kh-sort" role="radiogroup">${[['due', t('kf_owing')], ['long', t('kf_long')], ['all', t('kf_all', { n: digits(S.customers.filter((c) => !c.quick).length) })]].map(([v, lab]) => `<button type="button" role="radio" class="kchip${S.khata.sort === v ? ' on' : ''}" data-ksort="${v}" aria-checked="${S.khata.sort === v}">${esc(lab)}</button>`).join('')}</div>
       ${S.khata.min || S.khata.today ? `<div class="kh-minnote">${[S.khata.today ? t('kh_today_on') : '', S.khata.min ? t('kh_min_on', { amt: fmt(S.khata.min) }) : ''].filter(Boolean).join(' · ')} <button type="button" class="linkish" id="khMinOff">${t('kh_min_off')}</button></div>` : ''}
@@ -9802,7 +9802,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     S.khTailDraw = PHONE && can('reports.view') ? async () => {
       const tail = $('#khTail', el); if (!tail || tail.dataset.on) return;
       tail.dataset.on = '1';
-      const k = S.dv + '|' + sessKey() + '|' + kf;
+      const k = S.dv + '|' + sessKey() + '|' + kf + '|' + dhakaDay(Date.now()); // (b136: the day too — the counts go by days)
       let r = S.khRep && S.khRep.k === k ? S.khRep : null;
       if (!r) {
         let rp, an;
@@ -9811,8 +9811,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         r = S.khRep = { k, rep: rp, anal: an };
       }
       if (S.khata.gen !== gen || !tail.isConnected) return;
+      await photosFor(khSlow(r.anal).slice(0, 3)); if (S.khata.gen !== gen || !tail.isConnected) return;
       tail.innerHTML = khPanels(r.rep.dueAging, r.anal);
-      $$('[data-open]', tail).forEach((b) => (b.onclick = () => showCustomer(b.dataset.open, false, false)));
+      khPanelsWire(tail, r.anal);
     } : null;
     if (PHONE) rmTodayCard(today); // b093: "আজ চাইতে হবে"
     drawList();
@@ -9828,7 +9829,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       if (PHONE) kqFill(kq, gen); // (b103: its rows, in parts)
       const dz = $('#kqDismiss'); if (dz) dz.onclick = () => { try { localStorage.setItem('fl.quickNudgeOff', toDateInput(Date.now())); } catch (e) {} const n = $('#kqNudge'); if (n) n.remove(); };
     }
-    $$('[data-open]', $('.kh-slow') || el).forEach((b) => { if (!b.closest('#khList')) b.onclick = () => showCustomer(b.dataset.open, false, false); });
+    if (!PHONE) khPanelsWire(el, anal);
     // the tools, in the header ⋮
     const csv = () => fl.call('file.saveText', { name: `faceledger-baki-${toDateInput(Date.now())}.csv`, content: toCsv([['name', 'phone', 'due', 'last_paid'], ...S.customers.filter((c) => c.due > 0).sort((a, b) => b.due - a.due).map((c) => [c.name || (c.notes || ''), c.phone, c.due / 100, lastPay[c.id] ? new Date(lastPay[c.id]).toISOString().slice(0, 10) : ''])]) });
     const minDue = () => openDialog({ html: `<h2>${t('kh_min_title')}</h2><label>${t('min_due')}<input name="min" inputmode="decimal" value="${S.khata.min ? M.toInputString(S.khata.min) : ''}" placeholder="${t('kh_min_ph')}"></label>${foot(t('kh_min_apply'))}`,
@@ -9867,15 +9868,27 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const box = $('#khList', el), lz = box && box.__lazy;
     if (lz && y > 0) lz.fillTo(y + el.clientHeight + 200).then(put); else put();
   }
-  /** The khata's two report panels (দেনার বয়স, ধীরে শোধ করেন যাঁরা). */
+  /** b136: who owes and has not paid for 7 days or more, most days first (svc.analytics counts the days). */
+  const SLOW_DAYS = 7, khSlow = (anal) => ((anal && anal.slow) || []).filter((c) => c.days >= SLOW_DAYS).map((c) => ({ ...(S.byId.get(c.id) || {}), ...c }));
+  const khSlowRow = (c) => `<div class="ksl" data-open="${esc(c.id)}" role="button" tabindex="0">${avatar(c, 'av')}<span class="ksl-m"><b>${esc(c.name)}</b><small>${I18N.count(c.days, c.lastPayment ? 'kh_slow_n' : 'kh_slow_never')}</small></span><strong class="kp-amt">${fmtDue(c.due)}</strong></div>`;
+  /** The khata's two report panels: how long without a payment (by amount), and the slow payers (3, and "সব দেখুন"). */
   function khPanels(ag, anal) {
-    const aging = [['aging_0', 'd0', 'n0'], ['aging_30', 'd30', 'n30'], ['aging_60', 'd60', 'n60'], ['aging_90', 'd90', 'n90']];
-    return `${ag ? `<section class="panel kh-aging"><div class="panel-h"><h3>${t('dues_by_age')}</h3></div><div class="scroll"><table><tbody>
-        ${aging.map(([lbl, dk, nk]) => `<tr><td>${t(lbl)} <small class="muted">(${fmtNum(ag[nk])})</small></td><td class="num ${dk === 'd90' && ag[dk] ? 'plus' : ''}">${fmt(ag[dk], false)}</td></tr>`).join('')}
-      </tbody></table></div></section>` : ''}
-      ${anal && anal.slow && anal.slow.length ? `<section class="panel kh-slow"><div class="panel-h"><h3>${t('slow_payers')}</h3></div><div class="scroll"><table><thead><tr><th>${t('customer')}</th><th class="num">${t('days_since_pay')}</th><th class="num">${t('amount_due')}</th></tr></thead><tbody>
-        ${anal.slow.map((c) => `<tr data-open="${esc(c.id)}" style="cursor:pointer"><td><div class="who">${avatar(S.byId.get(c.id) || c, 'av sm')}<span>${esc(c.name)}</span></div></td><td class="num ${c.days >= 60 ? 'minus' : ''}">${fmtNum(c.days)}</td><td class="num plus">${fmt(c.due, false)}</td></tr>`).join('')}
-      </tbody></table></div></section>` : ''}`;
+    const A = ag ? [['g0', 'kh_age_0', ag.d0, ag.n0], ['g30', 'aging_30', ag.d30, ag.n30], ['g60', 'aging_60', ag.d60, ag.n60], ['g90', 'aging_90', ag.d90, ag.n90]] : [];
+    const old = A.slice(1).filter((x) => x[2] > 0), slow = khSlow(anal);
+    const row = ([g, lab, d, n]) => `<div class="kag${n ? '' : ' none'}"><i class="kag-dot ${n ? g : ''}"></i><span><b>${t(lab)}</b>${n ? ` <small>${t('n_people', { n: digits(n) })}</small>` : ''}</span><strong>${n ? fmtDue(d) : t('kh_age_none')}</strong></div>`;
+    return `${A.some((x) => x[2] > 0) ? `<section class="panel kh-aging"><h3>${t('kh_age_t')}</h3><div class="kag-bar" aria-hidden="true">${A.filter((x) => x[2] > 0).map((x) => `<i class="${x[0]}" style="flex-grow:${x[2]}"></i>`).join('')}</div>
+        ${[A[0], ...old].map(row).join('')}${old.length ? '' : row(['', 'kh_age_old', 0, 0])}</section>` : ''}
+      ${slow.length ? `<section class="panel kh-slow"><div class="ksl-h"><h3>${t('slow_payers')}</h3>${slow.length > 3 ? `<button type="button" class="ksl-all" id="khSlowAll">${t('see_all')} ›</button>` : ''}</div>${slow.slice(0, 3).map(khSlowRow).join('')}</section>` : ''}`;
+  }
+  function khPanelsWire(root, anal) {
+    const open = (box, before) => $$('.ksl[data-open]', box).forEach((b) => { b.onclick = () => { if (before) before(); showCustomer(b.dataset.open, false, false); }; b.onkeydown = (e) => { if (e.key === 'Enter') b.click(); }; });
+    open(root);
+    const all = $('#khSlowAll', root); if (!all) return;
+    all.onclick = () => {
+      const list = khSlow(anal);
+      openDialog({ sheet: 'up', html: `<div class="kn ksl-sheet"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('slow_payers')}</h2><p class="muted">${t('n_people', { n: digits(list.length) })} · ${fmtDue(list.reduce((a, c) => a + c.due, 0))}</p></div>${txX()}</div><div class="ksl-sc"><div id="kslList"></div></div></div>`,
+        onOpen(f) { const box = $('#kslList', f); lazyList(box, list, khSlowRow, { root: box.parentElement, prep: photosFor, added: (ns) => ns.forEach((n) => open({ querySelectorAll: () => [n] }, closeDialog)) }); sheetSwipe(f); } });
+    };
   }
   /** One nameless baki in the khata's box; and the paid-off ones (last 30 days) folded under them. */
   function kqRowHtml(c, qst, qinfo) {
@@ -9916,7 +9929,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     });
   }
   // ================= b090: খাতা = the paper khata (page list · khata page · page turn · send page · new customer) =================
-  const KP_SORTS = ['due', 'recent', 'name', 'page']; // (b101: বাকি বেশি first; পাতা last, and only while page numbers are shown)
+  const KP_SORTS = ['page', 'due', 'recent', 'name']; // (b136: one bar of equal parts; খাতা নং only while page numbers are shown)
   /** b101 খাতার নিয়ম: the small পাতা tag in the list; a new customer's page filled in by itself. */
   const khCfg = () => { const k = (S.settings && S.settings.khata) || {}; return { showPages: k.showPages !== 'false', autoPage: k.autoPage !== 'false' }; };
   const KP_TAG_IC = '<rect x="6" y="4" width="12" height="16" rx="1.500"/><path d="M9.500 4v16"/>';
@@ -9933,11 +9946,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     openDialog({ sheet: 'up', html: `<div class="kp-ask"><h2>${t('kp_no_phone')}</h2><p class="muted">${esc(c.name || '')}</p>${can('customer.edit') ? `<button type="button" class="primary big" id="kpAddPhone">${t('kp_add_phone')}</button>` : ''}<button type="button" class="linkish" data-close>${t('cancel')}</button></div>`,
       onOpen() { const b = $('#kpAddPhone'); if (b) b.onclick = () => { closeDialog(); editDialog(S.byId.get(c.id) || c); }; } });
   }
+  /** b136: "৮ জনের মধ্যে ৫ জনের কাছে বাকি", and "+ ২টি নাম ছাড়া" under it */
+  const khHeroN = (o) => { const n = kpNamed().length, a = o.named, v = { a: digits(a), n: digits(n) }; return `<b>${!n ? t('kp_n_cust', { n: digits(0) }) : t(a === 1 && n > 1 ? 'kh_owe_1of' : 'kh_owe_of', v)}</b>${o.quick ? `<span>${t('kh_plus_noname', { n: digits(o.quick) })}</span>` : ''}`; };
   /** b101: the khata list on phones — the summary, one search box + "+ নতুন", the sort chips, the nameless baki in one line, then the names. */
   function khPhoneLayout(el, o, drawList) {
-    const named = kpNamed(), owing = named.filter((c) => c.due > 0).length;
-    const hn = $('.kh-hero-n', el);
-    if (hn) hn.innerHTML = `<b>${t('kp_n_cust', { n: digits(named.length) })}</b><span>${t('kp_n_owe', { n: digits(owing) })}${o.quick ? ` · ${t('kp_n_noname', { n: digits(o.quick) })}` : ''}</span>`;
     const hero = $('.kh-hero', el), quick = $('#khQuick', el), list = $('#khList', el), search = $('.kh-search', el), sort = $('.kh-sort', el);
     el.firstElementChild.classList.add('kp');
     const find = document.createElement('div'); find.className = 'kp-find';
@@ -9960,24 +9972,23 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const lg = $('.kh-legend', el); if (lg) lg.remove();
     S.khFindRun = () => { const i = $('#khSearch'); if (i) i.focus(); };
   }
-  /** "১২ দিন আগে" · "আজ নিয়েছে" · "আজ দিয়েছে" · "কিছু দেয়নি" */
+  /** "১২ দিন আগে দিয়েছে" · "আজ নিয়েছে" · "আজ দিয়েছে" · "কিছু দেয়নি" */
   function kpLast(c, pa) {
     const now = Date.now();
     if (pa && sameDay(pa, now)) return t('kp_l_paid_today');
     if (c.last_tx && sameDay(c.last_tx, now)) return t('kp_l_took_today');
-    if (pa) return relDays(pa);
+    if (pa) { const d = relDays(pa); return t('kp_l_paid_ago', { d: d === t('yesterday') ? d.toLowerCase() : d }); } // (b136: it says what happened)
     return t('kp_l_never');
   }
-  const kpTag = (c) => (c.page_no && khCfg().showPages ? `<span class="kp-tag">${li(KP_TAG_IC, 11)}<span>${t('page_word')} ${locDigits(c.page_no)}</span></span>` : '');
-  /** One customer in the khata list: avatar · name, (পাতা tag) last activity · amount (+ the reminder) · call. */
+  const kpTag = (c) => (c.page_no && khCfg().showPages ? `<span class="kp-tag">${t('page_word')} ${locDigits(c.page_no)}</span><span class="kp-dot"> · </span>` : '');
+  /** One customer in the khata list: avatar · the whole name, "খাতা ২ · ১০ দিন আগে দিয়েছে", the reminder · the amount, and কল for who owes. */
   function kpRowHtml(c, pa) {
     const v = c.due > 0 && S.remMap && S.remMap.c ? S.remMap.c[c.id] : null;
     const rem = v ? `<small class="kp-rem${v.missed ? ' miss' : ''}">${li(KP_BELL, 12)}<span>${esc(v.missed ? rmPillText(v) : `${rmShortDay(v.at).replace(t('rm_p_tomorrow'), t('rm_p_tmrw'))} ${rmShortTime(v.at).replace(/^\S+ (?=\S+টা$|\S+:\S+$)/, '')}`)}</span></small>` : ''; // (b101: "সোম ৯টা" — short, so the name side keeps its room)
     const amt = c.due > 0 ? `<strong class="kp-amt">${fmtDue(c.due)}</strong>` : c.due < 0 ? `<span class="kp-own"><small>${t('kp_shop_owes')}</small><strong>${fmtDue(-c.due)}</strong></span>` : `<span class="kp-clear2">${t('no_baki')}</span>`;
-    return `<div class="kp-row kr2" data-open="${esc(c.id)}" role="button" tabindex="0"><span class="avw">${avatar(c, 'av')}${faceBadge(c)}</span>
-      <span class="kp-m"><span class="kp-l1"><b>${esc(c.name)}</b></span><span class="kp-sub">${kpTag(c)}<span class="kp-when">${esc(kpLast(c, pa))}</span></span></span>
-      <span class="kp-r">${amt}${rem}</span>
-      <button type="button" class="kp-call" data-kcall="${esc(c.id)}" aria-label="${t('call_word')}">${li(P_PHONE, 18)}</button></div>`;
+    return `<div class="kp-row kr2${c.due > 0 ? ' owes' : ''}" data-open="${esc(c.id)}" role="button" tabindex="0"><span class="avw">${avatar(c, 'av')}${faceBadge(c)}</span>
+      <span class="kp-m"><span class="kp-l1"><b>${esc(c.name)}</b></span><span class="kp-sub">${kpTag(c)}<span class="kp-when">${esc(kpLast(c, pa))}</span></span>${rem}</span>
+      <span class="kp-r">${amt}${c.due > 0 ? `<button type="button" class="kp-call" data-kcall="${esc(c.id)}" aria-label="${t('call_word')}: ${esc(c.name)}">${li(P_PHONE, 16)}<span>${t('call_word')}</span></button>` : ''}</span></div>`;
   }
   /** The khata list's people in the chosen order (b101 sorts; the minimum-due and today filters). */
   function kpOrdered() {
@@ -11057,7 +11068,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     let card = $('#kpToday', el);
     if (!r.rows.length) { if (card) card.remove(); return; }
     if (!card) { card = document.createElement('button'); card.type = 'button'; card.id = 'kpToday'; card.className = 'kp-today'; const q = $('#khQuick', el), h = $('.kh-hero', el); (h || q).after(card); }
-    const names = r.rows.slice(0, 3).map((x) => esc(x.name)).join(', ') + (r.rows.length > 3 ? ` +${digits(r.rows.length - 3)}` : '');
+    // (b136: whole names, never "…": up to three while they are short, then how many more)
+    let k = 1; while (k < Math.min(3, r.rows.length) && r.rows.slice(0, k + 1).map((x) => x.name || '').join(', ').length <= 30) k++;
+    const names = r.rows.slice(0, k).map((x) => esc(x.name)).join(', ') + (r.rows.length > k ? ` +${digits(r.rows.length - k)}` : '');
     card.innerHTML = `<span class="kt-ic">${li(KP_BELL, 22)}</span><span class="kt-m"><b class="kt-t"><span>${t('rm_today_t')}</span><i class="kt-n">${t('rm_n_people', { n: digits(r.rows.length) })}</i></b><small>${names}</small></span><span class="kt-a">${fmtDue(r.total)}<i>›</i></span>`;
     card.onclick = () => rmTodayScreen();
   }
@@ -11356,8 +11369,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     return `<p class="rpc-big">${t('xp_big', { p: esc(inPeriod(S.rep.preset, S.rep.from, S.rep.to)), x: `<b>${esc(expKind(x.category).name)} ${m(x.amount)}</b>` })} <button type="button" class="rpc-link in" id="repMonth">${t('xp_big_go')} ›</button></p>`;
   }
   /**
-   * The profit card (b118; b129 net_profit ১–৩): বিক্রির লাভ − দোকানের খরচ = আসল লাভ. a — no sales (nothing spent: as
-   * before); b — sales, no buying price on any ("জানা নেই", never ৳0); c — some known (৳P+, the bar, the guess line);
+   * The profit card (b118; b129 net_profit ১–৩): বিক্রির লাভ − দোকানের খরচ = আসল লাভ. No card when nothing was sold, spent
+   * or brought back (b136); b — sales, no buying price on any ("জানা নেই", never ৳0); c — some known (৳P+, the bar, the guess line);
    * d — all known. The percentage is profit ÷ costed revenue, never shown when that is ৳0.
    */
   function profitCardHtml(rep, unc, m0) {
@@ -11365,9 +11378,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const T = rep.totals, per = repPeriod(), range = S.rep.preset === 'custom', P = profitParts(T, m0);
     const title = `<div class="rpc-h"><span>${t('rep_profit')} · ${esc(per)}</span></div>`;
     const canCost = can('product.manage');
-    if (!T.sales && !T.expensesTotal && !T.returnsProfit && !T.returnsUnknown) {
-      return `<section class="rep-profit st-a" id="repProfit"><div class="rpc-h"><span>${t('rep_profit')} · ${esc(per)}</span><b class="rpc-v grey">${m(0)}</b></div><p class="rpc-t">${t(S.rep.preset === 'today' ? 'rp_none_today' : 'rp_none_past')}</p></section>`;
-    }
+    if (!T.sales && !T.expensesTotal && !T.returnsProfit && !T.returnsUnknown) return ''; // (b136: no sale, nothing spent, nothing back: the sales card says so)
     const known = Math.max(0, T.costedRevenue - T.costedDiscount), B = T.uncostedRevenue, left = T.billed - T.returnedRevenue; // (b130: after what came back)
     const pct = known > 0 ? Math.round((T.profit / known) * 100) : null;
     const share = left > 0 ? Math.max(0, Math.min(100, Math.round((known / left) * 100))) : 0;
@@ -11405,7 +11416,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     box.__on = true;
     const ck = [S.dv || 0, sessKey(), dhakaDay(Date.now())].join('|'); if (!S.rep.mon || S.rep.mon.k !== ck) S.rep.mon = { k: ck, m: new Map(), want: (S.rep.mon || {}).want || 3 };
     const C = S.rep.mon; C.m.set(0, { ...monthOf(0), T: rep.totals });
-    const m = (v) => (amountsHidden() ? '•••' : fmt(v, false)), body = $('.rm-b', box);
+    const m = (v) => (amountsHidden() ? '•••' : fmt(v)), body = $('.rm-b', box);
     const draw = () => {
       if (!box.isConnected) return;
       const list = [...C.m.entries()].filter(([i]) => i < C.want).sort((a, b) => a[0] - b[0]).map((x) => x[1]).filter((x) => x.T.sales || x.T.expensesTotal || x.T.returnsProfit), wait = C.m.size < C.want;
@@ -11414,6 +11425,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         ${list.map((x) => { const P = profitParts(x.T, m), y = new Date(x.from).getFullYear(); return `<button type="button" class="rm" data-rpm="${x.from}|${x.to}"><b>${fmtDate(x.from, { month: 'long' })}${y !== yr ? ` <small>${digits(y)}</small>` : ''}</b><span class="${P.unk ? 'grey' : ''}">${P.sp}</span><span class="${x.T.expensesTotal > 0 ? 'bad' : ''}">${m(x.T.expensesTotal)}</span><span class="net ${P.nc}">${P.net}</span></button>`; }).join('')}
         ${wait ? '<div class="rm rm-w" aria-hidden="true"><i class="skel"></i></div>' : ''}${!wait && C.want < 12 && last && last.older ? `<button type="button" class="rm-more" id="repMonMore">${t('rp_mon_more')} ›</button>` : ''}`;
       box.classList.remove('two'); if ([...body.querySelectorAll('.rm > *')].some((e) => e.scrollWidth > e.clientWidth + 1)) box.classList.add('two'); // (big sums: the month on its own line)
+      if (box.classList.contains('two')) for (const r of body.querySelectorAll('button.rm')) for (let fs = 13; fs >= 11.5 && r.scrollWidth > r.clientWidth; fs -= 0.5) for (const e of r.querySelectorAll('span')) e.style.fontSize = fs + 'px'; // (b136: crores with their ৳ on a 320dp phone)
       $$('[data-rpm]', body).forEach((b) => (b.onclick = () => { const [a, z] = b.dataset.rpm.split('|').map(Number); S.rep.preset = 'custom'; S.rep.from = a; S.rep.to = z; renderReports(); }));
       const mo = $('#repMonMore', body); if (mo) mo.onclick = () => { C.want = 12; draw(); next(); };
     };
@@ -11631,9 +11643,11 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   const toDateInput = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   /** b120: the key of what হিসাব shows (period, data, login) — the same key: nothing to work out or draw again */
   const repKey = () => { const [from, to] = rangeFor(S.rep.preset); return [from, to, S.dv || 0, sessKey(), hasFeature('analytics') ? 1 : 0, I18N.getLang(), amountsHidden() ? 1 : 0].join('|'); };
-  /** b130: the four small tiles: a long amount gets smaller until it fits (13px at the least), then takes a second line — never "…" */
+  /** b130: the small tiles (b136: and the two halves of the sales card): a long amount gets smaller until it fits (13px at the least), then takes a second line — never "…" */
   function fitTiles(el) {
-    for (const b of $$('.rep-tiles .rt b', el)) {
+    // (b118: nor does a word of the period bar break — a long one, "Yesterday" at 320dp, gets smaller)
+    for (const b of $$('.rep-periods.four button', el)) { b.style.fontSize = ''; let fs = parseFloat(getComputedStyle(b).fontSize) || 14, n = 0; while (b.clientWidth && b.scrollWidth > b.clientWidth && fs > 12 && n++ < 12) { fs -= 0.5; b.style.fontSize = fs + 'px'; } }
+    for (const b of $$('.rep-tiles .rt b, .rep-halves .rh-v', el)) {
       b.style.fontSize = ''; b.style.whiteSpace = 'nowrap'; if (!b.clientWidth) { b.style.whiteSpace = ''; continue; }
       let fs = parseFloat(getComputedStyle(b).fontSize) || 20;
       while (b.scrollWidth > b.clientWidth && fs > 13) { fs = Math.max(13, fs - 0.5); b.style.fontSize = fs + 'px'; }
@@ -11674,7 +11688,6 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     if (needPh.length) { try { const res = await fl.call('svc.photos', { ids: needPh }); for (const [id, v] of Object.entries(res)) S.photos.set(id, v); } catch (e) {} }
     const T = rep.totals;
     const m = (p, sym = true) => (amountsHidden() ? '•••' : fmt(p, sym));
-    const maxItem = Math.max(1, ...rep.items.map((i) => i.amount));
     const cashPart = Math.max(0, T.billed - T.credit), creditPart = T.credit, splitTotal = Math.max(1, T.billed);
     const presets = ['today', 'yesterday', '7d', 'month']; // b118: four that always fit; a range from the button under them
     const none = `<div class="rep-none">${t('rep_nothing')}</div>`;
@@ -11691,88 +11704,91 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const bars = []; for (let h = lo; h <= hi; h++) bars.push({ v: hrs[h], lab: h % 3 === 0 ? digits(h) : '', tip: digits(h) + ':00' });
       cs = { title: t('sales_by_hour'), bars };
     } else if (spanDays <= 31) {
-      cs = { title: t('sales_per_day'), bars: rep.days.map((d) => ({ v: d.billed, lab: fmtDate(atTime(d.day), { day: 'numeric' }), tip: fmtDate(atTime(d.day), { day: 'numeric', month: 'short' }) })) };
+      const every = Math.ceil(rep.days.length / 8); cs = { title: t('sales_per_day'), bars: rep.days.map((d, i) => ({ v: d.billed, lab: i % every ? '' : fmtDate(atTime(d.day), { day: 'numeric' }), tip: fmtDate(atTime(d.day), { day: 'numeric', month: 'short' }) })) };
     } else {
       const wk = new Map();
       for (const d of rep.days) { const dt = new Date(atTime(d.day)); const w = new Date(dt); w.setDate(dt.getDate() - dt.getDay()); const k = w.getTime(); wk.set(k, (wk.get(k) || 0) + d.billed); }
-      cs = { title: t('sales_per_week'), bars: [...wk.entries()].sort((a, b) => a[0] - b[0]).map(([k, v]) => ({ v, lab: fmtDate(k, { day: 'numeric', month: 'short' }), tip: fmtDate(k, { day: 'numeric', month: 'short' }) })) };
+      const every = Math.ceil(wk.size / 5); cs = { title: t('sales_per_week'), bars: [...wk.entries()].sort((a, b) => a[0] - b[0]).map(([k, v], i) => ({ v, lab: i % every ? '' : repShort(k), tip: fmtDate(k, { day: 'numeric', month: 'short' }) })) };
     }
     const maxBar = Math.max(1, ...cs.bars.map((b) => b.v)), peak = cs.bars.reduce((mi, b, i, a) => (b.v > a[mi].v ? i : mi), 0);
-    const chart = cs.bars.length > 1 && cs.bars.some((b) => b.v > 0) ? `<section class="panel"><div class="panel-h"><h3>${esc(cs.title)}</h3></div>
-        <div class="spd">${cs.bars.map((b, i) => `<div class="spd-b${i === peak && b.v > 0 ? ' best' : ''}" title="${esc(b.tip)} — ${fmt(b.v, false)}"><i style="--h:${(Math.max(2, Math.round((b.v / maxBar) * 100)) / 100).toFixed(2)}"></i><span>${esc(b.lab)}</span></div>`).join('')}</div></section>` : '';
+    const chart = cs.bars.length > 1 && cs.bars.some((b) => b.v > 0) ? `<section class="panel rep-chart"><div class="panel-h"><h3>${esc(cs.title)}</h3></div>
+        <div class="spd">${cs.bars.map((b, i) => `<div class="spd-b${i === peak && b.v > 0 ? ' best' : ''}" title="${esc(b.tip)} — ${fmt(b.v)}"><i style="--h:${(Math.max(2, Math.round((b.v / maxBar) * 100)) / 100).toFixed(2)}"></i><span>${esc(b.lab)}</span></div>`).join('')}</div></section>` : '';
     if (await warmStep(opt.warm)) return;
     const isToday = S.rep.preset === 'today';
     let dc = null; if (isToday && can('day.close')) { try { dc = await fl.call('svc.dayCash', {}); } catch (e) { dc = null; } }
     // b119: the card right under "মোট বিক্রি" (on the first screen); the day/month list after the tiles
     const profitCard = hasFeature('profit') ? profitCardHtml(rep, unc, m) : '', profitDays = hasFeature('profit') ? profitDaysHtml(rep, m) : '';
     const isRange = S.rep.preset === 'custom';
-    el.innerHTML = `<div class="rep-tools"><div class="rep-periods four" role="tablist">${presets.map((p) => `<button data-p="${p}" class="${S.rep.preset === p ? 'on' : ''}" role="tab" aria-selected="${S.rep.preset === p}">${t('rp_p_' + p)}</button>`).join('')}</div>
-        ${isRange ? `<div class="rp-range on"><button type="button" class="rr-open" id="repRange">${li(CAL_IC, 20)}<b>${esc(repRangeLabel(from, to))}</b></button><button type="button" class="rr-x" id="repRangeX" aria-label="${t('rp_range_clear')}">✕</button></div>`
-          : `<button type="button" class="rp-range" id="repRange">${li(CAL_IC, 20)}<b>${t('rp_range_btn')}</b><i>›</i></button>`}</div>
-      <section class="panel rep-sales"><div class="panel-h"><h3>${t('rep_total_sales')} · ${esc(repPeriod())}</h3></div>
-        <div class="rep-sales-b${T.returns > 0 ? ' ret' : ''}"><div class="rep-salesbig">${m(T.billed)}<small>${t('rep_sales_n', { n: fmtNum(T.sales) })}</small></div>${bigW(T.billed)}${T.returns > 0 ? `<div class="rs-ret">${t('rep_ret_line', { a: m(T.returns) })}</div>` : ''}
-        <div class="rep-split"><i class="good" style="width:${Math.round((cashPart / splitTotal) * 100)}%"></i><i class="bad" style="width:${Math.round((creditPart / splitTotal) * 100)}%"></i></div>
-        <div class="split-key"><span><b class="kdot good"></b>${t('cash')} ${m(cashPart, false)}</span><span><b class="kdot bad"></b>${t('baki')} ${m(creditPart, false)}</span></div></div></section>
+    // b136: the day or days shown — "বৃহস্পতিবার, ৩১ ডিসেম্বর" · "২৫ – ৩১ ডিসেম্বর"
+    const lastDay = to - DAY, dm = { day: 'numeric', month: 'long' };
+    const dates = isRange ? repRangeLabel(from, to) : sameDay(from, lastDay) ? `${fmtDate(from, { weekday: 'long' })}, ${fmtDate(from, dm)}`
+      : `${new Date(from).getMonth() === new Date(lastDay).getMonth() ? digits(new Date(from).getDate()) : fmtDate(from, dm)} – ${fmtDate(lastDay, dm)}`;
+    const sold = T.sales > 0, half = (cls, lab, v) => `<div class="rh"><span><b class="kdot ${cls}"></b>${lab}</span><b class="rh-v">${v}</b></div>`;
+    const row = (id, txt, sub) => `<button type="button" class="rl" id="${id}"><span><b>${txt}</b>${sub ? `<small>${sub}</small>` : ''}</span><i>›</i></button>`;
+    const cust = `<span><b>${t('rep_customers_h')}</b><small>${t('rp_l_cust_s', { a: fmtNum(rep.visitors), b: fmtNum(rep.newCustomers) })}</small></span>`, visits = !!(anal && anal.totalVisits);
+    el.innerHTML = `<div class="rep${T.returns > 0 || /rpc-bar/.test(profitCard) ? ' tight' : ''}${T.returns > 0 && /rpc-bar/.test(profitCard) ? ' tight2' : ''}">
+      <div class="rep-periods four" role="tablist">${presets.map((p) => `<button data-p="${p}" class="${S.rep.preset === p ? 'on' : ''}" role="tab" aria-selected="${S.rep.preset === p}">${t(p === 'month' ? 'rp_pb_month' : 'rp_p_' + p)}</button>`).join('')}</div>
+      <div class="rep-date${isRange ? ' on' : ''}">${isRange ? `<button type="button" class="rr-open" id="repRange">${li(CAL_IC, 18)}<b>${esc(dates)}</b></button><button type="button" class="rr-x" id="repRangeX" aria-label="${t('rp_range_clear')}">✕</button>`
+        : `<b class="rd-day">${esc(dates)}</b><button type="button" class="rd-pick" id="repRange">${li(CAL_IC, 18)}<span>${t('rp_pick')} ›</span></button>`}</div>
+      <section class="panel rep-sales${sold ? '' : ' zero'}"><div class="rs-h"><h3>${t('rp_sales_t')}</h3>${sold ? `<span>${t('rep_sales_n', { n: fmtNum(T.sales) })}</span>` : ''}</div>
+        <div class="rep-salesbig">${m(T.billed)}</div>${bigW(T.billed)}${sold ? '' : `<p class="rs-none">${t(isToday ? 'rp_nosale_today' : 'rp_none_past')}</p>`}${T.returns > 0 ? `<div class="rs-ret">${t('rep_ret_line', { a: m(T.returns) })}</div>` : ''}
+        ${sold ? `<div class="rep-split">${[['good', cashPart], ['bad', creditPart]].filter((x) => x[1] > 0).map((x) => `<i class="${x[0]}" style="width:${Math.round((x[1] / splitTotal) * 100)}%"></i>`).join('')}</div>
+        <div class="rep-halves">${half('good', t('cash'), m(cashPart))}${half('bad', t('sold_on_credit'), m(creditPart))}</div>` : ''}</section>
       ${profitCard}${monthsHtml()}
       <div class="rep-tiles">
-        <div class="rt good"><span>${t('cash_sales')}</span><b>${m(cashPart)}</b></div>
-        <div class="rt bad"><span>${t('sold_on_credit')}</span><b>${m(T.credit)}</b></div>
         <div class="rt rcv"><span>${t('due_received')}</span><b>${m(T.payments)}</b></div>
-        <div class="rt bad"><span>${t('total_due_now')}</span><b>${m(rep.outstanding)}</b><small>${t('owed_by_all_now')}</small></div>
+        <div class="rt bad"><span>${t('rp_owed_now')}</span><b>${m(rep.outstanding)}</b></div>
       </div>
       ${profitDays}
-      ${isToday && dc ? `<div class="rep-drawer"><div><span>${t('cd_should_be')}</span><b>${m(dc.closed ? dc.closed.expected : dc.expected)}</b>${drawerNotes(dc, m)}</div><button type="button" class="big navy" id="repCloseDay">${t(dc.closed ? 'day_closed_short' : 'close_day')}</button></div>` : ''}
-      ${T.voidedCount ? `<p class="muted"><small>${t('rep_voided', { n: T.voidedCount })}</small></p>` : ''}
-      <section class="panel"><div class="panel-h"><h3>${t('rep_items')}</h3></div>${!rep.items.length ? none : `<div class="ri-list"><div class="ri ri-head"><span></span><span></span><span class="ri-q">${t('th_qty')}</span><span class="ri-a">${t('th_sales')}</span></div>${rep.items.map((i) => `<div class="ri"><span class="ri-th">${prodPic(prodOf(i), i.name, 'ri-pic')}</span><div class="ri-m"><b>${esc(i.name)}</b><div class="bar"><i style="width:${Math.max(0, (i.amount / maxItem) * 100)}%"></i></div></div><span class="ri-q">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</span><span class="ri-a">${fmt(i.amount, false)}</span></div>`).join('')}</div>`}</section>
-      ${chart}
+      ${isToday && dc ? `<section class="panel rep-drawer"><h3>${t('cd_box')}</h3><b class="rd-v">${m(dc.closed ? dc.closed.expected : dc.expected)}</b><p>${t('cd_box_now')}</p>${drawerNotes(dc, m)}<button type="button" class="big navy" id="repCloseDay">${t(dc.closed ? 'day_closed_short' : 'close_day')}</button></section>` : ''}
       ${expPanelHtml(rep, m)}
-      <section class="panel rep-cust"><div class="panel-h"><h3>${t('rep_customers_h')}</h3></div><div class="rep-cust-b"><div><b>${fmtNum(rep.visitors)}</b><span>${t('customers_recognised')}</span></div><div><b>${fmtNum(rep.newCustomers)}</b><span>${t('rep_new')}</span></div></div></section>
-      <button type="button" class="rep-note" id="goHist"><span>${t('hs_all_tx')}</span><i>›</i></button>
-      <button type="button" class="rep-note" id="goKhata"><span>${t('rep_khata_note')}</span><i>›</i></button>
-      <details class="rep-more"><summary>${t('more_details')}</summary><div class="rep-grid">
-        ${(T.sales || T.returnsProfit) && rep.items.length && hasFeature('profit') ? `<section class="panel" id="repPbpPanel"><div class="panel-h"><h3>${t('rep_profit_by_product')}</h3></div><div class="scroll"><table><thead><tr><th>${t('product')}</th><th class="num">${t('rep_sold')}</th><th class="num">${t('rep_revenue')}</th><th class="num">${t('rep_profit')}</th></tr></thead><tbody>${[...rep.items].sort((a, b) => (b.cost !== 0) - (a.cost !== 0) || b.profit - a.profit).slice(0, 20).map((i) => `<tr><td>${esc(i.name)}</td><td class="num">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</td><td class="num">${fmt(i.amount, false)}</td><td class="num"${i.cost !== 0 ? ` style="color:${i.profit > 0 ? 'var(--ok)' : i.profit < 0 ? 'var(--due)' : 'var(--ink)'};font-weight:600"` : ' style="color:var(--muted)" title="' + t('add_cost_profit') + '"'}>${i.cost !== 0 ? fmt(i.profit, false) + (i.costed < i.amount ? '*' : '') : '—'}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+      ${sold && rep.items.length ? `<section class="panel rep-top"><h3>${t('rep_items')}</h3><div class="ri-list">${rep.items.map((i) => `<div class="ri"><span class="ri-th">${prodPic(prodOf(i), i.name, 'ri-pic')}</span><span class="ri-m"><b>${esc(i.name)}</b><small class="ri-q">${fmtNum(i.qty)}${i.unit ? ' ' + esc(I18N.getLang() === 'bn' ? unitText(i.unit) : i.unit) : ''}</small></span><b class="ri-a">${m(i.amount)}</b></div>`).join('')}</div></section>` : ''}
+      ${T.voidedCount ? `<p class="muted rep-void">${t('rep_voided', { n: T.voidedCount })}</p>` : ''}
+      <div class="rep-lk"><div class="rep-links">${row('goHist', t('hs_all_tx'))}${row('goKhata', t('rp_l_khata'), t('rp_l_khata_s'))}${visits ? `<button type="button" class="rl" id="goVisits">${cust}<i>›</i></button>` : `<div class="rl">${cust}</div>`}</div>
+      <details class="rep-more"><summary><span><b>${t('more_details')}</b><small>${t(hasFeature('profit') ? 'rp_l_more_s' : 'rp_l_more_s2')}</small></span><i>›</i></summary><div class="rep-grid">
+        ${chart}
+        ${(T.sales || T.returnsProfit) && rep.items.length && hasFeature('profit') ? `<section class="panel" id="repPbpPanel"><div class="panel-h"><h3>${t('rep_profit_by_product')}</h3></div><div class="scroll"><table><thead><tr><th>${t('product')}</th><th class="num">${t('rep_sold')}</th><th class="num">${t('rep_revenue')}</th><th class="num">${t('rep_profit')}</th></tr></thead><tbody>${[...rep.items].sort((a, b) => (b.cost !== 0) - (a.cost !== 0) || b.profit - a.profit).slice(0, 20).map((i) => `<tr><td>${esc(i.name)}</td><td class="num">${fmtNum(i.qty)}${i.unit ? ' ' + esc(i.unit) : ''}</td><td class="num">${fmt(i.amount)}</td><td class="num"${i.cost !== 0 ? ` style="color:${i.profit > 0 ? 'var(--ok)' : i.profit < 0 ? 'var(--due)' : 'var(--ink)'};font-weight:600"` : ' style="color:var(--muted)" title="' + t('add_cost_profit') + '"'}>${i.cost !== 0 ? fmt(i.profit) + (i.costed < i.amount ? '*' : '') : '—'}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
         ${anal && anal.totalVisits ? (() => {
           const maxH = Math.max(1, ...anal.footfallHour), maxD = Math.max(1, ...anal.footfallDay);
           const wk = [t('dow_sun'), t('dow_mon'), t('dow_tue'), t('dow_wed'), t('dow_thu'), t('dow_fri'), t('dow_sat')];
           const hourBars = anal.footfallHour.map((v, h) => `<div class="ffb" title="${h}:00 — ${v}"><i style="height:${Math.round((v / maxH) * 100)}%"></i><span>${h % 6 === 0 ? digits(h) : ''}</span></div>`).join('');
           const dayBars = anal.footfallDay.map((v, i) => `<div class="ffb" title="${wk[i]} — ${v}"><i style="height:${Math.round((v / maxD) * 100)}%"></i><span>${wk[i]}</span></div>`).join('');
-          return `<section class="panel"><div class="panel-h"><h3>${t('customer_visits')}</h3><small class="muted">${t('total_visits')}: ${fmtNum(anal.totalVisits)}</small></div><div class="ffwrap"><div class="ffttl">${t('by_hour')}</div><div class="ffchart">${hourBars}</div><div class="ffttl">${t('by_day')}</div><div class="ffchart">${dayBars}</div></div></section>`;
+          return `<section class="panel" id="repVisits"><div class="panel-h"><h3>${t('customer_visits')}</h3><small class="muted">${t('total_visits')}: ${fmtNum(anal.totalVisits)}</small></div><div class="ffwrap"><div class="ffttl">${t('by_hour')}</div><div class="ffchart">${hourBars}</div><div class="ffttl">${t('by_day')}</div><div class="ffchart">${dayBars}</div></div></section>`;
         })() : ''}
-        ${anal && anal.best.length ? `<section class="panel"><div class="panel-h"><h3>${t('best_customers')}</h3></div><div class="scroll"><table><thead><tr><th>${t('customer')}</th><th class="num">${t('rep_visits')}</th><th class="num">${t('rep_spend')}</th></tr></thead><tbody>${anal.best.map((c) => `<tr data-open="${esc(c.id)}" style="cursor:pointer"><td><div class="who">${avatar(S.byId.get(c.id) || c, 'av sm')}<span>${esc(c.name)}</span></div></td><td class="num">${fmtNum(c.visits)}</td><td class="num">${fmt(c.spend, false)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
-        ${stock && (stock.lowStock.length || stock.expiringSoon.length) ? `<section class="panel"><div class="panel-h"><h3>${t('stock_alerts')}</h3><small class="muted">${t('stock_value')}: ${m(stock.stockValue, false)}</small></div><div class="scroll"><table><tbody>
+        ${anal && anal.best.length ? `<section class="panel"><div class="panel-h"><h3>${t('best_customers')}</h3></div><div class="scroll"><table><thead><tr><th>${t('customer')}</th><th class="num">${t('rep_visits')}</th><th class="num">${t('rep_spend')}</th></tr></thead><tbody>${anal.best.map((c) => `<tr data-open="${esc(c.id)}" style="cursor:pointer"><td><div class="who">${avatar(S.byId.get(c.id) || c, 'av sm')}<span>${esc(c.name)}</span></div></td><td class="num">${fmtNum(c.visits)}</td><td class="num">${fmt(c.spend)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+        ${stock && (stock.lowStock.length || stock.expiringSoon.length) ? `<section class="panel"><div class="panel-h"><h3>${t('stock_alerts')}</h3><small class="muted">${t('stock_value')}: ${m(stock.stockValue)}</small></div><div class="scroll"><table><tbody>
           ${stock.lowStock.map((p) => `<tr data-prod="${esc(p.id)}" style="cursor:pointer"><td>${esc(p.name)} <span class="chip owes">${t('low')}</span></td><td class="num">${fmtNum(p.stock)}${p.unit ? ' ' + esc(p.unit) : ''}</td></tr>`).join('')}
           ${stock.expiringSoon.map((p) => `<tr data-prod="${esc(p.id)}" style="cursor:pointer"><td>${esc(p.name)} <span class="chip warn">${t('expiring')}</span></td><td class="num"><small class="muted">${fmtDate(p.expiry, { day: 'numeric', month: 'short' })}</small></td></tr>`).join('')}
         </tbody></table></div></section>` : ''}
-        <section class="panel"><div class="panel-h"><h3>${t('rep_staff')}</h3></div><div class="scroll">${!rep.staff.length ? none : ''}<table class="${rep.staff.length ? '' : 'hidden'}"><thead><tr><th>${t('col_staff')}</th><th class="num">#</th><th class="num">${t('rep_billed')}</th><th class="num">${t('rep_collected')}</th></tr></thead><tbody>${rep.staff.map((s) => `<tr><td><div class="who">${staffImg(s)}<span>${esc(s.name)}</span></div></td><td class="num">${fmtNum(s.sales)}</td><td class="num">${fmt(s.billed, false)}</td><td class="num">${fmt(s.collected, false)}</td></tr>`).join('')}</tbody></table></div></section>
-        <section class="panel"><div class="panel-h"><h3>${t('day_closings')}</h3></div>${rep.closings.length ? `<div class="scroll"><table><tbody>${rep.closings.map((c) => `<tr class="${c.reopened ? 'voided' : ''}"><td>${fmtDayKey(c.day, { weekday: 'short', day: 'numeric', month: 'short' })}<br><small class="muted">${t('cd_counted')} ${fmt(c.counted, false)} · ${t('cd_expected')} ${fmt(c.expected, false)}${c.by ? ' · ' + esc(c.by) : ''}${c.reopened ? ' · ' + t('cd_reopened') : ''}</small></td><td class="num ${c.diff < 0 ? 'plus' : c.diff > 0 ? 'warnc' : 'minus'}">${c.diff === 0 ? '✓' : (c.diff > 0 ? '+' : '−') + fmt(Math.abs(c.diff), false)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="rep-none">${t('no_closings')}</div>`}</section>
+        <section class="panel"><div class="panel-h"><h3>${t('rep_staff')}</h3></div><div class="scroll">${!rep.staff.length ? none : ''}<table class="${rep.staff.length ? '' : 'hidden'}"><thead><tr><th>${t('col_staff')}</th><th class="num">#</th><th class="num">${t('rep_billed')}</th><th class="num">${t('rep_collected')}</th></tr></thead><tbody>${rep.staff.map((s) => `<tr><td><div class="who">${staffImg(s)}<span>${esc(s.name)}</span></div></td><td class="num">${fmtNum(s.sales)}</td><td class="num">${fmt(s.billed)}</td><td class="num">${fmt(s.collected)}</td></tr>`).join('')}</tbody></table></div></section>
+        <section class="panel"><div class="panel-h"><h3>${t('day_closings')}</h3></div>${rep.closings.length ? `<div class="scroll"><table><tbody>${rep.closings.map((c) => `<tr class="${c.reopened ? 'voided' : ''}"><td>${fmtDayKey(c.day, { weekday: 'short', day: 'numeric', month: 'short' })}<br><small class="muted">${t('cd_counted')} ${fmt(c.counted)} · ${t('cd_expected')} ${fmt(c.expected)}${c.by ? ' · ' + esc(c.by) : ''}${c.reopened ? ' · ' + t('cd_reopened') : ''}</small></td><td class="num ${c.diff < 0 ? 'plus' : c.diff > 0 ? 'warnc' : 'minus'}">${c.diff === 0 ? '✓' : (c.diff > 0 ? '+' : '−') + fmt(Math.abs(c.diff))}</td></tr>`).join('')}</tbody></table></div>` : `<div class="rep-none">${t('no_closings')}</div>`}</section>
         <section class="panel"><div class="panel-h"><h3>${t('cash_book')}</h3></div><div class="scroll"><table><tbody>
-          <tr><td>${t('rep_from_sales')}</td><td class="num">${fmt(rep.cash.fromSales, false)}</td></tr>
-          <tr><td>${t('rep_from_dues')}</td><td class="num">${fmt(rep.cash.fromDues, false)}</td></tr>
-          <tr><td><b>${t('rep_cash_in')}</b></td><td class="num"><b>${fmt(rep.cash.in, false)}</b></td></tr>
-          <tr><td>${t('rep_refunds')}</td><td class="num${rep.cash.refunds > 0 ? ' minus' : ''}">${rep.cash.refunds > 0 ? '− ' : ''}${fmt(rep.cash.refunds, false)}</td></tr>
-          ${rep.cash.changeBack > 0 ? `<tr><td>${t('tx_change_back')}</td><td class="num minus">− ${fmt(rep.cash.changeBack, false)}</td></tr>` : ''}
-          <tr><td>${t('rep_expenses_cash')}</td><td class="num${rep.cash.expenses > 0 ? ' minus' : ''}">${rep.cash.expenses > 0 ? '− ' : ''}${fmt(rep.cash.expenses, false)}</td></tr>
-          <tr><td>${t('rep_sup_cash')}</td><td class="num${rep.cash.suppliers > 0 ? ' minus' : ''}">${rep.cash.suppliers > 0 ? '− ' : ''}${fmt(rep.cash.suppliers, false)}</td></tr>
-          <tr><td><b>${t('rep_cash_net')}</b></td><td class="num"><b>${fmt(rep.cash.net, false)}</b></td></tr>
-          <tr class="greyrow"><td>${t('rep_digital')}</td><td class="num">${fmt(rep.cash.digital, false)}</td></tr>
-          <tr><td><b>${t('total_dena')}</b></td><td class="num plus"><b>${fmt(rep.dena, false)}</b></td></tr>
-          ${T.discounts ? `<tr><td class="muted">${t('rep_discounts')}</td><td class="num muted">${fmt(T.discounts, false)}</td></tr>` : ''}
-          ${T.returns ? `<tr><td class="muted">${t('rep_returns')}</td><td class="num muted">${fmt(T.returns, false)}</td></tr>` : ''}
-          ${T.roundoff ? `<tr><td class="muted">${t('rep_roundoff')}</td><td class="num muted">${(T.roundoff > 0 ? '+' : '') + fmt(T.roundoff, false)}</td></tr>` : ''}
+          <tr><td>${t('rep_from_sales')}</td><td class="num">${fmt(rep.cash.fromSales)}</td></tr>
+          <tr><td>${t('rep_from_dues')}</td><td class="num">${fmt(rep.cash.fromDues)}</td></tr>
+          <tr><td><b>${t('rep_cash_in')}</b></td><td class="num"><b>${fmt(rep.cash.in)}</b></td></tr>
+          <tr><td>${t('rep_refunds')}</td><td class="num${rep.cash.refunds > 0 ? ' minus' : ''}">${rep.cash.refunds > 0 ? '− ' : ''}${fmt(rep.cash.refunds)}</td></tr>
+          ${rep.cash.changeBack > 0 ? `<tr><td>${t('tx_change_back')}</td><td class="num minus">− ${fmt(rep.cash.changeBack)}</td></tr>` : ''}
+          <tr><td>${t('rep_expenses_cash')}</td><td class="num${rep.cash.expenses > 0 ? ' minus' : ''}">${rep.cash.expenses > 0 ? '− ' : ''}${fmt(rep.cash.expenses)}</td></tr>
+          <tr><td>${t('rep_sup_cash')}</td><td class="num${rep.cash.suppliers > 0 ? ' minus' : ''}">${rep.cash.suppliers > 0 ? '− ' : ''}${fmt(rep.cash.suppliers)}</td></tr>
+          <tr><td><b>${t('rep_cash_net')}</b></td><td class="num"><b>${fmt(rep.cash.net)}</b></td></tr>
+          <tr class="greyrow"><td>${t('rep_digital')}</td><td class="num">${fmt(rep.cash.digital)}</td></tr>
+          <tr><td><b>${t('total_dena')}</b></td><td class="num plus"><b>${fmt(rep.dena)}</b></td></tr>
+          ${T.discounts ? `<tr><td class="muted">${t('rep_discounts')}</td><td class="num muted">${fmt(T.discounts)}</td></tr>` : ''}
+          ${T.returns ? `<tr><td class="muted">${t('rep_returns')}</td><td class="num muted">${fmt(T.returns)}</td></tr>` : ''}
+          ${T.roundoff ? `<tr><td class="muted">${t('rep_roundoff')}</td><td class="num muted">${(T.roundoff > 0 ? '+' : '') + fmt(T.roundoff)}</td></tr>` : ''}
           ${(T.sales || T.returnsProfit) && hasFeature('profit') ? (T.costedLines > 0 // (b129: then the three lines of the card)
-            ? `<tr><td class="muted">${t('rep_cogs')}${T.uncostedRevenue > 0 ? ` <i class="pt">${t('partial')}</i>` : ''}</td><td class="num muted">${fmt(T.cogs, false)}</td></tr>`
-            : `<tr><td class="muted">${t('rep_cogs')}</td><td class="num muted">—</td></tr>`) : ''}${(T.sales || T.expensesTotal || T.returnsProfit) && hasFeature('profit') ? (() => { const P = profitParts(T, (v) => fmt(v, false)), col = { good: 'var(--ok)', bad: 'var(--due)', grey: 'var(--muted)' }, tag = P.part ? ` <i class="pt">${t('partial')}</i>` : ''; return `<tr class="rp3"><td><b>${t('rp_sales_profit')}</b>${tag}</td><td class="num" style="color:${col[P.spc]}"><b>${P.sp}</b></td></tr><tr class="rp3"><td>${t('rep_expenses')}</td><td class="num${T.expensesTotal > 0 ? ' plus' : ''}">${P.ex}</td></tr><tr class="rp3"><td><b>${t('rp_real')}</b>${tag}</td><td class="num" style="color:${col[P.nc]}"><b>${P.net}</b></td></tr>`; })() : ''}
+            ? `<tr><td class="muted">${t('rep_cogs')}${T.uncostedRevenue > 0 ? ` <i class="pt">${t('partial')}</i>` : ''}</td><td class="num muted">${fmt(T.cogs)}</td></tr>`
+            : `<tr><td class="muted">${t('rep_cogs')}</td><td class="num muted">—</td></tr>`) : ''}${(T.sales || T.expensesTotal || T.returnsProfit) && hasFeature('profit') ? (() => { const P = profitParts(T, (v) => fmt(v)), col = { good: 'var(--ok)', bad: 'var(--due)', grey: 'var(--muted)' }, tag = P.part ? ` <i class="pt">${t('partial')}</i>` : ''; return `<tr class="rp3"><td><b>${t('rp_sales_profit')}</b>${tag}</td><td class="num" style="color:${col[P.spc]}"><b>${P.sp}</b></td></tr><tr class="rp3"><td>${t('rep_expenses')}</td><td class="num${T.expensesTotal > 0 ? ' plus' : ''}">${P.ex}</td></tr><tr class="rp3"><td><b>${t('rp_real')}</b>${tag}</td><td class="num" style="color:${col[P.nc]}"><b>${P.net}</b></td></tr>`; })() : ''}
         </tbody></table></div></section>
-      </div></details>`;
+      </div></details></div></div>`;
     if (stock) $$('[data-prod]', el).forEach((r) => (r.onclick = () => { const p = stock.items.find((x) => x.id === r.dataset.prod); if (p && can('product.manage')) productDialog(p); }));
     { const ax = $('#repAllExp', el); if (ax) ax.onclick = () => openExpenses(); const mo = $('#repMonth', el); if (mo) mo.onclick = () => { S.rep.preset = 'month'; renderReports().then(() => { el.scrollTop = 0; }); }; }
     const ae = $('#addExp'); if (ae) ae.onclick = () => expenseDialog();
-    // b118: the profit card, the range; a chip's word never breaks — a long one ("Yesterday" at 320dp) gets smaller
-    $$('.rep-periods.four button', el).forEach((b) => { let fs = parseFloat(getComputedStyle(b).fontSize) || 14; let n = 0; while (b.scrollWidth > b.clientWidth + 1 && fs > 10.5 && n++ < 12) { fs -= 0.5; b.style.fontSize = fs + 'px'; } });
     fitTiles(el);
     const rcs = $('#repCost'); if (rcs) rcs.onclick = costSheet;
     const rgs = $('#repGuess'); if (rgs) rgs.onclick = costSheet;
-    $$('#repPbp', el).forEach((b) => (b.onclick = () => { const d = $('details.rep-more', el); if (d) d.open = true; const pn = $('#repPbpPanel', el); if (pn) setTimeout(() => pn.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60); }));
+    const openAt = (q) => () => { const d = $('details.rep-more', el); if (d) d.open = true; const pn = $(q, el); if (pn) setTimeout(() => pn.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60); };
+    $$('#repPbp', el).forEach((b) => (b.onclick = openAt('#repPbpPanel'))); { const gv = $('#goVisits', el); if (gv) gv.onclick = openAt('#repVisits'); }
     $('#repRange').onclick = () => rangeSheet();
     const rx = $('#repRangeX'); if (rx) rx.onclick = () => { S.rep.preset = 'today'; S.rep.cache = null; renderReports(); };
     $$('[data-rpd]', el).forEach((b) => (b.onclick = () => { const [a, z] = b.dataset.rpd.split('|').map(Number); S.rep.preset = 'custom'; S.rep.from = a; S.rep.to = z; renderReports(); }));
