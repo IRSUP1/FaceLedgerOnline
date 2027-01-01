@@ -85,7 +85,7 @@ async function main() {
       dueL: q('.sc-due span').textContent, old: q('.sc-chg s').textContent, nw: q('.sc-chg b').textContent, nwFs: cs('.sc-chg b').fontSize, warn: (q('.sc-warn') || {}).textContent || '', text: q('.sc-text').textContent,
       btns: [...d.querySelectorAll('.sc-three > *')].map((b) => b.textContent.trim()), wa: (q('#scWa') || {}).href || '', ok: q('#scOk').textContent, okH: Math.round(q('#scOk').getBoundingClientRect().height),
       auto: q('#scAuto').textContent, bg: getComputedStyle(d).backgroundColor, anon: !!q('.sc-av.anon'), full: Math.round(d.getBoundingClientRect().width) === innerWidth && Math.round(d.getBoundingClientRect().height) >= innerHeight - 1, dims: [d.getBoundingClientRect().width, d.getBoundingClientRect().height, innerWidth, innerHeight],
-      pill: !q('#scSay').classList.contains('hidden'), pillT: q('#scSay span').textContent, overflow: q('.sc-in').scrollHeight > q('.sc-in').clientHeight + 1 };
+      pill: !q('#scSay').classList.contains('hidden'), pillT: q('#scSay span').textContent, overflow: q('.sc-top').scrollHeight > q('.sc-top').clientHeight + 1 };
   });
   const waitCard = () => p.waitForSelector('#savedDlg[open] .sc-card', { timeout: 8000 });
   const sayLog = () => p.evaluate(() => window.__flSay && { mode: window.__flSay.mode, tokens: (window.__flSay.tokens || []).join(' '), played: (window.__flSay.played || []).join(' ') });

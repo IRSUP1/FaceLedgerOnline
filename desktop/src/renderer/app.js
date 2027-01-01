@@ -6125,17 +6125,17 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const old = $('#savedDlg'); if (old) { try { old.close(); } catch (e) { /* closed */ } old.remove(); }
     const dg = document.createElement('dialog'); dg.id = 'savedDlg'; dg.className = 'sc-dlg ' + (o.kind === 'baki' ? 'is-baki' : 'is-pay');
     dg.setAttribute('aria-labelledby', 'scHead');
-    dg.innerHTML = `<div class="sc-in">
+    dg.innerHTML = `<div class="sc-in"><div class="sc-top">
       <div class="sc-say hidden" id="scSay">${li('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.500 8.500a5 5 0 0 1 0 7"/><path d="M18.500 5.500a9 9 0 0 1 0 13"/>', 18)}<span>${t('sc_speaking')}</span></div>
       <h2 id="scHead">${t('sc_show_customer')}</h2>
       <div class="sc-card">
         <div class="sc-who">${av}<div class="sc-nm"><b>${esc(name)}</b>${c.page_no ? `<small>${t('page_word')} ${locDigits(c.page_no)}</small>` : ''}</div></div>
         <div class="sc-mid"><small>${t(o.kind === 'baki' ? 'sc_took_baki' : 'sc_gave_today')}</small><div class="sc-amt">${fmt(o.amount)}</div>${sub ? `<small class="sc-sub">${esc(sub)}</small>` : ''}</div>
-        <div class="sc-due"><span>${t(o.kind === 'baki' ? 'sc_total_baki' : 'sc_left_baki')}</span><span class="sc-chg"><s>${fmt(Math.max(0, oldDue))}</s> → <b>${fmt(Math.max(0, newDue))}</b></span></div>
+        <div class="sc-due"><span>${t(o.kind === 'baki' ? 'sc_total_baki' : 'sc_left_baki')}</span><span class="sc-chg"><s>${fmt(Math.max(0, oldDue))}</s> <span>→ <b>${fmt(Math.max(0, newDue))}</b></span></span></div>
         ${extra ? `<div class="sc-warn">${esc(extra)}</div>` : ''}
         <small class="sc-when">${esc(fmtDateTime(Date.now()))}</small>
       </div>
-      <div class="sc-text">“${esc(text)}”</div>
+      <div class="sc-text">“${esc(text)}”</div></div>
       <div class="sc-foot">
         <button type="button" class="sc-ok" id="scOk">${t('sc_ok')}</button>
         <div class="sc-three">
@@ -6147,7 +6147,9 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       </div></div>`;
     document.body.appendChild(dg);
     let timer = null, closed = false;
-    const close = () => { if (closed) return; closed = true; clearTimeout(timer); FLSay.stop(); try { dg.close(); } catch (e) { /* closed */ } dg.remove(); };
+    // b137: a big sum gets smaller, it is never cut
+    const fit = () => { for (const e of $$('.sc-amt, .sc-chg b', dg)) { const box = e.closest('.sc-amt, .sc-chg'); e.style.fontSize = ''; let fs = parseFloat(getComputedStyle(e).fontSize); while (fs > 16 && box.scrollWidth > box.clientWidth) e.style.fontSize = (fs -= 1) + 'px'; } };
+    const close = () => { if (closed) return; closed = true; clearTimeout(timer); window.removeEventListener('resize', fit); FLSay.stop(); try { dg.close(); } catch (e) { /* closed */ } dg.remove(); };
     dg.__close = close;
     const speak = async () => {
       if (!speakOn()) return;
@@ -6162,7 +6164,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     $('#scAgain', dg).onclick = () => speak();
     const pb = $('#scPrint', dg); if (pb) pb.onclick = () => { if (o.entryId) printEntry(o.entryId); };
     const ub = $('#scUndo', dg); if (ub) ub.onclick = async () => { close(); if (o.undo) await o.undo(); };
-    dg.showModal(); backGuard();
+    dg.showModal(); fit(); window.addEventListener('resize', fit); backGuard();
     timer = setTimeout(close, 8000);
     speak();
     return true;
@@ -15243,7 +15245,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   function impRemindList(ids) {
     const rows = ids.map((id) => S.byId.get(id)).filter((c) => c && c.due > 0).sort((a, b) => b.due - a.due);
     const total = rows.reduce((a, c) => a + c.due, 0);
-    const row = (c) => `<div class="rt-row" data-rtc="${esc(c.id)}"><button type="button" class="rt-open" data-rto="${esc(c.id)}">${c.page_no ? `<span class="kp-pg"><small>${t('page_word')}</small><b>${locDigits(c.page_no)}</b></span>` : ''}<span class="rt-m"><b>${esc(c.name)}</b><span class="rt-why"><i class="rtw imp">${t('imp_why')}</i></span></span><b class="rt-due">${fmtDue(c.due)}</b></button>
+    const row = (c) => `<div class="rt-row" data-rtc="${esc(c.id)}"><button type="button" class="rt-open" data-rto="${esc(c.id)}">${c.page_no ? `<span class="kp-pg"><small>${t('page_word')}</small><b>${locDigits(c.page_no)}</b></span>` : ''}<span class="rt-m"><b>${esc(c.name)}</b><span class="rt-why"><i class="rtw r-imp">${t('imp_why')}</i></span></span><b class="rt-due">${fmtDue(c.due)}</b></button>
       <div class="rt-acts"><button type="button" class="rt-call" data-rtk="${esc(c.id)}" ${validMobile(c.phone) ? '' : 'disabled'}>${li(P_PHONE, 18)}<span>${t('call_big')}</span></button><button type="button" class="rt-rem" data-rtr="${esc(c.id)}">${li(KP_BELL, 18)}<span>${t('kp_remind')}</span></button></div></div>`;
     openDialog({ sheet: 'up', html: `<div class="kn rts imp-rts"><span class="cs-grip" aria-hidden="true"></span><div class="fs-head"><div class="fs-ht"><h2>${t('imp_d_remind')}</h2><p class="muted">${t('rm_n_people', { n: digits(rows.length) })} · ${t('rm_total', { a: fmtDue(total) })}</p></div>${txX()}</div>
       <div class="rt-list">${rows.length ? rows.map(row).join('') : emptyState({ art: 'bell', title: t('es_rem_t'), cls: 'rt-none' })}</div></div>`,
