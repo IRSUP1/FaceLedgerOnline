@@ -78,7 +78,7 @@ public class FLWatchService extends Service {
     static void off(Context c, SharedPreferences.Editor e) {
         synchronized (GATE) {
             e.putBoolean("watch", false).apply();
-            if (!asked) c.stopService(new Intent(c, FLWatchService.class));
+            c.stopService(new Intent(c, FLWatchService.class));
         }
         // b135: nor does "FaceLedger stopped watching, tap to resume" stay (after an update, say) when nothing is to be watched
         try { NotificationManagerCompat.from(c).cancel(ID_RESUME); } catch (Exception ignored) { /* nothing to remove */ }
