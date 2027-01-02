@@ -326,7 +326,7 @@ module.exports = {
     const token = crypto.randomBytes(12).toString('hex');
     this._txUndo = { token, at: Date.now(), by: staff.id, snap, id: e.id, log };
     this._saleNos = null; this._nos = null;
-    this.changed('entries', 'stock_moves', 'customers', ...(snap.notes.length ? ['voice_notes'] : []));
+    this._cids = null; this.changed('entries', 'stock_moves', 'customers', ...(snap.notes.length ? ['voice_notes'] : []));
     return { ok: true, token, removed: ids.length };
   },
   // ---------- b114: several entries at once (Home / সব দেখুন, hold a row to select) ----------
@@ -437,7 +437,7 @@ module.exports = {
       this.audit('entry.delete_many', '', { n: es.length, removed: ids.length, via: via === 'bio' ? 'bio' : 'pin', approver });
     });
     this._saleNos = null; this._nos = null; this._txUndo = null;
-    this.changed('entries', 'stock_moves', 'customers', ...(notes.length ? ['voice_notes'] : []));
+    this._cids = null; this.changed('entries', 'stock_moves', 'customers', ...(notes.length ? ['voice_notes'] : []));
     return { ok: true, deleted: es.length, removed: ids.length };
   },
   /** ফেরত আনুন within 6 s: every row back exactly as it was (same ids, times, order). */
@@ -462,7 +462,7 @@ module.exports = {
       this.audit('entry.restore', u.id, u.log);
     });
     this._saleNos = null; this._nos = null;
-    this.changed('entries', 'stock_moves', 'customers', ...(u.snap.notes.length ? ['voice_notes'] : []));
+    this._cids = null; this.changed('entries', 'stock_moves', 'customers', ...(u.snap.notes.length ? ['voice_notes'] : []));
     return { ok: true, id: u.id };
   },
 };

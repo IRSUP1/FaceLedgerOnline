@@ -1031,6 +1031,8 @@ html.phone dialog.scan-dlg[open]{animation:fade-in var(--t-fast) ease-out}
 /* messages: slide in, fade out before they go */
 .toast{animation:tin var(--t-med) var(--ease),tout var(--t-sheet) ease-in 2.5s forwards}
 .toast.bad{animation:tin var(--t-med) var(--ease),tout var(--t-sheet) ease-in 4.7s forwards}
+.toast.timed.timed{animation:tin var(--t-med) var(--ease);pointer-events:auto} /* b138: a message with a button: app.js toastTime says when it goes */
+.toast.timed.timed.going{animation:tout var(--t-sheet) ease-in forwards;pointer-events:none}
 /* things that appear in place */
 .psug:not(.hidden),.qsgrid:not(.hidden){animation:drop-in var(--t-fast) var(--ease)}
 .unknown-bar:not(.hidden){animation:drop-in var(--t-med) var(--ease)}
@@ -3773,7 +3775,6 @@ html[data-ts="s"] .wq-chip,html[data-ts="s"] .cdq-chip,html[data-ts="s"] .wq-new
 /* b070: an undo toast shown inside an open sheet (the day close's ফেরত নিন) */
 .toasts-in{position:fixed;left:12px;right:12px;bottom:calc(84px + var(--sa-bottom));display:flex;flex-direction:column;align-items:center;gap:8px;z-index:60;pointer-events:none}
 .toasts-in .toast{pointer-events:auto;max-width:100%}
-.toasts-in .toast{animation:tin var(--t-med) var(--ease),tout var(--t-sheet) ease-in 5.75s forwards} /* (visible the whole 6 s) */
 
 /* ===== b071 — FaceLedger ক্লাউড (online backup) + anonymous usage ===== */
 .cl-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -4254,7 +4255,7 @@ html[data-theme="dark"] .vnf-menu button.vnf-m-hide{color:#FF8A80!important;back
 html[data-theme="dark"] .vnf-tab{background:#FFB938!important;color:#12263F!important}
 .vnfab .vnf-ttip{top:50%;bottom:auto!important;transform:translateY(-50%);width:max-content;max-width:210px;white-space:normal;line-height:1.35}
 .vnfab[data-side="r"] .vnf-ttip{right:30px!important;left:auto!important}.vnfab[data-side="l"] .vnf-ttip{left:30px!important;right:auto!important}
-.toast.vn-hidebar{display:flex;align-items:center;justify-content:space-between;gap:12px;pointer-events:auto;animation:tin var(--t-med) var(--ease),tout var(--t-sheet) ease-in 5.75s forwards}
+.toast.vn-hidebar{display:flex;align-items:center;justify-content:space-between;gap:12px;pointer-events:auto}
 .vnfab-set{padding-top:14px!important}
 .vnfs-row{display:flex;align-items:center;gap:14px;cursor:pointer}
 .vnfs-t{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.45}
@@ -5588,16 +5589,16 @@ html[data-theme="dark"] .pfb-field{background:#0F2A1E;border-color:#3DDC84}html[
 html[data-theme="dark"] .pfb-dup{background:#3A1F22;color:#FF8178}
 /* ===== Scan product (one step) ===== */
 dialog.pscan-dlg.simple .ps-list,dialog.pscan-dlg.simple .ps-foot,dialog.pscan-dlg.simple .ps-tip,dialog.pscan-dlg.simple .ps-review{display:none!important}
-dialog.pscan-dlg.simple{background:#2B2620}
+dialog.pscan-dlg.simple{background:#2B2620;--sp-h:min(calc(52 * var(--vh)),calc(95 * var(--vw)),calc(100 * var(--dvh) - var(--sa-top) - var(--sa-bottom) - 280px))} /* (b138: 280 = 92 over the frame + 20 + two lines of the hint + 12 + the shutter's 108) */
 .pscan-dlg.simple .ps-view{position:fixed;inset:0;height:auto;border-radius:0}
 .pscan-dlg.simple .ps-view video,.pscan-dlg.simple .ps-fakeview{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.pscan-dlg.simple .ps-frame{position:absolute;left:12%;right:12%;top:calc(var(--sa-top) + 92px);bottom:auto;height:min(calc(52 * var(--vh)),calc(calc(76 * var(--vw)) * 1.25));aspect-ratio:auto;border:4px solid #fff;border-radius:22px;box-shadow:0 0 0 2000px rgba(20,16,12,.55);transform:none;margin:0}
+.pscan-dlg.simple .ps-frame{position:absolute;left:12%;right:12%;top:calc(var(--sa-top) + 92px);bottom:auto;height:var(--sp-h);aspect-ratio:auto;border:4px solid #fff;border-radius:22px;box-shadow:0 0 0 2000px rgba(20,16,12,.55);transform:none;margin:0}
 .sp-freeze{position:absolute;z-index:2;border-radius:18px}
 .sp-top{position:fixed;left:0;right:0;top:0;z-index:4;display:flex;align-items:center;justify-content:space-between;padding:calc(var(--sa-top) + 14px) calc(16px + var(--sa-right)) 0 calc(16px + var(--sa-left));color:#fff}
 .sp-top b{font-size:19px}
 .sp-x,.sp-torch{width:46px;height:46px;border-radius:50%;border:0!important;background:rgba(0,0,0,.45)!important;color:#fff!important;font-size:18px;display:grid;place-items:center;padding:0}
 .sp-torch[aria-pressed="true"]{background:#F5A524!important;color:#3A2400!important}
-.sp-hint{position:fixed;left:0;right:0;z-index:4;top:calc(var(--sa-top) + 112px + min(calc(52 * var(--vh)),calc(calc(76 * var(--vw)) * 1.25)));text-align:center;color:#fff;font-size:17px;font-weight:700;text-shadow:0 1px 3px rgba(0,0,0,.6);padding:0 16px}
+.sp-hint{position:fixed;left:0;right:0;z-index:4;top:calc(var(--sa-top) + 112px + var(--sp-h));text-align:center;color:#fff;font-size:17px;line-height:1.4;font-weight:700;text-shadow:0 1px 3px rgba(0,0,0,.6);padding:0 16px}
 .sp-shut{position:fixed;z-index:4;left:50%;bottom:calc(var(--sa-bottom) + 34px);transform:translateX(-50%);width:74px;height:74px;border-radius:50%;border:4px solid #fff!important;background:transparent!important;padding:0;display:grid;place-items:center}
 .sp-shut i{width:58px;height:58px;border-radius:50%;background:#fff}
 .sp-card,.sp-fail{position:fixed;z-index:5;left:calc(12px + var(--sa-left));right:calc(12px + var(--sa-right));bottom:calc(var(--sa-bottom) + 14px);background:#fff;color:#12263F;border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:6px;box-shadow:0 10px 30px rgba(0,0,0,.35);max-width:560px;margin:0 auto}
@@ -6042,7 +6043,7 @@ html[data-theme="dark"] .kd-ph{border-color:#2B3A4D}
 .empty[data-es] .es-link{font-weight:700;font-size:15px;min-height:44px}
 /* ===== b120: moments — sale ✓ card, payment toast + count-down, paid off ===== */
 .feel-ov{position:fixed;inset:0;z-index:2147483000;display:flex;justify-content:center;align-items:flex-start;padding-top:calc(16 * var(--vh));background:rgba(16,26,40,.18);pointer-events:none;animation:fade-in var(--t-fast) var(--ease)}
-.feel-ov.out{opacity:0;transition:opacity var(--t-fast) var(--ease)}
+.feel-ov.out .feel-undo{pointer-events:none}.feel-ov.out{opacity:0;transition:opacity var(--t-fast) var(--ease)}
 .feel-card{width:min(300px,calc(100% - 48px));background:var(--panel,#fff);border-radius:22px;padding:20px 18px 16px;display:flex;flex-direction:column;align-items:center;gap:6px;box-shadow:0 16px 40px rgba(0,0,0,.22);text-align:center;animation:feelIn var(--t-med) var(--ease-back) both}
 .feel-ring{position:relative;width:84px;height:84px;border-radius:50%;background:#22A060;display:grid;place-items:center;box-shadow:0 0 0 9px rgba(34,160,96,.16);margin-bottom:6px;animation:feelPop var(--t-med) var(--ease-back) both}
 .feel-ring svg{position:relative;z-index:1}
@@ -6572,6 +6573,7 @@ html[data-ts="l"] .kn.xf .xf-when{grid-template-columns:1fr 1fr}html[data-ts="l"
 html body :is(.khata,.rep,.rep-profit,.kp-list) small:not(.kp-rem),:is(.khata,.rep) .panel .muted{font-size:14px;line-height:1.45}
 :is(.khata,.rep) :is(.kp-amt,.kh-hero b,.rep-salesbig,.rh-v,.rt b,.rd-v,.ri-a,.kag strong,.rpc-v,.rpn-v,.rpd-v){font-variant-numeric:tabular-nums}
 :is(.khata,.rep) :is(.kt-a,.kp-own strong,.rp-nw,.rpn,.num,.bigw,.rs-ret,.cd-skip,.xp-a){font-variant-numeric:tabular-nums}
+html.phone #v-khata{overflow-anchor:none} /* (b138: khFresh keeps the place itself) */
 html.phone :is(#v-khata,#v-reports){padding-bottom:calc(var(--nav-h,90px) + 56px + var(--sa-bottom))!important} /* (the last row scrolls clear of the mic) */
 
 /* ---- খাতা ---- */

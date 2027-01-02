@@ -149,6 +149,11 @@
     $('#toasts').appendChild(el);
     setTimeout(() => el.remove(), kind === 'bad' ? 5000 : 3000);
   }
+  /** b138: a message with a button: in full for `ms`, then the fade — no tap from its first moment — then gone. One time for both. */
+  function toastTime(el, ms = 5000) {
+    el.classList.add('timed');
+    setTimeout(() => { el.classList.add('going'); setTimeout(() => el.remove(), calmMotion() ? 0 : 260); }, ms);
+  }
   async function call(name, args, { quiet } = {}) {
     try { return await fl.call(name, args); }
     catch (e) {
@@ -2264,8 +2269,9 @@
    */
   /** Who is using the app and whether it is locked: what is read behind the lock fails; another user may see less. */
   const sessKey = () => (S.app ? (S.app.locked ? 'L' : 'U') + ':' + ((S.app.me && S.app.me.id) || '') : '');
-  const viewKey = () => [S.dv || 0, sessKey(), I18N.getLang(), amountsHidden() ? 1 : 0, dhakaDay(Date.now()), JSON.stringify(S.remMap || null),
+  const viewBase = () => [S.dv || 0, sessKey(), I18N.getLang(), amountsHidden() ? 1 : 0, dhakaDay(Date.now()),
     JSON.stringify((S.app && S.app.local) || null), JSON.stringify((S.settings && S.settings.khata) || null)].join('|');
+  const viewKey = () => viewBase() + '|' + JSON.stringify(S.remMap || null);
   /** The element that scrolls `el` (null: the page itself). */
   function scrollerOf(el) {
     let n = el && el.parentElement;
@@ -2306,6 +2312,14 @@
       go(); return Promise.resolve();
     };
     const api = {
+      busy: () => busy,
+      /** b138: other items in the same list, in place: put(how many of them are on the page now) puts the rows right */
+      swap: (list, rowHtml, put2) => {
+        const all = n >= items.length;
+        items = list; html = rowHtml; n = all ? list.length : Math.min(n, list.length);
+        put2(n);
+        if (!all && n >= list.length) finish();
+      },
       more: (k = step) => (busy ? Promise.resolve() : part(k)),
       count: () => n,
       stop: () => { stopped = true; if (io) io.disconnect(); io = null; end.remove(); },
@@ -2423,19 +2437,22 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; let last = 0; try { last = +localStorage.getItem('fl.spaceCheck') || 0; } catch (x) { /* */ } if (Date.now() - last > DAY) storageCheck(); });
   fl.on('data-changed', (tables) => {
     // b122: the customers list stays current through a change this phone made and refreshes itself (the light path)
-    const mine = lcCovers(tables);
-    S.custChain = mine && (S.custChain || S.custOk === S.dv);
+    // (b138: …and whose rows they were: of everyone else's the light path knew nothing, and the sums stayed old)
+    const ids = tables.cids, mine = lcCovers(tables) && ids !== null && !(ids && ids.size > 12);
+    if (!mine) S.lcNot = true; else if (ids) ids.forEach((x) => { if (x !== CASH_ID) S.localChange.ids.add(x); });
+    S.custChain = mine && (S.custChain || S.custOk === S.dv || S.lcDv === S.dv);
     S.dv = (S.dv || 0) + 1; // b103: what was drawn before this is out of date (see viewKey)
     tables.forEach((x) => pendingTables.add(x));
     clearTimeout(dataTimer);
     dataTimer = setTimeout(async () => {
       const tb = pendingTables; pendingTables = new Set();
       if (S.screen !== 'main') return;
-      const lc = S.localChange;
-      if (lc && lcCovers(tb)) {
+      const lc = S.localChange, not = S.lcNot; S.lcNot = false;
+      if (lc && !not && lcCovers(tb)) {
         S.localChange = null;
-        if (lc.handled) { await lc.handled; return; } // (the save itself already refreshed what it changed)
-        try { await lightRefresh(lc, tb); return; } catch (e) { console.warn('[b122] light refresh failed — the full one', e); }
+        if (lc.handled) await lc.handled;
+        if (lc.handled && S.custOk === S.dv) { khFresh(); return; } // (the save itself already refreshed what it changed)
+        if (!lc.handled) try { await lightRefresh(lc, tb); return; } catch (e) { console.warn('[b122] light refresh failed — the full one', e); }
       }
       S.custChain = false;
       await fullRefresh(tb);
@@ -2445,7 +2462,7 @@
   async function fullRefresh(tb) {
       const jobs = [];
       if (['customers', 'entries', 'visits', 'sms'].some((x) => tb.has(x))) jobs.push(reloadCustomers());
-      if (['customers', 'entries', 'reminders', 'settings'].some((x) => tb.has(x))) { pushRemindPlan(); if (S.tab === 'khata') rmTodayCard(); } // b093
+      if (['customers', 'entries', 'reminders', 'settings'].some((x) => tb.has(x))) pushRemindPlan(); // b093
       if (tb.has('reminders')) refreshRemMap(); // b100: the bells
       if (tb.has('customers')) jobs.push(reloadFaces());
       if (tb.has('products') || tb.has('stock_moves')) { jobs.push(reloadProducts()); refreshReorderBadge(); } // the More badge follows the stock
@@ -2454,9 +2471,10 @@
       if (tb.has('voice_notes') || tb.has('settings') || tb.has('staff')) jobs.push(vnInfo()); // b083
       if (S.tab === 'history' && ['entries', 'customers'].some((x) => tb.has(x))) jobs.push(loadHistory(true));
       await Promise.all(jobs);
+      khFresh(); // b138: all of an open Khata
       if (S.current && ['customers', 'entries', 'visits', 'sms'].some((x) => tb.has(x))) { if (PHONE && S.tab !== 'customers') S.detailStale = true; else await reloadDetail(); } // (b103: a page not on view: when it is shown again)
       if (tb.has('staff') && S.tab === 'settings' && S.settingsTab === 'staff') renderSettings();
-      if (S.tab === 'reports' && ['entries', 'expenses', 'customers'].some((x) => tb.has(x))) renderReports();
+      if (S.tab === 'reports' && ['entries', 'expenses', 'customers', 'products', 'stock_moves', 'purchases', 'day_closings'].some((x) => tb.has(x))) renderReports(); // (b138: the stock and the closed day are on it too)
       if (S.tab === 'expenses' && tb.has('expenses')) renderExpenses({ keep: true }); // (b129)
       if (['entries', 'expenses', 'purchases', 'day_closings'].some((x) => tb.has(x))) updateTodayStrip(); // Home's Today card, even when not on view
   }
@@ -2512,14 +2530,16 @@
   async function lightRefresh(lc, tb) {
     S.lightN = (S.lightN || 0) + 1; // (tests)
     const ids = [...lc.ids];
-    const chain = S.custChain; S.custChain = false;
-    for (const id of ids) await customerPatch(id);
-    if (chain) S.custOk = S.dv; // (the list was current before; with these rows it is current now)
-    else if (S.custOk !== S.dv) quietAfter(3000, () => reloadCustomers(), 'cust'); // (it was behind already: read whole, later)
+    const chain = S.custChain, dv = S.dv; S.custChain = false;
+    // (b138: one save's rows after the other's; current for the data these rows were read from — a change that came meanwhile is not in them)
+    const before = S.lcRun, run = S.lcRun = (async () => { if (before) await before; if (chain) S.lcDv = dv; for (const id of ids) await customerPatch(id); })();
+    try { await run; } finally { if (S.lcRun === run) S.lcRun = S.lcDv = null; }
+    if (chain) S.custOk = Math.max(S.custOk || 0, dv); // (the list was current before; with these rows it is current now)
+    else if (S.custOk !== S.dv) quietAfter(3000, () => { if (S.custOk !== S.dv) reloadCustomers(); }, 'cust'); // (it was behind already: read whole, later)
+    khFresh(); // b138: all of an open Khata, the row and the total together (not waited for)
     if (ids.length) {
       if (S.sellCustDraw) S.sellCustDraw(); // (b127)
       renderArrivals(); renderCustomerList();
-      if (S.tab === 'khata' && S.khDraw) S.khDraw();
       if (S.app) renderBanners();
       pushRemindPlan('quiet');
       quietAfter(10000, () => { refreshRemMap(); if (S.tab === 'khata') rmTodayCard(); }, 'remmap', { onHide: true });
@@ -3052,15 +3072,17 @@
   /** Today's numbers + entries for Home (one call for both). Retries a few times; never leaves skeletons. */
   let todayReq = null, todayFails = 0, todayRetry = null;
   function loadToday() {
-    if (todayReq) return todayReq;
+    const k = S.dv + '|' + sessKey();
+    if (todayReq && todayReq.k === k) return todayReq; // (b138: one asked before the last change is not today's any more)
     const [from, to] = todayRange();
-    todayReq = fl.call('svc.homeToday', { from, to }).then((r) => { todayFails = 0; return r; }, (e) => {
+    const req = todayReq = fl.call('svc.homeToday', { from, to }).then((r) => { todayFails = 0; return r; }, (e) => {
       todayFails++; feedFail('homeToday (summary)', e);
       clearTimeout(todayRetry);
       if (todayFails < 6) todayRetry = setTimeout(() => { if (S.screen === 'main' && S.tab === 'counter') updateTodayStrip(); }, 1500 * todayFails);
       throw e;
-    }).finally(() => { setTimeout(() => { todayReq = null; }, 0); });
-    return todayReq;
+    }).finally(() => { setTimeout(() => { if (todayReq === req) todayReq = null; }, 0); });
+    req.k = k;
+    return req;
   }
   async function updateTodayStrip() {
     renderHomeOwe(); renderSetupCard();
@@ -3184,15 +3206,17 @@
     if (wc && todayBilled != null && !S.weekStale && wc.day === d0 && wc.days[6].billed !== todayBilled) S.weekForce = true;
     if (wc && wc.day === d0 && !force && !S.weekForce) { if (!box.querySelector('svg, .wk-need') || box.dataset.k !== wkDrawKey()) drawWeek(box, wc); return; }
     if (!box.querySelector('svg, .wk-need')) box.classList.add('wk-wait');
-    if (S.weekLoading) return;
+    if (S.weekLoading) { if (force) S.weekAgain = true; return; } // (b138: asked while it is being read → read once more)
     S.weekLoading = true;
     // after Home's first paint: the phone is idle (or 300 ms)
     const go = async () => {
+      const dv = S.dv;
       let rep = null; try { rep = await fl.call('svc.report', { from: d0 - 6 * DAY, to: d0 + DAY }); } catch (e) { rep = null; }
       S.weekLoading = false;
       if (!rep) return;
       S.weekCache = weekFrom(rep, d0); S.weekForce = false;
       const b = $('#tsWeek'); if (b) drawWeek(b, S.weekCache);
+      if (S.weekAgain || S.dv !== dv) { S.weekAgain = false; weekStale(); }
     };
     if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 1200 }); else setTimeout(go, 300);
   }
@@ -3347,8 +3371,11 @@
   async function renderTodaySum() {
     const el = $('#todaySum'); if (!el) return;
     if (!el.innerHTML) el.innerHTML = todaySumHtml(null);
+    const n = S.sumN = (S.sumN || 0) + 1;
     try {
       const r = await loadToday();
+      if (n < (S.sumOn || 0)) return; // (b138: newer figures are on the card already)
+      S.sumOn = n;
       const prev = S.tsBilled;
       const keep = el.querySelector('#tsWeek'); // (b121: the chart is kept as drawn — a sale moves today's bar itself)
       el.innerHTML = todaySumHtml(r.totals);
@@ -3578,7 +3605,7 @@
     VP.cache.delete(vid);
     toast(t('voice_deleted'));
     try { await reloadCustomers(); } catch (e) { /* */ }
-    updateTodayStrip(); if (S.tab === 'khata') renderKhata(); if (S.tab === 'history') loadHistory(true).catch(() => {});
+    updateTodayStrip(); khFresh(); if (S.tab === 'history') loadHistory(true).catch(() => {});
     if (after) after();
   }
   // ================= b083: ভয়েস নোট — the floating 🎙, recording, the list and one note =================
@@ -3902,7 +3929,7 @@
     const tr = tb && tb.getBoundingClientRect(); if (tr && tr.height && tr.top - 10 < bottom && tr.bottom > bottom - 64) bottom = tr.top - 10;
     bar.style.bottom = Math.round(window.innerHeight - bottom) + 'px';
     bar.querySelector('button').onclick = () => { bar.remove(); vnUnhide(); };
-    setTimeout(() => bar.remove(), 6000);
+    toastTime(bar, 6000);
   }
   /** One time: "লুকানো বোতাম এখানে — চাপলে ফেরত আসে" beside the tab (4 s, or the first tap). */
   function vnTabTip(el) {
@@ -4022,7 +4049,7 @@
     el.innerHTML = `<span>${esc(t('vn_saved'))}</span><button type="button" class="t-undo">${t('vn_open')}</button>`;
     $('#toasts').appendChild(el);
     el.querySelector('button').onclick = () => { el.remove(); openNote(id); };
-    setTimeout(() => el.remove(), 6000);
+    toastTime(el, 6000);
     if (S.tab === 'notes' && !VN.id) vnLoadList();
   }
   /** The big recording sheet: timer, live waveform, ✕ বাদ দিন · ■ · ⏸ থামান / ▶ চালান. Closing keeps recording. */
@@ -6329,7 +6356,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     box.appendChild(el);
     let used = false;
     el.querySelector('.t-undo').onclick = () => { if (used) return; used = true; el.remove(); onUndo(); };
-    setTimeout(() => el.remove(), ms || 5000);
+    toastTime(el, ms);
   }
   // ---------- "কার বাকি?" — the ONE screen that asks whose baki (and who is paying) ----------
   /**
@@ -7539,7 +7566,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     S.remMap = m;
     if ($('#fdList') && S.feed.pages.length) drawFeed();
     if (S.tab === 'history' && $('#hvList') && S.hist.rows && S.hist.rows.length) drawHistory();
-    if (S.tab === 'khata' && $('#khList') && S.khDraw) S.khDraw(); // (b101: the reminder under the amount)
+    khFresh(); // (b101: the reminder under the amount)
   }
   async function rmListAfter(id, res) {
     await refreshRemMap();
@@ -7679,7 +7706,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       const text = t('say_pay', { amt: locDigits(tk(r.amount)), rest: locDigits(tk(r.left)) });
       FLSay.say({ kind: 'pay', amt: tk(r.amount), rest: tk(r.left), text, lang: bn ? 'bn' : 'en' }).catch(() => {});
     }
-    const redraw = async () => { if (cust) await localRefresh(); else { await reloadCustomers(); updateTodayStrip(); if (S.tab === 'khata') renderKhata(); } };
+    const redraw = async () => { if (cust) await localRefresh(); else { await reloadCustomers(); updateTodayStrip(); khFresh(); } };
     await redraw();
     const undo = async () => {
       if (cust) markLocal('undo', cust.id, { at: rowAt });
@@ -7718,13 +7745,13 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         // whose baki is it? the same picture screen as everywhere else
         $('#qdLink').onclick = () => whoPicker(f, { title: t('who_baki'), sub: t('who_link_sub'), amount: c.due, onPick: async (to) => {
           try { await call('svc.mergeQuick', { fromId: c.id, toId: to.id }, { quiet: true }); } catch (e) { toast(e.message, 'bad'); return; }
-          toast(t('merged_ok')); closeDialog(); await reloadCustomers(); if (S.tab === 'khata') renderKhata();
+          toast(t('merged_ok')); closeDialog(); await reloadCustomers(); khFresh();
         } });
       },
       async onSubmit(f) {
         const name = f.name.value.trim();
         if (name) { await call('svc.updateCustomer', { id: c.id, name }, { quiet: true }); toast(t('saved')); }
-        await reloadCustomers(); if (S.tab === 'khata') renderKhata();
+        await reloadCustomers(); khFresh();
       },
     });
   }
@@ -9164,15 +9191,14 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     bar.style.bottom = Math.round(window.innerHeight - ((nr && nr.height ? nr.top : window.innerHeight) - 12)) + 'px';
     let done = false;
     bar.querySelector('button').onclick = () => { if (done) return; done = true; bar.remove(); onBack(); };
-    setTimeout(() => bar.remove(), ms);
-    if (ms !== 6000) bar.style.animation = `tin .2s var(--ease),tout .25s ease-in ${(ms - 250) / 1000}s forwards`;
+    toastTime(bar, ms);
     return bar;
   }
   function txAfter() {
     weekStale(); // (b130)
     feedRefresh(); updateTodayStrip();
     if (S.tab === 'history') loadHistory(true);
-    reloadCustomers().then(() => { if (S.tab === 'khata') renderKhata(); if (S.current) reloadDetail(); }).catch(() => {});
+    reloadCustomers().then(() => { khFresh(); if (S.current) reloadDetail(); }).catch(() => {});
   }
   // ---------- b114: hold a row (½ s) on Home's list or সব দেখুন → select several → Hide / Delete together ----------
   const SEL_ROW = { home: '#fdList [data-fid]', hist: '#hvList [data-he]' };
@@ -9697,11 +9723,16 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const el = $('#v-khata'); if (!el) return;
     // b103: shown again with nothing on it changed (the same data, language, ৳ hidden, day, reminders, settings;
     // drawn under a minute ago) → it stays as drawn: nothing fetched, nothing drawn again
-    if (PHONE && opt.show && S.khata.key && S.khata.key === khKey() && Date.now() - (S.khata.at || 0) < 60000 && $('#khList', el)) {
+    // (b138: only the data changed → brought up to date in place: no wait with the old amounts on view)
+    if (PHONE && opt.show && S.khata.key && $('#khList', el) && S.khata.frame === khFrame()) {
       if (S.khata.menu && S.tab === 'khata') setHeaderMenu(S.khata.menu); // (b112: the header's Options come back with it — the tab change had cleared them)
+      if (S.khata.key !== khKey() || Date.now() - (S.khata.at || 0) > 60000) { S.khata.key = '-'; khFresh(); }
       Promise.resolve().then(() => khScrollBack(el)); return;
     }
     const gen = S.khata.gen = (S.khata.gen || 0) + 1;
+    if (PHONE) { if (!S.khata.kpInit) { S.khata.kpInit = true; S.khata.sort = ''; } if (!KP_SORTS.includes(S.khata.sort)) { let sv = ''; try { sv = localStorage.getItem('fl.khSort2') || ''; } catch (e) { sv = ''; } S.khata.sort = KP_SORTS.includes(sv) ? sv : 'due'; } } // (b101: বাকি বেশি first; the choice is remembered)
+    else if (!['due', 'long', 'all'].includes(S.khata.sort)) S.khata.sort = 'due';
+    const base = viewBase(); // b138: what this page is drawn for, taken BEFORE the first read
     if (S.custOk !== S.dv || !S.customers) { try { await reloadCustomers(); } catch (e) { /* keep what we have */ } } // (b103: not when it was just read)
     let rep, anal, qinfo = {}, qst = {}, lastPay = null;
     const [kf, kt] = rangeFor('month');
@@ -9711,7 +9742,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       let lp = {};
       if (can('reports.view')) {
         try { lp = await fl.call('svc.lastPayments'); } catch (e) { lp = {}; }
-        lastPay = Object.fromEntries(S.customers.filter((c) => c.due > 0).sort((a, b) => b.due - a.due).slice(0, 50).map((c) => [c.id, lp[c.id] || null]));
+        lastPay = khLpOf(lp);
       } else { try { lp = await fl.call('svc.khataLastPay'); } catch (e) { lp = {}; } lastPay = lp; }
       rep = { dueAging: null, debtors: [] }; anal = null;
     } else if (can('reports.view')) {
@@ -9729,21 +9760,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       if (need.length) { try { const res = await fl.call('svc.photos', { ids: need }); for (const [id, v] of Object.entries(res)) S.photos.set(id, v); } catch (e) {} }
     }
     if (!S.settingsOk) { try { await reloadSettings(); } catch (e) {} }
-    const o = owingCounts();
-    const quickList = S.customers.filter((c) => c.quick && c.due > 0).sort((a, b) => (b.created_at || (qinfo[b.id] || {}).at || 0) - (a.created_at || (qinfo[a.id] || {}).at || 0));
-    const quickSum = quickList.reduce((a, c) => a + c.due, 0);
-    // b073: nameless baki paid off in the last 30 days: folded at the bottom of the box ("শোধ হয়েছে (N) ›")
-    const paidList = S.customers.filter((c) => c.quick && c.due <= 0 && qst[c.id] && qst[c.id].left === 0 && qst[c.id].lastAt && Date.now() - qst[c.id].lastAt < 30 * DAY)
-      .sort((a, b) => qst[b.id].lastAt - qst[a.id].lastAt);
-    const staleDays = Math.max(0, parseInt((S.settings && S.settings.counter && S.settings.counter.quickBakiStaleDays), 10) || 0);
-    const staleN = staleDays ? quickList.filter((c) => { const at = c.created_at || (qinfo[c.id] || {}).at; return at && Date.now() - at > staleDays * DAY; }).length : 0;
-    const nudgeOff = (() => { try { return localStorage.getItem('fl.quickNudgeOff') === toDateInput(Date.now()); } catch (e) { return false; } })();
     const ag = rep.dueAging;
-    const aging = [['aging_0', 'd0', 'n0'], ['aging_30', 'd30', 'n30'], ['aging_60', 'd60', 'n60'], ['aging_90', 'd90', 'n90']];
-    if (S.khata.quickOpen === undefined) S.khata.quickOpen = PHONE ? false : quickList.length <= 3; // (b101: one line on phones until tapped)
-    if (PHONE) { if (!S.khata.kpInit) { S.khata.kpInit = true; S.khata.sort = ''; } if (!KP_SORTS.includes(S.khata.sort)) { let sv = ''; try { sv = localStorage.getItem('fl.khSort2') || ''; } catch (e) { sv = ''; } S.khata.sort = KP_SORTS.includes(sv) ? sv : 'due'; } } // (b101: বাকি বেশি first; the choice is remembered)
     if (PHONE) { try { S.remMap = (await fl.call('svc.remindMap')) || S.remMap; } catch (e) { /* the rows show no reminder */ } }
-    else if (!['due', 'long', 'all'].includes(S.khata.sort)) S.khata.sort = 'due';
     if (!lastPay) lastPay = Object.fromEntries(rep.debtors.map((d) => [d.id, d.lastPayment]));
     let today = null;
     if (PHONE) {
@@ -9755,27 +9773,24 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       if (await warmStep(opt.warm)) return;
       if (S.khata.gen !== gen) return;
     }
-    const sinceText = (ts) => relDays(ts);
+    S.khata.lp = lastPay;
+    const Q = khQuick(qinfo, qst);
     const canCall = PHONE;
     el.innerHTML = `<div class="khata">
-      <div class="kh-hero"><div class="kh-hero-l"><span>${t('total_due_now')}</span><b${fmt(o.total).length > 9 ? ` class="l${fmt(o.total).length > 11 ? ' xl' : ''}"` : ''}>${amountsHidden() ? '•••' : fmt(o.total)}</b></div>
-        <div class="kh-hero-n">${khHeroN(o)}</div></div>
+      <div class="kh-hero"></div>
       <div class="kh-search"><span class="ks-ic" aria-hidden="true">${li('<circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.200-4.200"/>', 20)}</span><input id="khSearch" type="search" placeholder="${t('kh_search_ph')}" autocomplete="off" inputmode="search" value="${esc(S.khata.q)}"><button type="button" class="micb sm hidden" id="khMic" aria-label="${t('voice_say_item')}">${MIC}</button></div>
       <div class="kh-sort" role="radiogroup">${[['due', t('kf_owing')], ['long', t('kf_long')], ['all', t('kf_all', { n: digits(S.customers.filter((c) => !c.quick).length) })]].map(([v, lab]) => `<button type="button" role="radio" class="kchip${S.khata.sort === v ? ' on' : ''}" data-ksort="${v}" aria-checked="${S.khata.sort === v}">${esc(lab)}</button>`).join('')}</div>
       ${S.khata.min || S.khata.today ? `<div class="kh-minnote">${[S.khata.today ? t('kh_today_on') : '', S.khata.min ? t('kh_min_on', { amt: fmt(S.khata.min) }) : ''].filter(Boolean).join(' · ')} <button type="button" class="linkish" id="khMinOff">${t('kh_min_off')}</button></div>` : ''}
       <div class="kh-list" id="khList"></div>
-      ${quickList.length || paidList.length ? `<section class="kh-quick${S.khata.quickOpen ? ' open' : ''}" id="khQuick">
-        <button type="button" class="kq-head" id="kqToggle" aria-expanded="${S.khata.quickOpen}"><span class="kq-ttl"><span>${t('quick_baki')} · ${t('n_nameless_short', { n: digits(quickList.length) })} · <b class="kq-sum">${amountsHidden() ? '•••' : fmt(quickSum)}</b>${staleN ? `<span class="kq-badge">${digits(staleN)}</span>` : ''}</span><small class="kq-sub">${t('kq_tap_sub2')}</small></span><span class="kq-chev" aria-hidden="true">▾</span></button>
-        ${staleN && !nudgeOff ? `<div class="kq-nudge" id="kqNudge"><span>${t('quick_stale_nudge', { n: digits(staleN) })}</span><button type="button" class="kq-x" id="kqDismiss" aria-label="${t('dismiss')}">×</button></div>` : ''}
-        <div class="kq-rows">${PHONE ? '' : quickList.map((c) => kqRowHtml(c, qst, qinfo)).join('')}</div>
-        ${!PHONE && paidList.length ? kqPaidHtml(paidList, qst) : ''}
-      </section>` : ''}
+      ${Q.html}
       ${can('customer.create') ? `<button type="button" class="kh-new2 big outline" id="khNew">+ ${t('new_customer')}</button>` : ''}
       <p class="kh-legend">${li('<path d="M4 8h3l2-2.500h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.200"/>', 14)}<span>${t('kh_legend')}</span></p>
-      ${PHONE ? '<div id="khTail" style="display:contents"></div>' : khPanels(ag, anal)}
+      <div id="khTail" style="display:contents">${PHONE ? '' : khPanels(ag, anal)}</div>
     </div>`;
     const drawList = () => {
       const box = $('#khList'); if (!box) return;
+      khHero(); // (b138: the total and the rows come from the same list, always)
+      const lastPay = S.khata.lp;
       if (PHONE) { khDrawPages(box, lastPay); return; } // (b090: the page list)
       const q = S.khata.q.trim();
       const all = S.khata.sort === 'all';
@@ -9798,25 +9813,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       $$('[data-open]', box).forEach((b) => { b.onclick = (e) => { if (e.target.closest('[data-kcall]')) return; showCustomer(b.dataset.open, false, false); }; b.onkeydown = (e) => { if (e.key === 'Enter') b.click(); }; });
       $$('[data-kcall]', box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.kcall); if (c) callCustomer(c); }));
     };
-    if (PHONE) khPhoneLayout(el, o, drawList);
+    if (PHONE) khPhoneLayout(el, drawList);
     S.khDraw = drawList;
-    // b103 (phones): the report's two panels under the list — fetched and drawn once the list is drawn to its end
-    S.khTailDraw = PHONE && can('reports.view') ? async () => {
-      const tail = $('#khTail', el); if (!tail || tail.dataset.on) return;
-      tail.dataset.on = '1';
-      const k = S.dv + '|' + sessKey() + '|' + kf + '|' + dhakaDay(Date.now()); // (b136: the day too — the counts go by days)
-      let r = S.khRep && S.khRep.k === k ? S.khRep : null;
-      if (!r) {
-        let rp, an;
-        try { rp = await fl.call('svc.report', { from: kf, to: kt }); } catch (e) { tail.dataset.on = ''; return; }
-        try { an = await fl.call('svc.analytics', { from: kf, to: kt }); } catch (e) { an = null; }
-        r = S.khRep = { k, rep: rp, anal: an };
-      }
-      if (S.khata.gen !== gen || !tail.isConnected) return;
-      await photosFor(khSlow(r.anal).slice(0, 3)); if (S.khata.gen !== gen || !tail.isConnected) return;
-      tail.innerHTML = khPanels(r.rep.dueAging, r.anal);
-      khPanelsWire(tail, r.anal);
-    } : null;
     if (PHONE) rmTodayCard(today); // b093: "আজ চাইতে হবে"
     drawList();
     $('#khSearch').addEventListener('input', (e) => { S.khata.q = e.target.value; drawList(); });
@@ -9824,16 +9822,10 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     $$('[data-ksort]', el).forEach((b) => (b.onclick = () => { S.khata.sort = b.dataset.ksort; $$('[data-ksort]', el).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); }); drawList(); }));
     const mo = $('#khMinOff'); if (mo) mo.onclick = () => { S.khata.min = 0; S.khata.today = false; renderKhata(); };
     const kn = $('#khNew'); if (kn) kn.onclick = () => registerDialog(null, true, async () => { await reloadCustomers(); renderKhata(); });
-    const kq = $('#khQuick');
-    if (kq) {
-      $('#kqToggle').onclick = () => { S.khata.quickOpen = !S.khata.quickOpen; kq.classList.toggle('open', S.khata.quickOpen); $('#kqToggle').setAttribute('aria-expanded', String(S.khata.quickOpen)); };
-      kqWire(kq);
-      if (PHONE) kqFill(kq, gen); // (b103: its rows, in parts)
-      const dz = $('#kqDismiss'); if (dz) dz.onclick = () => { try { localStorage.setItem('fl.quickNudgeOff', toDateInput(Date.now())); } catch (e) {} const n = $('#kqNudge'); if (n) n.remove(); };
-    }
+    khQuickWire($('#khQuick', el), Q);
     if (!PHONE) khPanelsWire(el, anal);
     // the tools, in the header ⋮
-    const csv = () => fl.call('file.saveText', { name: `faceledger-baki-${toDateInput(Date.now())}.csv`, content: toCsv([['name', 'phone', 'due', 'last_paid'], ...S.customers.filter((c) => c.due > 0).sort((a, b) => b.due - a.due).map((c) => [c.name || (c.notes || ''), c.phone, c.due / 100, lastPay[c.id] ? new Date(lastPay[c.id]).toISOString().slice(0, 10) : ''])]) });
+    const csv = () => fl.call('file.saveText', { name: `faceledger-baki-${toDateInput(Date.now())}.csv`, content: toCsv([['name', 'phone', 'due', 'last_paid'], ...S.customers.filter((c) => c.due > 0).sort((a, b) => b.due - a.due).map((c) => [c.name || (c.notes || ''), c.phone, c.due / 100, S.khata.lp[c.id] ? new Date(S.khata.lp[c.id]).toISOString().slice(0, 10) : ''])]) });
     const minDue = () => openDialog({ html: `<h2>${t('kh_min_title')}</h2><label>${t('min_due')}<input name="min" inputmode="decimal" value="${S.khata.min ? M.toInputString(S.khata.min) : ''}" placeholder="${t('kh_min_ph')}"></label>${foot(t('kh_min_apply'))}`,
       onSubmit: (f) => { S.khata.min = M.toPaisa(f.min.value) || 0; renderKhata(); } });
     const smsAll = async () => {
@@ -9858,10 +9850,116 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       ...(canImport() ? [{ label: t('imp_title'), icon: IMP_IC.file, run: () => importFlow() }] : []), // b116
     ]);
     khScrollBack(el);
-    if (PHONE) { S.khata.key = khKey(); S.khata.at = Date.now(); }
+    S.khata.key = base + khRest(); S.khata.frame = khFrame(); S.khata.at = Date.now();
+    khFresh(); // b138: (something changed while it was read and drawn → brought up to date now)
   }
   /** b103: what the খাতা list was drawn for — the view (viewKey) and the list's own filters, order and search. */
-  const khKey = () => viewKey() + '|' + JSON.stringify([S.khata.min || 0, !!S.khata.today, S.khata.sort || '', S.khata.q || '', !!S.khata.quickOpen]);
+  const khRest = () => '|' + JSON.stringify([S.remMap || null, S.khata.min || 0, !!S.khata.today, S.khata.sort || '', S.khata.q || '', !!S.khata.quickOpen]);
+  const khKey = () => viewBase() + khRest();
+  /** …and the part that needs the page drawn anew (without the data: khFresh does that in place) */
+  const khFrame = () => viewBase().replace(/^\d+/, '') + [S.khata.min || 0, !!S.khata.today];
+  /** When each one last paid as the month's report has it: its 50 biggest dues */
+  const khLpOf = (lp) => Object.fromEntries(S.customers.filter((c) => c.due > 0).sort((a, b) => b.due - a.due).slice(0, 50).map((c) => [c.id, lp[c.id] || null]));
+  function khHero() {
+    const h = $('#v-khata .kh-hero'); if (!h) return;
+    const o = owingCounts(), n = fmt(o.total).length;
+    const s = `<div class="kh-hero-l"><span>${t('total_due_now')}</span><b${n > 9 ? ` class="l${n > 11 ? ' xl' : ''}"` : ''}>${amountsHidden() ? '•••' : fmt(o.total)}</b></div>
+        <div class="kh-hero-n">${khHeroN(o)}</div>`;
+    if (h.__s !== s) h.innerHTML = h.__s = s;
+  }
+  // ----- b138: everything on an open Khata brought up to date in place -----
+  const khMove = { at: 0, down: false };
+  for (const e of ['scroll', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'pointerdown', 'pointerup', 'pointercancel']) document.addEventListener(e, () => { khMove.at = Date.now(); if (/start|down/.test(e)) khMove.down = true; else if (/end|up|cancel/.test(e)) khMove.down = false; }, { passive: true, capture: true });
+  const nap = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+  /** no finger on the screen and nothing scrolling for 200 ms */
+  async function khStill() { for (let d = 0; S.tab === 'khata' && (d = Date.now() - khMove.at) < (khMove.down ? 3000 : 200);) await nap(Math.max(20, khMove.down ? 50 : 200 - d)); }
+  /**
+   * The total, how many owe, আজ চাইতে হবে, the nameless line, the list and the two panels under it, from the data of now.
+   * One at a time; a change that comes meanwhile → read again after a short quiet moment (no more than one drawing
+   * a second while they keep coming). The search text, the cursor, the order and the place in the list stay as they are.
+   * Under a customer's page too; any other screen: when খাতা is opened.
+   */
+  function khFresh() {
+    if (!S.khRun && $('#khList')) S.khRun = khFresh0().catch((e) => console.warn('[khata]', e)).finally(() => { S.khRun = null; });
+  }
+  async function khFresh0() {
+    const el = $('#v-khata');
+    for (let late = 0; S.khata.key && S.khata.key !== khKey() && (S.tab === 'khata' || (PHONE && S.tab === 'customers')) && S.app && !S.app.locked && $('#khList', el);) {
+      if (S.tab !== 'khata') await new Promise((r) => whenIdle(r, 300));
+      for (let i = 0; i < 20 && (pendingTables.size || S.lcRun); i++) await nap(50);
+      const base = viewBase(), gen = S.khata.gen, rv = can('reports.view');
+      if (S.custOk !== S.dv) { await reloadCustomers(); if (S.custOk !== S.dv && base === viewBase()) return; await nap(); } // (could not be read: at the next change)
+      let lastPay, rep, anal = null, rem = null, today = null;
+      if (PHONE || !rv) { const lp = await fl.call(rv ? 'svc.lastPayments' : 'svc.khataLastPay'); lastPay = rv ? khLpOf(lp) : lp; }
+      else { const [from, to] = rangeFor('month'); rep = await fl.call('svc.report', { from, to }); await nap(); anal = await fl.call('svc.analytics', { from, to }).catch(() => null); lastPay = Object.fromEntries(rep.debtors.map((d) => [d.id, d.lastPayment])); }
+      const box = $('#khList', el), lz = box && box.__lazy;
+      // true: may be put on the page now (no finger on it, the same page, nothing changed since)
+      const ready = async () => {
+        if (PHONE) await photosFor(khListNow(lastPay).rows.slice(0, lz ? lz.count() : 0)); // (the rows are changed in one go)
+        await khStill();
+        for (let i = 0; i < 40 && lz && lz.busy(); i++) await nap(25);
+        return S.khata.gen === gen && box && box.__lazy === lz && (base === viewBase() || late > 1);
+      };
+      // the total, the nameless line and the rows at once; what takes longer to read, right after
+      if (PHONE && await ready()) khPut(el, box, lastPay, S.qinfo || {}, S.qstat || {});
+      await nap();
+      const [qinfo, qst] = await khQuickData(); await nap();
+      if (PHONE) { rem = await fl.call('svc.remindMap').catch(() => null); await nap(); today = await rmTodayData(); await nap(); }
+      if (!await ready()) { late++; continue; } // (drawn anew, or the next change, meanwhile)
+      late = 0;
+      if (rem) S.remMap = rem;
+      khPut(el, box, lastPay, qinfo, qst, today);
+      if (!PHONE) {
+        $('[data-ksort="all"]', el).textContent = t('kf_all', { n: digits(kpNamed().length) });
+        const tail = $('#khTail', el); tail.innerHTML = khPanels(rep && rep.dueAging, anal); khPanelsWire(tail, anal);
+      }
+      S.khata.key = base + khRest(); S.khata.at = Date.now();
+      if (PHONE && $('#khTail', el).dataset.on) khStill().then(() => whenIdle(() => khTail(true), 300));
+    }
+  }
+  /** …what was read, put on the page in one step; the first row on view that stays as it is keeps its place on the screen */
+  function khPut(el, box, lastPay, qinfo, qst, today) {
+    S.khata.lp = lastPay;
+    const keep = [], y = el.scrollTop, R = el.getBoundingClientRect();
+    if (PHONE && R.height && y > 4) for (const x of [...box.children, ...$('#khTail', el).children]) { const r = x.getBoundingClientRect(); if (r.top >= R.bottom) break; if (r.height && r.bottom > R.top) keep.push([x, r.top]); }
+    const Q = khQuick(qinfo, qst), q0 = $('#khQuick', el);
+    if (S.khata.qsig !== Q.sig) {
+      const p0 = q0 && $('#kqPaid', q0), l0 = q0 && $('.kq-rows', q0).__lazy, open = !!(p0 && p0.open), tpl = document.createElement('template');
+      tpl.innerHTML = Q.html; const q1 = tpl.content.firstElementChild;
+      if (q0 && q1) q0.replaceWith(q1); else if (q0) q0.remove(); else if (q1) $(PHONE ? '.kh-sort' : '#khList', el).after(q1);
+      khQuickWire(q1, Q, l0 && l0.count(), open);
+    }
+    if (today) rmTodayCard(today);
+    khHero();
+    if (!PHONE) { S.khDraw(); return; }
+    khListPatch(box);
+    const a = keep.find(([x]) => x.isConnected && !S.khMoved.has(x)), d = a ? a[0].getBoundingClientRect().top - a[1] : 0;
+    if (Math.abs(d) > 0.5) el.scrollTop = y + d / (R.height / el.offsetHeight);
+  }
+  /** b103 (phones): the report's two panels under the list — read and drawn once the list is drawn to its end (b138: fresh → again, for the data of now) */
+  async function khTail(fresh) {
+    const tail = $('#khTail'); if (!PHONE || !tail || !can('reports.view') || (!fresh && tail.dataset.on)) return;
+    if (tail.__run) { tail.__more = true; return; }
+    tail.dataset.on = '1'; tail.__run = true;
+    try {
+      do {
+        tail.__more = false;
+        const [from, to] = rangeFor('month'), k = S.dv + '|' + sessKey() + '|' + from + '|' + dhakaDay(Date.now()); // (b136: the day too — the counts go by days)
+        let r = S.khRep && S.khRep.k === k ? S.khRep : null;
+        if (!r) {
+          let rp, an;
+          try { rp = await fl.call('svc.report', { from, to }); } catch (e) { if (!fresh) tail.dataset.on = ''; return; }
+          await nap();
+          try { an = await fl.call('svc.analytics', { from, to }); } catch (e) { an = null; }
+          r = S.khRep = { k, rep: rp, anal: an };
+        }
+        await photosFor(khSlow(r.anal).slice(0, 3)); if (!tail.isConnected) return;
+        const h = khPanels(r.rep.dueAging, r.anal);
+        if (tail.__h !== h) tail.innerHTML = tail.__h = h;
+        khPanelsWire(tail, r.anal);
+      } while (tail.__more);
+    } finally { tail.__run = false; }
+  }
   /** Back on the list from a khata page: the same place (b103: the rows down to there drawn first). */
   function khScrollBack(el) {
     if (S.khRestore == null) return;
@@ -9915,20 +10013,38 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     S.qinfo = qi; S.qstat = qs; S.kqData = ok ? k : null; // (not kept when it could not be read)
     return [qi, qs];
   }
-  /** b103 (phones): the box's rows — the first 40, more as they come into view; the paid-off ones after them. */
-  async function kqFill(kq, gen) {
-    if (kq.__filled) return;
-    kq.__filled = true;
-    const [qinfo, qst] = await khQuickData();
-    if (S.khata.gen !== gen || !kq.isConnected) { kq.__filled = false; return; }
-    const quickList = S.customers.filter((c) => c.quick && c.due > 0).sort((a, b) => (b.created_at || (qinfo[b.id] || {}).at || 0) - (a.created_at || (qinfo[a.id] || {}).at || 0));
-    const paidList = S.customers.filter((c) => c.quick && c.due <= 0 && qst[c.id] && qst[c.id].left === 0 && qst[c.id].lastAt && Date.now() - qst[c.id].lastAt < 30 * DAY)
+  /** The nameless baki of now: the box's html ('': none), its rows, and sig — what all of it is drawn from. */
+  function khQuick(qinfo, qst) {
+    const at = (c) => c.created_at || (qinfo[c.id] || {}).at || 0;
+    const list = S.customers.filter((c) => c.quick && c.due > 0).sort((a, b) => at(b) - at(a)), sum = list.reduce((a, c) => a + c.due, 0), amt = amountsHidden() ? '•••' : fmt(sum);
+    // b073: nameless baki paid off in the last 30 days: folded at the bottom of the box ("শোধ হয়েছে (N) ›")
+    const paid = S.customers.filter((c) => c.quick && c.due <= 0 && qst[c.id] && qst[c.id].left === 0 && qst[c.id].lastAt && Date.now() - qst[c.id].lastAt < 30 * DAY)
       .sort((a, b) => qst[b.id].lastAt - qst[a.id].lastAt);
-    const box = $('.kq-rows', kq); if (!box) return;
-    lazyList(box, quickList, (c) => kqRowHtml(c, qst, qinfo), {
-      added: (ns) => ns.forEach((n) => { if (n.dataset.qsheet) n.onclick = () => { const c = S.byId.get(n.dataset.qsheet); if (c) quickSheet(c); }; }),
-      done: () => { if (paidList.length && !$('#kqPaid', kq)) { box.insertAdjacentHTML('afterend', kqPaidHtml(paidList, qst)); kqWire($('#kqPaid', kq)); } },
-    });
+    const staleDays = Math.max(0, parseInt((S.settings && S.settings.counter && S.settings.counter.quickBakiStaleDays), 10) || 0);
+    const staleN = staleDays ? list.filter((c) => at(c) && Date.now() - at(c) > staleDays * DAY).length : 0;
+    const nudgeOff = (() => { try { return localStorage.getItem('fl.quickNudgeOff') === toDateInput(Date.now()); } catch (e) { return false; } })();
+    if (S.khata.quickOpen === undefined) S.khata.quickOpen = PHONE ? false : list.length <= 3; // (b101: one line on phones until tapped)
+    const rows = list.map((c) => kqRowHtml(c, qst, qinfo)).join(''), paidHtml = paid.length ? kqPaidHtml(paid, qst) : '', open = S.khata.quickOpen;
+    // (phones: one dashed line — "নাম ছাড়া বাকি · ২টি — চাপ দিয়ে নাম যোগ করুন — ৳৫৩০ ›"; tap opens the list)
+    const head = PHONE ? `<span class="kq-q" aria-hidden="true">?</span><span class="kq-ttl"><b>${t('cs_nameless_sub')} · ${t('n_nameless_short', { n: digits(list.length) })}</b><small class="kq-sub">${t('kq_tap_name')}</small></span><span class="kq-amt">${amt} <i>›</i></span>`
+      : `<span class="kq-ttl"><span>${t('quick_baki')} · ${t('n_nameless_short', { n: digits(list.length) })} · <b class="kq-sum">${amt}</b>${staleN ? `<span class="kq-badge">${digits(staleN)}</span>` : ''}</span><small class="kq-sub">${t('kq_tap_sub2')}</small></span><span class="kq-chev" aria-hidden="true">▾</span>`;
+    const html = list.length || paid.length ? `<section class="kh-quick${open ? ' open' : ''}" id="khQuick">
+        <button type="button" class="kq-head" id="kqToggle" aria-expanded="${open}">${head}</button>
+        ${staleN && !nudgeOff ? `<div class="kq-nudge" id="kqNudge"><span>${t('quick_stale_nudge', { n: digits(staleN) })}</span><button type="button" class="kq-x" id="kqDismiss" aria-label="${t('dismiss')}">×</button></div>` : ''}
+        <div class="kq-rows">${PHONE ? '' : rows}</div>
+        ${PHONE ? '' : paidHtml}
+      </section>` : '';
+    return { html, list, paidHtml, row: (c) => kqRowHtml(c, qst, qinfo), sig: [head, staleN, nudgeOff, rows, paidHtml].join('|') };
+  }
+  /** …its buttons, and (b103, phones) its rows: the first 40, more as they come into view; the paid-off ones after them. */
+  function khQuickWire(kq, Q, first, paidOpen) {
+    S.khata.qsig = Q.sig; if (!kq) return;
+    $('#kqToggle', kq).onclick = () => { S.khata.quickOpen = !S.khata.quickOpen; kq.classList.toggle('open', S.khata.quickOpen); $('#kqToggle', kq).setAttribute('aria-expanded', String(S.khata.quickOpen)); };
+    kqWire(kq);
+    const box = $('.kq-rows', kq);
+    if (PHONE) lazyList(box, Q.list, Q.row, { first: Math.max(LAZY_FIRST, first || 0), added: (ns) => ns.forEach((n) => kqWire({ querySelectorAll: (s) => (n.matches(s) ? [n] : []) })), done: () => { if (Q.paidHtml) { box.insertAdjacentHTML('afterend', Q.paidHtml); kqWire($('#kqPaid', kq)); } } });
+    if (paidOpen && $('#kqPaid', kq)) $('#kqPaid', kq).open = true;
+    const dz = $('#kqDismiss', kq); if (dz) dz.onclick = () => { try { localStorage.setItem('fl.quickNudgeOff', toDateInput(Date.now())); } catch (e) {} const n = $('#kqNudge'); if (n) n.remove(); };
   }
   // ================= b090: খাতা = the paper khata (page list · khata page · page turn · send page · new customer) =================
   const KP_SORTS = ['page', 'due', 'recent', 'name']; // (b136: one bar of equal parts; খাতা নং only while page numbers are shown)
@@ -9951,7 +10067,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   /** b136: "৮ জনের মধ্যে ৫ জনের কাছে বাকি", and "+ ২টি নাম ছাড়া" under it */
   const khHeroN = (o) => { const n = kpNamed().length, a = o.named, v = { a: digits(a), n: digits(n) }; return `<b>${!n ? t('kp_n_cust', { n: digits(0) }) : t(a === 1 && n > 1 ? 'kh_owe_1of' : 'kh_owe_of', v)}</b>${o.quick ? `<span>${t('kh_plus_noname', { n: digits(o.quick) })}</span>` : ''}`; };
   /** b101: the khata list on phones — the summary, one search box + "+ নতুন", the sort chips, the nameless baki in one line, then the names. */
-  function khPhoneLayout(el, o, drawList) {
+  function khPhoneLayout(el, drawList) {
     const hero = $('.kh-hero', el), quick = $('#khQuick', el), list = $('#khList', el), search = $('.kh-search', el), sort = $('.kh-sort', el);
     el.firstElementChild.classList.add('kp');
     const find = document.createElement('div'); find.className = 'kp-find';
@@ -9962,13 +10078,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     if (!cfg.showPages && S.khata.sort === 'page') S.khata.sort = 'due';
     if (sort) { find.after(sort); sort.innerHTML = KP_SORTS.filter((k) => k !== 'page' || cfg.showPages).map((k) => `<button type="button" role="radio" class="kchip${S.khata.sort === k ? ' on' : ''}" data-kps="${k}" aria-checked="${S.khata.sort === k}">${t('kp_sort_' + k)}</button>`).join('');
       $$('[data-kps]', sort).forEach((b) => (b.onclick = () => { S.khata.sort = b.dataset.kps; try { localStorage.setItem('fl.khSort2', S.khata.sort); } catch (e) { /* */ } $$('[data-kps]', sort).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); }); drawList(); })); }
-    // the nameless baki: one dashed line ("নাম ছাড়া বাকি · ২টি — চাপ দিয়ে নাম যোগ করুন — ৳৫৩০ ›"); tap opens the list as before
-    if (quick) {
-      (sort || find).after(quick);
-      const ql = S.customers.filter((c) => c.quick && c.due > 0), qs = ql.reduce((a, c) => a + c.due, 0);
-      const kt = $('#kqToggle', quick);
-      if (kt) kt.innerHTML = `<span class="kq-q" aria-hidden="true">?</span><span class="kq-ttl"><b>${t('cs_nameless_sub')} · ${t('n_nameless_short', { n: digits(ql.length) })}</b><small class="kq-sub">${t('kq_tap_name')}</small></span><span class="kq-amt">${amountsHidden() ? '•••' : fmt(qs)} <i>›</i></span>`;
-    }
+    if (quick) (sort || find).after(quick);
     if (list) list.classList.add('kp-list');
     const old = $('#khNew', el); if (old) old.remove();
     const lg = $('.kh-legend', el); if (lg) lg.remove();
@@ -9984,11 +10094,11 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
   }
   const kpTag = (c) => (c.page_no && khCfg().showPages ? `<span class="kp-tag">${t('page_word')} ${locDigits(c.page_no)}</span><span class="kp-dot"> · </span>` : '');
   /** One customer in the khata list: avatar · the whole name, "খাতা ২ · ১০ দিন আগে দিয়েছে", the reminder · the amount, and কল for who owes. */
-  function kpRowHtml(c, pa) {
+  function kpRowHtml(c, pa, av = avatar(c, 'av')) {
     const v = c.due > 0 && S.remMap && S.remMap.c ? S.remMap.c[c.id] : null;
     const rem = v ? `<small class="kp-rem${v.missed ? ' miss' : ''}">${li(KP_BELL, 12)}<span>${esc(v.missed ? rmPillText(v) : `${rmShortDay(v.at).replace(t('rm_p_tomorrow'), t('rm_p_tmrw'))} ${rmShortTime(v.at).replace(/^\S+ (?=\S+টা$|\S+:\S+$)/, '')}`)}</span></small>` : ''; // (b101: "সোম ৯টা" — short, so the name side keeps its room)
     const amt = c.due > 0 ? `<strong class="kp-amt">${fmtDue(c.due)}</strong>` : c.due < 0 ? `<span class="kp-own"><small>${t('kp_shop_owes')}</small><strong>${fmtDue(-c.due)}</strong></span>` : `<span class="kp-clear2">${t('no_baki')}</span>`;
-    return `<div class="kp-row kr2${c.due > 0 ? ' owes' : ''}" data-open="${esc(c.id)}" role="button" tabindex="0"><span class="avw">${avatar(c, 'av')}${faceBadge(c)}</span>
+    return `<div class="kp-row kr2${c.due > 0 ? ' owes' : ''}" data-open="${esc(c.id)}" role="button" tabindex="0"><span class="avw">${av}${faceBadge(c)}</span>
       <span class="kp-m"><span class="kp-l1"><b>${esc(c.name)}</b></span><span class="kp-sub">${kpTag(c)}<span class="kp-when">${esc(kpLast(c, pa))}</span></span>${rem}</span>
       <span class="kp-r">${amt}${c.due > 0 ? `<button type="button" class="kp-call" data-kcall="${esc(c.id)}" aria-label="${t('call_word')}: ${esc(c.name)}">${li(P_PHONE, 16)}<span>${t('call_word')}</span></button>` : ''}</span></div>`;
   }
@@ -10006,11 +10116,13 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     else list.sort((a, b) => (b.due || 0) - (a.due || 0) || lastAct(b) - lastAct(a));
     return list;
   }
-  function khDrawPages(box, lastPay) {
+  const khSigs = new Map(), khRowNew = (n) => { n.__sig = khSigs.get(n.dataset.open); khRowWire(n); };
+  /** What the list holds now: what is over the rows, the rows, the line under them. sig(c): all a row is drawn from (b138) */
+  function khListNow(lastPay) {
     const q = (S.khata.q || '').trim();
     const paidAt = (c) => lastPay[c.id] || c.last_paid || 0;
     const list = kpOrdered();
-    const row = (c) => kpRowHtml(c, paidAt(c));
+    const sig = (c) => kpRowHtml(c, paidAt(c), '\u0001') + '\n' + [c.photo_own, c.has_photo, (S.photos.get(c.id) || {}).v]; // (the photo by its version)
     let html = '', rows = list, foot = '';
     if (q) {
       // b101: only digits → that page on top (a big card), then the name / phone matches; an unused number → "পাতা ১২ খালি — …"
@@ -10027,18 +10139,45 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
       if (num || hit) foot = `<p class="kp-snote">${t('kp_search_note')}</p>`;
     }
     if (!q && !list.length) html = S.khata.min || S.khata.today ? esNoMatch() : esKhataEmpty();
-    const wire = (root) => {
+    const row = (c) => { const s = sig(c); khSigs.set(c.id, s); return s.slice(0, s.lastIndexOf('\n')).replace('\u0001', () => avatar(c, 'av')); };
+    return { html, rows, foot, sig, row };
+  }
+  function khRowWire(root) {
       const all = (sel) => (root.matches && root.matches(sel) ? [root] : []).concat($$(sel, root));
       all('[data-open]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); if (e.target.closest('[data-kcall]')) return; showCustomer(b.dataset.open, false, false); }; if (b.tagName !== 'BUTTON') b.onkeydown = (e) => { if (e.key === 'Enter') b.click(); }; });
       all('[data-kcall]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const c = S.byId.get(b.dataset.kcall); if (c) khCall(c); }));
       all('[data-knew]').forEach((b) => (b.onclick = () => newCustomerSheet(+b.dataset.knew)));
-    };
+  }
+  function khDrawPages(box, lastPay, keep) {
+    const L = khListNow(lastPay), rows = L.rows;
     // b103: the first 40 rows now, more as the end comes near; what comes after the list waits until it is all in
-    box.innerHTML = html;
-    wire(box);
+    box.innerHTML = L.html; box.__head = L.html; box.__foot = L.foot;
+    khRowWire(box);
     const tail = $('#khTail'); if (tail) tail.style.display = 'none';
-    const done = () => { if (foot) box.insertAdjacentHTML('beforeend', foot); if (tail) tail.style.display = 'contents'; const dr = S.khTailDraw; if (dr && rows.length <= 60) dr(); else if (dr) whenStill($('#v-khata'), () => { if (S.khTailDraw === dr) dr(); }); }; // (b135: in a long list the month's report is counted only once the scrolling has stopped)
-    lazyList(box, html.startsWith('<div class="empty"') ? [] : rows, row, { prep: photosFor, added: (ns) => ns.forEach(wire), done, ...(rows.filter((c) => c.has_photo).length > 40 ? { step: 10 } : {}) }); // (b126: a shop with many photos: smaller parts, so scrolling stays smooth)
+    const done = () => { if (L.foot) box.insertAdjacentHTML('beforeend', L.foot); if (!tail) return; tail.style.display = 'contents'; if (rows.length <= 60) khTail(); else whenStill($('#v-khata'), () => { if (tail.isConnected) khTail(); }); }; // (b135: in a long list the month's report is counted only once the scrolling has stopped)
+    lazyList(box, rows, L.row, { first: Math.max(LAZY_FIRST, keep || 0), prep: photosFor, added: (ns) => ns.forEach(khRowNew), done, ...(rows.filter((c) => c.has_photo).length > 40 ? { step: 10 } : {}) }); // (b126: a shop with many photos: smaller parts, so scrolling stays smooth)
+  }
+  /** b138: the same rows brought up to date: only a row that changed is made anew, a row that moved is moved */
+  function khListPatch(box) {
+    const L = khListNow(S.khata.lp), lz = box.__lazy, moved = S.khMoved = new Set();
+    if (!lz || box.__head !== L.html || box.__foot !== L.foot) { khDrawPages(box, S.khata.lp, lz && lz.count()); return; }
+    lz.swap(L.rows, L.row, (n) => {
+      const have = new Map(); for (const x of box.children) if (x.matches('.kp-row')) have.set(x.dataset.open, x);
+      let cur = have.values().next().value || $('.kp-snote', box);
+      for (let i = 0; i < n; i++) {
+        const c = L.rows[i], s = L.sig(c); let x = have.get(c.id);
+        if (x && x !== cur && cur && cur.nextElementSibling === x) { moved.add(cur); cur.remove(); cur = x; } // (the one before it has gone elsewhere)
+        if (!x || x.__sig !== s) {
+          const tpl = document.createElement('template'); tpl.innerHTML = L.row(c);
+          const y = tpl.content.firstElementChild; khRowNew(y);
+          if (x) { if (x === cur) cur = y; if (x.isConnected) x.replaceWith(y); }
+          x = y;
+        }
+        have.delete(c.id);
+        if (x === cur) cur = cur.nextElementSibling; else { moved.add(x); box.insertBefore(x, cur); }
+      }
+      for (const x of have.values()) x.remove();
+    });
   }
   /** "২, ৩, ৪, ৭" → "২–৪, ৭" */
   const pageRanges = (ps) => { const out = []; for (let i = 0; i < ps.length; i++) { let j = i; while (j + 1 < ps.length && ps[j + 1] === ps[j] + 1) j++; out.push(j > i ? `${locDigits(ps[i])}–${locDigits(ps[j])}` : locDigits(ps[i])); i = j; } return out.join(', '); };
@@ -10062,7 +10201,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
         $('#gaGo', f).onclick = async () => {
           const go = $('#gaGo', f); go.disabled = true;
           let r; try { r = await call('svc.assignPages', { ids: orders[ord].map((c) => c.id) }, { quiet: true }); } catch (e) { go.disabled = false; $('#gaErr', f).textContent = e.message; return; }
-          closeDialog(); toast(t('kp_given_all', { n: digits(r.given.length) })); await reloadCustomers(); renderKhata(); if (S.ksRedraw) S.ksRedraw();
+          closeDialog(); toast(t('kp_given_all', { n: digits(r.given.length) })); await reloadCustomers(); khFresh(); if (S.ksRedraw) S.ksRedraw();
         };
         sheetSwipe(f);
       } });
@@ -11662,6 +11801,7 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     // b120: shown again (or drawn ahead while Home was idle) with nothing changed → it stays as drawn
     if (opt.show && S.rep.drawnK && S.rep.drawnK === repKey() && el.querySelector('.rep-sales')) { if (S.rep.menu && S.tab === 'reports') setHeaderMenu(S.rep.menu); fitTiles(el); repMonths(); return; }
     if (!S.rep.from) { const [a, b] = rangeFor('today'); S.rep.from = a; S.rep.to = b; }
+    const no = S.rep.no = (S.rep.no || 0) + 1, per = () => rangeFor(S.rep.preset).join(), per0 = per(); // (b138: a slower, older drawing never lands on a newer one or on another period)
     const [from, to] = rangeFor(S.rep.preset);
     S.rep.from = from; S.rep.to = to;
     let rep, stock, anal;
@@ -11728,6 +11868,8 @@ ${hid ? `<button type="button" class="fd-hid" data-hday="${day}">${t('tx_day_hid
     const sold = T.sales > 0, half = (cls, lab, v) => `<div class="rh"><span><b class="kdot ${cls}"></b>${lab}</span><b class="rh-v">${v}</b></div>`;
     const row = (id, txt, sub) => `<button type="button" class="rl" id="${id}"><span><b>${txt}</b>${sub ? `<small>${sub}</small>` : ''}</span><i>›</i></button>`;
     const cust = `<span><b>${t('rep_customers_h')}</b><small>${t('rp_l_cust_s', { a: fmtNum(rep.visitors), b: fmtNum(rep.newCustomers) })}</small></span>`, visits = !!(anal && anal.totalVisits);
+    if (no < (S.rep.on || 0) || per() !== per0) return;
+    S.rep.on = no;
     el.innerHTML = `<div class="rep${T.returns > 0 || /rpc-bar/.test(profitCard) ? ' tight' : ''}${T.returns > 0 && /rpc-bar/.test(profitCard) ? ' tight2' : ''}">
       <div class="rep-periods four" role="tablist">${presets.map((p) => `<button data-p="${p}" class="${S.rep.preset === p ? 'on' : ''}" role="tab" aria-selected="${S.rep.preset === p}">${t(p === 'month' ? 'rp_pb_month' : 'rp_p_' + p)}</button>`).join('')}</div>
       <div class="rep-date${isRange ? ' on' : ''}">${isRange ? `<button type="button" class="rr-open" id="repRange">${li(CAL_IC, 18)}<b>${esc(dates)}</b></button><button type="button" class="rr-x" id="repRangeX" aria-label="${t('rp_range_clear')}">✕</button>`

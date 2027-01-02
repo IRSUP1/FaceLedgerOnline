@@ -197,16 +197,18 @@ class Service {
    * @param {{session, deviceId:()=>string, licenceState:()=>string, onChange:(tables:string[])=>void, log}} ctx
    */
   constructor(db, ctx) {
-    this.db = db;
+    this.db = db; this._cids = new Set();
     this.ctx = ctx;
   }
 
   // ---------- helpers ----------
   get session() { return this.ctx.session; }
-  changed(...tables) { try { this.ctx.onChange && this.ctx.onChange(tables); } catch (e) {} }
+  /** b138: tables.cids = whose rows were written (null: rows were taken out) — the screen knows which customers to read again */
+  changed(...tables) { tables.cids = this._cids; this._cids = new Set(); try { this.ctx.onChange && this.ctx.onChange(tables); } catch (e) {} }
   save(table, row) {
     const v = validateRow(table, { created_at: Date.now(), updated_at: Date.now(), deleted: 0, ...row });
     if (!v.ok) throw err('Invalid data: ' + v.error, 'invalid');
+    if (this._cids) { const r = v.row, c = table === 'customers' ? r.id : table === 'entries' || table === 'visits' ? r.customer_id : ''; if (c) this._cids.add(c); }
     return this.db.saveLocal(table, v.row);
   }
   audit(action, targetId, detail) {
